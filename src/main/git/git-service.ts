@@ -10,10 +10,11 @@
 // repository answers plainly.
 import { ChildProcess, execFile } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 // Shared with the one-shot CLI runner (#758) rather than copied into it — see
 // that module's header for the second measured launcher case.
-import { killTree } from '../transport/kill-tree';
+import { endTree, killTree } from '../transport/kill-tree';
 import { trackChild } from '../diagnostics/live-children';
 import { CHECK_ATTR_ARGS, checkAttrInput, parseCheckAttr } from './git-attributes';
 import {
@@ -45,6 +46,7 @@ import {
   isCommittableMessage,
 } from './git-commit';
 import { type Hunk, applyArgs, hunkDiffArgs, isZeroContext, parseDiff } from './git-hunks';
+import { watchDeletion } from './still-deleting';
 import { parseWorktreeList } from './worktree-list';
 import {
   isAbsoluteLocal,
@@ -402,8 +404,36 @@ const STATS_BUDGET_MS = 10_000;
  */
 export const WRITE_BUDGET_MS = 30_000;
 
-/** `git worktree add` checks out every file; a big repo takes a while (#1506). */
+/**
+ * `git worktree add` checks out every file; a big repo takes a while (#1506). A
+ * removal gets this long without anything going, however long it takes (issue 2184).
+ */
 export const WORKTREE_BUDGET_MS = 180_000;
+
+/** How often in that time a removal is looked at, and how long each look gets at least. */
+const STILL_LOOKS = 6;
+const LOOK_MIN_MS = 2_000;
+
+/**
+ * Makes git take the skip-worktree mark off every path that is on disk (issue
+ * 2181), as it does in a sparse checkout. For one command, through its environment.
+ * Git does this from 2.36 on; an older one ignores it. The second one would switch
+ * it off again.
+ */
+const PRESENT_FILES_COUNT: readonly [string, string][] = [
+  ['core.sparseCheckout', 'true'],
+  ['sparse.expectFilesOutsideOfPatterns', 'false'],
+];
+
+/** Is something there? A link counts as itself. Only a plain no is a no. */
+async function onDisk(p: string): Promise<boolean> {
+  try {
+    await fs.promises.lstat(p);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
 
 /**
  * The answer when a `--numstat` read did not succeed.
@@ -497,6 +527,8 @@ interface GitRun {
   failure: GitFailure | null;
   /** stdout as bytes, only when the call asked for `GitOpts.bytes` (issue 2022) */
   bytes?: Buffer;
+  /** with `GitOpts.moving`: it was stopped, and it is not certain that all of it has ended */
+  running?: boolean;
 }
 
 /**
@@ -529,6 +561,14 @@ interface GitOpts {
   bytes?: boolean;
   /** stop after this many bytes of output instead of `MAX_GIT_OUTPUT` */
   maxOutput?: number;
+  /**
+   * Has the work got on since this was last asked (issue 2184)? It gets
+   * `withinMs` to answer. Given, the timeout is not how long git gets but how
+   * long it may stand STILL, and a git that is stopped has ended, with all it
+   * started, before the answer comes back (`GitRun.running` when that is not
+   * certain).
+   */
+  moving?: (withinMs: number) => Promise<boolean>;
 }
 
 function git(
@@ -544,6 +584,8 @@ function git(
     let abandoned = false;
     let timer: NodeJS.Timeout | null = null;
     let grace: NodeJS.Timeout | null = null;
+    let over = false;
+    let ending: Promise<boolean> | null = null;
     let child: ChildProcess;
     try {
       child = execFile(
@@ -572,6 +614,9 @@ function git(
           env: { ...(env ?? process.env), GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: '' },
         },
         (err, stdout, stderr) => {
+          over = true;
+          // `endTree` answers for this one, once all of it is gone
+          if (ending) return;
           if (timer) clearTimeout(timer);
           if (grace) clearTimeout(grace);
           // Abandoned means we closed the pipes ourselves, so whatever came
@@ -627,7 +672,34 @@ function git(
       child.stdout?.destroy();
       child.stderr?.destroy();
     };
-    if (timeoutMs > 0) {
+    if (timeoutMs > 0 && opts.moving) {
+      const moving = opts.moving;
+      const every = Math.max(1, timeoutMs / STILL_LOOKS);
+      void (async () => {
+        for (let last = Date.now(); ; ) {
+          await new Promise<void>((r) => {
+            timer = setTimeout(r, every);
+          });
+          if (over) return;
+          // Each look gets its full time, the last one before the limit too: a
+          // removal is stopped only by a look that came back with nothing
+          const seen = await moving(Math.max(LOOK_MIN_MS, every)).catch(() => false);
+          if (over) return;
+          if (seen) last = Date.now();
+          if (Date.now() - last < timeoutMs) continue;
+          // it has exited and its output is still draining: as below
+          if (child.exitCode !== null || child.signalCode !== null) {
+            grace = setTimeout(abandon, 250);
+            return;
+          }
+          ending = endTree(child);
+          const ended = await ending.catch(() => false);
+          abandon();
+          resolve({ ok: false, out: '', err: '', failure: 'timeout', ...(ended ? {} : { running: true }) });
+          return;
+        }
+      })();
+    } else if (timeoutMs > 0) {
       timer = setTimeout(() => {
         if (child.exitCode !== null || child.signalCode !== null) {
           // Git has EXITED and its output is still draining. Not a runaway —
@@ -805,8 +877,8 @@ export class GitService {
    * the mechanism, upgrade it" — and lumping them was fine only while the one
    * consumer was a thrown string nobody had to act on.
    */
-  private async guardEnv(folder: string, left?: () => number): Promise<GuardEnv> {
-    const entries = await this.scopedConfig(folder, left);
+  private async guardEnv(folder: string, left?: () => number, at: readonly string[] = []): Promise<GuardEnv> {
+    const entries = await this.scopedConfig(folder, left, at);
     if (!entries) return { env: null, reason: GUARD_CONFIG_UNREADABLE };
     const overrides = filterGuardOverrides(entries);
     // Nothing repo-authored: the common case, and it skips the check below.
@@ -896,11 +968,18 @@ export class GitService {
    * drops a dirty submodule out of the answer entirely (measured, one changed
    * entry became zero), which is a confident wrong answer about somebody's
    * working tree rather than a slower one.
+   *
+   * `at`: git's own options that say where the repository is, for a folder that
+   * has no `.git` to say it (issue 2184).
    */
-  private async scopedConfig(folder: string, left?: () => number): Promise<ScopedConfigEntry[] | null> {
-    const own = await this.ownConfig(folder, left);
+  private async scopedConfig(
+    folder: string,
+    left?: () => number,
+    at: readonly string[] = []
+  ): Promise<ScopedConfigEntry[] | null> {
+    const own = await this.ownConfig(folder, left, at);
     if (!own) return null;
-    const submodules = await this.submoduleConfig(folder, left);
+    const submodules = await this.submoduleConfig(folder, left, 0, undefined, at);
     if (!submodules) return null;
     return [...own, ...submodules];
   }
@@ -916,18 +995,22 @@ export class GitService {
    * rather than restored; a globally-installed one is still never listed, and
    * so still never touched.
    */
-  private async ownConfig(folder: string, left?: () => number): Promise<ScopedConfigEntry[] | null> {
-    const scoped = await this.run(folder, CONFIG_LIST_SCOPED, left?.());
+  private async ownConfig(
+    folder: string,
+    left?: () => number,
+    at: readonly string[] = []
+  ): Promise<ScopedConfigEntry[] | null> {
+    const scoped = await this.run(folder, [...at, ...CONFIG_LIST_SCOPED], left?.());
     if (scoped.ok) return parseScopedConfig(scoped.out);
 
-    const local = await this.run(folder, configListForScope('local'), left?.());
+    const local = await this.run(folder, [...at, ...configListForScope('local')], left?.());
     if (!local.ok) return null;
     // `--worktree` returns the local config verbatim when the extension is off
     // rather than failing, so this usually duplicates the entries above. Both
     // scopes are untrusted and `filterGuardOverrides` de-duplicates by key, so
     // the duplication is harmless; it is listed separately for the repository
     // that HAS `extensions.worktreeConfig` on, where the two really differ.
-    const worktree = await this.run(folder, configListForScope('worktree'), left?.());
+    const worktree = await this.run(folder, [...at, ...configListForScope('worktree')], left?.());
     return [
       ...parseUnscopedConfig(local.out, 'local'),
       ...(worktree.ok ? parseUnscopedConfig(worktree.out, 'worktree') : []),
@@ -965,9 +1048,10 @@ export class GitService {
     folder: string,
     left?: () => number,
     depth = 0,
-    budget = { left: MAX_SUBMODULES }
+    budget = { left: MAX_SUBMODULES },
+    at: readonly string[] = []
   ): Promise<ScopedConfigEntry[] | null> {
-    const staged = await this.run(folder, ['ls-files', '--stage', '-z'], left?.());
+    const staged = await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left?.());
     if (!staged.ok) return null;
     const paths = gitlinkPaths(staged.out);
     if (paths.length === 0) return [];
@@ -1067,7 +1151,7 @@ export class GitService {
    */
   async worktreeRemoveForce(repo: string, target: string, budgetMs = WORKTREE_BUDGET_MS): Promise<GitWriteResult> {
     if (!isAbsoluteLocal(target)) return refused('switchboard will not remove that folder');
-    return this.network(repo, ['worktree', 'remove', '--force', target], budgetMs, { network: false });
+    return this.worktreeRemove(repo, target, true, budgetMs);
   }
 
   /** Delete a branch this app made a moment ago (a discarded build). */
@@ -1334,17 +1418,212 @@ export class GitService {
    * `git worktree remove` (with `--force` only when the user insisted on
    * removing uncommitted work). ⚠️ **UNLINK SHARED FOLDERS FIRST** (#916): the
    * caller goes through `worktree-links.removeWorktreeFolder`, never straight here.
+   *
+   * It is stopped only when nothing has gone for `stillMs` (issue 2184), and by
+   * the time that comes back (`stopped`) nothing of it is deleting any more.
+   *
+   * `takenOut`: tracked paths that are missing because the caller took links out
+   * (issue 2181). Git still makes its own check, right before it deletes, with a
+   * COPY of the worktree's index in which those paths are marked as not being on
+   * disk: anything else that is changed or new is refused as ever, and the real
+   * index is not touched. Without a copy git refuses, which is the safe way round.
+   *
+   * ⚠️ **THE MARK ALONE HIDES WORK (measured, git 2.51).** A file written at one of
+   * those paths after the links were taken out is one git does not look at, and
+   * deletes. In a sparse checkout git takes the mark off every path that IS on
+   * disk, so this one command runs as in one (`PRESENT_FILES_COUNT`).
    */
   async worktreeRemove(
     repo: string,
     target: string,
     force: boolean,
-    budgetMs = WORKTREE_BUDGET_MS
+    stillMs = WORKTREE_BUDGET_MS,
+    takenOut: readonly string[] = []
   ): Promise<GitWriteResult> {
     if (!isAbsoluteLocal(target)) return refused('switchboard will not remove that folder');
-    return this.network(repo, ['worktree', 'remove', ...(force ? ['--force'] : []), target], budgetMs, {
-      network: false,
-    });
+    if (!force && takenOut.length > 0 && (await this.countsPresentFiles(target)) === false) {
+      // git itself would speak of changes, and there are none
+      return refused('this Git is too old to remove a worktree that has links committed in it. Version 2.36 or newer is needed.');
+    }
+    const index = !force && takenOut.length > 0 ? await this.indexWithout(target, takenOut) : null;
+    const watch = watchDeletion(target);
+    try {
+      return await this.network(repo, ['worktree', 'remove', ...(force ? ['--force'] : []), target], stillMs, {
+        network: false,
+        moving: (withinMs) => watch.moved(withinMs),
+        ...(index ? { index: index.file } : {}),
+      });
+    } finally {
+      watch.stop();
+      await index?.drop();
+    }
+  }
+
+  /** A copy of a worktree's index with `paths` marked skip-worktree; null when it could not be made. */
+  private async indexWithout(
+    folder: string,
+    paths: readonly string[]
+  ): Promise<{ file: string; drop: () => Promise<void> } | null> {
+    if ((await this.countsPresentFiles(folder)) !== true) return null;
+    const at = await this.run(folder, ['rev-parse', '--path-format=absolute', '--git-path', 'index'], WRITE_BUDGET_MS);
+    const real = at.out.trim();
+    if (!at.ok || !path.isAbsolute(real)) return null;
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-index-')).catch(() => null);
+    if (!dir) return null;
+    const file = path.join(dir, 'index');
+    const drop = async (): Promise<void> => {
+      for (const f of [file, `${file}.lock`]) await fs.promises.unlink(f).catch(() => undefined);
+      await fs.promises.rmdir(dir).catch(() => undefined);
+    };
+    try {
+      const { mtimeMs } = await fs.promises.stat(real);
+      await fs.promises.copyFile(real, file);
+      // Git trusts a file's time and size only when the file is OLDER than the
+      // index, or an edit made in the same instant would go unseen. A copy may be
+      // newer than what it is a copy of (Windows keeps the time, Linux does not),
+      // so it is given the time back, and a bit.
+      const then = Math.floor(mtimeMs / 1000) - 2;
+      await fs.promises.utimes(file, then, then);
+      const guard = await this.guardEnv(folder, () => WRITE_BUDGET_MS);
+      const marked =
+        guard.env &&
+        (await this.run(
+          folder,
+          ['update-index', '--skip-worktree', '-z', '--stdin'],
+          WRITE_BUDGET_MS,
+          { ...guard.env, GIT_INDEX_FILE: file },
+          { input: paths.map((p) => `${p}\0`).join('') }
+        ));
+      if (marked && marked.ok) return { file, drop };
+    } catch {
+      /* refused below, by git */
+    }
+    await drop();
+    return null;
+  }
+
+  /** Does this git honour `PRESENT_FILES_COUNT`? Null when it could not be told; only a definite answer is remembered. */
+  private presentFilesCount: boolean | null = null;
+  private async countsPresentFiles(folder: string): Promise<boolean | null> {
+    if (this.presentFilesCount === null) {
+      const r = await this.run(folder, ['version'], WRITE_BUDGET_MS);
+      const v = /git version (\d+)\.(\d+)/.exec(r.out);
+      if (!r.ok || !v) return null;
+      this.presentFilesCount = Number(v[1]) > 2 || (Number(v[1]) === 2 && Number(v[2]) >= 36);
+    }
+    return this.presentFilesCount;
+  }
+
+  /**
+   * Tracked files that are not on disk, with the mode and the blob they are
+   * committed as (issue 2181); null when git could not say.
+   */
+  async missingFiles(
+    folder: string,
+    budgetMs = WRITE_BUDGET_MS
+  ): Promise<Array<{ path: string; mode: string; oid: string }> | null> {
+    const guard = await this.guardEnv(folder, () => budgetMs);
+    if (!guard.env) return null;
+    const r = await this.run(folder, ['diff-files', '-z', '--no-renames', '--ignore-submodules=all'], budgetMs, guard.env);
+    if (!r.ok) return null;
+    const parts = r.out.split('\0');
+    const missing: Array<{ path: string; mode: string; oid: string }> = [];
+    // `:<mode> <mode now> <blob> <blob now> <status>`, then the path
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const [mode, , oid, , status] = parts[i].replace(/^:/, '').split(' ');
+      if (status === 'D') missing.push({ path: parts[i + 1], mode, oid });
+    }
+    return missing;
+  }
+
+  /**
+   * Files that are changed and that git does not speak of, because somebody told it
+   * not to look (`update-index --assume-unchanged` or `--skip-worktree`; issue 2184).
+   * A removal would take them without a word. One that is not on disk is no change:
+   * in a sparse checkout most are not. Null when git could not say. `at`: as in
+   * `guardEnv`.
+   */
+  async changedHidden(folder: string, budgetMs = WRITE_BUDGET_MS, at: readonly string[] = []): Promise<string[] | null> {
+    const guard = await this.guardEnv(folder, () => budgetMs, at);
+    if (!guard.env) return null;
+    const env = guard.env;
+    // `<tag> <mode> <blob> <stage>`, a tab, the path. A small letter: assume-unchanged. S: skip-worktree
+    const listed = await this.run(folder, [...at, 'ls-files', '-v', '-s', '-z'], budgetMs, env);
+    if (!listed.ok) return null;
+    const blobs = async (args: string[], input: string): Promise<string[] | null> => {
+      const r = await this.run(folder, [...at, 'hash-object', ...args], budgetMs, env, { input });
+      return r.ok ? r.out.trim().split('\n') : null;
+    };
+    const changed: string[] = [];
+    const files: Array<{ name: string; oid: string }> = [];
+    for (const l of listed.out.split('\0')) {
+      const m = /^[a-zS] (\d+) ([0-9a-f]+) \d\t([\s\S]+)$/.exec(l);
+      if (!m || m[1] === '160000') continue;
+      const [, mode, oid, name] = m;
+      const p = path.join(folder, name);
+      const now = await fs.promises.lstat(p).catch(() => null);
+      if (!now) continue;
+      if (now.isFile() && !/^"|[\r\n]/.test(name)) files.push({ name, oid });
+      else if (mode === '120000' && now.isSymbolicLink()) {
+        const target = await fs.promises.readlink(p).catch(() => '');
+        const id = await blobs(['--stdin'], process.platform === 'win32' ? target.replace(/\\/g, '/') : target);
+        if (id?.[0] !== oid) changed.push(name);
+      } else changed.push(name);
+    }
+    // as git would add it, and as it lies there: one committed with CRLF is only the same in the second
+    let differ = files;
+    for (const args of [['--stdin-paths'], ['--no-filters', '--stdin-paths']]) {
+      if (differ.length === 0) break;
+      const ids = await blobs(args, differ.map((f) => `${f.name}\n`).join(''));
+      if (!ids) return null;
+      differ = differ.filter((f, i) => ids[i] !== f.oid);
+    }
+    return [...changed, ...differ.map((f) => f.name)];
+  }
+
+  /**
+   * What is in a folder that git does not have, or has differently, for a
+   * worktree whose `.git` is gone (issue 2184): git's record of it (`admin`)
+   * still has the index. Files by name first, whole new folders after them. Null
+   * when git could not say.
+   *
+   * What the user's settings leave out is asked for: new files, and submodules.
+   * New files in a new folder are one entry, that folder: with `.gitignore` gone,
+   * a `node_modules` would be a hundred thousand.
+   */
+  async changedInRest(admin: string, folder: string, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
+    const at = [`--git-dir=${admin}`, `--work-tree=${folder}`];
+    const guard = await this.guardEnv(folder, () => budgetMs, at);
+    if (!guard.env) return null;
+    const [r, staged, hidden] = await Promise.all([
+      this.run(
+        folder,
+        [...at, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=none'],
+        budgetMs,
+        guard.env
+      ),
+      this.run(folder, [...at, 'ls-files', '--stage', '-z'], budgetMs, guard.env),
+      this.changedHidden(folder, budgetMs, at),
+    ]);
+    if (!r.ok || !staged.ok || !hidden) return null;
+    const own = new Set<string>(hidden);
+    for (const l of r.out.split('\0').filter((x) => x !== '')) {
+      const name = l.slice(3);
+      // A file that is gone is what a removal makes; the rest is somebody's. Of a
+      // conflict git says who deleted the file, not whether it is there
+      const conflict = /^(?:.U|U.|AA|DD)/.test(l);
+      if (!conflict && l[1] === 'D') continue;
+      if ((conflict || l[0] === 'D') && !(await onDisk(path.join(folder, name)))) continue;
+      own.add(name);
+    }
+    // a submodule whose own `.git` went with the rest: git takes it for one that was never filled
+    for (const p of gitlinkPaths(staged.out)) {
+      const dir = path.join(folder, p);
+      const inIt = await fs.promises.readdir(dir).catch(() => []);
+      if (inIt.length > 0 && !(await onDisk(path.join(dir, '.git')))) own.add(`${p}/`);
+    }
+    const all = [...own];
+    return [...all.filter((n) => !n.endsWith('/')), ...all.filter((n) => n.endsWith('/'))];
   }
 
   /** Drop git's records of worktrees whose folders are gone. Deletes no folder. */
@@ -2372,24 +2651,34 @@ export class GitService {
     folder: string,
     args: string[],
     budgetMs: number,
-    opts: { network?: boolean; background?: boolean } = {}
+    /** `index`: another index than the folder's own, with `PRESENT_FILES_COUNT` */
+    opts: { network?: boolean; background?: boolean; moving?: GitOpts['moving']; index?: string } = {}
   ): Promise<GitWriteResult> {
     const deadline = Date.now() + budgetMs;
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
     if (!guard.env) return refused(guard.reason ?? 'switchboard could not make git safe to run here');
-    const env =
+    const base =
       opts.network === false
         ? guard.env
         : opts.background
           ? backgroundFetchEnv(guard.env)
           : networkEnv(guard.env);
-    const r = await this.run(folder, args, Math.max(1, deadline - Date.now()), env);
+    const env = opts.index ? { ...overrideEnv(base, PRESENT_FILES_COUNT), GIT_INDEX_FILE: opts.index } : base;
+    const seconds = Math.round(budgetMs / 1000);
+    const r = opts.moving
+      ? await this.run(folder, args, budgetMs, env, { moving: opts.moving })
+      : await this.run(folder, args, Math.max(1, deadline - Date.now()), env);
     if (r.ok) return { ok: true, applied: 1 };
     if (r.failure === 'timeout') {
-      return refused(
-        `git did not finish within ${Math.round(budgetMs / 1000)}s — the remote may ` +
-          'be unreachable or very slow'
-      );
+      if (opts.moving) {
+        return {
+          ...refused(`git had deleted nothing more for ${seconds} seconds`),
+          stopped: r.running ? 'running' : 'ended',
+        };
+      }
+      // only a verb that reaches out has a remote to blame
+      if (opts.network === false) return refused(`git did not finish within ${seconds}s`);
+      return refused(`git did not finish within ${seconds}s — the remote may be unreachable or very slow`);
     }
     if (r.failure === 'no-exec') return refused('switchboard could not run git here');
     // git's own last word. `fetch`/`pull` put their progress on stderr, so the

@@ -45,7 +45,17 @@ import { isBranchName } from '../git/git-remote';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { killTree } from '../transport/kill-tree';
 import type { Logger } from '../log/logger';
-import { linkDir, linksOutForLog, notRemovedWords, removeEmptyFolder, removeWorktreeFolder } from './worktree-links';
+import { halfRemoved, isAsSeen, lookThrough, newSince, restOf, type Seen } from './worktree-half';
+import {
+  deleteRest,
+  linkDir,
+  linksOutForLog,
+  namesInWords,
+  notRemovedWords,
+  removeEmptyFolder,
+  removeWorktreeFolder,
+  StillDeleting,
+} from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
 
 /** The folder under the home directory that worktrees go in by default. */
@@ -134,6 +144,8 @@ interface JobState {
   sharedDirs: string[];
   /** the remote branch fetched before `git worktree add` (#1709), when the base is one */
   fetch: { remote: string; branch: string } | null;
+  /** with `job.halfRemoved`: what was in the folder when that was said; a discard deletes this and no more */
+  seen?: Seen;
 }
 
 
@@ -362,7 +374,7 @@ export class WorktreeJobs {
    */
   claim(id: string): WorktreeJob | null {
     const s = this.jobs.get(id);
-    if (!s || (s.job.phase !== 'ready' && s.job.phase !== 'setup-failed')) return null;
+    if (!s || (s.job.phase !== 'ready' && s.job.phase !== 'setup-failed') || s.job.halfRemoved) return null;
     const noted = s.job.warnings.length > 0;
     s.job.phase = noted ? 'noted' : 'done';
     s.job.detail = undefined;
@@ -417,6 +429,9 @@ export class WorktreeJobs {
    * Throw away a build whose setup failed: unlink shared folders FIRST (#916),
    * remove the worktree, and delete the branch only if it is new and still
    * where it was made (nothing committed on it).
+   *
+   * One that stopped half way (issue 2184) says what is left in the folder, and
+   * discarding again deletes that.
    */
   async discard(id: string): Promise<boolean> {
     const s = this.jobs.get(id);
@@ -437,16 +452,41 @@ export class WorktreeJobs {
       log.warn('worktree discard stopped: it is locked in git', { jobId: id });
       return false;
     }
-    const gone = await removeWorktreeFolder(s.job.path, async (dir) => {
+    const commonDir = this.deps.store.listProjects().find((p) => p.id === s.job.projectId)?.commonDir;
+    const isHalf = async (): Promise<boolean> => !!commonDir && (await halfRemoved(commonDir, s.job.path)) !== null;
+    const half = await isHalf();
+    const seen = s.job.halfRemoved ? s.seen : undefined;
+    if (half && !seen) {
+      await this.sayHalf(s);
+      return false;
+    }
+    let more: string[] = [];
+    const gone = await removeWorktreeFolder(s.job.path, async (dir, out) => {
+      if (half && seen) {
+        more = await newSince(dir, seen, out);
+        if (more.length > 0) throw new Error(`New or changed since: ${namesInWords(more)}. Nothing was deleted.`);
+        await deleteRest(dir, isAsSeen(dir, seen));
+        // the folder is gone: git drops its record of it
+        await this.oneAtATime(s.repo, () => git.worktreeRemoveForce(s.repo, dir));
+        return;
+      }
       // the same queue as the adds: a remove takes an admin folder away while
       // another add may be reading it
       const r = await this.oneAtATime(s.repo, () => git.worktreeRemoveForce(s.repo, dir));
+      if (r.stopped === 'running' && (await restOf(dir)).length > 0) throw new StillDeleting(`${r.reason}, and it may not have stopped yet`);
       // everything in it is gone and only the folder itself was still held (as the finisher does)
       if (!r.ok && !(await removeEmptyFolder(dir))) throw new Error(r.reason ?? 'git could not remove the worktree');
     }, async () => (await list())?.some(mine) ?? true);
     if (gone.leftover) log.warn('the folder a worktree\'s links were set aside in is still there', { folder: gone.leftover });
     if (!gone.removed) {
-      const why = notRemovedWords(gone);
+      log.warn('worktree discard stopped', { jobId: id, reason: gone.reason, why: gone.why, ...linksOutForLog(gone) });
+      if (gone.why === 'delete-failed' && (await isHalf())) {
+        await this.sayHalf(s, notRemovedWords(gone));
+        return false;
+      }
+      // the branch this build made goes only with the whole worktree
+      const branch = s.newBranch && gone.why === 'folder-left' && (await git.revParse(s.repo, s.job.branch));
+      const why = (branch ? `The new branch ${s.job.branch} is still there. ` : '') + notRemovedWords(gone);
       // git has dropped it: there is no worktree to start a session in or to
       // discard again, only words that say what is where, to be dismissed
       const left = gone.why === 'folder-left';
@@ -455,7 +495,6 @@ export class WorktreeJobs {
       s.job.phase = left ? 'failed' : 'setup-failed';
       s.job.detail = why;
       this.push(s);
-      log.warn('worktree discard stopped', { jobId: id, reason: gone.reason, why: gone.why, ...linksOutForLog(gone) });
       return false;
     }
     if (s.newBranch && s.madeAt) {
@@ -468,6 +507,16 @@ export class WorktreeJobs {
     this.jobs.delete(id);
     log.info('worktree discarded', { jobId: id });
     return true;
+  }
+
+  /** A discard that stopped half way: what is left, so that discarding again is asked with that in view. */
+  private async sayHalf(s: JobState, why?: string): Promise<void> {
+    // looked through before the names are read, as in the Remove worktree box
+    s.seen = await lookThrough(s.job.path).catch(() => undefined);
+    const names = await restOf(s.job.path);
+    s.job.halfRemoved = true;
+    s.job.detail = [names.length > 0 ? `Still in it: ${namesInWords(names)}.` : 'It is empty.', ...(why ? [why] : [])].join(' ');
+    this.phase(s, 'setup-failed');
   }
 
   // ── the build ──────────────────────────────────────────────────────────────

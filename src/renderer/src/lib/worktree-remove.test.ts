@@ -57,6 +57,13 @@ describe('removeWorktreeSteps', () => {
     expect(d.working).toBe(1);
   });
 
+  it('passes on what main says about one that went, and that the user saw what is left (issue 2184)', async () => {
+    const d = deps({ real: { kind: 'removed', branchDeleted: true, detail: 'The links are still in /wt/feat.links-1.' } });
+    const r = await removeWorktreeSteps(d, 'p1', '/wt/feat', { force: false, keepBranch: false, finish: 'look-1' });
+    expect(r).toEqual({ kind: 'removed', branchKept: null, detail: 'The links are still in /wt/feat.links-1.' });
+    expect(d.calls.map((c) => c.finish)).toEqual(['look-1', 'look-1']);
+  });
+
   it('does not close a second time the cards the caller has just closed, but waits for them', async () => {
     const d = deps({ here: [sess('a', 'L1'), sess('b', 'L2')], endsAfter: 3 });
     const r = await removeWorktreeSteps(d, 'p1', '/wt/feat', { force: false, keepBranch: true }, ['a']);
@@ -207,6 +214,12 @@ describe('bulkRemoveWords', () => {
       'worktrees.bulkClose.notRemovedLine{"name":"c-wt","why":"worktrees.bulkClose.whyStillOpen"}',
       'worktrees.bulkClose.notRemovedLine{"name":"d-wt","why":"worktrees.bulkClose.whyFailed"}',
     ]);
+  });
+
+  it('shows what is left of one that went, also when all of them went (issue 2184)', () => {
+    const w = bulkRemoveWords([{ name: 'a-wt', outcome: { kind: 'removed', branchKept: null, detail: 'Delete /wt/x.' } }], t, why);
+    expect(w.said).toContain('"list":"a-wt"');
+    expect(w.problems).toBe('worktrees.bulkClose.removedBut{"name":"a-wt","detail":"Delete /wt/x."}');
   });
 
   it('the clean-up says it under its own heading, and names a session that turned up (issue 1666)', () => {

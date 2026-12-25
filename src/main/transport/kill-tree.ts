@@ -6,7 +6,7 @@
 // transport: a hand-copied second list is how two callers quietly stop behaving
 // the same. (`bus/mcp-attach-check.ts` has its own simpler copy and keeps it —
 // it is a local check harness, not shipping code.)
-import { ChildProcess, spawn } from 'child_process';
+import { ChildProcess, execFile, spawn } from 'child_process';
 
 /**
  * End a child invocation AND everything it started.
@@ -95,4 +95,86 @@ export function killTree(child: ChildProcess, onDone?: () => void): void {
   } finally {
     done();
   }
+}
+
+/** How long the processes of an ended tree get to be gone. */
+const END_WAIT_MS = 15_000;
+const END_POLL_MS = 50;
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // there, but not ours to signal
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Run a system tool and hand back what it printed; null when it did not end well (`fine`: a code that is). */
+function output(file: string, args: string[], fine?: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      execFile(file, args, { windowsHide: true, timeout: END_WAIT_MS, encoding: 'utf8' }, (err, out) =>
+        resolve(err && err.code !== fine ? null : out)
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** `pid` and everything under it, from `ps -A -o pid=,ppid=`. */
+export function treeOf(pid: number, ps: string): number[] {
+  const under = new Map<number, number[]>();
+  for (const line of ps.split('\n')) {
+    const [p, parent] = line.trim().split(/\s+/).map(Number);
+    if (p && parent) under.set(parent, [...(under.get(parent) ?? []), p]);
+  }
+  const all = [pid];
+  for (let i = 0; i < all.length; i++) all.push(...(under.get(all[i]) ?? []).filter((p) => !all.includes(p)));
+  return all;
+}
+
+/**
+ * End a tree and wait until every process in it is GONE (issue 2184). True only
+ * then; false when that could not be made certain.
+ *
+ * `killTree` is enough for work that is only being given up on. This is for work
+ * that must have stopped before the next step: a git that deletes a folder, when
+ * the next step puts links back into that folder. A kill that has been asked for
+ * is not one that has happened, and the launcher being gone says nothing about
+ * the git under it.
+ */
+export async function endTree(child: ChildProcess): Promise<boolean> {
+  const pid = child.pid;
+  if (pid === undefined) return true;
+  let pids: number[];
+  let sure = true;
+  if (process.platform === 'win32') {
+    // It names every process it ended, one a line, its own PID first and its
+    // parent's after it. The words are translated; the numbers are not.
+    // 128: there is no such process. It has ended by itself, which a launcher
+    // does only after the git under it.
+    const said = await output('taskkill', ['/pid', String(pid), '/T', '/F'], 128);
+    sure = said !== null;
+    pids = [pid, ...(said ?? '').split('\n').map((l) => Number(/\d+/.exec(l)?.[0]))];
+    if (!sure) child.kill();
+  } else {
+    const ps = await output('ps', ['-A', '-o', 'pid=,ppid=']);
+    sure = ps !== null;
+    pids = treeOf(pid, ps ?? '');
+    for (const p of pids) {
+      try {
+        process.kill(p, 'SIGKILL');
+      } catch {
+        /* gone already */
+      }
+    }
+  }
+  const left = (): number[] => pids.filter((p) => p > 0 && p !== process.pid && isRunning(p));
+  for (const end = Date.now() + END_WAIT_MS; left().length > 0 && Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, END_POLL_MS));
+  }
+  return sure && left().length === 0;
 }

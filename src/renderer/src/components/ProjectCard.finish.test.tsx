@@ -10,7 +10,7 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
 import type { RailProject, RailSession } from '../model/types';
 import type { ProjectWorktreeRows } from '../lib/groups';
-import type { ProjectStats, WorktreeJob } from '../../../shared/projects';
+import { pathKey, type ProjectStats, type WorktreeJob } from '../../../shared/projects';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 declare global {
@@ -52,7 +52,7 @@ const stats = (hasRemote: boolean): ProjectStats => ({
 async function mount(
   s: ProjectStats | null,
   calls: string[],
-  over: { project?: RailProject; jobs?: WorktreeJob[] } = {}
+  over: { project?: RailProject; jobs?: WorktreeJob[]; sections?: typeof sections; removing?: ReadonlySet<string> } = {}
 ): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -61,7 +61,7 @@ async function mount(
     root!.render(
       <ProjectCard
         project={over.project ?? project}
-        sections={sections}
+        sections={over.sections ?? sections}
         renderRows={() => []}
         collapsed={false}
         onToggle={() => {}}
@@ -73,6 +73,7 @@ async function mount(
         onSetHidden={() => {}}
         onRemove={() => {}}
         jobs={over.jobs ?? []}
+        removing={over.removing}
         onDismissJob={(id) => calls.push(`dismiss:${id}`)}
         stats={s}
         onUpdateWorktree={(f) => calls.push(`update:${f}`)}
@@ -114,6 +115,37 @@ describe('ProjectCard: finishing a worktree', () => {
     expect(fix.querySelector('[data-worktree-ahead-behind]')?.textContent).toBe('↑2 ↓3');
     expect(fix.querySelector('[data-worktree-lines]')?.textContent).toBe('+120 −8');
     expect(document.querySelector('[data-project-worktree="/r"] [data-worktree-numbers]')).toBeNull();
+  });
+
+  it.each([true, false])('says that a worktree is being removed, and offers nothing meanwhile (half-removed: %s; issue 2184)', async (half) => {
+    const going = sections.map((s) => (half && !s.info!.primary ? { ...s, info: { ...s.info!, prunable: true, halfRemoved: true } } : s));
+    await mount(stats(true), [], { sections: going, removing: new Set([pathKey('/wt/fix')]) });
+    const box = document.querySelector('[data-project-worktree="/wt/fix"]')!;
+    expect(box.querySelector('[data-worktree-removing]')?.textContent).toBe('Removing this worktree…');
+    expect(document.querySelectorAll('[data-worktree-removing]')).toHaveLength(1);
+    expect(document.querySelector('[data-worktree-half]')).toBeNull();
+    expect(box.textContent).not.toContain('No sessions');
+    expect(box.querySelector<HTMLButtonElement>('[data-worktree-new-session]')!.disabled).toBe(true);
+    const items = await openMenu('/wt/fix');
+    for (const id of ['update', 'pr', 'remove-worktree', 'new-session']) {
+      expect([id, items.get(id)?.getAttribute('aria-disabled')]).toEqual([id, 'true']);
+    }
+  });
+
+  it('says that a removal stopped half way, instead of "no sessions yet", and Remove is there (issue 2184)', async () => {
+    const calls: string[] = [];
+    const half = sections.map((s) => (s.info!.primary ? s : { ...s, info: { ...s.info!, prunable: true, halfRemoved: true } }));
+    await mount(null, calls, { sections: half });
+    const lines = [...document.querySelectorAll('[data-worktree-half]')];
+    expect(lines).toHaveLength(1);
+    expect(lines[0].closest('[data-project-worktree]')?.getAttribute('data-project-worktree')).toBe('/wt/fix');
+    expect(lines[0].textContent).toMatch(/stopped half way.*Remove worktree…/);
+    expect(document.querySelector('[data-project-worktree="/wt/fix"]')?.textContent).not.toContain('No sessions here yet');
+    const items = await openMenu('/wt/fix');
+    // git, asked in that folder, would answer for whatever is around it
+    expect([...items].filter(([, b]) => b.getAttribute('aria-disabled') !== 'true').map(([id]) => id)).toEqual(['hide', 'remove-worktree']);
+    await act(async () => items.get('remove-worktree')!.click());
+    expect(calls).toEqual(['remove:/wt/fix']);
   });
 
   it('with a remote: Update (with the behind count), Push & open pull request…, Remove; no local merge', async () => {
@@ -191,6 +223,17 @@ describe('ProjectCard: finishing a worktree', () => {
     );
     expect(document.querySelector('[data-worktree-job-dismiss]')).not.toBeNull();
     expect(document.querySelector('[data-worktree-job-discard]')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = '';
+
+    // a discard that stopped half way (issue 2184): it can be discarded again, not started in
+    await mount(stats(true), calls, { jobs: [job({ phase: 'setup-failed', halfRemoved: true, detail: 'Still in it: a.txt.' })] });
+    expect(document.querySelector('[data-worktree-job-words]')?.textContent).toBe(
+      'Removing it stopped half way, and part of its folder is still there. Discard it again to delete the rest. Still in it: a.txt.'
+    );
+    expect(document.querySelector('[data-worktree-job-start]')).toBeNull();
+    expect(document.querySelector('[data-worktree-job-discard]')).not.toBeNull();
   });
 
   it('the primary checkout on main cannot be updated from main, opened as a PR, or removed', async () => {

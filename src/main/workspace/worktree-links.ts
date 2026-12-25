@@ -30,6 +30,7 @@
 // On Windows a link is a directory JUNCTION: it needs no administrator rights
 // or Developer Mode (a symlink does), and Node creates one when asked for type
 // `junction`. Elsewhere the same call makes an ordinary directory symlink.
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { clipCodeUnits } from '../../shared/clip-text';
@@ -40,14 +41,20 @@ import { errorText } from '../../shared/error-text';
  * that is the answer whenever it cannot be told: it can only be moved or deleted
  * as one entry. A `file` has nothing under it, whatever its tag.
  */
-async function kindOf(parent: string, e: fs.Dirent): Promise<'link' | 'folder' | 'file'> {
+export async function kindOf(parent: string, e: fs.Dirent): Promise<'link' | 'folder' | 'file'> {
   if (!e.isSymbolicLink()) return e.isDirectory() ? 'folder' : 'file';
   if (process.platform !== 'win32') return 'link';
+  return kindNow(parent, e.name);
+}
+
+/** The same, asked of the disk now and not of a listing made earlier. */
+async function kindNow(parent: string, name: string): Promise<'link' | 'folder' | 'file'> {
   try {
-    const p = path.join(parent, e.name);
+    const p = path.join(parent, name);
     const at = await fs.promises.lstat(p);
     if (at.isSymbolicLink()) return 'link';
     if (!at.isDirectory()) return 'file';
+    if (process.platform !== 'win32') return 'folder';
     // A directory that leads nowhere else is a real folder with a tag on it: its
     // real path is its own. Both sides are resolved, so a short name, or a
     // worktree that is itself reached through a link, compares equal. The drive
@@ -57,7 +64,7 @@ async function kindOf(parent: string, e: fs.Dirent): Promise<'link' | 'folder' |
       fs.promises.realpath(parent),
       fs.promises.stat(parent),
     ]);
-    return real === path.join(realParent, e.name) && at.dev === home.dev ? 'folder' : 'link';
+    return real === path.join(realParent, name) && at.dev === home.dev ? 'folder' : 'link';
   } catch {
     return 'link';
   }
@@ -184,6 +191,122 @@ export async function removeEmptyFolder(dir: string, waitMs = EMPTY_WAIT_MS): Pr
   return false;
 }
 
+/**
+ * Delete a folder and everything in it: what is left of a worktree that git was
+ * stopped half way through, and will not touch again (issue 2184). Only ever run
+ * from `removeWorktreeFolder`, so the links are out. It deletes one entry at a
+ * time, as git does, and asks the disk right before EACH one: a folder that leads
+ * elsewhere by now stops it, whatever the listing said a moment ago. So does a
+ * file that `wasShown` does not know as it is now: nobody has agreed to that one.
+ * It throws at the first thing it can't delete.
+ */
+export async function deleteRest(dir: string, wasShown: (rel: string) => Promise<boolean>): Promise<void> {
+  // resolved now, while it is known to be a folder of its own; every folder in it
+  // has to stay at that place. The drive too, as in `kindNow`
+  if ((await kindNow(path.dirname(dir), path.basename(dir))) !== 'folder') throw new Error('it is not a folder of its own any more');
+  const home = await fs.promises.realpath(dir);
+  const { dev } = await fs.promises.stat(dir);
+  const inPlace = async (at: string, rel: string): Promise<boolean> => {
+    const [real, now] = await Promise.all([fs.promises.realpath(at), fs.promises.stat(at)]).catch(() => [null, null]);
+    return real === path.join(home, rel) && now?.dev === dev;
+  };
+  const empty = async (at: string, rel: string): Promise<void> => {
+    const entries = await patiently(() => fs.promises.readdir(at, { withFileTypes: true }));
+    const nameOf = (e: fs.Dirent): string => (rel ? `${rel}/${e.name}` : e.name);
+    const folders: fs.Dirent[] = [];
+    const files: fs.Dirent[] = [];
+    for (const e of entries) {
+      const kind = await kindOf(at, e);
+      if (kind === 'link') throw new Error(`${nameOf(e)} is a link now, so nothing more was deleted`);
+      (kind === 'folder' ? folders : files).push(e);
+    }
+    for (const e of files) {
+      const p = path.join(at, e.name);
+      if (!(await wasShown(nameOf(e))) && (await isThere(p))) {
+        throw new Error(`${nameOf(e)} is new or has changed since you were shown what is left, so nothing more was deleted`);
+      }
+      try {
+        await patiently(async () => {
+          if (!(await inPlace(at, rel))) throw new Error(`${rel || 'the folder'} leads somewhere else by now`);
+          await gone(fs.promises.unlink(p));
+        });
+      } catch (err) {
+        throw new Error(`${nameOf(e)} could not be deleted: ${messageOf(err)}`);
+      }
+    }
+    for (const e of folders) {
+      const p = path.join(at, e.name);
+      if ((await kindNow(at, e.name)) !== 'folder') {
+        if (!(await isThere(p))) continue;
+        throw new Error(`${nameOf(e)} is not a folder any more, so nothing more was deleted`);
+      }
+      await empty(p, nameOf(e));
+      if (!(await removeEmptyFolder(p))) throw new Error(`${nameOf(e)} could not be deleted: something still uses it`);
+    }
+  };
+  await empty(dir, '');
+  if (!(await removeEmptyFolder(dir))) throw new Error('the folder is empty, but something still uses it');
+}
+
+/** Deleting what is gone already is fine. */
+async function gone(step: Promise<void>): Promise<void> {
+  try {
+    await step;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+}
+
+/** A link that was taken out: where it was, relative to the worktree, and where it is now. */
+export interface TakenOut {
+  rel: string;
+  at: string;
+}
+
+/**
+ * Which of the files git misses are missing only because of the links that were
+ * taken out (issue 2181), as git names them.
+ *
+ *  - A committed symlink, when the link we hold is the committed one: git keeps
+ *    its target as a blob, so the target has that blob's id. One that points
+ *    elsewhere is a change of the user's, and is not named.
+ *  - On Windows, files under a junction. Git takes a junction for a plain folder
+ *    and has what is behind it committed as files. They are not in the worktree,
+ *    and stay where they are. Elsewhere git never calls that unchanged.
+ */
+export async function missingWithLinks(
+  missing: ReadonlyArray<{ path: string; mode: string; oid: string }>,
+  taken: readonly TakenOut[]
+): Promise<string[]> {
+  const links = new Map(taken.map((l) => [l.rel, l]));
+  const ours: string[] = [];
+  for (const m of missing) {
+    const link = links.get(m.path);
+    if (link) {
+      if (m.mode === '120000' && (await targetId(link.at, m.oid.length)) === m.oid) ours.push(m.path);
+      continue;
+    }
+    if (process.platform !== 'win32') continue;
+    const parts = m.path.split('/');
+    if (parts.some((_, i) => i > 0 && links.has(parts.slice(0, i).join('/')))) ours.push(m.path);
+  }
+  return ours;
+}
+
+/** The blob id git gives a link: of its target, written with `/` on Windows. */
+async function targetId(link: string, length: number): Promise<string | null> {
+  try {
+    let target = await fs.promises.readlink(link, { encoding: 'buffer' });
+    if (process.platform === 'win32') target = Buffer.from(target.toString('utf8').replace(/\\/g, '/'), 'utf8');
+    return createHash(length === 64 ? 'sha256' : 'sha1').update(`blob ${target.length}\0`).update(target).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** Thrown by a deleter that may still be deleting: nothing goes back into the folder then. */
+export class StillDeleting extends Error {}
+
 /** Why a worktree folder was not deleted. Every link that was taken out has been put back, but for `out`. */
 export interface NotRemoved {
   removed: false;
@@ -208,7 +331,8 @@ export function linksOutForLog(r: NotRemoved): { linksNotPutBack: string[]; link
 }
 export type FolderRemoval = { removed: true; leftover?: string } | NotRemoved;
 
-const some = (all: readonly string[]): string =>
+/** The first three, and how many more. */
+export const namesInWords = (all: readonly string[]): string =>
   all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : '');
 
 /** Why it stayed. What is left and where comes FIRST: a long text is cut at its end. */
@@ -216,10 +340,10 @@ export function notRemovedWords(r: NotRemoved): string {
   const said: string[] = [];
   if (r.remains) {
     const { folder, names } = r.remains;
-    said.push(names.length > 0 ? `${folder} still holds ${some(names)}.` : `${folder} is empty.`);
+    said.push(names.length > 0 ? `${folder} still holds ${namesInWords(names)}.` : `${folder} is empty.`);
   }
   if (r.out) {
-    const links = some(r.out.links.map((l) => `${l.rel} (now ${l.as})`));
+    const links = namesInWords(r.out.links.map((l) => `${l.rel} (now ${l.as})`));
     said.push(`${r.remains ? 'Links taken out of it' : 'Not back in place'}: ${links}. They are in ${r.out.folder}.`);
   }
   if (r.leftover) said.push(`The links taken out of it are still in ${r.leftover}.`);
@@ -260,14 +384,15 @@ async function putBack(dir: string, aside: string, taken: SetAside): Promise<Set
  * Delete a worktree folder, safely: set every link in the WHOLE tree aside (a
  * copied folder can carry one of its own at any depth, #1506 review), stop if
  * one cannot be, and only then delete.
- * `deleteFolder` is the caller's deleter (git's `worktree remove`); it refuses
- * by throwing. Then the links go back, UNLESS `stillAWorktree` says that git has
- * dropped it by now (it deletes the files and its own record, and can still
- * fail on the folder): nothing is built again in what is left of it.
+ * `deleteFolder` is the caller's deleter (git's `worktree remove`), told which
+ * links are out; it refuses by throwing. Then the links go back, UNLESS
+ * `stillAWorktree` says that git has dropped it by now (it deletes the files and
+ * its own record, and can still fail on the folder): nothing is built again in
+ * what is left of it. Nor do they go back when it threw `StillDeleting`.
  */
 export async function removeWorktreeFolder(
   dir: string,
-  deleteFolder: (dir: string) => Promise<void>,
+  deleteFolder: (dir: string, out: readonly TakenOut[]) => Promise<void>,
   stillAWorktree: () => Promise<boolean> = () => Promise.resolve(true)
 ): Promise<FolderRemoval> {
   const taken: SetAside = [];
@@ -308,11 +433,15 @@ export async function removeWorktreeFolder(
     }
   }
   try {
-    await deleteFolder(dir);
+    const held = aside ?? '';
+    await deleteFolder(dir, taken.map((l) => ({ rel: l.rel, at: path.join(held, l.as) })));
   } catch (err) {
     const reason = messageOf(err);
     // it failed, but the folder is gone: putting links back would make it again
     if (!(await isThere(dir))) return { removed: false, why: 'delete-failed', reason, ...(await drop()) };
+    if (err instanceof StillDeleting) {
+      return { removed: false, why: 'delete-failed', reason, ...(aside ? { out: { links: taken, folder: aside } } : {}) };
+    }
     if (await stillAWorktree()) return stop('delete-failed', reason);
     const names = await fs.promises.readdir(dir).catch(() => []);
     return {

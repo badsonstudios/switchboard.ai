@@ -48,6 +48,11 @@ export interface GitWriteResult {
   reason?: string;
   /** how many paths it applied to, so the surface can say what happened */
   applied: number;
+  /**
+   * It was stopped because it did not get on (issue 2184), so it may be half
+   * done. `running`: whether everything it had started has ended is not certain.
+   */
+  stopped?: 'ended' | 'running';
 }
 
 /** A refusal we can state without running anything. */
