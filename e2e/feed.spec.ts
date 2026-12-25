@@ -1188,7 +1188,7 @@ test.describe('Feed view (E12-06)', () => {
 
     // two lines, so "it copied the whole fence" is a different answer from "it
     // copied the line you could see"
-    const FENCE = ['npm run build', 'npm test', ''].join(NL);
+    const FENCE = ['npm run build', 'npm test'].join(NL);
     // the fake's own Bash result, two lines for the same reason (#952)
     const OUT = ['STREAM_OUTPUT', 'STREAM_OUT_LINE2'].join(NL);
 
@@ -1196,7 +1196,7 @@ test.describe('Feed view (E12-06)', () => {
     // has to turn into a `.feed-code` with a language header and a Copy button. The
     // echo prefixes the FIRST line only, so the fence's own content, which is what
     // the clipboard assertion compares against, is byte-identical either way.
-    await arrive(a, path.basename(folder), ['Run this:', '', '```bash', FENCE + '```', ''].join(NL));
+    await arrive(a, path.basename(folder), ['Run this:', '', '```bash', FENCE, '```', ''].join(NL));
     // `!tools` is the fake's TOOL TURN, and it replaces a hand-written transcript
     // (#952). It emits the measured stream shape — one `assistant` message per
     // content block, each arriving mid-stream — for a Bash call with a two-line
@@ -1240,6 +1240,7 @@ test.describe('Feed view (E12-06)', () => {
     // POLLED, not read once: the write is a promise, so a bare read races the
     // clipboard by a millisecond or two — it failed exactly that way the first time
     // this test ran.
+    // exactly the code: no line break after the last line (#2192)
     await expect.poll(pasted, { timeout: 5_000 }).toBe(FENCE);
 
     // 2. a Bash section offers one too, once it is open — and copies the WHOLE

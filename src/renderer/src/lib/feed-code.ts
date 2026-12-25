@@ -113,7 +113,19 @@ export function fenceLanguage(code: Element | null): string {
  */
 export function codeForCopyButton(button: Element): string | null {
   const pre = button.closest(`[${FEED_CODE_ATTR}]`)?.querySelector('pre');
-  return pre ? (pre.textContent ?? '') : null;
+  return pre ? codeFromPre(pre) : null;
+}
+
+/**
+ * What a fence's Copy button puts on the clipboard (#2192), here and in the
+ * document viewer: the `<pre>`'s text without the ONE line break the renderer
+ * ends it with, which would run a command pasted into a terminal.
+ *
+ * Not a trim: leading spaces and blank lines the author left are code. A raw
+ * HTML `<pre>` may have no such line break, and then nothing is taken.
+ */
+export function codeFromPre(pre: Element | null | undefined): string {
+  return (pre?.textContent ?? '').replace(/\r?\n$/, '');
 }
 
 /**

@@ -199,6 +199,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   not be cleared away, the message names their folder. And when discarding a new
   worktree leaves its folder, the card says that the new branch is still there.
   (issue 2184)
+- **Copy on a code block copies exactly the code.** The **Copy** button, in a
+  reply and in the document viewer, no longer adds a line break after the last
+  line, so a command pasted into a terminal waits for you to press Enter.
+  Leading spaces and blank lines inside the block are kept. A block that ends
+  with a blank line on purpose now shows it and copies it. (Issue 2192)
 
 ## 0.8.165 — 2026-12-23
 

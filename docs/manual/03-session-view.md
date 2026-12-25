@@ -406,7 +406,9 @@ The session carries on from where it is.
 
 **Code blocks in an answer have a small header with a Copy button on the
 right.** Click it and the whole block is on your clipboard — exactly the text,
-with no line numbers or extra spacing. The button says **Copied** for a moment
+with no line numbers or extra spacing, and no line break after the last line.
+So a command you paste into a terminal waits for you to press Enter. Blank
+lines the block ends with on purpose are copied too. The button says **Copied** for a moment
 so you know it worked. The language of the block, if the answer said what it
 was, sits on the left of the same strip.
 
