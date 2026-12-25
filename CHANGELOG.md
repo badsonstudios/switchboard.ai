@@ -163,12 +163,29 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   running are left alone. The PM session is told what you changed. If the project's
   rules have another command by now, the form says so and offers to use it.
 - **The board shows the job's start command**, when it has one.
+- **Answer your worker sessions from the PM session.** When a worker session of a
+  job asks you a question or needs an approval, it is now shown above the PM
+  session's message box too, and on its Board, in a violet box that says which item
+  asks. The choices and buttons are the same as in that session. Answer in either
+  place and it is gone from both. Several at once wait in line, one session's questions
+  at a time; the box names who waits, and a press on a name brings that one forward.
+  What you are typing stays as it is. The PM
+  session's AI does not see what was asked or what you answered. (Issue 2195)
 
 ### Changed
 
 - **The buttons at the top of the Sessions list are in a new order:** **+ project**,
   **+ PM**, **+ session**, **+ group**.
 - While a job has no items, the board and the Sessions list say **No items yet**.
+- **Send answer waits until every question has an answer.** When Claude asks
+  several questions at once, **Send answer** stays greyed out until each tab has
+  a choice ticked, or **Other** with something typed. The line beside it names
+  what is left. Before, one answer was enough and the rest went back as skipped,
+  which was easy to do by accident. Enter follows the same rule. To send nothing,
+  use **Don't answer**. (Issue 2197)
+- **An approval says when part of it is not shown.** **Not shown in full here:** names
+  what you can't see in the bar, such as a command that runs in the background, an edit
+  that changes every match, or the end of a long command. (Issue 2195)
 
 ### Fixed
 
@@ -180,6 +197,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   What you typed is still kept.
 - **A message that had to wait for a session is sent to it once.** When a session was
   stopped at a question, a report or notice that was waiting for it could go in twice.
+- **A double click on an answer no longer answers the next question too.** With several
+  questions, the second click ticked whatever the next one had in that place. (Issue 2197)
+- **What you type right after ticking Other all goes in.** The first letters could get
+  lost if you were quick. (Issue 2197)
 - **A job that a new PM session never began comes back with its own project**, and does
   not turn up in the **+ PM** of another one.
 - **A removal that stopped half way can be finished.** When removing a worktree was

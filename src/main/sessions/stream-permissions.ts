@@ -180,7 +180,8 @@ function isQuestion(tool: string): boolean {
  * questions. What it refuses is the EMPTY map, which is the one shape still
  * unmeasured, and an empty-string VALUE, which is the shape the UI has a
  * measured alternative to (omit the key). The renderer holds the same line one
- * step earlier (`anyAnswered` + `buildAnswers`); this is that rule enforced on
+ * step earlier, and since issue 2197 a stricter one (`allAnswered`: every
+ * question needs an answer); this is the floor under it, enforced on
  * the side that is allowed to enforce it.
  */
 function answersLookRight(answers: unknown): boolean {
@@ -1279,7 +1280,7 @@ export class StreamPermissions {
    * 5. **Carries the MEASURED answer shape** — see `answersLookRight`. The first
    *    four vet the envelope; without the fifth, main would forward
    *    `answers: {q: ['a','b']}` or `answers: {}` verbatim to the CLI's stdin,
-   *    which are exactly the shapes the UI refuses to produce (`anyAnswered` +
+   *    which are exactly the shapes the UI refuses to produce (`allAnswered` +
    *    `buildAnswers`).
    *    The trusted side enforces the rule rather than trusting the untrusted
    *    side to have followed it.
@@ -1637,6 +1638,20 @@ export class StreamPermissions {
     this.filesAllowed.set(sessionId, set);
     this.log.info('per-file allow granted for stream session', { sessionId, path: key });
     return key;
+  }
+
+  /**
+   * The same grant for the file of ONE HELD REQUEST, named by its id (issue
+   * 2195): for a surface that must grant nothing when it comes too late. A
+   * request that is held no more grants nothing. The caller answers it in the
+   * same turn, after this.
+   *
+   * @returns the live session it was granted for, or null when nothing was.
+   */
+  allowFileOf(requestId: string): string | null {
+    const p = this.pending.get(requestId);
+    if (!p) return null;
+    return this.allowFile(p.sessionId, targetPath(p.request.input)) === null ? null : p.sessionId;
   }
 
   /** Take back one per-file grant. False = this session never held it. */

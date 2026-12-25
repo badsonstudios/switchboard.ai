@@ -222,6 +222,9 @@ describe('who paints with the "needs you" colours', () => {
    * written. If the new use is not a demand on the user, it does not get yellow.
    */
   const MAY_PAINT_NEEDS_YOU = new Set([
+    // the approval bar, in a file of its own since a PM session shows its worker
+    // sessions' bars too (issue 2195); it was drawn by FeedView.tsx before
+    'components/ApprovalBar.tsx',
     'components/BatchApprovalBar.tsx',
     'components/EventsDrawer.tsx',
     'components/EventsPanel.tsx',

@@ -33,6 +33,7 @@ import type { RailSession } from '../model/types';
 import { JobButtons, LeftOpen, PastJobs, PausedLine } from './PmBoardJob';
 import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
+import { WorkerAsks } from './WorkerAsks';
 import '../theme/pm-board.css';
 
 const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
@@ -46,7 +47,14 @@ const openWeb = (url: string): void => {
   void window.switchboard?.files?.openExternal?.(url)?.catch(() => false);
 };
 
-export function PmBoard(props: { cardId: string; title?: string }): React.JSX.Element {
+export function PmBoard(props: {
+  cardId: string;
+  title?: string;
+  /** is its card on screen? */
+  visible?: boolean;
+  /** for the diff in a worker session's request; absent = the plain panes */
+  colorScheme?: 'light' | 'dark';
+}): React.JSX.Element {
   const { t } = useTranslation();
   const record = usePmRecord(props.cardId);
   const settings = usePmSettings();
@@ -60,6 +68,7 @@ export function PmBoard(props: { cardId: string; title?: string }): React.JSX.El
   const layout = picked ?? settings.boardLayout;
   const job = record?.job;
   const now = useMinuteNow(true);
+  const asks = { pmCardId: props.cardId, visible: props.visible ?? true, colorScheme: props.colorScheme };
 
   const open = (row: BoardRow): void => {
     // the session that is asking, when that is why the item needs the user
@@ -96,9 +105,13 @@ export function PmBoard(props: { cardId: string; title?: string }): React.JSX.El
               {t(job.state === 'finished' ? 'pmBoard.past.empty' : 'pmBoard.noItems')}
             </p>
           ) : layout === 'columns' ? (
-            <Columns job={job} waiting={waiting} onOpen={open} />
+            <>
+              {/* a column can be too narrow to read a request in */}
+              <WorkerAsks {...asks} place="columns" />
+              <Columns job={job} waiting={waiting} onOpen={open} />
+            </>
           ) : (
-            <List job={job} waiting={waiting} onOpen={open} />
+            <List job={job} waiting={waiting} onOpen={open} asks={asks} />
           )}
           <LeftOpen job={job} />
         </>
@@ -256,8 +269,29 @@ interface LayoutProps {
 
 const LIST_HEADS = ['item', 'stage', 'worker', 'now', 'pr'] as const;
 
-function List(props: LayoutProps): React.JSX.Element {
+/**
+ * The rows, in the order they had for as long as `hold`: the user is answering
+ * in one of them, and another item that needs him must not push it away.
+ */
+function useHeldOrder(rows: BoardRow[], hold: boolean): BoardRow[] {
+  const was = React.useRef<string[]>([]);
+  const place = (r: BoardRow): number => {
+    const at = was.current.indexOf(r.item.id);
+    return at < 0 ? was.current.length : at;
+  };
+  const out = hold ? [...rows].sort((a, b) => place(a) - place(b)) : rows;
+  React.useEffect(() => {
+    was.current = out.map((r) => r.item.id);
+  });
+  return out;
+}
+
+/** `asks`: the job that runs, whose worker sessions can be answered in their item's row. */
+function List(props: LayoutProps & { asks?: { pmCardId: string; visible: boolean; colorScheme?: 'light' | 'dark' } }): React.JSX.Element {
   const { t } = useTranslation();
+  /** the item in whose row the user is answering */
+  const [inside, setInside] = React.useState<string | null>(null);
+  const rows = useHeldOrder(boardRows(props.job, props.waiting), inside !== null);
   return (
     // roles, not a <table>: a narrow card stacks the cells, and a table drawn
     // as a grid stops being one to a screen reader
@@ -269,7 +303,7 @@ function List(props: LayoutProps): React.JSX.Element {
           </span>
         ))}
       </div>
-      {boardRows(props.job, props.waiting).map((row) => (
+      {rows.map((row) => (
         <div
           key={row.item.id}
           role="row"
@@ -296,6 +330,17 @@ function List(props: LayoutProps): React.JSX.Element {
           <div role="cell" className="pmb-cell-pr">
             <PrLink row={row} />
           </div>
+          {props.asks && (
+            <div role="cell" className="pmb-cell-asks">
+              <WorkerAsks
+                {...props.asks}
+                place="row"
+                itemId={row.item.id}
+                wait={inside !== null && inside !== row.item.id}
+                onInside={(yes) => setInside((was) => (yes ? row.item.id : was === row.item.id ? null : was))}
+              />
+            </div>
+          )}
         </div>
       ))}
     </div>

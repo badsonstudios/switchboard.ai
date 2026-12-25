@@ -6,6 +6,10 @@ One desktop app that hosts many AI coding-agent sessions side by side. This glos
 
 ### Running parallel work
 
+**Operator**:
+The one session that sits above every **project**. The user tells it what they want; it passes requests to the **PM sessions** and reports back. It plans no work itself and never changes code.
+_Avoid_: CTO, orchestrator, manager, dispatcher
+
 **PM session**:
 A session with the **PM role** turned on. It takes a **job**, splits it into **items**, and hands them out to **worker sessions**, which it then manages.
 _Avoid_: orchestrator, manager session, project manager session

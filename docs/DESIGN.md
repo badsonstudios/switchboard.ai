@@ -6739,7 +6739,8 @@ those three do not say.
 **The board is drawn from the record and never moves an item.** The PM session
 does that. The user changes the number at once and whether the job runs
 (Pause, Resume, Stop: §5.39), opens the form that changes the job itself
-(issue 2194, below), and talks to a worker session by opening it.
+(issue 2194, below), and talks to a worker session by opening it. What a
+worker session asks can be answered on the board (below).
 
 - **Needs you is a flag, not a stage**, so the columns are the job's stages and
   nothing else. (The mockup has a sixth column for it.) An item that needs the
@@ -6832,6 +6833,54 @@ was filled in already, which reads as right.
   sentence is still in it, and only one that names none waits. The first message says it
   too because a playbook the user has edited does not get new words. Once there are items
   the sentence is out of date, and a first message given again says so.
+
+**What a worker session asks is answered in the PM session too (issue 2195,
+2026-12-24).** A strip above the PM session's message box, and in the item's row on
+the board, shows each open request of the job's sessions, workers and reviewers, with
+the same controls the session's own card has. It is one request in two places, not a
+copy: the answer goes to main under the request's own id, and main alone says whether
+it is still open.
+
+- **It is the user's and nobody else's.** The strip tells the PM session's AI nothing of
+  the request or of the answer, and no bus tool can answer one. (That a session has
+  waited for two minutes, and for which tool, it was already told.) A PM session that
+  could say yes to its own worker sessions would make their approvals worth nothing.
+- **Whose requests** comes from the job record, as everything else on the board does.
+  A session that is not in the running job is not shown. While the PM session is not
+  running there is no strip.
+- **A queue: one request at a time, oldest first** (Dan, 2026-12-24). Requests of two
+  sessions are never mixed in one panel. The strip names the asker and what it wants, and
+  those who wait behind it, each a button that brings it forward; the rest keep their
+  order. One that arrives goes to the end and moves nothing, which is why the line with
+  the names is there with nobody waiting too.
+- **It must not be answered by mistake**, since requests come and go under the user's
+  hands. It never takes the focus. A request takes no answer until it has been on
+  screen for 400 ms. A control takes no press for 400 ms after it moved, whatever moved
+  it: where it is at the press is compared with where it was a moment before
+  (`lib/moved-under.ts`), because most moves come from outside the strip. What is typed
+  in a text field is never held back. After an answer from the keyboard the focus is on
+  the strip's frame, where Enter does nothing; `Shift+Tab` from the message box lands
+  there too, not on the button that says no. While the user is in one on the board, the
+  rows keep their order. The PM session's own bar holds back for the same moment when it
+  comes up beneath a strip.
+- **A standing approval is given after main took the answer, or with it**, not before it as
+  on the session's own card: a late "Allow all", for a request that was denied elsewhere,
+  must grant nothing. "Approve all in this file" is one step in main
+  (`sessions:allowHeldFile`), because main grants a file only while a request for it is
+  held, and the answer ends that.
+- **Allow is never beside something that cannot be read.** The strip has no conversation
+  above it to read the whole call in. So where the preview leaves something out, the bar
+  names it (`lib/preview-cut.ts`: every field that is not known to be shown, or to change
+  nothing). The session's own card names it as well, but in its heading: that card always
+  offers its buttons, so nothing may take room from the command there. Where the pane is
+  too low for a few lines of the request, the strip offers the session and no buttons.
+  Long lines wrap in the strip, and it says that the text goes on until its end is seen,
+  because a command can have blank lines before the part that matters.
+- **It speaks only to someone who pressed something.** A request that ends elsewhere just
+  goes. A press that came too late, for that request or in the moment after it went, is
+  answered with words for a few seconds, in the line that is always there: they never take
+  room, or the buttons, from the next request.
+- **In the columns there is one strip above them**, because a column can be 150 px wide.
 
 **After a relaunch (issue 2148).** The app finds out and puts back; the PM
 session decides. With no AI in the loop the app only opens sessions that were

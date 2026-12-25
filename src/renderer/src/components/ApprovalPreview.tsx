@@ -82,6 +82,8 @@ export function ApprovalPreview(props: {
    * Optional, and absent means what it always meant.
    */
   tool?: string;
+  /** break long lines of the diff instead of letting them run off sideways (issue 2195) */
+  wrap?: boolean;
 }): React.JSX.Element | null {
   const panes = <ToolInputPreview input={props.input} dense={props.dense} />;
   // ── A PLAN IS A DOCUMENT (#1071) ───────────────────────────────────────────
@@ -136,7 +138,7 @@ export function ApprovalPreview(props: {
     <DiffSlot dense={props.dense}>
       <ContributionBoundary id="approval-diff" fallback={panes}>
         <React.Suspense fallback={panes}>
-          <ApprovalDiffView diff={diff} colorScheme={props.colorScheme} dense={props.dense} />
+          <ApprovalDiffView diff={diff} colorScheme={props.colorScheme} dense={props.dense} wrap={props.wrap} />
         </React.Suspense>
       </ContributionBoundary>
     </DiffSlot>
