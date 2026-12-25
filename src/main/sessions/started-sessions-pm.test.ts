@@ -699,3 +699,28 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
     expect(await first).toEqual({ closed: true });
   });
 });
+
+describe('a job that the user changed (issue 2194)', () => {
+  it('a mode that is looser than the PM session’s own is held down when a worker session starts, whatever the form sent', async () => {
+    const w = await withJob();
+    const { id } = w.records.get('pm')!.job!;
+    expect(w.pm.editJob('pm', id, { overrides: { workerMode: 'full-auto' } })).toMatchObject({ ok: true });
+    w.mode = 'ask';
+    await start(w, { item: '1' });
+    expect(held(w)?.mode).toBe('ask');
+    // ...and a stricter one is taken
+    w.mode = 'full-auto';
+    expect(w.pm.editJob('pm', id, { overrides: { workerMode: 'ask' } })).toMatchObject({ ok: true });
+    await start(w, { item: '2' });
+    expect(held(w)?.mode).toBe('ask');
+  });
+
+  it('the models it names are what the next worker session runs on', async () => {
+    const w = await withJob();
+    const { id } = w.records.get('pm')!.job!;
+    const choice = { model: 'sonnet', effort: 'medium' };
+    expect(w.pm.editJob('pm', id, { overrides: { worker: choice } })).toMatchObject({ ok: true });
+    await start(w, { item: '1' });
+    expect(held(w)?.settings).toMatchObject({ model: 'sonnet' });
+  });
+});

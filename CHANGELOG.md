@@ -157,6 +157,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   finds Theme and `beep` finds the needs-you sound. Press Enter or click one to
   go straight to it. **Ctrl+F** goes to the box; Escape clears it, and a second
   Escape closes Settings. (Issue 2191)
+- **You can change a job that is running.** Press **Edit the job…** on the board, or in
+  the PM session's own menu. The form shows the commands and choices the job uses now.
+  Your change counts from the next worker session that starts, and the ones that are
+  running are left alone. The PM session is told what you changed. If the project's
+  rules have another command by now, the form says so and offers to use it.
+- **The board shows the job's start command**, when it has one.
 
 ### Changed
 
@@ -172,6 +178,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   or a session in it), or the project of the session you worked in, whichever was later.
   If nothing says which of several projects you mean, it asks you to pick one.
   What you typed is still kept.
+- **A message that had to wait for a session is sent to it once.** When a session was
+  stopped at a question, a report or notice that was waiting for it could go in twice.
 - **A job that a new PM session never began comes back with its own project**, and does
   not turn up in the **+ PM** of another one.
 - **Copy on a code block copies exactly the code.** The **Copy** button, in a

@@ -151,6 +151,11 @@ function JobHead(props: {
         <Fact name={t('pmBoard.merge.label')} fact="merge" hint={policy.mergeFellBack ? t('pmBoard.merge.fellBackHint') : undefined}>
           {policy.mergeFellBack ? t('pmBoard.merge.fellBack', { merge }) : merge}
         </Fact>
+        {job.start && job.start.command !== '' && (
+          <Fact name={t('pmJob.start-command.label')} fact="command">
+            <code>{job.start.command}</code>
+          </Fact>
+        )}
         <Fact name={t('pmBoard.week.label')} fact="week" hint={week.hint}>
           {week.text}
         </Fact>

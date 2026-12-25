@@ -26,6 +26,7 @@ import type { StartedBy } from '../../shared/started-sessions';
 import type { Logger } from '../log/logger';
 import type { Woken } from '../sessions/card-waker';
 import type { FolderLook } from './folder-look';
+import type { JobEditNews } from './job-edit-news';
 import type { JobBook } from './job-ends';
 import type { PmOpened } from './job-pause';
 import { sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
@@ -86,6 +87,8 @@ export interface JobResumeDeps {
   isFolder(folder: string): boolean;
   tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   briefing(job: Job): { settings: PmSettings; playbook: string };
+  /** what the user changed on the job, and the PM session has not been told (issue 2194) */
+  edits?: Pick<JobEditNews, 'owed' | 'release' | 'due'>;
   now(): number;
   log: Logger;
 }
@@ -236,6 +239,11 @@ export class JobResume {
     return (this.forReset.has(pmCard) && this.refused.has(pmCard)) || (this.under.has(pmCard) && !this.composed.has(pmCard));
   }
 
+  /** One message with everything is on its way to it, or comes as soon as it is open. */
+  willTell(pmCard: string): boolean {
+    return this.isUnderWay(pmCard) || (this.asleep.has(pmCard) && this.deps.book.record(pmCard).job?.state === 'running');
+  }
+
   /** It ended before it was really back: that is no failure of the session's. */
   early(cardId: string): boolean {
     const at = this.opened.get(cardId);
@@ -273,6 +281,9 @@ export class JobResume {
       .finally(() => {
         this.under.delete(pmCard);
         this.composed.delete(pmCard);
+        // there may have been nothing else to say, or it was changed after that was put together
+        this.deps.edits?.release(pmCard);
+        this.deps.edits?.due(pmCard);
       });
   }
 
@@ -484,6 +495,8 @@ export class JobResume {
     const strays = this.strays(pmCard, job, plan);
     for (const { cardId } of strays) sayers.push(() => this.deps.sessions.said(cardId, pmCard, 'ended'));
     if (fresh) sayers.push(() => this.deps.sessions.briefed(pmCard));
+    const edit = this.deps.edits?.owed(pmCard);
+    if (edit) sayers.push(() => edit.said());
     const text = pickUpText({
       head,
       job,
@@ -494,6 +507,8 @@ export class JobResume {
       strays: strays.map((s) => s.name || 'a session with no name'),
       reports: reports.texts,
       moreReports: reports.more,
+      // one that is given the job from the start is given it as it is now
+      ...(edit?.words !== undefined && !fresh ? { edited: edit.words } : {}),
       ...(fresh ? { briefing: this.deps.briefing(job) } : {}),
     });
     const refused = this.refused.get(pmCard);

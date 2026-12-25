@@ -33,8 +33,8 @@ import {
   jobOverridesOf,
   jobRunning,
   lineOf,
-  unusableOverrides,
   type AfterEnding,
+  type EditTold,
   type ItemSession,
   type Job,
   type JobItem,
@@ -67,9 +67,7 @@ import {
   COMMAND_FIELDS,
   NO_RULES,
   commandName,
-  commandProblem,
   fillCommand,
-  type CommandField,
   type ProjectRules,
   type RulesLock,
 } from '../../shared/pm-rules';
@@ -84,6 +82,8 @@ import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
 import { nativeFolder } from '../sessions/started-sessions';
 import { ItemCloser, closeLater, type ItemClose, type ItemRef } from './item-close';
+import { badChoices, editedSettings, sameSettings, saidCommands, withSettings } from './job-edit';
+import { JobEditNews } from './job-edit-news';
 import { JobEnds, leftAsItIs, type JobBook } from './job-ends';
 import type { PmHooks } from './job-hooks';
 import { JobPauses } from './job-pause';
@@ -243,12 +243,6 @@ export interface EndedItem {
   after?: AfterEnding;
 }
 
-const COMMAND_WORDS: Record<CommandField, string> = {
-  startCommand: 'start command',
-  finishCommand: 'finish command',
-  wrapUpCommand: 'wrap-up command',
-};
-
 const jobsOf = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
 
 export class PmSessions {
@@ -260,6 +254,7 @@ export class PmSessions {
   private readonly closer: ItemCloser;
   private readonly pauses: JobPauses;
   private readonly resume: JobResume | undefined;
+  private readonly edits: JobEditNews;
   private stopped = false;
   private quietUntil = 0;
   /** worker sessions the user wrote to while a turn was running: a report in that turn is no answer to it */
@@ -330,6 +325,15 @@ export class PmSessions {
       now: () => this.now(),
       log,
     });
+    this.edits = new JobEditNews({
+      book: this.book,
+      note: (cardId, jobId, f) => this.note(cardId, jobId, f),
+      settings: () => this.deps.store.settings(),
+      tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
+      // the message of a Resume, or of a job that is picked up, says it too
+      waits: (cardId) => this.pauses.isOpening(cardId) || this.resume?.willTell(cardId) === true,
+      log,
+    });
     this.resume = deps.resume
       ? new JobResume({
           book: this.book,
@@ -342,6 +346,7 @@ export class PmSessions {
           isFolder: (folder) => this.deps.isFolder(folder),
           tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
           briefing: (job) => ({ settings: this.deps.store.settings(), playbook: this.playbook(job) }),
+          edits: this.edits,
           now: () => this.now(),
           log,
         })
@@ -488,23 +493,11 @@ export class PmSessions {
     if (hasUnsafeControl(text)) return no('bad-request', 'The job contains control characters. Paste it as plain text.');
     // a choice that cannot be read is refused, never dropped: a job that asked
     // to wait and silently merges is the one mistake that cannot be taken back
-    const bad = unusableOverrides(r.overrides);
-    if (bad.length > 0) return no('bad-request', `This job has choices switchboard cannot read: ${bad.join(', ')}.`);
-    const own: Partial<Record<CommandField, string>> = {};
-    for (const field of COMMAND_FIELDS) {
-      const said = r[field];
-      if (said === undefined) continue;
-      if (typeof said !== 'string') return no('bad-command', `The ${COMMAND_WORDS[field]} could not be read.`);
-      const problem = commandProblem(said.trim(), field);
-      if (problem === 'no-item-here') return no('bad-command', 'The wrap-up command runs once for the whole job, so it cannot have {item} in it.');
-      if (problem !== null) {
-        return no(
-          'bad-command',
-          `The ${COMMAND_WORDS[field]} must be one line that begins with "/", and not one of Claude's own settings commands.`
-        );
-      }
-      own[field] = said.trim();
-    }
+    const bad = badChoices(r.overrides);
+    if (bad) return bad;
+    const said = saidCommands(r);
+    if (!said.ok) return said;
+    const { own } = said;
     const settings = this.deps.store.settings();
     const template = settings.stageTemplates.find((t) => t.id === r.templateId);
     if (!template) return no('unknown-template', 'That stage template is no longer in Settings. Pick another one.');
@@ -513,7 +506,8 @@ export class PmSessions {
       this.deps.hasCi(folder).catch(() => false),
       this.deps.projectOf(folder).catch(() => null),
     ]);
-    // read once, here: editing the file later changes the next job, not this one
+    // read once, here: the file moves with every pull, and a job must not change under
+    // the user. Only they change it, on the job itself (`editJob`)
     const { rules, lock } = this.rulesOf(project?.id);
     // nobody saw a form without them. Going on without the start command would
     // merge by the policy in Settings; without the finish command it would close
@@ -566,6 +560,7 @@ export class PmSessions {
     this.save({ cardId, job, past: [...held.past, ...(held.job ? [leftAsItIs(held.job)] : [])].slice(-PAST_JOBS_MAX) });
     this.deps.log.info('pm: a job began', { cardId, jobId: job.id, template: job.template.name, atOnce: job.atOnce });
     this.resume?.forget(cardId);
+    this.edits.forget(cardId);
     // it has just been given the job, and that turn began before there was a record to say so in
     this.resume?.turnBegan(cardId);
     this.pauses.week(cardId);
@@ -616,6 +611,7 @@ export class PmSessions {
   cardClosing(cardId: string): void {
     if (this.deps.store.pmCards().includes(cardId)) this.deps.push({ cardId });
     this.resume?.forget(cardId);
+    this.edits.forget(cardId);
     this.quietly('a worker session closing', () => {
       // still in the store at this moment; what is left of its item is looked at after
       const ref = this.refOf(cardId);
@@ -636,6 +632,7 @@ export class PmSessions {
       else if (to === 'idle' || to === 'done') this.resume?.turnOver(cardId, liveId);
       if (this.deps.store.record(cardId)?.job) {
         this.ends.moved(cardId, to);
+        this.edits.moved(cardId, to);
         // a job that waited for the week goes on when its PM session is back
         if (to === 'idle' || to === 'done') this.pauses.week(cardId);
         return;
@@ -765,6 +762,7 @@ export class PmSessions {
     // before anything else: a session that ends because of the quit is no news to a command in it
     this.deps.hooks?.stop?.();
     this.resume?.stop();
+    this.edits.stop();
     this.ends.stop();
     this.pauses.stop();
   }
@@ -803,13 +801,35 @@ export class PmSessions {
     return { ok: true };
   }
 
+  /**
+   * The user has changed the job in its form (issue 2194): its commands, and the
+   * choices it makes for itself. It counts from the next worker session that
+   * starts, a retry too; what is running, or on its way, was given its command
+   * already. `jobId`: the form was for this job, and another may have begun since.
+   */
+  editJob(cardId: unknown, jobId: unknown, edit: unknown): PmAnswer<{ told: EditTold }> {
+    if (typeof cardId !== 'string' || typeof jobId !== 'string') return no('bad-request', 'That request could not be read.');
+    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
+    const r = this.recordOf(cardId);
+    if (!r.job) return no('no-job', 'This PM session has no job.');
+    if (r.job.id !== jobId || r.job.state === 'finished') return no('job-finished', 'This job has finished.');
+    const next = editedSettings(r.job, edit);
+    if (!next.ok) return next;
+    if (sameSettings(r.job, next.settings)) return { ok: true, told: 'nothing' };
+    this.save({ ...r, job: withSettings(r.job, next.settings) });
+    this.deps.log.info('pm: the user changed a job that runs', { cardId, jobId });
+    return { ok: true, told: this.edits.edited(cardId) };
+  }
+
   /** The board's Pause, Resume and Stop, and Resume in the PM session's menu. Only Resume may have to wait. */
   control(cardId: unknown, what: 'pause' | 'stop'): PmAnswer<{ asked?: number }>;
   control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>>;
   control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>> {
     if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
     if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
-    return this.pauses.control(cardId, what);
+    const said = this.pauses.control(cardId, what);
+    // opened for a Resume that did not go through: nobody has told it of a change yet
+    return said instanceof Promise ? said.finally(() => this.edits.due(cardId)) : said;
   }
 
   // ── start_session, for a PM session ───────────────────────────────────────
@@ -855,7 +875,7 @@ export class PmSessions {
         );
       }
       if (purpose === 'work') {
-        const wrong = this.retryInPlace(cardId, item, args.folder);
+        const wrong = this.retryInPlace(cardId, item, args.folder, job.start?.ownBranch === true);
         if (wrong) return refuse(wrong);
       }
     } else if (named) {
@@ -892,9 +912,12 @@ export class PmSessions {
   }
 
   /** Why this item gets no further worker session, or not in that folder; undefined when it does. */
-  private retryInPlace(cardId: string, item: JobItem, folder: unknown): string | undefined {
+  private retryInPlace(cardId: string, item: JobItem, folder: unknown, inMain: boolean): string | undefined {
     const retry = retryOf(item);
     if (!retry.ok) return retry.reason;
+    // the start command makes its own worktree, also when the one before it did not
+    // (issue 2194): it begins in the main folder, and is told where the first one worked
+    if (inMain) return undefined;
     if (!retry.back || !this.holdsRetry(cardId, retry.back)) return undefined;
     if (typeof folder === 'string' && this.key(nativeFolder(folder.trim())) === this.key(retry.back)) return undefined;
     return (

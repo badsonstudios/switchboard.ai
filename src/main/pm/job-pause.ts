@@ -89,6 +89,11 @@ export class JobPauses {
     return this.stopJob(cardId, job);
   }
 
+  /** Resume is opening this PM session, and tells it everything once it is there. */
+  isOpening(cardId: string): boolean {
+    return this.opening.has(cardId);
+  }
+
   private stopJob(cardId: string, job: Job): PmAnswer<{ asked?: number }> {
     if (job.paused?.why === 'stop') return { ok: true, asked: 0 };
     if (job.items.length === 0) {

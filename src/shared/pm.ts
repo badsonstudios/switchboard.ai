@@ -433,6 +433,8 @@ export function jobOverridesOf(raw: unknown): JobOverrides {
   return out;
 }
 
+export const isJobOverride = (key: string): key is keyof JobOverrides => (OVERRIDE_KEYS as readonly string[]).includes(key);
+
 /** The choices a person made for a job that cannot be used, by name; `[]` = all of them can. */
 export function unusableOverrides(raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
@@ -656,9 +658,29 @@ export interface Job {
   reportNote?: string;
   /** a turn of the PM session began and was not seen to end: `ItemSession.working`, for the PM session itself */
   turn?: true;
+  /**
+   * What the PM session still goes by: the user has changed the job since (issue
+   * 2194), and it has not been told. Kept with the job, because it may not be
+   * running to hear it before the app is closed. Gone once it has been told.
+   */
+  editedFrom?: JobSettings;
   startedAt: string;
   finishedAt?: string;
   items: JobItem[];
+}
+
+/** The part of a job that the user can change while it runs (issue 2194). */
+export type JobSettings = Pick<Job, 'atOnce' | 'overrides' | 'start' | 'finish' | 'wrapUp'>;
+
+export function jobSettings(job: JobSettings): JobSettings {
+  const { atOnce, overrides, start, finish, wrapUp } = job;
+  return {
+    atOnce,
+    overrides,
+    ...(start === undefined ? {} : { start }),
+    ...(finish === undefined ? {} : { finish }),
+    ...(wrapUp === undefined ? {} : { wrapUp }),
+  };
 }
 
 /** A PM session's jobs. `past` is oldest first. */
@@ -909,6 +931,21 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   };
 }
 
+function jobSettingsOf(r: Record<string, unknown>): JobSettings {
+  const start = recordOf(r.start);
+  // unreadable is still a start command: dropped, the job would go on by the
+  // merge policy in Settings, which the user never chose for it
+  const command = start && typeof start.command === 'string' ? lineOf(start.command, 1000) : '';
+  return {
+    atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
+    overrides: jobOverridesOf(r.overrides),
+    ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
+    // the same: one that cannot be read is not "none", which would close what it was to finish first
+    ...(r.finish === undefined ? {} : { finish: typeof r.finish === 'string' ? lineOf(r.finish, 1000) : '' }),
+    ...(r.wrapUp === undefined ? {} : { wrapUp: typeof r.wrapUp === 'string' ? lineOf(r.wrapUp, 1000) : '' }),
+  };
+}
+
 /** A job off disk, or undefined when it is not one. Ragged items are dropped, the job kept. */
 export function jobOf(raw: unknown): Job | undefined {
   const r = recordOf(raw);
@@ -923,10 +960,7 @@ export function jobOf(raw: unknown): Job | undefined {
     if (items.length >= JOB_ITEMS_MAX) break;
   }
   const p = recordOf(r.project);
-  const start = recordOf(r.start);
-  // unreadable is still a start command: dropped, the job would go on by the
-  // merge policy in Settings, which the user never chose for it
-  const command = start && typeof start.command === 'string' ? lineOf(start.command, 1000) : '';
+  const editedFrom = recordOf(r.editedFrom);
   // a finished job none of whose items can be read is still finished: open and
   // empty, it could never be ended
   const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
@@ -939,12 +973,7 @@ export function jobOf(raw: unknown): Job | undefined {
     folder: r.folder,
     ...(p && typeof p.id === 'string' && typeof p.name === 'string' ? { project: { id: p.id, name: lineOf(p.name, 200) } } : {}),
     template,
-    atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
-    overrides: jobOverridesOf(r.overrides),
-    ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
-    // the same: one that cannot be read is not "none", which would close what it was to finish first
-    ...(r.finish === undefined ? {} : { finish: typeof r.finish === 'string' ? lineOf(r.finish, 1000) : '' }),
-    ...(r.wrapUp === undefined ? {} : { wrapUp: typeof r.wrapUp === 'string' ? lineOf(r.wrapUp, 1000) : '' }),
+    ...jobSettingsOf(r),
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
@@ -953,6 +982,7 @@ export function jobOf(raw: unknown): Job | undefined {
     ...(report ? { report } : {}),
     ...(report && typeof r.reportNote === 'string' && r.reportNote ? { reportNote: lineOf(r.reportNote, 1000) } : {}),
     ...(state !== 'finished' && r.turn === true ? { turn: true as const } : {}),
+    ...(editedFrom ? { editedFrom: jobSettingsOf(editedFrom) } : {}),
     startedAt: r.startedAt,
     ...(state === 'finished' ? { finishedAt: isTime(r.finishedAt) ? r.finishedAt : r.startedAt } : {}),
     items,
@@ -1029,6 +1059,27 @@ export interface JobRequest {
   finishCommand?: string;
   wrapUpCommand?: string;
 }
+
+/**
+ * `pm:editJob`: what the user changed on a job that runs (issue 2194), and
+ * nothing else. What is left out stays as it is, so a choice that follows
+ * Settings goes on following it, and a number that was changed on the board
+ * meanwhile is not put back.
+ */
+export interface JobEdit {
+  atOnce?: number;
+  /** '' = none */
+  startCommand?: string;
+  /** whether the start command makes its own branch and worktree */
+  ownBranch?: boolean;
+  finishCommand?: string;
+  wrapUpCommand?: string;
+  /** `null` = follow Settings again */
+  overrides?: { [K in keyof JobOverrides]?: JobOverrides[K] | null };
+}
+
+/** What became of telling the PM session. `nothing`: there was nothing to tell. */
+export type EditTold = 'now' | 'later' | 'nothing';
 
 /** `pm:create`: a job for a PM session that does not exist yet. */
 export interface NewPmRequest extends JobRequest {

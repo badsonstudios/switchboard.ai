@@ -30,6 +30,8 @@ import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-mak
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange, WakeCardRequest } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type {
+  EditTold,
+  JobEdit,
   JobRequest,
   NewPmRequest,
   JobControl,
@@ -1572,6 +1574,9 @@ const api = {
     create: (request: NewPmRequest): Promise<PmAnswer<NewPmStart>> => ipcRenderer.invoke('pm:create', request),
     /** worker sessions at once, for the job it is running */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
+    /** change the job it is running; `told`: whether the PM session has heard of it yet */
+    editJob: (cardId: string, jobId: string, edit: JobEdit): Promise<PmAnswer<{ told: EditTold }>> =>
+      ipcRenderer.invoke('pm:editJob', cardId, jobId, edit),
     /** Pause, Resume or Stop its job; `asked`: worker sessions that were asked to wrap up */
     control: (cardId: string, what: JobControl): Promise<PmAnswer<{ asked?: number }>> =>
       ipcRenderer.invoke('pm:control', cardId, what),

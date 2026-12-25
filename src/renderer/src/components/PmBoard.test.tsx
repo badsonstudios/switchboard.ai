@@ -12,6 +12,7 @@ import type { Job, JobItem, PmRecord } from '../../../shared/pm';
 import { pmDefaults, WORKTREE_STAYED } from '../../../shared/pm';
 import type { RailSession } from '../model/types';
 import { boardLayoutKey, resetPmRecordsForTest, setPmRecord, setPmSettings } from '../lib/pm-records';
+import { resetPmRolesForTest, setPmActions } from '../lib/pm-role';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
@@ -619,5 +620,29 @@ describe('under the items (issue 2147)', () => {
     expect(old.getAttribute('aria-expanded')).toBe('true');
     await click(old);
     expect(rowIds()).toEqual(['N-1']);
+  });
+});
+
+describe('a job that runs can be changed (issue 2194)', () => {
+  it('Edit the job is there until the job has finished, and opens the form in this window', async () => {
+    const asked: unknown[][] = [];
+    const no = (): void => {};
+    setPmActions({ openForm: no, turnOff: no, resume: no, editJob: (...a) => asked.push(a) });
+    await show(job());
+    expect($('[data-pm-edit-job]').textContent).toBe('Edit the job…');
+    await click($('[data-pm-edit-job]'));
+    await show(job({ state: 'paused', paused: { why: 'stop', at: AT } }));
+    await click($('[data-pm-edit-job]'));
+    expect(asked).toEqual([[PM, window], [PM, window]]);
+    await show(job({ state: 'finished', finishedAt: AT }));
+    expect($('[data-pm-edit-job]')).toBeNull();
+    resetPmRolesForTest();
+  });
+
+  it('the head says the start command of the job, as it is now', async () => {
+    await show(job());
+    expect($('[data-pm-fact="command"]')).toBeNull();
+    await show(job({ start: { command: '/start {item}' } }));
+    expect($('[data-pm-fact="command"] dd').textContent).toBe('/start {item}');
   });
 });

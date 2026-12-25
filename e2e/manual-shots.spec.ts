@@ -1492,6 +1492,11 @@ test.describe('manual screenshots (#1082)', () => {
     ]);
     await call('addItems', { items: [{ id: '#219', title: 'Faster search box' }] });
     await take('pm-job-running');
+    await w.locator('[data-pm-edit-job]').click();
+    await still();
+    await shot(w, 'pm-job-edit', [], await around(w, [form], 0));
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(form).toHaveCount(0);
     await w.locator('[data-pm-past-job] button').first().click();
     await take('pm-past-jobs', true);
     await w.locator('[data-pm-past-job] button').first().click();

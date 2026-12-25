@@ -803,6 +803,7 @@ export const CHANNEL_CAPABILITIES = {
   'pm:startJob': 'sessions.write',
   'pm:create': 'sessions.write',
   'pm:setAtOnce': 'sessions.write',
+  'pm:editJob': 'sessions.write',
   'pm:control': 'sessions.write',
   'pm:getSettings': 'settings.read',
   'pm:setSettings': 'settings.write',

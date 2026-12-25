@@ -31,7 +31,7 @@ import {
   isItemEnding,
 } from '../../shared/pm-tools';
 
-import { ITEM_SLOT, commandName, itemIdFits } from '../../shared/pm-rules';
+import { ITEM_SLOT, itemIdFits } from '../../shared/pm-rules';
 
 export type Changed = { ok: true; job: Job; item: JobItem } | { ok: false; reason: string };
 
@@ -77,10 +77,15 @@ function settle(job: Job, now: string): Job {
 export function noCommandReason(name: string): string {
   return lineOf(
     `Claude has no command /${name} in this project, so nothing was sent to the worker session. Add the command ` +
-      'and commit it, so that a new worktree has it too, then tell the PM session to start this item again. A job keeps the start ' +
-      'command it began with: to use another one, start a new job',
+      'and commit it, so that a new worktree has it too, then tell the PM session to start this item again. To use another ' +
+      'command, choose "Edit the job" on the board',
     ITEM_REASON_MAX
   );
+}
+
+/** By its first sentence: the job's command may be another one since, and an older version said the rest differently. */
+export function saysNoCommand(item: JobItem): boolean {
+  return /^Claude has no command \/\S+ in this project, so nothing was sent to the worker session\./.test(item.needsYou?.reason ?? '');
 }
 
 function finish(job: Job, now: string): void {
@@ -466,14 +471,14 @@ export function linkSession(job: Job, itemId: string, session: ItemSession, noCo
   if (noCommand !== undefined) item.needsYou = { reason: noCommandReason(noCommand), at: session.at };
   else {
     arrive(item, stageOnStart(next.template.stages, item.stage), session.at);
-    settled(next, item);
+    settled(item);
   }
   return { ok: true, job: next, item };
 }
 
 /** The start command ran after all: what the item said it needed is no longer so. True when that changed it. */
-function settled(job: Job, item: JobItem): boolean {
-  if (!item.needsYou || item.needsYou.reason !== noCommandReason(commandName(job.start?.command ?? ''))) return false;
+function settled(item: JobItem): boolean {
+  if (!saysNoCommand(item)) return false;
   delete item.needsYou;
   return true;
 }
@@ -482,7 +487,7 @@ function settled(job: Job, item: JobItem): boolean {
 export function takenUp(job: Job, cardId: string): Job | undefined {
   const next = copy(job);
   const item = itemOfSession(next, cardId);
-  return item && settled(next, item) ? next : undefined;
+  return item && settled(item) ? next : undefined;
 }
 
 /**

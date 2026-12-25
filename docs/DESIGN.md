@@ -6720,9 +6720,9 @@ switchboard owns the job record is `docs/adr/0001`; the look is
 those three do not say.
 
 **The board is drawn from the record and never moves an item.** The PM session
-does that. The user changes two things on the board, the number at once and
-whether the job runs (Pause, Resume, Stop: §5.39), and talks to a worker session
-by opening it.
+does that. The user changes the number at once and whether the job runs
+(Pause, Resume, Stop: §5.39), opens the form that changes the job itself
+(issue 2194, below), and talks to a worker session by opening it.
 
 - **Needs you is a flag, not a stage**, so the columns are the job's stages and
   nothing else. (The mockup has a sixth column for it.) An item that needs the
@@ -6912,8 +6912,35 @@ redraws that cell only when its words change.
   "/", none of Claude's own settings commands, and an item id (written by an AI)
   that is one plain word. The permission mode comes from the job and never from
   the file.
-- **The job keeps the command it started with.** A pull in the middle of a job must
-  not change what its remaining items run.
+- **The job keeps its command until the user changes it.** A pull in the middle of a
+  job must not change what its remaining items run. The user can, with "Edit the
+  job…", where the form says that the rules have another command by now.
+
+#### Editing a job that runs (issue 2194)
+
+`src/main/pm/job-edit.ts` says what a change may be, `job-edit-news.ts` tells the
+PM session, and `PmJobEdit` is the job form over the record of a job that runs.
+
+- **The window sends what the user changed, never the whole form.** A box nobody
+  touched goes on following Settings, and a number changed on the board, or in a
+  second form, is not put back. `null` hands a choice back to Settings.
+- **It counts from the next worker session.** What a worker session runs is fixed
+  when main admits its start, so one that is just starting keeps the old command. A
+  retry is a new start and gets the new one. What is done when an item ends is read
+  then, so that part counts at once for the items under way too.
+- **One message, whenever the PM session can hear it.** The job keeps the settings
+  its PM session still goes by (`editedFrom`), on disk, until a message has gone in.
+  The message is the difference between those and the job as it is by then: three
+  changes while it was away are one message, a change that was taken back is none,
+  and a relaunch loses nothing and repeats nothing. A message that picks the job up
+  (after a relaunch, or Resume) carries it instead of a second one.
+- **Only the user can do it.** The start command is something that gets run. No tool
+  of a session reaches `job-edit.ts`; the only way in is `pm:editJob`, from the form.
+  The words that refuse a command are those of Start, from one function.
+- **The stages and the text are not editable.** Every item has a history in those
+  stages, and what the job IS gets settled in the PM session's chat.
+- **The permission mode stays capped** by the PM session's own when a worker session
+  starts, whatever the form sent.
 
 #### The finish and wrap-up commands (issue 2145, part B)
 

@@ -35,7 +35,7 @@ import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../s
 import { commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
 import { pausedWords } from './job-record';
 
-const choice = (c: ModelChoice): string =>
+export const choice = (c: ModelChoice): string =>
   c.model || c.effort
     ? [c.model ? `model ${c.model}` : 'the default model', c.effort ? `effort ${c.effort}` : 'the default effort'].join(', ')
     : "the user's default model and effort";
@@ -116,7 +116,7 @@ function endLines(job: Job): string[] {
   ];
 }
 
-const AFTER_WORDS: Record<AfterEnding, string> = {
+export const AFTER_WORDS: Record<AfterEnding, string> = {
   'close-remove': 'switchboard closes its worker sessions and removes its worktree, when switchboard made it for this job. The branch stays',
   'close-keep': 'switchboard closes its worker sessions and leaves the worktree',
   keep: 'its worker sessions and its worktree stay as they are',

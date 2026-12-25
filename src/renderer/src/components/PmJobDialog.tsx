@@ -3,6 +3,10 @@
 // everything else follows Settings unless it is chosen here, in a part that
 // starts folded so the short form stays short.
 //
+// The same form shows a job that runs (`edit`, issue 2194; `PmJobEdit` has what
+// is different about that): its text and its stages are there to read, and what
+// can be changed is open.
+//
 // It draws and collects. `PmJobHost` owns when it is open, keeps the draft and
 // talks to main.
 import React from 'react';
@@ -22,9 +26,10 @@ import {
   type ModelChoice,
   type PmSettings,
   type QaMode,
+  type StageTemplate,
   type WorkerMode,
 } from '../../../shared/pm';
-import { COMMAND_MAX, type PmRulesFile } from '../../../shared/pm-rules';
+import { COMMAND_MAX, type CommandField, type PmRulesFile } from '../../../shared/pm-rules';
 import {
   draftAtOnce,
   draftCommand,
@@ -35,6 +40,7 @@ import {
   withCommand,
   type JobDraft,
 } from '../lib/pm-job-draft';
+import type { RuleDiffers } from '../lib/pm-job-edit';
 import { modelLabel, unlistedModelLabel } from '../lib/model-choices';
 import { rulesLockWords, rulesProblemWords } from '../lib/pm-rules';
 import { NEW_SESSION_MODES } from '../lib/new-session-mode';
@@ -45,7 +51,23 @@ export type PmJobTarget =
   /** `only`: the name of the one project it is for, which is then not a choice */
   | { kind: 'new'; only?: string }
   /** `make`: the session is not a PM session yet */
-  | { kind: 'session'; title: string; make: boolean; running: boolean };
+  | { kind: 'session'; title: string; make: boolean; running: boolean }
+  /** a job that runs or is paused */
+  | {
+      kind: 'edit';
+      title: string;
+      /** the PM session is there to be told */
+      running: boolean;
+      template: StageTemplate;
+      /** the job ended, or the PM role is off, while the form was open */
+      over: boolean;
+      /** the start command makes its own branch and worktree */
+      ownBranch: boolean;
+      onOwnBranch: (own: boolean) => void;
+      /** where the project's rules have another command than the form */
+      differs: readonly RuleDiffers[];
+      onUseRule: (field: CommandField) => void;
+    };
 
 export interface PmJobFolder {
   path: string;
@@ -96,6 +118,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const { target, settings, draft, onDraft } = props;
   const isNew = target.kind === 'new';
   const only = target.kind === 'new' ? target.only : undefined;
+  const edit = target.kind === 'edit' ? target : undefined;
   const o = draft.overrides;
   // open when there is something in it to see: a choice made earlier must not
   // be sent from behind a fold
@@ -110,11 +133,15 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     if (isNew && draft.text === props.waitText) jobBox.current?.select();
   }, []);
 
-  const rules = props.rules?.rules;
+  // a job that runs has its commands: what the rules say now is offered beside
+  // them, and never stands in for one
+  const rules = edit ? undefined : props.rules?.rules;
+  const ownBranch = edit ? edit.ownBranch : rules?.ownBranch === true;
   const command = draftCommand(draft, rules);
-  const template = draftTemplate(draft, settings, rules);
-  const problem = jobProblem(draft, settings, isNew, rules);
-  const ready = problem === null && !props.busy;
+  const template = edit ? edit.template : draftTemplate(draft, settings, rules);
+  // its text is only shown, so nothing about it can be wrong here
+  const problem = jobProblem(edit ? { ...draft, text: '-' } : draft, settings, isNew, rules);
+  const ready = problem === null && !props.busy && !edit?.over;
   const start = (): void => {
     if (ready) props.onStart();
   };
@@ -162,11 +189,33 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     </label>
   );
 
+  /** The project's rules have another command than this job, which can take it. */
+  const differs = (field: CommandField): React.JSX.Element | null => {
+    const d = edit?.differs.find((x) => x.field === field);
+    if (!d) return null;
+    const words = d.onlyOwnBranch ? (ownBranch ? 'notOwn' : 'own') : 'other';
+    return (
+      <div data-pm-job-differs={field} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{t(`pmJob.edit.differs.${words}`, { command: d.command })}</span>
+        <button
+          type="button"
+          data-pm-job-use-rule={field}
+          disabled={props.busy}
+          aria-label={t('pmJob.edit.useOf', { field: t(`pmRules.field.${field}`) })}
+          onClick={() => edit?.onUseRule(field)}
+          style={{ ...dialogButton, whiteSpace: 'nowrap' }}
+        >
+          {t('pmJob.edit.use')}
+        </button>
+      </div>
+    );
+  };
+
   /** The finish or the wrap-up command, for this job only. */
   const ending = (field: 'finishCommand' | 'wrapUpCommand'): React.JSX.Element => {
     const now = draftCommand(draft, rules, field);
     const from = draft[field] === undefined ? 'project' : 'job';
-    return (
+    const box = (
       <label style={column}>
         <span style={dialogLabel}>{t(`pmRules.field.${field}`)}</span>
         <input
@@ -181,11 +230,20 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
         />
         <span style={hint}>
-          {[now === '' ? (from === 'job' ? t('pmJob.ending.off') : '') : t(`pmJob.ending.${from}`), t(`pmJob.ending.${field}`)]
+          {[now === '' ? (from === 'job' && !edit ? t('pmJob.ending.off') : '') : t(`pmJob.ending.${from}`), t(`pmJob.ending.${field}`)]
             .filter(Boolean)
             .join(' ')}
         </span>
       </label>
+    );
+    // a button in a label would be pressed by a click on its words
+    return edit ? (
+      <div style={column}>
+        {box}
+        {differs(field)}
+      </div>
+    ) : (
+      box
     );
   };
 
@@ -258,15 +316,14 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     );
   };
 
-  const title = isNew
-    ? t('pmJob.title.new')
-    : t(target.make ? 'pmJob.title.make' : 'pmJob.title.again', { session: target.title });
+  const kind = target.kind !== 'session' ? target.kind : target.make ? 'make' : 'again';
+  const title = t(`pmJob.title.${kind}`, { session: target.kind === 'new' ? '' : target.title });
 
   return (
     <ProjectDialogFrame
       testId="pm-job-dialog"
       title={title}
-      blurb={t(isNew ? 'pmJob.blurb.new' : target.make ? 'pmJob.blurb.make' : 'pmJob.blurb.again')}
+      blurb={t(`pmJob.blurb.${kind}`)}
       width={560}
       busy={props.busy}
       onCancel={props.onCancel}
@@ -287,8 +344,14 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           <button type="button" data-pm-job-cancel disabled={props.busy} onClick={props.onCancel} style={dialogButton}>
             {t('pmJob.cancel')}
           </button>
-          <button type="button" data-pm-job-start disabled={!ready} onClick={start} style={primaryButton(ready)}>
-            {t(props.busy ? 'pmJob.starting' : 'pmJob.start')}
+          <button
+            type="button"
+            {...(edit ? { 'data-pm-job-save': true } : { 'data-pm-job-start': true })}
+            disabled={!ready}
+            onClick={start}
+            style={primaryButton(ready)}
+          >
+            {edit ? t(props.busy ? 'pmJob.edit.saving' : 'pmJob.edit.save') : t(props.busy ? 'pmJob.starting' : 'pmJob.start')}
             <span style={{ fontSize: 10, color: 'var(--muted)', marginInlineStart: 6 }}>{t('pmJob.startKey')}</span>
           </button>
         </>
@@ -299,9 +362,14 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           {props.note}
         </div>
       )}
-      {target.kind === 'session' && !target.running && (
+      {target.kind !== 'new' && !edit?.over && !target.running && (
         <div role="status" data-pm-job-asleep style={{ fontSize: 12 }}>
-          {t('pmJob.refused.notRunning')}
+          {t(edit ? 'pmJob.edit.asleep' : 'pmJob.refused.notRunning')}
+        </div>
+      )}
+      {edit?.over && (
+        <div role="alert" data-pm-job-over style={{ fontSize: 12, color: 'var(--status-crashed-ink)' }}>
+          {t('pmJob.edit.over')}
         </div>
       )}
       {only !== undefined && (
@@ -350,28 +418,28 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
         <span style={dialogLabel}>{t('pmJob.job')}</span>
         <textarea
           ref={jobBox}
-          data-autofocus
+          {...(edit ? { readOnly: true } : { 'data-autofocus': true, 'aria-describedby': statusId })}
           data-pm-job-text
-          rows={6}
+          rows={edit ? 3 : 6}
           value={draft.text}
           disabled={props.busy}
-          aria-describedby={statusId}
           placeholder={t('pmJob.jobHint')}
           onChange={(e) => onDraft({ ...draft, text: e.target.value })}
-          style={{ ...dialogField, resize: 'vertical', minBlockSize: 72, lineHeight: 1.45 }}
+          style={{ ...dialogField, resize: 'vertical', minBlockSize: edit ? 40 : 72, lineHeight: 1.45, ...(edit ? { color: 'var(--muted)' } : {}) }}
         />
+        {edit && <span style={hint}>{t('pmJob.edit.text')}</span>}
       </label>
       <div style={{ display: 'grid', gridTemplateColumns: pair, gap: 10 }}>
         <label style={column}>
           <span style={dialogLabel}>{t('pmJob.template')}</span>
           <select
             data-pm-job-template
-            disabled={props.busy}
+            disabled={props.busy || edit !== undefined}
             value={template?.id ?? ''}
             onChange={(e) => onDraft({ ...draft, templateId: e.target.value })}
             style={dialogField}
           >
-            {settings.stageTemplates.map((x) => (
+            {(edit ? [edit.template] : settings.stageTemplates).map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name}
               </option>
@@ -380,6 +448,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           <span data-pm-job-stages style={hint}>
             {template?.stages.join(' → ')}
           </span>
+          {edit && <span style={hint}>{t('pmJob.edit.template')}</span>}
         </label>
         <label style={column}>
           <span style={dialogLabel}>{t('pmJob.atOnce')}</span>
@@ -401,6 +470,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
         <input
           type="text"
           data-pm-job-command
+          {...(edit ? { 'data-autofocus': true, 'aria-describedby': statusId } : {})}
           spellCheck={false}
           disabled={props.busy}
           value={draft.startCommand ?? rules?.startCommand ?? ''}
@@ -413,12 +483,25 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
             command === ''
               ? t(rules?.startCommand ? 'pmJob.start-command.off' : 'pmJob.start-command.hint')
               : t(draft.startCommand === undefined ? 'pmJob.start-command.project' : 'pmJob.start-command.job'),
-            command !== '' && rules?.ownBranch ? t('pmJob.start-command.ownBranch') : '',
+            command !== '' && ownBranch ? t('pmJob.start-command.ownBranch') : '',
           ]
             .filter(Boolean)
             .join(' ')}
         </span>
       </label>
+      {edit && command !== '' && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            data-pm-job-own-branch
+            disabled={props.busy}
+            checked={ownBranch}
+            onChange={(e) => edit.onOwnBranch(e.target.checked)}
+          />
+          {t('pmRules.field.ownBranch')}
+        </label>
+      )}
+      {differs('startCommand')}
       {props.rules && (props.rules.lock || props.rules.problems.length > 0) && (
         <div role="alert" data-pm-job-rules-problem style={{ fontSize: 11.5, color: 'var(--status-crashed-ink)' }}>
           {t('pmJob.rulesProblem')}

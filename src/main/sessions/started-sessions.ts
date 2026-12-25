@@ -2600,10 +2600,15 @@ export class StartedSessions {
 
   private flush(starterCard: string, liveId: string): void {
     const q = (this.outbox.get(starterCard) ?? []).filter((e) => this.stillWanted(e.wanted));
-    if (q.length === 0) return void this.outbox.delete(starterCard);
-    // one prompt, so a starter that was away for five reports takes one turn
-    if (!this.send(liveId, q.map((e) => e.text).join('\n\n'))) return;
+    // out of the queue BEFORE it is sent: a prompt that goes in makes the session
+    // `working`, which comes back here before `send` returns and would send it twice
     this.outbox.delete(starterCard);
+    if (q.length === 0) return;
+    // one prompt, so a starter that was away for five reports takes one turn
+    if (!this.send(liveId, q.map((e) => e.text).join('\n\n'))) {
+      this.outbox.set(starterCard, [...q, ...(this.outbox.get(starterCard) ?? [])]);
+      return;
+    }
     for (const e of q) this.run(e.onSent, 'recording a sent notice');
   }
 

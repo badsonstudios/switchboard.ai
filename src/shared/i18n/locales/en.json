@@ -496,12 +496,14 @@
     "title": {
       "new": "New PM session",
       "make": "Make “{session}” a PM session",
-      "again": "Start a job in “{session}”"
+      "again": "Start a job in “{session}”",
+      "edit": "Edit the job of “{session}”"
     },
     "blurb": {
       "new": "The PM session splits the job into items and starts worker sessions for them, without asking you to approve anything first. If the job only says to wait, it waits for your first message.",
       "make": "It keeps its conversation, splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
-      "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs."
+      "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs.",
+      "edit": "What you change counts from the next worker session that starts. One that is running, or is just starting, keeps what it was started with. What becomes of an item when it ends goes by the change from now on. The PM session is told what you changed."
     },
     "project": "Project",
     "noProject": "Pick a project or a folder",
@@ -586,6 +588,27 @@
       "badCommand": "One of the commands cannot be used. Each has to be one line that begins with “/”.",
       "jobFinished": "This job has finished."
     },
+    "edit": {
+      "save": "Save",
+      "saving": "Saving…",
+      "text": "To change the job itself, tell the PM session in its chat.",
+      "template": "It stays as it is while the job runs, because the items are in these stages.",
+      "asleep": "The PM session is not running now. It is told what you changed when it runs again.",
+      "over": "This job is over, so there is nothing left to change.",
+      "noAnswer": "Switchboard did not answer. Look at the board to see whether the change is there before you try again.",
+      "differs": {
+        "other": "This project’s PM rules have another command: {command}",
+        "own": "This project’s PM rules say that this command makes its own branch and worktree.",
+        "notOwn": "This project’s PM rules say that this command does not make its own branch and worktree."
+      },
+      "use": "Use it",
+      "useOf": "Use the project’s PM rules for: {field}",
+      "saved": {
+        "now": "The job is changed, and the PM session has been told.",
+        "later": "The job is changed. The PM session is told as soon as it can take a message.",
+        "nothing": "Nothing about the job is different."
+      }
+    },
     "offDone": "The PM role is off.",
     "offNoAnswer": "Switchboard did not answer, so the PM role may still be on. Try again.",
     "resumed": "The job goes on.",
@@ -597,6 +620,8 @@
       "startJob": "Start a job…",
       "startJobHint": "Give this PM session its next job.",
       "notStarted": "This session has not started yet.",
+      "edit": "Edit the job…",
+      "editHint": "Change the commands and choices of the job that is running.",
       "resume": "Resume the job",
       "resumeHint": "The paused job goes on. If this session is closed, it is opened.",
       "off": "Turn off the PM role",
@@ -626,7 +651,7 @@
     "menu": "Edit PM rules…",
     "menuHint": "What PM sessions and their worker sessions do differently in this project",
     "title": "PM rules: {project}",
-    "blurb": "What this project adds for PM sessions and their worker sessions. It is a file in the repository, so it is shared with everyone who works on it. A job that is already running keeps the commands it started with.",
+    "blurb": "What this project adds for PM sessions and their worker sessions. It is a file in the repository, so it is shared with everyone who works on it. A job that is already running keeps its commands until you change them with Edit the job….",
     "notYet": "{path} (made when you first save)",
     "close": "Close",
     "save": "Save",
@@ -4391,6 +4416,8 @@
     },
     "control": {
       "label": "The job",
+      "edit": "Edit the job…",
+      "editHint": "Change its commands and choices. It counts from the next worker session that starts.",
       "pause": "Pause",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "resume": "Resume",

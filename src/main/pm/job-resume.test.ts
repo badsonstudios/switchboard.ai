@@ -1321,3 +1321,179 @@ describe('out of plan usage at launch', () => {
     expect(w.item('a').sessions[0].failed).toBeUndefined();
   });
 });
+
+describe('the user changes the job (issue 2194)', () => {
+  const edit = (w: World, what: object) => w.pm.editJob('pm', w.job.id, what);
+  const commanded = async (): Promise<World> => {
+    const w = await running();
+    // every item is started through the command from here on
+    expect(edit(w, { startCommand: '/start {item}' })).toMatchObject({ ok: true });
+    w.sent = [];
+    return w;
+  };
+  const NEW = 'NOW: /other {item}.';
+
+  it('a PM session that is ready is told at once, in one message, and the record and read_job say the new command', async () => {
+    const w = await commanded();
+    expect(edit(w, { startCommand: '/other {item}', atOnce: 2 })).toEqual({ ok: true, told: 'now' });
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain(`was /start {item}. ${NEW}`);
+    expect(w.to('pm')[0]).toContain('was 3. NOW: 2.');
+    expect(w.job).toMatchObject({ start: { command: '/other {item}' }, atOnce: 2 });
+    expect(w.job).not.toHaveProperty('editedFrom');
+    const read = w.pm.readJob(w.liveOf('pm')!, {});
+    expect(read.ok && read.value.text).toContain('Start command: /other {item}.');
+    expect(read.ok && read.value.text).not.toContain('/start {item}');
+  });
+
+  it('a save that changes nothing sends nothing; nor does one that comes to the same', async () => {
+    const w = await commanded();
+    expect(edit(w, {})).toEqual({ ok: true, told: 'nothing' });
+    expect(edit(w, { startCommand: '/start {item}', overrides: {} })).toEqual({ ok: true, told: 'nothing' });
+    expect(edit(w, { overrides: { whenDone: w.settings.whenDone } })).toEqual({ ok: true, told: 'nothing' });
+    expect(w.job.overrides).toEqual({ whenDone: w.settings.whenDone });
+    expect(w.job).not.toHaveProperty('editedFrom');
+    expect(w.sent).toEqual([]);
+  });
+
+  it('on a question: it hears the last state once, when it goes on', async () => {
+    const w = await commanded();
+    w.status('pm', 'needs-input');
+    expect(edit(w, { startCommand: '/b {item}' })).toEqual({ ok: true, told: 'later' });
+    expect(edit(w, { startCommand: '/other {item}' })).toEqual({ ok: true, told: 'later' });
+    expect(w.sent).toEqual([]);
+    w.status('pm', 'working');
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain(`was /start {item}. ${NEW}`);
+    expect(w.to('pm')[0]).not.toContain('/b {item}');
+    w.status('pm', 'done');
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it('a change that is taken back before it was heard says nothing', async () => {
+    const w = await commanded();
+    w.status('pm', 'needs-input');
+    edit(w, { startCommand: '/b {item}' });
+    expect(edit(w, { startCommand: '/start {item}' })).toEqual({ ok: true, told: 'nothing' });
+    w.status('pm', 'working');
+    expect(w.sent).toEqual([]);
+    expect(w.job).not.toHaveProperty('editedFrom');
+  });
+
+  it('closed: it hears it when it is opened again, once', async () => {
+    const w = await commanded();
+    w.exit('pm', true);
+    expect(edit(w, { startCommand: '/other {item}' })).toEqual({ ok: true, told: 'later' });
+    expect(w.sent).toEqual([]);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain(NEW);
+    w.exit('pm', true);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it.each(['quit', 'crash'] as const)('a %s before it was heard: it is in the one message that picks the job up, and not said again', async (how) => {
+    const w = await commanded();
+    await w.worker('one', 'a');
+    w.status('pm', 'needs-input');
+    edit(w, { startCommand: '/other {item}' });
+    await w.relaunch(how);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.job.start).toEqual({ command: '/other {item}' });
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain(NEW);
+    // the worker session that was cut off goes on with what it had
+    expect(w.to('one')).toHaveLength(1);
+    expect(w.to('one')[0]).not.toContain('/other');
+    await w.relaunch(how);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm').join('')).not.toContain('NOW:');
+  });
+
+  it('a relaunch with nothing under way does not open the PM session for it; it hears it when the user does', async () => {
+    const w = await commanded();
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    edit(w, { startCommand: '/other {item}' });
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.started).toEqual([]);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain(NEW);
+  });
+
+  it('one whose conversation is gone is given the job again, with the settings of now and no talk of old ones', async () => {
+    const w = await commanded();
+    await w.worker('one', 'a');
+    w.status('pm', 'needs-input');
+    edit(w, { startCommand: '/other {item}' });
+    w.empty.add('pm');
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('Start command: /other {item}.');
+    expect(w.to('pm')[0]).not.toContain('/start {item}');
+    expect(w.job).not.toHaveProperty('editedFrom');
+  });
+
+  it('paused, and closed: Resume opens it and says both in one message', async () => {
+    const w = await commanded();
+    w.status('pm', 'done');
+    w.pm.control('pm', 'pause');
+    await w.relaunch();
+    expect(edit(w, { startCommand: '/other {item}' })).toEqual({ ok: true, told: 'later' });
+    await w.resume();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('resumed this job');
+    expect(w.to('pm')[0]).toContain(NEW);
+  });
+
+  it('paused, and open: it is told at once, and to start nothing', async () => {
+    const w = await commanded();
+    w.pm.control('pm', 'pause');
+    expect(edit(w, { startCommand: '/other {item}' })).toEqual({ ok: true, told: 'now' });
+    expect(w.to('pm')[0]).toContain('start nothing yet');
+    expect(w.job.state).toBe('paused');
+  });
+
+  it('the job ends, or another begins, before it was heard: nothing is said of it', async () => {
+    const w = await commanded();
+    w.status('pm', 'needs-input');
+    edit(w, { startCommand: '/other {item}' });
+    for (const id of ['a', 'b', 'c']) expect(w.pm.endItem(w.liveOf('pm')!, { item: id, ending: 'cancelled', reason: 'x' }).ok).toBe(true);
+    w.status('pm', 'working');
+    expect(w.to('pm').join('')).not.toContain('NOW:');
+  });
+
+  it('a worker start that was under way keeps the old command, and the next one has the new', async () => {
+    const w = await commanded();
+    const first = w.start({ item: 'a', folder: '/wt/a' });
+    await vi.advanceTimersByTimeAsync(0);
+    edit(w, { startCommand: '/other {item}' });
+    const asked = w.asked.pop()!;
+    expect(w.starts.peek(asked.startId, asked.folder, 'x')).toMatchObject({ prompt: '/start a', command: 'start' });
+    await vi.advanceTimersByTimeAsync(10);
+    await first;
+    void w.start({ item: 'b', folder: '/wt/b' });
+    await vi.advanceTimersByTimeAsync(0);
+    const next = w.asked.pop()!;
+    expect(w.starts.peek(next.startId, next.folder, 'y')).toMatchObject({ prompt: '/other b', command: 'other' });
+  });
+
+  it('a retry has the new command, also when the first try had a worktree and the new one makes its own', async () => {
+    const w = await commanded();
+    await w.worker('one', 'a');
+    w.report('one', 'failed');
+    // the old way: in the folder of the first one, and nowhere else
+    expect(w.pm.admit('pm', { item: 'a', folder: '/repo' }, 0, () => false)).toMatchObject({ ok: false });
+    expect(w.pm.admit('pm', { item: 'a', folder: '/wt/a' }, 0, () => false)).toMatchObject({ ok: true, value: { command: '/start a' } });
+    edit(w, { startCommand: '/other {item}', ownBranch: true });
+    expect(w.pm.admit('pm', { item: 'a' }, 0, () => false)).toMatchObject({ ok: true, value: { command: '/other a', inMain: true } });
+  });
+});

@@ -21,7 +21,7 @@ import { answered } from '../../../shared/ipc/refusal';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { readModels, type CliModel } from '../../../shared/models';
 import { pathKey } from '../../../shared/projects';
-import { jobRunning, pmDefaults, type PmSettings } from '../../../shared/pm';
+import { jobRunning, pmDefaults, type Job, type PmSettings } from '../../../shared/pm';
 import type { PmRulesFile } from '../../../shared/pm-rules';
 import type { RailProject, RailSession } from '../model/types';
 import { announce } from '../lib/live-region';
@@ -42,8 +42,10 @@ import {
   type JobDraft,
 } from '../lib/pm-job-draft';
 import { inProject, looseFolder, newPmFolder, type Clicked } from '../lib/pm-project';
+import { pmRecordFor } from '../lib/pm-records';
 import { applyPmChange, initPmRoles, pmRefusalWords, pmRoleOf, setPmActions } from '../lib/pm-role';
 import { PmJobDialog, type PmJobFolder, type PmJobTarget } from './PmJobDialog';
+import { PmJobEdit } from './PmJobEdit';
 
 export interface PmJobHostProps {
   sessions: readonly RailSession[];
@@ -60,6 +62,8 @@ interface Ask {
   seq: number;
   /** absent: a new PM session */
   cardId?: string;
+  /** the job of that session, to be changed: `PmJobEdit` has the form, and `draft` is not used */
+  edit?: Job;
   doc: Document | null;
   /** where the keyboard was, for when the form has done its work */
   from: HTMLElement | null;
@@ -177,6 +181,26 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     [close, untouched, waitText]
   );
 
+  /** The form of the job that this PM session is on, to change it. */
+  const edit = React.useCallback(
+    (cardId: string, view?: Window): void => {
+      const job = pmRecordFor(cardId)?.job;
+      if (busyNow.current || !job || job.state === 'finished') return;
+      const doc = view && !view.closed ? view.document : null;
+      const one: Ask = {
+        seq: ++seq.current,
+        cardId,
+        edit: job,
+        doc,
+        from: (doc ?? document).activeElement as HTMLElement | null,
+        draft: emptyDraft(),
+      };
+      setAsks((all) => [one, ...all.filter((a) => a.note === 'notSent')]);
+      if (doc) view?.addEventListener('pagehide', () => close(one), { once: true });
+    },
+    [close]
+  );
+
   // ── the role, and the news about a job ────────────────────────────────────
   React.useEffect(() => {
     const pm = window.switchboard?.pm;
@@ -210,6 +234,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     if (!window.switchboard?.pm) return;
     setPmActions({
       openForm: (cardId, view, projectId) => open(cardId, view, undefined, projectId),
+      editJob: edit,
       turnOff: (cardId, view) => {
         const refused = (words: string): void => nativeAlert(words, view);
         void Promise.resolve(window.switchboard.pm.setRole(cardId, false))
@@ -235,7 +260,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       },
     });
     return () => setPmActions(null);
-  }, [open, t]);
+  }, [open, edit, t]);
 
   // ── what the open form reads ──────────────────────────────────────────────
   const openSeq = ask?.seq;
@@ -365,6 +390,33 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     setDraft({ ...ask.draft, folder });
   };
 
+  const inItsWindow = (form: React.JSX.Element): React.JSX.Element =>
+    ask.doc && ask.doc !== document && ask.doc.body ? createPortal(form, ask.doc.body) : form;
+
+  if (ask.cardId && ask.edit) {
+    return inItsWindow(
+      <PmJobEdit
+        key={ask.seq}
+        cardId={ask.cardId}
+        job={ask.edit}
+        title={session?.title ?? ''}
+        running={isRunning(session)}
+        settings={settings}
+        models={models}
+        {...(rulesFile ? { rules: rulesFile } : {})}
+        busy={busy}
+        onBusy={(b) => {
+          busyNow.current = b;
+          setBusy(b);
+        }}
+        onClose={(saved) => {
+          close(ask);
+          if (saved) requestAnimationFrame(() => ask.from?.focus?.());
+        }}
+      />
+    );
+  }
+
   const target: PmJobTarget = ask.cardId
     ? {
         kind: 'session',
@@ -374,7 +426,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       }
     : { kind: 'new', ...(onlyName !== undefined ? { only: onlyName } : {}) };
 
-  const form = (
+  return inItsWindow(
     <PmJobDialog
       key={ask.seq}
       target={target}
@@ -393,5 +445,4 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       onCancel={() => close(ask)}
     />
   );
-  return ask.doc && ask.doc !== document && ask.doc.body ? createPortal(form, ask.doc.body) : form;
 }

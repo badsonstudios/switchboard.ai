@@ -10,7 +10,7 @@ import { answered } from '../../../shared/ipc/refusal';
 import type { ItemLeft, Job, JobControl, JobItem } from '../../../shared/pm';
 import { jobCounts, type WaitingOf } from '../../../shared/pm-board';
 import { resetWhen } from '../lib/plan-limit-view';
-import { pmRefusalWords } from '../lib/pm-role';
+import { openPmEdit, pmRefusalWords } from '../lib/pm-role';
 import { summaryWords } from '../lib/pm-view';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
@@ -20,7 +20,7 @@ const FOLD = '\u25BE';
 
 const time = (iso: string | undefined, now: number): string => (iso ? resetWhen(Date.parse(iso), now) : '');
 
-/** Pause and Stop for a job that runs, Resume (and Stop) for one that is paused, nothing once it has finished. */
+/** Edit, and Pause and Stop for a job that runs or Resume (and Stop) for one that is paused; nothing once it has finished. */
 export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: string) => void }): React.JSX.Element | null {
   const { t } = useTranslation();
   const [busy, setBusy] = React.useState(false);
@@ -43,6 +43,14 @@ export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: st
   };
   return (
     <div role="group" aria-label={t('pmBoard.control.label')} className="pmb-control">
+      <button
+        type="button"
+        data-pm-edit-job
+        title={t('pmBoard.control.editHint')}
+        onClick={(e) => openPmEdit(props.cardId, e.currentTarget.ownerDocument.defaultView ?? undefined)}
+      >
+        {t('pmBoard.control.edit')}
+      </button>
       {shown.map((what) => (
         <button
           key={what}

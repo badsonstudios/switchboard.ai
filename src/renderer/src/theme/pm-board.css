@@ -351,6 +351,10 @@
 .pmb-facts dd {
   margin: 0;
 }
+.pmb-facts code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
 .pmb-facts input {
   inline-size: 44px;
   padding: 1px 4px;
@@ -658,6 +662,14 @@
 }
 /* a narrow card stacks an item's facts under its title */
 @container (max-width: 640px) {
+  /* and the job's buttons under the job */
+  .pmb-job-line {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .pmb-job {
+    flex-basis: 100%;
+  }
   .pmb-row {
     grid-template-columns: minmax(0, 1fr) minmax(98px, auto);
     gap: 4px 12px;
