@@ -6902,6 +6902,10 @@ was filled in already, which reads as right.
   when nothing is meant does a single project count; of several none is picked. A click on
   a group leaves it to the session in front, and a press on a button in the list (✕, ⋯,
   + PM) points at nothing. The rule is `lib/pm-project.ts`.
+- **Ctrl+Shift+N goes by the same rule (issue 2237, 2026-12-25)**, and so does "New
+  worktree…" in the command palette: one function, not a copy. When the rule names no
+  project, the new-worktree dialog asks for one, as the PM form does. A worktree is made
+  in a project, so for a session in no project it asks too, unless there is only one.
 - **A draft keeps the words and the choices, never the project.** A job that was started
   and never began is not a draft: it keeps its project and stays under the card it was
   given to. The top + PM offers it, and so does its own project's, but no other's.

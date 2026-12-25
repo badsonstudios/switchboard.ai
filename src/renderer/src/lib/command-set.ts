@@ -35,8 +35,9 @@ export interface CommandDeps {
   openProject?: () => void;
   /**
    * A new worktree in a project (E42 step 2, #1506): the new-worktree dialog
-   * for the project of the session in front of you, else the first project,
-   * else the Open project dialog. Mod+Shift+N, the "new" chord with a Shift.
+   * for the project the top + PM would take (`lib/pm-project`, issue 2237),
+   * asking when that is none of several; with no project, the Open project
+   * dialog. Mod+Shift+N, the "new" chord with a Shift.
    */
   newWorktree?: () => void;
   /** close a card (asks for confirmation — it forgets the record) */

@@ -318,8 +318,12 @@ among that group's projects and stop at its ends.
 
 ## Making a new worktree
 
-1. Click the **＋** in the project's header (or press `Ctrl+Shift+N`; it uses the
-   project of the session you're in, or your first project).
+1. Click the **＋** in the project's header, or press `Ctrl+Shift+N` (also in the
+   command palette, as **New worktree…**). The shortcut uses the project you last
+   clicked in the Sessions list, or that of the session you last worked in, whichever was
+   later: [the same as **+ PM** at the top](31-pm-sessions.md#which-project-it-works-in).
+   When nothing says which of your projects you mean, a **Project** box says **Pick a
+   project**, and you can't go on before you have.
 2. Under **What's it for?**, say what the work is. That becomes the session's
    name, and suggests a branch name.
 3. Check the **Branch** and **Start from**:

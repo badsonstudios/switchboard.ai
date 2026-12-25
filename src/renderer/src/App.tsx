@@ -20,7 +20,7 @@ import { PmRulesDialog } from './components/PmRulesDialog';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PmJobHost } from './components/PmJobHost';
-import { useLastClicked } from './lib/pm-project';
+import { newWorktreeProject, useLastClicked } from './lib/pm-project';
 import { watchSessionUse } from './lib/session-use';
 import { openNewPmForm } from './lib/pm-role';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
@@ -355,7 +355,8 @@ export function App(): React.JSX.Element {
     subscribeStore,
     () => sessionStore.getState().activeCard
   );
-  // what was last clicked in the Sessions list, for the top + PM (issue 2193).
+  // what was last clicked in the Sessions list, for the top + PM (issue 2193)
+  // and Ctrl+Shift+N (issue 2237).
   // Here and not in the list, which goes away when another view is shown
   const lastClicked = useLastClicked(activeCard);
   useEffect(() => {
@@ -370,7 +371,8 @@ export function App(): React.JSX.Element {
   // the Open project dialog (E42, #1637)
   const [openingProject, setOpeningProject] = useState(false);
   // step 2 (#1506): the new-worktree dialog, project settings, the busy-folder prompt
-  const [newWorktreeFor, setNewWorktreeFor] = useState<string | null>(null);
+  // (`project: null`: open, and it asks which project, issue 2237)
+  const [newWorktreeFor, setNewWorktreeFor] = useState<{ project: string | null } | null>(null);
   /** the project whose Clean up finished worktrees dialog is open (#1666) */
   const [cleanupFor, setCleanupFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
@@ -3253,15 +3255,13 @@ export function App(): React.JSX.Element {
     void grid.current?.newSessionInFolder(folder);
   };
   // ── step 2 (#1506): make a worktree ──
-  // Ctrl+Shift+N: the project of the session in front of you, else the first
-  // project, else nothing to make one in yet, so the Open project dialog.
+  // Ctrl+Shift+N and the palette: the project the top + PM would take (issue
+  // 2237), and the dialog asks when that is none of several. With no project
+  // there is nothing to make one in yet, so the Open project dialog.
   const newWorktreeFromHere = (): void => {
     const st = sessionStore.getState();
-    const here = st.sessions.find((x) => x.id === st.activeCard);
-    const mine = here?.repoKey ? st.projects.find((p) => pathKey(p.commonDir) === here.repoKey) : undefined;
-    const target = mine ?? st.projects[0];
-    if (target) setNewWorktreeFor(target.id);
-    else setOpeningProject(true);
+    if (st.projects.length === 0) return setOpeningProject(true);
+    setNewWorktreeFor({ project: newWorktreeProject({ ...st, clicked: lastClicked.read() })?.id ?? null });
   };
   const goToProject = (id: string): void => grid.current?.goToProject(id);
   const createWorktree = (req: Parameters<NonNullable<typeof bridge.projects>['createWorktree']>[0]): void => {
@@ -3339,7 +3339,7 @@ export function App(): React.JSX.Element {
       await refreshProjects();
       project = opened ? sessionStore.getState().projects.find((p) => p.id === opened.id) : undefined;
     }
-    if (project) setNewWorktreeFor(project.id);
+    if (project) setNewWorktreeFor({ project: project.id });
     return false;
   };
   busyGateRef.current = busyGate;
@@ -3640,7 +3640,7 @@ export function App(): React.JSX.Element {
   const projectActions = {
     open: () => setOpeningProject(true),
     newSessionIn: openInFolder,
-    newWorktree: (id: string) => setNewWorktreeFor(id),
+    newWorktree: (id: string) => setNewWorktreeFor({ project: id }),
     ...(bridge.pm ? { newPm: (id: string) => openNewPmForm(id) } : {}),
     ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
@@ -4365,15 +4365,17 @@ export function App(): React.JSX.Element {
           />
         )}
         {(() => {
-          const p = newWorktreeFor ? projects.find((x) => x.id === newWorktreeFor) : undefined;
-          return p ? (
+          const id = newWorktreeFor?.project;
+          const p = id ? projects.find((x) => x.id === id) : undefined;
+          return newWorktreeFor && (p || !id) ? (
             <NewWorktreeDialog
-              key={p.id}
+              key={id ?? 'ask'}
               project={p}
-              loadBranches={async () => answered(await bridge.projects?.branches?.(p.id)) ?? null}
+              projects={projects}
+              loadBranches={async (of) => answered(await bridge.projects?.branches?.(of)) ?? null}
               onCreate={createWorktree}
               onCancel={() => setNewWorktreeFor(null)}
-              onOpenSettings={() => openProjectSettings(p.id)}
+              onOpenSettings={openProjectSettings}
             />
           ) : null;
         })()}

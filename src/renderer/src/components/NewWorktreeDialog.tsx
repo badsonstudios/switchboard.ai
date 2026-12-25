@@ -9,6 +9,9 @@
 // The base starts as the project's own "New worktrees start from" (#1709), as
 // main found it in the repo (`develop` → `origin/develop`), else the detected
 // default. A setting that names nothing any more says so and uses the default.
+//
+// Opened with no `project` (Ctrl+Shift+N, when nothing says which of several is
+// meant, issue 2237) it asks for one first, as the form of the top + PM does.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { suggestBranch, type ProjectBranches, type NewWorktreeRequest } from '../../../shared/projects';
@@ -16,13 +19,16 @@ import type { RailProject } from '../model/types';
 import { ProjectDialogFrame, dialogButton, dialogField, dialogLabel, primaryButton } from './ProjectDialogFrame';
 
 export interface NewWorktreeDialogProps {
-  project: RailProject;
-  loadBranches: () => Promise<ProjectBranches | null>;
+  /** absent: nobody knows which, so the dialog asks */
+  project?: RailProject;
+  /** the ones to pick from then */
+  projects?: readonly RailProject[];
+  loadBranches: (projectId: string) => Promise<ProjectBranches | null>;
   /** what the work is for, when the dialog was opened from somewhere that knows */
   initialPurpose?: string;
   onCreate: (req: NewWorktreeRequest) => void;
   onCancel: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (projectId: string) => void;
 }
 
 /** The rules `isBranchName` keeps in main, so the button dims before main refuses. */
@@ -36,7 +42,10 @@ export function branchProblem(b: string): 'empty' | 'chars' | null {
 
 export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { project } = props;
+  const asks = props.project === undefined;
+  const [picked, setPicked] = React.useState('');
+  const project = props.project ?? props.projects?.find((p) => p.id === picked);
+  const projectId = project?.id;
   const [branches, setBranches] = React.useState<ProjectBranches | null>(null);
   // whether a branch exists decides new-or-existing, so wait for the answer
   // (or for git to say nothing) before Create can be pressed
@@ -51,15 +60,21 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
   const listId = React.useId();
 
   React.useEffect(() => {
+    // another project was picked: nothing of the last one holds
+    setLoaded(false);
+    setBranches(null);
+    setBase('');
+    setRunSetup(true);
+    if (!projectId) return;
     let live = true;
     void props
-      .loadBranches()
+      .loadBranches(projectId)
       .catch(() => null)
       .then((b) => {
         if (!live) return;
         setLoaded(true);
         if (!b) {
-          setBase((cur) => cur || project.baseRef || '');
+          setBase((cur) => cur || project?.baseRef || '');
           return;
         }
         setBranches(b);
@@ -68,18 +83,18 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
     return () => {
       live = false;
     };
-    // read once per open
-  }, []);
+    // read once per project
+  }, [projectId]);
 
   const existing = !!branches?.local.includes(branch);
   // git will not check one branch out in two folders
-  const checkedOut = (project.worktrees ?? []).some((w) => w.branch === branch);
+  const checkedOut = (project?.worktrees ?? []).some((w) => w.branch === branch);
   const problem = branchProblem(branch);
-  const ready = loaded && problem === null && !checkedOut;
-  const hasSetup = !!project.setupCommand;
+  const ready = !!project && loaded && problem === null && !checkedOut;
+  const hasSetup = !!project?.setupCommand;
 
   const accept = (): void => {
-    if (!ready) return;
+    if (!project || !ready) return;
     props.onCreate({
       projectId: project.id,
       branch,
@@ -91,8 +106,8 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
   };
 
   const steps: string[] = [];
-  if (project.copyFiles?.length) steps.push(t('worktrees.new.stepCopy', { list: project.copyFiles.join(', ') }));
-  if (project.sharedDirs?.length) steps.push(t('worktrees.new.stepShare', { list: project.sharedDirs.join(', ') }));
+  if (project?.copyFiles?.length) steps.push(t('worktrees.new.stepCopy', { list: project.copyFiles.join(', ') }));
+  if (project?.sharedDirs?.length) steps.push(t('worktrees.new.stepShare', { list: project.sharedDirs.join(', ') }));
 
   const bases = [
     ...new Set([
@@ -103,21 +118,21 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
     ]),
   ];
   // the project's setting names no branch or commit in the repo any more
-  const settingGone = !!branches && !!project.baseRef && !branches.projectBase;
+  const settingGone = !!branches && !!project?.baseRef && !branches.projectBase;
 
   return (
     <ProjectDialogFrame
       testId="new-worktree-dialog"
-      title={t('worktrees.new.title', { name: project.name })}
+      title={project ? t('worktrees.new.title', { name: project.name }) : t('worktrees.new.titleNoProject')}
       blurb={t('worktrees.new.blurb')}
       onCancel={props.onCancel}
       onAccept={accept}
       note={
-        props.onOpenSettings ? (
+        props.onOpenSettings && projectId ? (
           <button
             type="button"
             data-new-worktree-settings
-            onClick={props.onOpenSettings}
+            onClick={() => props.onOpenSettings?.(projectId)}
             style={{ ...dialogButton, background: 'transparent', border: 'none', padding: 0, color: 'var(--muted)', textDecoration: 'underline' }}
           >
             {t('worktrees.new.settingsLink')}
@@ -136,6 +151,29 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
         </>
       }
     >
+      {asks && (
+        <label style={{ display: 'grid', gap: 4 }}>
+          <span style={dialogLabel}>{t('worktrees.new.project')}</span>
+          <select
+            data-autofocus
+            data-new-worktree-project
+            value={projectId ?? ''}
+            onChange={(e) => setPicked(e.target.value)}
+            style={dialogField}
+          >
+            {!project && <option value="">{t('worktrees.new.noProject')}</option>}
+            {(props.projects ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          {/* two clones of one repo have the same name */}
+          <span data-new-worktree-path style={{ ...dialogLabel, overflowWrap: 'anywhere', minBlockSize: 14 }}>
+            {project?.primaryPath}
+          </span>
+        </label>
+      )}
       <label style={{ display: 'grid', gap: 4 }}>
         <span style={dialogLabel}>{t('worktrees.new.purpose')}</span>
         <input
@@ -177,8 +215,8 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
           <input
             data-new-worktree-base
             value={existing ? '' : base}
-            disabled={existing}
-            placeholder={existing ? t('worktrees.new.baseExisting') : branches ? undefined : t('worktrees.new.reading')}
+            disabled={existing || !project}
+            placeholder={existing ? t('worktrees.new.baseExisting') : branches || !project ? undefined : t('worktrees.new.reading')}
             list={`${listId}-bases`}
             spellCheck={false}
             maxLength={200}
@@ -199,14 +237,14 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
             ? t('worktrees.new.badBranch')
             : existing
               ? t('worktrees.new.usesExisting', { branch })
-              : problem === null
+              : problem === null && project
                 ? t('worktrees.new.makesNew', { branch, base: base || t('worktrees.new.head') })
                 : null}
       </div>
       {settingGone && !existing && (
         <div data-new-worktree-base-gone style={{ fontSize: 11, color: 'var(--muted)' }}>
           {t('worktrees.new.baseGone', {
-            base: project.baseRef,
+            base: project?.baseRef,
             fallback: branches?.defaultBase || t('worktrees.new.head'),
           })}
         </div>
@@ -226,7 +264,7 @@ export function NewWorktreeDialog(props: NewWorktreeDialogProps): React.JSX.Elem
             style={{ marginBlockStart: 2 }}
           />
           <span>
-            {t('worktrees.new.runSetup', { command: project.setupCommand })}
+            {t('worktrees.new.runSetup', { command: project?.setupCommand })}
             <span style={{ display: 'block', fontSize: 10.5, color: 'var(--muted)' }}>{t('worktrees.new.runSetupHint')}</span>
           </span>
         </label>
