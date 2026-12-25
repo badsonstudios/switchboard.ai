@@ -33,7 +33,7 @@
 // its payload is whatever they pasted.
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 import type { FoldedPaste } from './paste-fold';
-import { forgetMarks, marksKey, MARKS_PREFIX, pruneMarks } from './composer-marks';
+import { forgetMarks, marksKey, MARKS_PREFIX, MAX_DRAFT_CHARS, pruneMarks } from './composer-marks';
 
 const PREFIX = 'composerDraft.';
 /**
@@ -63,7 +63,7 @@ export function draftKey(cardId: string): string {
  * draft simply is not persisted: it stays in the box for as long as the view
  * lives, which is exactly where it was before this feature existed.
  */
-export const MAX_DRAFT_CHARS = 100_000;
+export { MAX_DRAFT_CHARS };
 
 /**
  * The draft keys in `blob` whose card is gone — the pure half, so the sweep is

@@ -3579,12 +3579,13 @@ const Composer = React.memo(function Composer({
    */
   const marks = React.useRef<KnownMarks | null>(null);
   const marksIn = (text: string): ListMarks => {
-    const known = marks.current ?? loadMarks(cardId);
+    const known = marks.current ?? loadMarks(cardId, text);
     if (!known) return marksOf(text);
     return known.text === text ? known.marks : marksAfter(known.marks, known.text, text, 'insert', -1);
   };
   const setMarks = (text: string, next: ListMarks): void => {
-    marks.current = { text, marks: next };
+    // an empty draft has nothing to remember, or the next one would begin with it
+    marks.current = { text, marks: text.trim() === '' ? marksOf(text) : next };
     saveMarks(cardId, marks.current);
   };
   /** what was known around list edits and deletes, for Ctrl+Z to come back to */
@@ -4385,9 +4386,11 @@ const Composer = React.memo(function Composer({
     renumberFrom.current = null;
     const el = box.current;
     if (before === null || !el) return;
-    const at = el.selectionStart ?? el.value.length;
-    const fix = renumberAfterDelete(before.text, el.value, at, before.marks);
-    if (fix) applyComposerEdit(el.value, fix);
+    const now = el.value;
+    const fix = renumberAfterDelete(before.text, now, el.selectionStart ?? now.length, before.marks);
+    // After this commit, not in it: there React puts the old text back in the middle
+    // of the browser's edit, and that empties the box's undo history (issue 2187).
+    if (fix) queueMicrotask(() => box.current === el && el.value === now && applyComposerEdit(now, fix));
   }, [draft]);
 
   const pick = (row: CompletionRow): void => {
