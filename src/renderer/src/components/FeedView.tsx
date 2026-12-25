@@ -77,6 +77,7 @@ import { getPasteFoldLines, usePasteFoldLines } from '../lib/paste-fold-pref';
 import {
   composerKeyEdit,
   marksAfter,
+  marksAfterUndo,
   marksOf,
   renumberAfterDelete,
   smallestChange,
@@ -3293,7 +3294,8 @@ const Composer = React.memo(function Composer({
   const noteMarks = (from: string, to: string, by: BoxChange, caretAt: number): void => {
     if (!composerLists) return;
     const was = marksIn(from);
-    const known = by === 'undo' ? marksSeen.current.get(textKey(to)) : by === 'app' ? listEdit.current?.marks : undefined;
+    const seenThen = by === 'undo' ? marksSeen.current.get(textKey(to)) : undefined;
+    const known = by === 'app' ? listEdit.current?.marks : seenThen && marksAfterUndo(seenThen);
     const next = known ?? marksAfter(was, from, to, by, caretAt);
     setMarks(to, next);
     // typing is followed back key by key; anything larger is remembered

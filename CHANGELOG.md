@@ -161,6 +161,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A session that started others is told how one of them ended**: you closed it, you
   restarted it or switched its AI, or it stopped by itself. Before, it got one message
   that named every possible cause. The catch-up it gets after being away says the same.
+- **Erasing a number in a prompt list closes the gap below it.** Take away a number the app
+  added, for a second line in one answer, and the numbers it gave below go down by one:
+  `1. a`, `2. b`, `c`, `3. d`. That works in a list with numbers you chose too, and a number
+  you typed stays as it is. One Ctrl+Z takes the new numbers back. (Issue 2234)
 
 ### Internal
 

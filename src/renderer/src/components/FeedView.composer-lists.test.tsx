@@ -257,6 +257,36 @@ describe('Shift+Enter in the prompt box (issue 2141)', () => {
     expect(box.selectionStart).toBe(6);
   });
 
+  it('and those it added below go down by one, also after another tab and back (issue 2234)', async () => {
+    let host = await mount();
+    await typeKeys(host, '1. a');
+    for (const word of ['b', 'c', 'd']) {
+      await press(host, SHIFT_ENTER);
+      await typeKeys(host, word);
+    }
+    await typeKeys(host, `${NL}7. his`);
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}3. c${NL}4. d${NL}7. his`);
+    await act(async () => roots.pop()!.unmount());
+    host = await mount();
+    await change(host, `1. a${NL}2. b${NL}c${NL}4. d${NL}7. his`, 10, 'deleteWordBackward');
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}c${NL}3. d${NL}7. his`);
+    expect(boxOf(host).selectionStart).toBe(10);
+  });
+
+  it('and once Ctrl+Z has taken that back, the next Backspace leaves the numbers alone (issue 2234)', async () => {
+    const host = await mount();
+    await typeKeys(host, '1. a');
+    for (const word of ['b', 'c', 'dd']) {
+      await press(host, SHIFT_ENTER);
+      await typeKeys(host, word);
+    }
+    await change(host, `1. a${NL}2. b${NL}c${NL}4. dd`, 10, 'deleteWordBackward');
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}c${NL}3. dd`);
+    await change(host, `1. a${NL}2. b${NL}c${NL}4. dd`, 10, 'historyUndo');
+    await change(host, `1. a${NL}2. b${NL}c${NL}4. d`, 16, 'deleteContentBackward');
+    expect(boxOf(host).value).toBe(`1. a${NL}2. b${NL}c${NL}4. d`);
+  });
+
   it('a draft that was put back has nobody known for its numbers: it counts on', async () => {
     const host = await mount();
     await type(host, `1. a${NL}2. `);
