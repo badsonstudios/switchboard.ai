@@ -18,6 +18,7 @@ import {
   NO_ORDER,
   ORDER_KEY,
   persistableManualOrder,
+  planDrop,
   planReorder,
   pruneManualOrder,
   sortFirst,
@@ -382,5 +383,22 @@ describe('a PM session stands first (issue 2144)', () => {
   it('the same array comes back when there is no PM session to lift', () => {
     const list = rows('a', 'b');
     expect(sortFirst(list, NO_PINS, pms)).toBe(sortFirst(list, NO_PINS, new Set()));
+  });
+});
+
+describe('planDrop: where a row lands, and the line that says so (issue 2188)', () => {
+  const lineage = new Map([['kid', 'boss']]);
+  const carried = new Set(['kid']);
+  it('past a tree at the end of the list: under all of the tree, with nothing below it', () => {
+    expect(planDrop(['x', 'boss', 'kid'], 'x', { rowId: 'boss', edge: 'after' }, NO_PINS, lineage, undefined, carried)).toEqual({
+      ids: ['boss', 'kid', 'x'],
+      line: { rowId: 'boss', edge: 'after' },
+    });
+  });
+  it('on itself, on a row that is not there, or where it stands already: nothing', () => {
+    const drop = (rowId: string, edge: 'before' | 'after'): unknown => planDrop(['x', 'boss', 'kid'], 'x', { rowId, edge }, NO_PINS, lineage, undefined, carried);
+    expect(drop('x', 'after')).toBeNull();
+    expect(drop('gone', 'after')).toBeNull();
+    expect(drop('boss', 'before')).toBeNull();
   });
 });

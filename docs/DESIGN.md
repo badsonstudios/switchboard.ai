@@ -7023,6 +7023,13 @@ review can be on a second level, because `start_session` refuses a session that 
 itself started (issue 1800); the list does not depend on that rule. Dispatched
 sessions (§5.15's `↳`) keep their own rules for when the indent goes away.
 
+**Where a dragged row lands** (issue 2188). `lib/rail-order.ts`'s `planDrop` answers
+both the order a drop writes and the line that shows it. The line is read off that
+order: it is on the side of a row at the dragged row's own level, never simply on the
+row under the pointer, because the pins and the tree may settle the row elsewhere.
+After a row with others under it means after all of those, and the line is drawn at
+the end of their block. A place that takes no drop has no line.
+
 **Three looks of the list** (issue 2198; the owner picked two of three mockups, and
 kept both as options). `lib/list-look.ts` holds the choice: `boxed`, the default,
 `tree` and `column`. A React context that only the Sessions list provides hands it to

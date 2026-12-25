@@ -127,8 +127,9 @@ A folded worktree still tells you what it is hiding, on two lines:
   *calm*); hover the box to see their names.
 - **The second line is the rest, quieter:** the branch name, its ↑ahead
   ↓behind and +added −removed numbers, the **PRIMARY** or **FOUND** tag, and
-  the box's **⊕** and **⋯** buttons. A long branch name is shortened here;
-  hover the box for the whole branch and folder.
+  the box's **⊕** and **⋯** buttons. A long branch name is shortened here, and
+  when there is little room for it the buttons go below; hover the box for the
+  whole branch and folder.
 
 A folded box whose session needs you is lit the way its row would be: a bar in
 the state's colour at the box's edge, the name in bold. If a session in it is
@@ -487,8 +488,9 @@ uses that branch's name. Beside each worktree's branch the card shows where it
 stands against main: **↑2 ↓3** means two commits
 that aren't on main yet and three on main that this worktree doesn't have, and
 **+120 −8** is the lines it changes (counting what isn't committed yet). Hover
-for the same in words. The numbers are refreshed whenever you switch back to the
-app.
+for the same in words. When the branch name and all of this do not fit on one
+line, part of it goes to a second line, so that you can still read the name. The
+numbers are refreshed whenever you switch back to the app.
 
 ### The pull request label
 

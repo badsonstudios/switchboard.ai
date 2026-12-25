@@ -73,7 +73,8 @@ import { setStarterOpener } from '../lib/started-sessions';
 import {
   LOOSE_BUCKET,
   ManualOrder,
-  planReorder,
+  type DropSpot,
+  planDrop,
 } from '../lib/rail-order';
 import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
@@ -113,7 +114,7 @@ import { ProjectCard } from './ProjectCard';
 import { placeClicked, type Clicked } from '../lib/pm-project';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
-import { SessionRow, type WorktreeMenuOpener } from './SessionRow';
+import { DropLine, SessionRow, type WorktreeMenuOpener } from './SessionRow';
 import type { NotesBadgeProps } from './WorktreeNotes';
 import type { PmFoldProps } from './PmRow';
 import { FolderGlyph } from './FolderGlyph';
@@ -543,14 +544,10 @@ export function SessionsRail(props: {
   const dragCard = React.useRef<string | null>(null);
   // #559: where the insertion line is drawn — the row it is against and which
   // side. Anchored to a ROW rather than to an index so the line survives the
-  // list changing under a slow drag; the index is recomputed from the live
-  // bucket at both dragover and drop, from one function, so the line and the
-  // landing can never disagree.
-  const [dropAt, setDropAt] = React.useState<{
-    bucket: string;
-    rowId: string;
-    edge: 'before' | 'after';
-  } | null>(null);
+  // list changing under a slow drag; where the row lands is worked out from the
+  // live bucket at both dragover and drop, by one function (`planDrop`), so the
+  // line and the landing can never disagree.
+  const [dropAt, setDropAt] = React.useState<DropSpot | null>(null);
   // ── reordering GROUPS (#1144) ────────────────────────────────────────────
   // The group's own right-click menu. Groups had none: this is the first thing
   // a group can do that does not fit as a button on its header.
@@ -1241,27 +1238,11 @@ export function SessionsRail(props: {
   const waitingCounts = useHeldCounts(props.sessions.map((s) => s.id));
 
   /**
-   * Where a drop against `rowId` would put the dragged session — an insertion
-   * index into the bucket WITHOUT it, which is what `planReorder` takes.
-   *
-   * One function for the dragover hit test and for the drop, so an insertion
-   * line can never point somewhere the release does not land.
-   */
-  const insertIndex = (
-    bucketIds: readonly string[],
-    draggedId: string,
-    rowId: string,
-    edge: 'before' | 'after'
-  ): number => {
-    const rest = bucketIds.filter((id) => id !== draggedId);
-    const j = rest.indexOf(rowId);
-    if (j < 0) return rest.length;
-    return edge === 'before' ? j : j + 1;
-  };
-
-  /**
-   * The order this drag would leave `bucket` in, or `null` for a drop that
-   * would change nothing. `planReorder` re-applies §5.8's pin sort, so a drop
+   * The order this drag would leave `bucket` in and the line that shows it, or
+   * `null` for a drop that would change nothing. One function for the dragover
+   * and for the drop, and `planDrop` reads the line off the order, so the line
+   * can never point somewhere the release does not land. `planReorder`
+   * re-applies §5.8's pin sort, so a drop
    * aimed past a pinned session settles against it rather than displacing it —
    * and answers `null` when that leaves the row where it started. `null` is
    * what stops the insertion line being drawn, so the rail never offers a
@@ -1277,18 +1258,13 @@ export function SessionsRail(props: {
     bucket: string,
     rowId: string,
     edge: 'before' | 'after'
-  ): string[] | null => {
+  ): ReturnType<typeof planDrop> => {
     const dragged = dragCard.current ?? getDraggedCard();
     if (!dragged) return null;
-    // a row dropped on ITSELF has no position to be relative to. Guarded here
-    // and not left to the arithmetic: with the row removed from the list there
-    // is no index to find, and "not found" reads as "the end" — so the one
-    // gesture that means nothing would have sent the session to the bottom.
-    if (dragged === rowId) return null;
     // a worker session under its PM session is no place to land beside
     if (order.bucketOf.get(dragged) !== bucket || order.bucketOf.get(rowId) !== bucket) return null;
     const ids = order.buckets.get(bucket) ?? [];
-    return planReorder(ids, dragged, insertIndex(ids, dragged, rowId, edge), props.pinned, order.nesting.links, props.pms, order.nesting.carried);
+    return planDrop(ids, dragged, { rowId, edge }, props.pinned, order.nesting.links, props.pms, order.nesting.carried);
   };
 
   /**
@@ -1377,7 +1353,8 @@ export function SessionsRail(props: {
       editing={editing === s.id}
       draft={draft}
       onDraftChange={setDraft}
-      dropEdge={dropAt?.rowId === s.id ? dropAt.edge : undefined}
+      // after a row with others under it is after all of them: their block's line
+      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && order.childrenOf.has(s.id)) ? dropAt.edge : undefined}
       onFocus={() => props.onFocus(s.id)}
       onClose={() => props.onClose(s.id)}
       onRename={(name) => props.onRename(s.id, name)}
@@ -1402,22 +1379,23 @@ export function SessionsRail(props: {
         const edge = edgeAt(e.currentTarget, e.clientY);
         // no reorder to offer — let it bubble to the group card, whose
         // membership drop is what a cross-group drag has always meant
-        if (!planRowDrop(bucket, s.id, edge)) return;
+        const plan = planRowDrop(bucket, s.id, edge);
+        if (!plan) return;
         e.preventDefault();
         e.stopPropagation();
-        setDropAt({ bucket, rowId: s.id, edge });
+        setDropAt(plan.line);
       }}
       onDrop={(e) => {
         if (e.dataTransfer.types.includes(WORKTREE_DND_TYPE)) return;
         const edge = edgeAt(e.currentTarget, e.clientY);
-        const next = planRowDrop(bucket, s.id, edge);
+        const plan = planRowDrop(bucket, s.id, edge);
         setDropAt(null);
         dragCard.current = null;
-        if (!next) return; // never claimed it; the card below is welcome to it
+        if (!plan) return; // never claimed it; the card below is welcome to it
         e.preventDefault();
         e.stopPropagation();
         setDropTarget(null);
-        props.onReorder(bucket, next);
+        props.onReorder(bucket, plan.ids);
       }}
       onContextMenu={(e) => {
         // The RENAME BOX is inside this row, and a text box owes its user the
@@ -1543,14 +1521,20 @@ export function SessionsRail(props: {
       if (kids.length === 0) return sessionRow(m, bucket, about);
       const folded = rowFolded(m.id);
       const listId = `rail-under-${bodyKey(m.id)}`;
+      const lineAfter = dropAt?.rowId === m.id && dropAt.edge === 'after';
       return (
         <div
           key={m.id}
           data-tree-block={m.id}
           data-pm-block={isPm ? m.id : undefined}
           // how far in its line is, in the looks with no boxes (list-look.css)
-          style={plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : undefined}
+          style={{
+            ...(plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : {}),
+            // for the line below, which is at the end of the block
+            ...(lineAfter ? { position: 'relative' } : {}),
+          }}
         >
+          {lineAfter && <DropLine edge="after" />}
           {sessionRow(m, bucket, {
             ...about,
             fold: { of: isPm ? 'pm' : 'session', folded, controls: listId, onToggle: () => toggleCollapsed(foldKeyOf(m.id)) },
@@ -2583,15 +2567,19 @@ export function SessionsRail(props: {
       data-group-colours={groupColours ? 'on' : 'off'}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(DND_TYPE) && !getDraggedCard()) return;
+        // the same staleness the group card clears, for a list or a project's
+        // card with no group card between a row and this. Before the refusal
+        // below: a place that takes no drop shows no line either
+        setDropAt(null);
         // the ungroup target, and therefore the same command as the group
         // cards' (#687) — `setSessionGroup(card, null)` is still a write main
         // declines for a card it has no record of
         if (!draggedCanRegroup()) return;
         e.preventDefault();
-        // the same staleness the group card clears, for the headerless case:
-        // with no groups at all the loose rows sit straight in the rail, so
-        // this is the only handler between a row and the background
-        setDropAt(null);
+      }}
+      onDragLeave={(e) => {
+        // out of the list altogether, where letting go moves no row in it
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null);
       }}
       onDrop={(e) => {
         // a drop on the rail background (not a group header) ungroups
