@@ -49,6 +49,8 @@ export interface PickUp {
   moreReports: number;
   /** items that are Done and whose finish command did not get through, or was cut off: they wait for the user */
   stuck: readonly { id: string; title: string; reason: string }[];
+  /** what the user changed on the job since it last heard (`editWords`) */
+  edited?: string;
   /** other sessions it started, on no item that is open: not running, and never reported */
   strays: readonly string[];
   /** its own conversation is gone too: it is given the job from the start */
@@ -163,7 +165,8 @@ export function pickUpText(p: PickUp): string {
         p.stuck.map((i) => `- [${i.id}] ${i.title}: ${i.reason}`).join('\n') +
         '\nTell the user. Do not run that command, and start nothing for them. Once the user says one is put right, clear needs_you on ' +
         'it with update_item.';
-  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}\n\n` +
+  const edited = p.edited === undefined ? '' : `\n\nAlso: ${p.edited}`;
+  parts.push(`[switchboard: ${p.head}${lost}${reports}\n\n${items}${stuck}${strays}${edited}\n\n` +
     // the one thing that was lost with the conversation is the user's to say again
     `What to do now, ${p.briefing && noItems ? 'asking the user nothing else' : 'without asking the user'}:\n${WHAT_TO_DO}]`, ...p.reports);
   return parts.join('\n\n');

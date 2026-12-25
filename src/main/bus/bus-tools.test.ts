@@ -1868,7 +1868,7 @@ describe('the PM tools (issue 2143)', () => {
     expect(over).toContain('Write the final report for the user now');
     // the project's own last step comes first, and switchboard asks after it
     expect(renderEnded({ item, open: 0, finished: true, report: 'later' })).toContain('do not write the final report yet');
-    expect(renderEnded({ item, open: 1, finished: false, after: 'close-remove' })).toContain('removes the worktree it made for the item by itself');
+    expect(renderEnded({ item, open: 1, finished: false, after: 'close-remove' })).toContain('by itself, and removes the worktree when it made one for the item');
     expect(renderEnded({ item, open: 1, finished: false, after: 'keep' })).not.toContain('closes');
     expect(renderEnded({})).toMatch(/could not tell/);
   });

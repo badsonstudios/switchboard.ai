@@ -6737,9 +6737,10 @@ switchboard owns the job record is `docs/adr/0001`; the look is
 those three do not say.
 
 **The board is drawn from the record and never moves an item.** The PM session
-does that. The user changes two things on the board, the number at once and
-whether the job runs (Pause, Resume, Stop: §5.39), and talks to a worker session
-by opening it. What a worker session asks can be answered on the board (below).
+does that. The user changes the number at once and whether the job runs
+(Pause, Resume, Stop: §5.39), opens the form that changes the job itself
+(issue 2194, below), and talks to a worker session by opening it. What a
+worker session asks can be answered on the board (below).
 
 - **Needs you is a flag, not a stage**, so the columns are the job's stages and
   nothing else. (The mockup has a sixth column for it.) An item that needs the
@@ -7012,8 +7013,45 @@ redraws that cell only when its words change.
   "/", none of Claude's own settings commands, and an item id (written by an AI)
   that is one plain word. The permission mode comes from the job and never from
   the file.
-- **The job keeps the command it started with.** A pull in the middle of a job must
-  not change what its remaining items run.
+- **The job keeps its command until the user changes it.** A pull in the middle of a
+  job must not change what its remaining items run. The user can, with "Edit the
+  job…", where the form says that the rules have another command by now.
+
+#### Editing a job that runs (issue 2194)
+
+`src/main/pm/job-edit.ts` says what a change may be, `job-edit-news.ts` tells the
+PM session, and `PmJobEdit` is the job form over the record of a job that runs.
+
+- **The window sends what the user changed, never the whole form.** A box nobody
+  touched goes on following Settings, and a number changed on the board, or in a
+  second form, is not put back. `null` hands a choice back to Settings.
+- **It counts from the next worker session.** What a worker session runs is fixed
+  when main admits its start, so one that is just starting keeps the old command. A
+  retry is a new start and gets the new one. What is done when an item ends is read
+  then, so that part counts at once for the items under way too.
+- **One message, whenever the PM session can hear it.** The job keeps the settings
+  its PM session still goes by (`editedFrom`), on disk, until a message has gone in.
+  The message is the difference between those and the job as it is by then: three
+  changes while it was away are one message, a change that was taken back is none,
+  and a relaunch loses nothing and repeats nothing. A message that picks the job up
+  (after a relaunch, or Resume) carries it instead of a second one.
+- **A text that states settings is worded when it goes in,** not when it is queued
+  (`NoticeText`). A PM session on a question can wait for hours. Meanwhile the user
+  may lower the number on the board, or change Settings to "open the PR and wait".
+  Told the state from before, it would merge what it should not, and nothing would
+  put that right. What counts as told is what was in the text that went in.
+- **An unsaved change is not lost without a word.** The host keeps it, not the form:
+  opened in another window, the form comes there with it; another form waits in
+  front of it; and when its window closes it goes on in the main one.
+- **A command that cannot be read is shown** (`unread`: what is stored, as text), and
+  "none" is a button beside it. An empty box would look like none, and would not be.
+- **Only the user can do it.** The start command is something that gets run. No tool
+  of a session reaches `job-edit.ts`; the only way in is `pm:editJob`, from the form.
+  The words that refuse a command are those of Start, from one function.
+- **The stages and the text are not editable.** Every item has a history in those
+  stages, and what the job IS gets settled in the PM session's chat.
+- **The permission mode stays capped** by the PM session's own when a worker session
+  starts, whatever the form sent.
 
 #### The finish and wrap-up commands (issue 2145, part B)
 
@@ -7120,6 +7158,17 @@ be shown to be safe stays, and is listed.
   switchboard did not make them, and cannot tell for certain where they are. The
   board, the form and the manual say so. A project that wants them gone has its
   finish command for it.
+- **Who made the worktree counts, not the command the job has now** (issue 2194).
+  The command can be changed while items are under way, so each worker session
+  says it itself: `built`, or `ownTree` for one whose command made its own. An
+  item that began in a worktree switchboard built loses that one by the setting,
+  also when its retry ran under a command that makes its own. Such a retry may be
+  at work in the first one's worktree, and nobody can see that. So the worktree is
+  asked for only once that session is closed, and stays when the user keeps it
+  open. The other way round, the board goes on naming the items whose worktree a
+  command may have made, and the PM session is told to send a retry there. The
+  exception is an item that failed first in a folder that is known: its retry is
+  taken in that one only, so the PM session is told that folder.
 - A session that was sent nothing, because its start command does not exist, has
   not had a go: it uses up no retry. While the job is held up it is given no work
   either.

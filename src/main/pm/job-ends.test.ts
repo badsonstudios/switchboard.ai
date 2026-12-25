@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ItemClose } from './item-close';
 import type { HookResult, PmHooks } from './job-hooks';
 import { PmSessions, QUIT_SOON_MS } from './pm-sessions';
-import { pmDefaults, roundOf, stageTrail, type AfterEnding, type Job, type JobItem, type PmRecord } from '../../shared/pm';
+import { pmDefaults, ranInOwnTree, roundOf, stageTrail, type AfterEnding, type Job, type JobItem, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
 
@@ -57,7 +57,7 @@ function world(hooks?: PmHooks) {
       submit: () => true,
       tell: (cardId, text, onSent) => {
         if (cardId === 'pm' && !w.pmRuns) return false;
-        w.told.push({ cardId, text });
+        w.told.push({ cardId, text: typeof text === 'string' ? text : (text() ?? '') });
         onSent?.();
         return true;
       },
@@ -275,15 +275,166 @@ describe('with a start command (issue 2145)', () => {
     worker(w, 'w1', 'a', '/repo');
     worker(w, 'w2', 'b', '/repo');
     // the reviewer works in the worktree the command made
-    worker(w, 'r1', 'a', '/wt/a', 'review');
-    expect(end(w, 'a', 'done')).toMatchObject({ value: { after: 'close-keep' } });
+    worker(w, 'r1', 'a', '/wt/a', 'review', false);
+    expect(end(w, 'a', 'done')).toMatchObject({ value: { after: 'close-remove' } });
     await settle();
     expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'r1' }]);
-    expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-keep', left: [] });
+    // where the reviewer was is known, so that one is named
+    expect(item(w, 'a').after).toEqual({
+      step: 'over',
+      rule: 'close-remove',
+      left: [{ cardId: 'r1', name: 'r1', what: 'worktree', why: 'not-made', folder: '/wt/a' }],
+    });
     expect(end(w, 'b', 'cancelled').ok).toBe(true);
     await settle();
     expect(w.closes.some((c) => c.remove !== undefined)).toBe(false);
     expect([...w.folders]).toEqual(['/repo', '/wt/a', '/wt/b']);
+  });
+
+  describe('the job got that command, or lost it, while items were under way (issue 2194)', () => {
+    const change = (w: World, edit: object): void => expect(w.pm.editJob('pm', job(w).id, edit)).toMatchObject({ ok: true });
+    const OWN = { startCommand: '/start-ticket {item}', ownBranch: true };
+    /** Item a was begun in the worktree switchboard made for it, and then the command was changed. */
+    const begun = async (): Promise<World> => {
+      const { w } = await running();
+      w.cards.get('pm')!.folder = '/wt/pm';
+      worker(w, 'w1', 'a');
+      return w;
+    };
+
+    it('the worktree switchboard made for an item goes with it, as the setting says', async () => {
+      const w = await begun();
+      change(w, OWN);
+      expect(read(w)).toContain('The worktree of "a" was made by switchboard');
+      expect(end(w, 'a', 'done')).toMatchObject({ value: { after: 'close-remove' } });
+      await settle();
+      expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
+      expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-remove', left: [] });
+    });
+
+    it('...by the same checks as always, and it is named when it stays', async () => {
+      const w = await begun();
+      change(w, OWN);
+      w.answers.set('w1', { closed: true, worktree: 'dirty' });
+      end(w, 'a', 'done');
+      await settle();
+      expect(item(w, 'a').after?.left).toEqual([{ cardId: 'w1', name: 'w1', what: 'worktree', why: 'dirty', folder: '/wt/a' }]);
+    });
+
+    it('...but not from under a retry that may be at work in it: only once that one is closed', async () => {
+      const w = await begun();
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, OWN);
+      worker(w, 'w2', 'a', '/repo');
+      w.answers.set('w2', { closed: false, why: 'background' });
+      end(w, 'a', 'done');
+      await settle();
+      expect(w.closes).toEqual([{ cardId: 'w2' }]);
+      expect(item(w, 'a').after?.step).toBe('close');
+      w.answers.delete('w2');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(w.closes.slice(1)).toEqual([{ cardId: 'w2' }, { cardId: 'w1', remove: '/wt/a' }]);
+      expect(item(w, 'a').after).toEqual({ step: 'over', rule: 'close-remove', left: [] });
+    });
+
+    it('...and when the user keeps that retry, the worktree stays and says so', async () => {
+      const w = await begun();
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, OWN);
+      worker(w, 'w2', 'a', '/repo');
+      w.answers.set('w2', { closed: false, why: 'pinned' });
+      end(w, 'a', 'done');
+      await settle();
+      expect(w.closes).toEqual([{ cardId: 'w2' }, { cardId: 'w1' }]);
+      expect(item(w, 'a').after).toEqual({
+        step: 'over',
+        rule: 'close-remove',
+        left: [
+          { cardId: 'w2', name: 'w2', what: 'session', why: 'pinned' },
+          { cardId: 'w1', name: 'w1', what: 'worktree', why: 'in-use', folder: '/wt/a' },
+        ],
+      });
+    });
+
+    it('the other way round: the first try’s worktree is the command’s, the PM session is told, and it stays', async () => {
+      const { w } = await running({ rules: inMain });
+      w.cards.get('pm')!.folder = '/wt/pm';
+      worker(w, 'w1', 'a', '/repo');
+      w.pm.heard('w1', { report: 'failed' });
+      w.told.length = 0;
+      change(w, { startCommand: '' });
+      for (const text of [w.told[0].text, read(w)]) {
+        expect(text).toContain('Worker sessions of "a" ran with a start command that made its own worktree');
+        expect(text).toContain('pass it as "folder", and no "branch"');
+      }
+      expect(why(end(w, 'a', 'failed'))).toContain('in the worktree the start command made for the first one');
+      // the retry, there: that worktree is not switchboard's either
+      worker(w, 'w2', 'a', '/wt/b', 'work', false);
+      end(w, 'a', 'done');
+      await settle();
+      expect(w.closes).toEqual([{ cardId: 'w1' }, { cardId: 'w2' }]);
+      expect(item(w, 'a').after?.left).toEqual([{ cardId: 'w2', name: 'w2', what: 'worktree', why: 'not-made', folder: '/wt/b' }]);
+      expect(ranInOwnTree(job(w), item(w, 'a'))).toBe(true);
+      expect(ranInOwnTree(job(w), item(w, 'b'))).toBe(false);
+      // it is over for this item, so there is nothing to tell the PM session any more
+      expect(read(w)).not.toContain('Worker sessions of "a" ran with');
+    });
+
+    it('switched there and back: the retry is sent to the folder that start_session takes, not to the command’s', async () => {
+      const w = await begun();
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, OWN);
+      // this one is closed before it reported, so the retry is still to come
+      worker(w, 'w2', 'a', '/repo');
+      w.states.set('w2', 'ended');
+      w.pm.ended('s-w2', true);
+      w.told.length = 0;
+      change(w, { startCommand: '' });
+      for (const text of [w.told[0].text, read(w)]) {
+        expect(text).toContain('Worker sessions of "a" ran with a start command that made its own worktree');
+        expect(text).toContain('A retry of "a" is the exception: as long as /wt/a is there, start_session takes it in that folder only');
+      }
+      expect(why(admit(w, 'a', { folder: '/wt/b' }))).toContain('worked in /wt/a');
+      expect(admit(w, 'a', { folder: '/wt/a' }).ok).toBe(true);
+    });
+
+    it('...but not to the PM session’s own folder, which start_session does not hold a retry to', async () => {
+      const { w } = await running();
+      const own = job(w).folder;
+      expect(w.cards.get('pm')!.folder).toBe(own);
+      worker(w, 'w1', 'a', own, 'work', false);
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, OWN);
+      worker(w, 'w2', 'a', '/repo');
+      w.states.set('w2', 'ended');
+      w.pm.ended('s-w2', true);
+      change(w, { startCommand: '' });
+      expect(read(w)).toContain('Worker sessions of "a" ran with');
+      expect(read(w)).not.toContain('is the exception');
+      expect(admit(w, 'a', { folder: '/wt/b' }).ok).toBe(true);
+    });
+
+    it('...and one whose first try was in no such folder is not', async () => {
+      const { w } = await running({ rules: inMain });
+      w.cards.get('pm')!.folder = '/wt/pm';
+      worker(w, 'w1', 'a', '/repo');
+      w.pm.heard('w1', { report: 'failed' });
+      change(w, { startCommand: '' });
+      expect(read(w)).toContain('Worker sessions of "a" ran with');
+      expect(read(w)).not.toContain('is the exception');
+    });
+
+    it('taken away while a worker session was being started with it: that one still made its own worktree', async () => {
+      const { w } = await running({ rules: inMain });
+      w.cards.get('pm')!.folder = '/wt/pm';
+      const a = admit(w, 'a');
+      if (!a.ok) throw new Error(a.reason);
+      change(w, { startCommand: '' });
+      w.cards.set('w1', { providerId: 'claude-code', name: 'w1', folder: '/repo', startedBy: { cardId: 'pm' } });
+      w.pm.workerBegan('pm', a.value, 'w1', 'w1');
+      expect(ranInOwnTree(job(w), item(w, 'a'))).toBe(true);
+      expect(read(w)).toContain('Worker sessions of "a" ran with');
+    });
   });
 
   it('a finish command that is at work on one item, or stuck there, does not hold the session of another', async () => {

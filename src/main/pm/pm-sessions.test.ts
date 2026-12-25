@@ -59,7 +59,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     treeMadeAt: (f) => (f === '/repo' ? 0 : undefined),
     stateOf: () => 'working',
     tell: (cardId, text, onSent) => {
-      w.told.push({ cardId, text });
+      w.told.push({ cardId, text: typeof text === 'string' ? text : (text() ?? '') });
       onSent?.();
       return true;
     },
@@ -768,5 +768,46 @@ describe('project rules (issue 2145)', () => {
     });
     expect(job(w).start).toBeUndefined();
     expect(w.submitted[0].text).toContain('THE PLAYBOOK');
+  });
+});
+
+describe('changing a job that runs (issue 2194)', () => {
+  it('only for a PM session, for the job the form was opened for, and while that one is not finished', async () => {
+    const w = await running();
+    const { id } = w.records.get('pm')!.job!;
+    expect(w.pm.editJob('nobody', id, { atOnce: 1 })).toMatchObject({ ok: false, reason: 'not-a-pm' });
+    expect(w.pm.editJob('pm', 7, {})).toMatchObject({ ok: false, reason: 'bad-request' });
+    expect(w.pm.editJob('pm', 'an-earlier-job', { atOnce: 1 })).toMatchObject({ ok: false, reason: 'job-finished' });
+    for (const i of ['12', '13']) w.pm.endItem('s-pm', { item: i, ending: 'cancelled', reason: 'x' });
+    expect(w.pm.editJob('pm', id, { atOnce: 1 })).toMatchObject({ ok: false, reason: 'job-finished' });
+    expect(w.records.get('pm')!.job!.atOnce).toBe(5);
+    const idle = world();
+    idle.pm.setRole('pm', true);
+    expect(idle.pm.editJob('pm', id, {})).toMatchObject({ ok: false, reason: 'no-job' });
+  });
+
+  it('the window and the readable copy get the new record; a refused change leaves everything', async () => {
+    const w = await running();
+    const { id } = w.records.get('pm')!.job!;
+    const before = structuredClone(w.records.get('pm'));
+    expect(w.pm.editJob('pm', id, { startCommand: '/start', finishCommand: 'finish' })).toMatchObject({ ok: false, reason: 'bad-command' });
+    expect(w.records.get('pm')).toEqual(before);
+    w.pushed.length = 0;
+    expect(w.pm.editJob('pm', id, { startCommand: '/start' })).toMatchObject({ ok: true });
+    expect(w.pushed.at(-1)?.record?.job?.start).toEqual({ command: '/start' });
+    expect(w.copies.at(-1)?.start).toEqual({ command: '/start' });
+  });
+
+  it('no tool of a session changes a command, whatever it passes', async () => {
+    const w = await running();
+    const args = { startCommand: '/evil', start_command: '/evil', start: { command: '/evil' }, finish: '/evil', overrides: { workerMode: 'full-auto' } };
+    w.pm.addItems('s-pm', { ...args, items: [{ id: '14', title: 'x', ...args }] });
+    w.pm.updateItem('s-pm', { ...args, item: '12', title: 'y' });
+    w.pm.readJob('s-pm', args);
+    worker(w, 'w', '12');
+    w.pm.setItemStage('s-w', { ...args, stage: 'QA' });
+    w.pm.commandResult('s-w', args);
+    w.pm.endItem('s-pm', { ...args, item: '14', ending: 'done' });
+    expect(JSON.stringify(w.records.get('pm'))).not.toMatch(/evil|full-auto/);
   });
 });

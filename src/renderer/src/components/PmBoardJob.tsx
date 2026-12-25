@@ -7,10 +7,10 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import type { ItemLeft, Job, JobControl, JobItem } from '../../../shared/pm';
+import { ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem } from '../../../shared/pm';
 import { jobCounts, type WaitingOf } from '../../../shared/pm-board';
 import { resetWhen } from '../lib/plan-limit-view';
-import { pmRefusalWords } from '../lib/pm-role';
+import { openPmEdit, pmRefusalWords } from '../lib/pm-role';
 import { summaryWords } from '../lib/pm-view';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
@@ -20,7 +20,7 @@ const FOLD = '\u25BE';
 
 const time = (iso: string | undefined, now: number): string => (iso ? resetWhen(Date.parse(iso), now) : '');
 
-/** Pause and Stop for a job that runs, Resume (and Stop) for one that is paused, nothing once it has finished. */
+/** Edit, and Pause and Stop for a job that runs or Resume (and Stop) for one that is paused; nothing once it has finished. */
 export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: string) => void }): React.JSX.Element | null {
   const { t } = useTranslation();
   const [busy, setBusy] = React.useState(false);
@@ -43,6 +43,14 @@ export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: st
   };
   return (
     <div role="group" aria-label={t('pmBoard.control.label')} className="pmb-control">
+      <button
+        type="button"
+        data-pm-edit-job
+        title={t('pmBoard.control.editHint')}
+        onClick={(e) => openPmEdit(props.cardId, e.currentTarget.ownerDocument.defaultView ?? undefined)}
+      >
+        {t('pmBoard.control.edit')}
+      </button>
       {shown.map((what) => (
         <button
           key={what}
@@ -77,6 +85,9 @@ export function PausedLine(props: { job: Job; now: number }): React.JSX.Element 
 
 const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
 
+/** Items named in the line about worktrees that a start command made; the rest are counted. */
+const OWN_NAMED = 10;
+
 /** What the setting said to close or remove after an item ended, and that is still there. */
 export function LeftOpen(props: { job: Job }): React.JSX.Element | null {
   const { t } = useTranslation();
@@ -89,9 +100,9 @@ export function LeftOpen(props: { job: Job }): React.JSX.Element | null {
   );
   const cards = new Set(open.split('\n'));
   const lines = props.job.items.flatMap((item) => linesOf(item, cards));
-  // no line per item: where the command put each worktree is not known here
-  const own = props.job.start?.ownBranch === true && props.job.items.some((i) => i.after?.rule === 'close-keep');
-  if (lines.length === 0 && !own) return null;
+  // one line for them all: where the command put each worktree is not known here
+  const own = props.job.items.filter((i) => i.after !== undefined && i.after.rule !== 'keep' && ranInOwnTree(props.job, i)).map((i) => i.id);
+  if (lines.length === 0 && own.length === 0) return null;
   return (
     <section className="pmb-left" data-pm-left aria-label={t('pmBoard.left.label')}>
       <h3>{t('pmBoard.left.label')}</h3>
@@ -114,7 +125,11 @@ export function LeftOpen(props: { job: Job }): React.JSX.Element | null {
             )}
           </li>
         ))}
-        {own && <li data-pm-left-own>{t('pmBoard.left.own')}</li>}
+        {own.length > 0 && (
+          <li data-pm-left-own>
+            {t('pmBoard.left.own', { items: own.slice(0, OWN_NAMED).join(', '), more: Math.max(0, own.length - OWN_NAMED) })}
+          </li>
+        )}
       </ul>
     </section>
   );

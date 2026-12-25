@@ -42,6 +42,7 @@ beforeEach(() => {
     openForm: (id, view) => calls.push(['open', id, view]),
     turnOff: (id, view) => calls.push(['off', id, view]),
     resume: (id, view) => calls.push(['resume', id, view]),
+    editJob: (id, view) => calls.push(['edit', id, view]),
   });
 });
 const ids = (s = S): string[] => pmMenuItems(s, t).map((i) => i.id);
@@ -104,17 +105,32 @@ describe('the PM items on a session menu', () => {
     for (const status of ['idle', 'working', 'suspended', 'ended', 'not-started']) {
       const [resume, ...rest] = pmMenuItems({ ...S, status }, t, view);
       expect([resume.id, resume.label, resume.can]).toEqual(['pm-resume', 'Resume the job', true]);
-      expect(rest.map((i) => i.id)).toEqual(['pm-off']);
+      expect(rest.map((i) => i.id)).toEqual(['pm-edit', 'pm-off']);
     }
     pmMenuItems(S, t, view)[0].run();
     expect(calls).toEqual([['resume', 'a', view]]);
     // known from the first pull too: after a restart nothing has been pushed yet
     resetPmRolesForTest();
-    setPmActions({ openForm: () => {}, turnOff: () => {}, resume: () => {} });
+    setPmActions({ openForm: () => {}, turnOff: () => {}, resume: () => {}, editJob: () => {} });
     initPmRoles([record('paused')]);
-    expect(ids()).toEqual(['pm-resume', 'pm-off']);
+    expect(ids()).toEqual(['pm-resume', 'pm-edit', 'pm-off']);
     // on another AI main could only refuse
     expect(ids({ ...S, providerId: 'codex-acp' })).toEqual(['pm-off']);
+  });
+
+  it('Edit the job is there while a job runs or is paused, and not for a finished one (issue 2194)', () => {
+    const view = {} as Window;
+    for (const state of ['running', 'paused'] as const) {
+      applyPmChange({ cardId: 'a', record: record(state) });
+      const edit = pmMenuItems({ ...S, status: 'suspended' }, t, view).find((i) => i.id === 'pm-edit');
+      expect([edit?.label, edit?.can]).toEqual(['Edit the job…', true]);
+      edit!.run();
+    }
+    expect(calls).toEqual([['edit', 'a', view], ['edit', 'a', view]]);
+    for (const state of [undefined, 'finished'] as const) {
+      applyPmChange({ cardId: 'a', record: record(state) });
+      expect(ids()).not.toContain('pm-edit');
+    }
   });
 
   it('a PM session switched to another AI can still drop the role, and is offered no job', () => {

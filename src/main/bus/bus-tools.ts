@@ -1188,7 +1188,7 @@ export function renderEnded(payload: unknown): string {
         : '';
   const closing =
     p.after === 'close-remove'
-      ? ' Switchboard closes its worker sessions and removes the worktree it made for the item by itself; read_job says what had to stay, and why.'
+      ? ' Switchboard closes its worker sessions by itself, and removes the worktree when it made one for the item; read_job says what had to stay, and why.'
       : p.after === 'close-keep'
         ? ' Switchboard closes its worker sessions by itself; read_job says what had to stay, and why.'
         : '';

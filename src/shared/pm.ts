@@ -433,6 +433,8 @@ export function jobOverridesOf(raw: unknown): JobOverrides {
   return out;
 }
 
+export const isJobOverride = (key: string): key is keyof JobOverrides => (OVERRIDE_KEYS as readonly string[]).includes(key);
+
 /** The choices a person made for a job that cannot be used, by name; `[]` = all of them can. */
 export function unusableOverrides(raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
@@ -469,6 +471,11 @@ export interface ItemSession {
    * worktree is ever removed with nobody watching: any other is somebody's own.
    */
   built?: true;
+  /**
+   * Its start command made a worktree of its own (issue 2194). Switchboard does not
+   * know where, so there is no `folder`; and it never removes that worktree.
+   */
+  ownTree?: true;
   /**
    * It was asked to save its work and stop (Stop). Its next report is about
    * that, so it is no try at the item. Gone once it has reported, or its PM
@@ -624,6 +631,8 @@ export interface JobPause {
 export const REPORT_STEPS = ['wrap-up', 'owed', 'asked', 'written'] as const;
 export type ReportStep = (typeof REPORT_STEPS)[number];
 
+export type UnreadCommands = Partial<Record<'start' | 'finish' | 'wrapUp', string>>;
+
 export interface Job {
   id: string;
   /** what the user asked for, in their words */
@@ -641,6 +650,11 @@ export interface Job {
   finish?: string;
   /** the same for its wrap-up command */
   wrapUp?: string;
+  /**
+   * What is stored for each command that cannot be read any more, as text: the
+   * user sees it in the job's form, and says what is to be there (issue 2194).
+   */
+  unread?: UnreadCommands;
   /** no CI was found in the repository when the job started */
   noCi?: true;
   /** the readable copy is written into the repository (the project's choice when the job started) */
@@ -656,9 +670,30 @@ export interface Job {
   reportNote?: string;
   /** a turn of the PM session began and was not seen to end: `ItemSession.working`, for the PM session itself */
   turn?: true;
+  /**
+   * What the PM session still goes by: the user has changed the job since (issue
+   * 2194), and it has not been told. Kept with the job, because it may not be
+   * running to hear it before the app is closed. Gone once it has been told.
+   */
+  editedFrom?: JobSettings;
   startedAt: string;
   finishedAt?: string;
   items: JobItem[];
+}
+
+/** The part of a job that the user can change while it runs (issue 2194). */
+export type JobSettings = Pick<Job, 'atOnce' | 'overrides' | 'start' | 'finish' | 'wrapUp' | 'unread'>;
+
+export function jobSettings(job: JobSettings): JobSettings {
+  const { atOnce, overrides, start, finish, wrapUp, unread } = job;
+  return {
+    atOnce,
+    overrides,
+    ...(start === undefined ? {} : { start }),
+    ...(finish === undefined ? {} : { finish }),
+    ...(wrapUp === undefined ? {} : { wrapUp }),
+    ...(unread === undefined ? {} : { unread }),
+  };
 }
 
 /** A PM session's jobs. `past` is oldest first. */
@@ -694,6 +729,16 @@ export function workerOf(item: JobItem): ItemSession | undefined {
   return item.sessions.filter((s) => s.purpose === 'work').at(-1);
 }
 
+/**
+ * Did a worker session of this item run with a start command that makes its own
+ * worktree (issue 2194)? Asked of the session, not of the command the job has now.
+ * One from before that was written down has no folder, in a job with such a command.
+ */
+export function ranInOwnTree(job: Pick<Job, 'start'>, item: Pick<JobItem, 'sessions'>): boolean {
+  const own = job.start?.ownBranch === true;
+  return item.sessions.some((s) => s.ownTree === true || (own && s.purpose === 'work' && !s.folder));
+}
+
 /** With a start command, that command's own workflow makes the pull request and merges it. */
 export const BY_START_COMMAND = 'start-command';
 
@@ -713,8 +758,6 @@ export interface JobPolicy {
   workerMode: WorkerMode;
   whenDone: AfterEnding;
   whenFailed: AfterEnding;
-  /** a worktree was to be removed, and is not: the start command made it, so it is not switchboard's to delete */
-  treesKept: boolean;
   worker: ModelChoice;
   light: ModelChoice;
   slowDown: SlowDown;
@@ -725,21 +768,14 @@ export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides
   const byCommand = job?.start !== undefined;
   const asked = o.mergePolicy ?? settings.mergePolicy;
   const mergeFellBack = !byCommand && asked === 'merge-on-green' && job?.noCi === true;
-  const done = o.whenDone ?? settings.whenDone;
-  const failed = o.whenFailed ?? settings.whenFailed;
-  // its worker sessions share the project's main folder, and where each one went
-  // from there is the command's business: the sessions are closed, no folder is touched
-  const ownTrees = job?.start?.ownBranch === true;
-  const ending = (a: AfterEnding): AfterEnding => (ownTrees && a === 'close-remove' ? 'close-keep' : a);
   return {
     mergePolicy: byCommand ? BY_START_COMMAND : mergeFellBack ? 'open-pr' : asked,
     mergeFellBack,
     qa: { ...(o.qa ?? settings.qa) },
     qaByStartCommand: byCommand && o.qa === undefined,
     workerMode: o.workerMode ?? settings.workerMode,
-    whenDone: ending(done),
-    whenFailed: ending(failed),
-    treesKept: ownTrees && (done === 'close-remove' || failed === 'close-remove'),
+    whenDone: o.whenDone ?? settings.whenDone,
+    whenFailed: o.whenFailed ?? settings.whenFailed,
     worker: { ...(o.worker ?? settings.worker) },
     light: { ...(o.light ?? settings.light) },
     slowDown: { ...settings.slowDown },
@@ -876,6 +912,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
       ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
       ...(folderOf(e.folder) ? { folder: folderOf(e.folder), ...(e.built === true ? { built: true as const } : {}) } : {}),
+      ...(e.ownTree === true && !folderOf(e.folder) ? { ownTree: true as const } : {}),
       ...(e.wrapUp === true ? { wrapUp: true as const } : {}),
       ...(e.asking === true ? { asking: true as const } : {}),
       ...(e.failed === 'reported' || e.failed === 'died' ? { failed: e.failed } : {}),
@@ -909,6 +946,37 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   };
 }
 
+const UNREAD_MAX = 200;
+
+function jobSettingsOf(r: Record<string, unknown>): JobSettings {
+  const start = recordOf(r.start);
+  const unread: UnreadCommands = {};
+  const before = recordOf(r.unread);
+  /** '' = there is one and it cannot be read; what is there instead is kept as text */
+  const read = (of: keyof UnreadCommands, raw: unknown): string => {
+    const said = typeof raw === 'string' ? lineOf(raw, 1000) : '';
+    if (said !== '') return said;
+    // read before, and saved again as ''
+    const kept = before?.[of];
+    unread[of] = lineOf(typeof kept === 'string' ? kept : typeof raw === 'string' ? raw : (JSON.stringify(raw) ?? ''), UNREAD_MAX);
+    return '';
+  };
+  // unreadable is still a start command: dropped, the job would go on by the
+  // merge policy in Settings, which the user never chose for it
+  const command = start && read('start', start.command);
+  // the same for these: one that cannot be read is not "none", which would close what it was to finish first
+  const finish = r.finish === undefined ? undefined : read('finish', r.finish);
+  const wrapUp = r.wrapUp === undefined ? undefined : read('wrapUp', r.wrapUp);
+  return {
+    atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
+    overrides: jobOverridesOf(r.overrides),
+    ...(start && command !== undefined ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
+    ...(finish === undefined ? {} : { finish }),
+    ...(wrapUp === undefined ? {} : { wrapUp }),
+    ...(Object.keys(unread).length > 0 ? { unread } : {}),
+  };
+}
+
 /** A job off disk, or undefined when it is not one. Ragged items are dropped, the job kept. */
 export function jobOf(raw: unknown): Job | undefined {
   const r = recordOf(raw);
@@ -923,10 +991,7 @@ export function jobOf(raw: unknown): Job | undefined {
     if (items.length >= JOB_ITEMS_MAX) break;
   }
   const p = recordOf(r.project);
-  const start = recordOf(r.start);
-  // unreadable is still a start command: dropped, the job would go on by the
-  // merge policy in Settings, which the user never chose for it
-  const command = start && typeof start.command === 'string' ? lineOf(start.command, 1000) : '';
+  const editedFrom = recordOf(r.editedFrom);
   // a finished job none of whose items can be read is still finished: open and
   // empty, it could never be ended
   const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
@@ -939,12 +1004,7 @@ export function jobOf(raw: unknown): Job | undefined {
     folder: r.folder,
     ...(p && typeof p.id === 'string' && typeof p.name === 'string' ? { project: { id: p.id, name: lineOf(p.name, 200) } } : {}),
     template,
-    atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
-    overrides: jobOverridesOf(r.overrides),
-    ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
-    // the same: one that cannot be read is not "none", which would close what it was to finish first
-    ...(r.finish === undefined ? {} : { finish: typeof r.finish === 'string' ? lineOf(r.finish, 1000) : '' }),
-    ...(r.wrapUp === undefined ? {} : { wrapUp: typeof r.wrapUp === 'string' ? lineOf(r.wrapUp, 1000) : '' }),
+    ...jobSettingsOf(r),
     ...(r.noCi === true ? { noCi: true as const } : {}),
     ...(r.copyInRepo === true ? { copyInRepo: true as const } : {}),
     state,
@@ -953,6 +1013,7 @@ export function jobOf(raw: unknown): Job | undefined {
     ...(report ? { report } : {}),
     ...(report && typeof r.reportNote === 'string' && r.reportNote ? { reportNote: lineOf(r.reportNote, 1000) } : {}),
     ...(state !== 'finished' && r.turn === true ? { turn: true as const } : {}),
+    ...(editedFrom ? { editedFrom: jobSettingsOf(editedFrom) } : {}),
     startedAt: r.startedAt,
     ...(state === 'finished' ? { finishedAt: isTime(r.finishedAt) ? r.finishedAt : r.startedAt } : {}),
     items,
@@ -1029,6 +1090,27 @@ export interface JobRequest {
   finishCommand?: string;
   wrapUpCommand?: string;
 }
+
+/**
+ * `pm:editJob`: what the user changed on a job that runs (issue 2194), and
+ * nothing else. What is left out stays as it is, so a choice that follows
+ * Settings goes on following it, and a number that was changed on the board
+ * meanwhile is not put back.
+ */
+export interface JobEdit {
+  atOnce?: number;
+  /** '' = none */
+  startCommand?: string;
+  /** whether the start command makes its own branch and worktree */
+  ownBranch?: boolean;
+  finishCommand?: string;
+  wrapUpCommand?: string;
+  /** `null` = follow Settings again */
+  overrides?: { [K in keyof JobOverrides]?: JobOverrides[K] | null };
+}
+
+/** What became of telling the PM session. `nothing`: there was nothing to tell. */
+export type EditTold = 'now' | 'later' | 'nothing';
 
 /** `pm:create`: a job for a PM session that does not exist yet. */
 export interface NewPmRequest extends JobRequest {

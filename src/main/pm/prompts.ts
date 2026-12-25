@@ -18,6 +18,7 @@
 // session's goal.
 import {
   effectivePolicy,
+  ranInOwnTree,
   workerOf,
   type AfterEnding,
   type ItemLeft,
@@ -33,9 +34,9 @@ import {
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
 import { commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
-import { pausedWords } from './job-record';
+import { pausedWords, retryOf } from './job-record';
 
-const choice = (c: ModelChoice): string =>
+export const choice = (c: ModelChoice): string =>
   c.model || c.effort
     ? [c.model ? `model ${c.model}` : 'the default model', c.effort ? `effort ${c.effort}` : 'the default effort'].join(', ')
     : "the user's default model and effort";
@@ -77,7 +78,8 @@ function reviewLine(p: JobPolicy, forPm = false): string {
 
 /** What a start command changes for the PM session. Where the playbook says otherwise, this is what counts. */
 function startLines(job: Job): string[] {
-  if (!job.start) return [];
+  if (!job.start) return ownTreeLines(job);
+  const built = job.start.ownBranch ? named(job, (i) => i.sessions.some((s) => s.built)) : '';
   return [
     `Start command: ${job.start.command}. It replaces the worker brief. The first message of a worker session that does ` +
       "an item is this command and nothing else, with the item's id for {item}: switchboard sends it. What you write in " +
@@ -91,6 +93,52 @@ function startLines(job: Job): string[] {
         'say in "prompt" which branch and worktree the first one made, so that it builds on them. Switchboard did not make ' +
         'these worktrees, so it removes none of them when an item ends. Neither do you: leave them for the user.'
       : 'The start command runs in the worktree switchboard makes for it, so give "branch" as usual.',
+    ...(built
+      ? [
+          `The worktree of ${built} was made by switchboard, before the job had this command. What becomes of that one is what the ` +
+            'settings for the end of an item say.',
+        ]
+      : []),
+    ...ownTreeLines(job),
+  ];
+}
+
+/** The open items this is so of, by their ids; '' when there are none. */
+const named = (job: Job, which: (i: JobItem) => boolean): string =>
+  job.items
+    .filter((i) => !i.ending && which(i))
+    .map((i) => `"${i.id}"`)
+    .join(', ');
+
+/**
+ * Items that began with a command that made its own worktree, in a job that has
+ * no such command any more (issue 2194): a new session with a branch of its own
+ * would start from nothing, beside the work that is there. One whose first try
+ * failed in a folder that is known gets its retry there and nowhere else, as long
+ * as that is a worktree (`retryInPlace`), so for that one the folder is named.
+ */
+function ownTreeLines(job: Job): string[] {
+  const ids = job.start?.ownBranch ? '' : named(job, (i) => ranInOwnTree(job, i));
+  if (ids === '') return [];
+  const back = job.items.flatMap((i) => {
+    const retry = !i.ending && ranInOwnTree(job, i) ? retryOf(i) : undefined;
+    // the PM session's own folder holds no retry
+    return retry?.ok && retry.back && retry.back !== job.folder ? [{ id: i.id, folder: retry.back }] : [];
+  });
+  return [
+    `Worker sessions of ${ids} ran with a start command that made its own worktree. What they did is in there, and switchboard ` +
+      'does not know where that is: look in their report or their output, or at "git worktree list". Whoever you start next for ' +
+      'one of these items, a retry or a reviewer, starts in that worktree: pass it as "folder", and no "branch". If there is ' +
+      'none, start as usual. ' +
+      back
+        .map(
+          (b) =>
+            `A retry of "${b.id}" is the exception: as long as ${b.folder} is there, start_session takes it in that folder only, ` +
+            'because its first worker session worked there. Pass that folder, and say in "prompt" which worktree the command made. '
+        )
+        .join('') +
+      'Switchboard did not make the worktrees of that command, so it removes none of them when an item ends. Neither do you: ' +
+      'leave them for the user.',
   ];
 }
 
@@ -116,7 +164,7 @@ function endLines(job: Job): string[] {
   ];
 }
 
-const AFTER_WORDS: Record<AfterEnding, string> = {
+export const AFTER_WORDS: Record<AfterEnding, string> = {
   'close-remove': 'switchboard closes its worker sessions and removes its worktree, when switchboard made it for this job. The branch stays',
   'close-keep': 'switchboard closes its worker sessions and leaves the worktree',
   keep: 'its worker sessions and its worktree stay as they are',
@@ -172,7 +220,7 @@ const WORKTREE_LEFT: Record<WorktreeLeft, string> = {
   dirty: 'it has uncommitted changes',
   unsaved: 'the user has a file of it open with changes that are not saved',
   'not-made': 'switchboard did not make it for this job, so it may be the user\'s own',
-  'in-use': 'another session is starting in it, or another item still needs it',
+  'in-use': 'another session or another item may still need it',
   'not-offered': 'another session works in it, or its repository is not open as a project in switchboard',
   'no-branch': 'it is on no branch and has commits that are nowhere else',
   'no-session': 'its session was closed before the item ended',

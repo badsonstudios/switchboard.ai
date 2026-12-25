@@ -982,6 +982,74 @@ describe('the idle notice across a restart (issue 1864)', () => {
     expect(again.links.get('card-w1')?.toldIdle).toBe(true);
   });
 
+  it('one that waited goes in once, although sending it makes the starter work (issue 2194)', () => {
+    // as the session manager does it: the status is there before `submit` returns, and only a change is one
+    const w: World = world({
+      submit: (liveId, text) => {
+        w.submitted.push({ liveId, text });
+        if (w.sessions.get(liveId)?.status !== 'working') to('working');
+        return !text.includes('refused');
+      },
+    });
+    const to = (status: SessionSummary['status']): void => {
+      w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', status));
+      w.starts.statusChanged('sb-orch', status);
+    };
+    const said: string[] = [];
+    to('needs-input');
+    for (const t of ['one', 'two']) w.starts.tell('card-orch', t, () => said.push(t));
+    to('done');
+    expect(w.submitted.map((x) => x.text)).toEqual(['one\n\ntwo']);
+    expect(said).toEqual(['one', 'two']);
+
+    // one that could not be sent stays in the queue
+    to('needs-input');
+    w.starts.tell('card-orch', 'refused', () => said.push('refused'));
+    to('done');
+    expect(said).toEqual(['one', 'two']);
+    const tries = w.submitted.length;
+    to('idle');
+    expect(w.submitted.length).toBeGreaterThan(tries);
+  });
+
+  it('words that are made when they go in: as they are then, again after a failed send, and dropped when there are none (issue 2194)', () => {
+    let takes = false;
+    const w: World = world({
+      submit: (liveId, text) => {
+        if (takes) w.submitted.push({ liveId, text });
+        return takes;
+      },
+    });
+    const to = (status: SessionSummary['status']): void => {
+      w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', status));
+      w.starts.statusChanged('sb-orch', status);
+    };
+    const said: string[] = [];
+    const lost: string[] = [];
+    let n: number | undefined = 3;
+    const tell = (name: string, text: () => string | undefined): boolean =>
+      w.starts.tell('card-orch', text, () => said.push(name), () => lost.push(name));
+    to('needs-input');
+    tell('number', () => `it is ${n}`);
+    tell('gone', () => (n === 3 ? 'still three' : undefined));
+    tell('broken', () => {
+      throw new Error('x');
+    });
+    n = 5;
+    to('working');
+    expect([said, lost]).toEqual([[], ['gone', 'broken']]);
+    n = 7;
+    takes = true;
+    to('done');
+    expect(w.submitted.map((x) => x.text)).toEqual(['it is 7']);
+    expect(said).toEqual(['number']);
+    // one that is ready is told at once, and nothing goes in for one with nothing to say
+    tell('now', () => 'at once');
+    tell('none', () => undefined);
+    expect(w.submitted.map((x) => x.text)).toEqual(['it is 7', 'at once']);
+    expect([said, lost]).toEqual([['number', 'now'], ['gone', 'broken', 'none']]);
+  });
+
   it('a notice that went in only after the worker worked again does not mark the card', async () => {
     const w = await withWorker();
     w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'needs-input'));

@@ -136,6 +136,8 @@ You can leave it alone. Look at the board now and then, and:
   [When an item needs you](#when-an-item-needs-you).
 - **You want something changed:** type it to the PM session, as to any session.
   "Do 14 first", "Also do ticket 21" and "Drop ticket 13" all work this way.
+- **A command or a choice of the job is not what you want after all:** press
+  **Edit the job…** on the board. See [Change a job that is running](#change-a-job-that-is-running).
 - **You want no new work started:** press **Pause** on the board.
 
 When every item has ended, the PM session writes a final report: what was done, and
@@ -165,7 +167,8 @@ what you should try for yourself.
 
 A box that begins with **Settings:**, such as **Settings: Merge on green CI**, follows
 your [settings](32-pm-session-settings.md), also when you change them while the job
-runs. A box you change is fixed for this job. (The form has shorter names for some of
+runs. A box you change is fixed for this job, until you
+[change it again](#change-a-job-that-is-running). (The form has shorter names for some of
 the choices than the settings page. They mean the same.)
 
 ## The board
@@ -181,6 +184,8 @@ Your job is at the top, in your own words. Under it:
 - **At once**: how many worker sessions have not reported yet, and how many may be
   open like that. One that waits for your answer counts. Type another number to
   change it for this job. Nothing is stopped if you lower it.
+- **Start command**: only there when the job has one. It is the one the next worker
+  session is started with.
 - **Merge**: what happens to good work. **waits for you (no CI found)** means that
   the job was to merge by itself, but Switchboard found no checks in the project.
 - **Week**: how much of your plan's weekly limit is used, once Claude has said.
@@ -310,6 +315,64 @@ the card, as in any session.
 **The PM session's AI does not see what was asked or what you answered**, and it can't
 answer for you. If a session has waited for you for two minutes, it is told that, and whether
 it is for an answer or for which tool, as before.
+
+## Change a job that is running
+
+You don't have to start again because a command was wrong, or because you want to look at
+the pull requests yourself after all.
+
+1. Press **Edit the job…** at the top of the board. It is also in the PM session's own
+   menu: right-click it in the Sessions list, also when the session is closed.
+2. The form of the job opens, filled in with what the job uses now. Change what you want.
+3. Press **Save**.
+
+![The form of a job that is running](img/pm-job-edit.png)
+
+**When it counts:** from the next worker session that starts, also when that is the second
+try of an item that began before your change. A worker session that is running, or is just
+starting, keeps the command, the model and the mode it was started with. What becomes of an
+item when it ends goes by your change from then on, for the items that are being worked on
+too.
+
+- **The PM session is told**, in one message, what was changed. If it is waiting for your
+  answer, or is closed, it hears it when it goes on. If you change nothing, or put
+  everything back before it heard, it is told nothing.
+- **A box that begins with Settings:** goes on following your settings, whatever else you
+  change. Pick **Settings:** in a box to hand it back.
+- **If the project's rules have another command** than the job, the form says which. Press
+  **Use it** to take it. Until you do, the job keeps its own.
+- **The job's text and its stages** are only shown. To change what the job is, tell the PM
+  session. The stages stay, because the items are in them.
+- **If the start command makes its own worktrees**, or you change to one that does, see
+  [below](#when-you-change-who-makes-the-worktrees).
+- **A command that can't be read any more** is shown with what is stored for it. Type
+  another one, or press **Use none**.
+- **What you typed and did not save** stays in the form when you open it from another
+  window, or close the window it was in. **Cancel** throws it away.
+- **A paused or stopped job** can be changed too. It stays paused.
+- **A finished job** can't. Start a new one.
+
+Only you can change these. The PM session and its worker sessions have no way to change
+the job's commands.
+
+### When you change who makes the worktrees
+
+Some start commands [make their own worktrees](33-project-rules.md#when-the-command-makes-its-own-worktree).
+If you change to such a command, or away from one, while items are being worked on, each
+worktree goes by **who made it**:
+
+- **Switchboard made it:** it is removed when its item ends, if your choice for that says so.
+  The usual checks apply, and the board says why one was kept. It also stays while the
+  session of a second try is open, because that one may be working in it.
+- **The command made it:** Switchboard never removes it. The board goes on saying for which
+  items there may be one, also when the job has no such command any more. (It can't tell
+  whether the command really made one.) When you no longer need one, press **⋯** on it in the Sessions list and choose **Remove worktree…**.
+
+After you change away from such a command, the PM session is told which open items already
+have work in a worktree of the command's, so that a second try carries on there. Switchboard
+doesn't know which folder that is, and the PM session looks it up. If the first try failed in
+a worktree that Switchboard made, the second try goes back to that one, and is told where the
+other work is.
 
 ## Pause, Resume and Stop
 

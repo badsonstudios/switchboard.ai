@@ -32,8 +32,13 @@ Once you commit the file, everyone who works on the project has the same ones.
 | **Added to the playbook** | Something every PM session in this project should know |
 | **Added to the worker brief** | Something every worker session in this project should know. It reaches them even when a start command replaces the brief |
 
-A change to the last two texts counts from the next job and the next worker session. A
-change to a command counts from the next job.
+A change to the last two texts counts from the next job and the next worker session.
+
+A change to a command counts from the next job by itself. A job that is running keeps its
+commands, so that a pull can't change them under it. **To use the new command in a running job
+too**, press **Edit the job…** on its board. The form says that the rules have another command,
+and **Use it** takes it. The next worker session that starts runs it. See
+[Change a job that is running](31-pm-sessions.md#change-a-job-that-is-running).
 
 **If all you want is to tell the sessions something**, such as "never change the database
 by hand", those two boxes are enough, and you can stop reading here.
@@ -72,7 +77,8 @@ To have PM sessions use it:
 5. Press **Start the job**.
 
 For one job only, you can type another command in the form, or empty the box to use the
-worker brief instead.
+worker brief instead. That also works for a job that is running, with **Edit the job…** on its
+board.
 
 ### What is different with a start command
 
@@ -91,6 +97,9 @@ If Claude does not have the command in the worker session's folder, nothing is s
 needs you, and says which command is missing. Most often the command file is not committed.
 Commit it, then tell the PM session to start the item again in a new worktree: the one it has was
 made before the file was there.
+
+If the command's name was wrong, press **Edit the job…** on the board and put it right. The PM
+session is told, and starts those items again with the new one.
 
 ### What a command can be
 
@@ -201,8 +210,9 @@ only if your command really makes a worktree.
 - Worker sessions then all start in the project's main folder, and several can be there at once until
   each has moved to its own worktree.
 - If you tick it for a command that stays in the main folder, two of them get in each other's way.
-- **Switchboard never removes these worktrees**, because it did not make them. When you no longer need
-  one, press **⋯** on it in the Sessions list and choose **Remove worktree…**.
+- **Switchboard never removes these worktrees**, because it did not make them, also when the job gets
+  another command later. The board says for which items there is one. When you no longer need one,
+  press **⋯** on it in the Sessions list and choose **Remove worktree…**.
 
 ## The file itself
 

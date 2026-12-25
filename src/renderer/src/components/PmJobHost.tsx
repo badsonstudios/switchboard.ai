@@ -21,7 +21,7 @@ import { answered } from '../../../shared/ipc/refusal';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { readModels, type CliModel } from '../../../shared/models';
 import { pathKey } from '../../../shared/projects';
-import { jobRunning, pmDefaults, type PmSettings } from '../../../shared/pm';
+import { jobRunning, pmDefaults, type Job, type PmSettings } from '../../../shared/pm';
 import type { PmRulesFile } from '../../../shared/pm-rules';
 import type { RailProject, RailSession } from '../model/types';
 import { announce } from '../lib/live-region';
@@ -41,9 +41,12 @@ import {
   unsent,
   type JobDraft,
 } from '../lib/pm-job-draft';
+import { isChanged, noChanges, type JobChanges } from '../lib/pm-job-edit';
 import { inProject, looseFolder, newPmFolder, type Clicked } from '../lib/pm-project';
+import { pmRecordFor } from '../lib/pm-records';
 import { applyPmChange, initPmRoles, pmRefusalWords, pmRoleOf, setPmActions } from '../lib/pm-role';
 import { PmJobDialog, type PmJobFolder, type PmJobTarget } from './PmJobDialog';
+import { PmJobEdit } from './PmJobEdit';
 
 export interface PmJobHostProps {
   sessions: readonly RailSession[];
@@ -60,6 +63,10 @@ interface Ask {
   seq: number;
   /** absent: a new PM session */
   cardId?: string;
+  /** the job of that session, to be changed: `PmJobEdit` has the form, and `draft` is not used */
+  edit?: Job;
+  /** what was changed in that form and is not saved: nothing keeps it but this */
+  changes?: JobChanges;
   doc: Document | null;
   /** where the keyboard was, for when the form has done its work */
   from: HTMLElement | null;
@@ -78,6 +85,9 @@ function ownAgain(a: Ask, draft: JobDraft): Ask {
   delete own.note;
   return own;
 }
+
+/** Something in this form would be lost with it. The words of a new job are saved; a change to a running one is not. */
+const unsaved = (a: Ask): boolean => a.edit !== undefined && a.changes !== undefined && isChanged(a.changes);
 
 const isRunning = (s: RailSession | undefined): boolean =>
   !!s?.liveId && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
@@ -164,17 +174,45 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
         draft,
         ...(why ? { note: why } : {}),
       };
-      // asked for by hand it takes the screen (the one it replaces is saved);
-      // handed back, it waits its turn
+      // asked for by hand it takes the screen (the one it replaces is saved, or
+      // comes back after it); handed back, it waits its turn
       setAsks((all) => {
         const others = all.filter((a) => a.cardId !== cardId && (!cardId || a.owed !== cardId));
-        return note ? [...others, one] : [one, ...others.filter((a) => a.note === 'notSent')];
+        return note ? [...others, one] : [one, ...others.filter((a) => a.note === 'notSent' || unsaved(a))];
       });
       // asked for in a popped-out window that then closes: the form goes with
       // it, and its words are kept
       if (doc) view?.addEventListener('pagehide', () => close(one), { once: true });
     },
     [close, untouched, waitText]
+  );
+
+  /** The form of the job that this PM session is on, to change it. */
+  const edit = React.useCallback(
+    (cardId: string, view?: Window): void => {
+      const job = pmRecordFor(cardId)?.job;
+      if (busyNow.current || !job || job.state === 'finished') return;
+      const doc = view && !view.closed ? view.document : null;
+      const same = (a: Ask): boolean => a.cardId === cardId && a.edit?.id === job.id;
+      // open already, perhaps in another window: it comes here, with what is not saved
+      const { changes } = openForms.current.find(same) ?? {};
+      const one: Ask = {
+        seq: ++seq.current,
+        cardId,
+        edit: job,
+        ...(changes ? { changes } : {}),
+        doc,
+        from: (doc ?? document).activeElement as HTMLElement | null,
+        draft: emptyDraft(),
+      };
+      setAsks((all) => [one, ...all.filter((a) => a.note === 'notSent' || (unsaved(a) && !same(a)))]);
+      if (!doc) return;
+      // that window closes: with something in it that is not saved, the form goes on in this one
+      const gone = (): void =>
+        setAsks((all) => all.flatMap((a) => (a.seq !== one.seq ? [a] : unsaved(a) ? [{ ...a, doc: null, from: null }] : [])));
+      view?.addEventListener('pagehide', gone, { once: true });
+    },
+    []
   );
 
   // ── the role, and the news about a job ────────────────────────────────────
@@ -210,6 +248,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     if (!window.switchboard?.pm) return;
     setPmActions({
       openForm: (cardId, view, projectId) => open(cardId, view, undefined, projectId),
+      editJob: edit,
       turnOff: (cardId, view) => {
         const refused = (words: string): void => nativeAlert(words, view);
         void Promise.resolve(window.switchboard.pm.setRole(cardId, false))
@@ -235,7 +274,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       },
     });
     return () => setPmActions(null);
-  }, [open, t]);
+  }, [open, edit, t]);
 
   // ── what the open form reads ──────────────────────────────────────────────
   const openSeq = ask?.seq;
@@ -365,6 +404,35 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     setDraft({ ...ask.draft, folder });
   };
 
+  const inItsWindow = (form: React.JSX.Element): React.JSX.Element =>
+    ask.doc && ask.doc !== document && ask.doc.body ? createPortal(form, ask.doc.body) : form;
+
+  if (ask.cardId && ask.edit) {
+    return inItsWindow(
+      <PmJobEdit
+        key={ask.seq}
+        cardId={ask.cardId}
+        job={ask.edit}
+        title={session?.title ?? ''}
+        running={isRunning(session)}
+        settings={settings}
+        models={models}
+        {...(rulesFile ? { rules: rulesFile } : {})}
+        changes={ask.changes ?? noChanges()}
+        onChanges={(changes) => setAsks((all) => all.map((a) => (a.seq === ask.seq ? { ...a, changes } : a)))}
+        busy={busy}
+        onBusy={(b) => {
+          busyNow.current = b;
+          setBusy(b);
+        }}
+        onClose={(saved) => {
+          close(ask);
+          if (saved) requestAnimationFrame(() => ask.from?.focus?.());
+        }}
+      />
+    );
+  }
+
   const target: PmJobTarget = ask.cardId
     ? {
         kind: 'session',
@@ -374,7 +442,7 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       }
     : { kind: 'new', ...(onlyName !== undefined ? { only: onlyName } : {}) };
 
-  const form = (
+  return inItsWindow(
     <PmJobDialog
       key={ask.seq}
       target={target}
@@ -393,5 +461,4 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       onCancel={() => close(ask)}
     />
   );
-  return ask.doc && ask.doc !== document && ask.doc.body ? createPortal(form, ask.doc.body) : form;
 }

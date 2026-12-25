@@ -30,6 +30,7 @@ function harness(dir = tempDir('sb-pm-')) {
     create: vi.fn(() => Promise.resolve({ ok: true, startId: 's', folder: '/r', title: 't' })),
     setAtOnce: vi.fn(() => ({ ok: true })),
     control: vi.fn(() => ({ ok: true })),
+    editJob: vi.fn(() => ({ ok: true, told: 'later' })),
   };
   const openFile = vi.fn((_file: string, where: string) => where === 'folder');
   registerPmIpc({
@@ -136,6 +137,8 @@ it('the asks go to the PM module as they came, and every channel has a capabilit
   h.call('pm:control', 'c', 'pause');
   expect(h.pm.setAtOnce).toHaveBeenCalledWith('c', 3);
   expect(h.pm.control).toHaveBeenCalledWith('c', 'pause');
+  expect(h.call('pm:editJob', 'c', 'j', { atOnce: 2 })).toEqual({ ok: true, told: 'later' });
+  expect(h.pm.editJob).toHaveBeenCalledWith('c', 'j', { atOnce: 2 });
   expect(h.call('pm:all')).toEqual([]);
   for (const channel of h.handlers.keys()) expect(CHANNEL_CAPABILITIES).toHaveProperty([channel]);
 });

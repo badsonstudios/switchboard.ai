@@ -12,6 +12,7 @@ import type { Job, JobItem, PmRecord } from '../../../shared/pm';
 import { pmDefaults, WORKTREE_STAYED } from '../../../shared/pm';
 import type { RailSession } from '../model/types';
 import { boardLayoutKey, resetPmRecordsForTest, setPmRecord, setPmSettings } from '../lib/pm-records';
+import { resetPmRolesForTest, setPmActions } from '../lib/pm-role';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
@@ -587,9 +588,28 @@ describe('under the items (issue 2147)', () => {
   it('says that the start command’s own worktrees stay, once a session of the job was closed', async () => {
     const start = { command: '/start-ticket {item}', ownBranch: true as const };
     const after = { step: 'over' as const, rule: 'close-keep' as const, left: [] };
-    await show(job({ start, items: [ended('A', { after }), ended('B', { after }), item('C', 'QA')] }));
+    await show(job({ start, items: [ended('A', { after, sessions: [work('o')] }), ended('B', { after, sessions: [work('p')] }), item('C', 'QA')] }));
     expect(all('[data-pm-left] li')).toHaveLength(1);
-    expect($('[data-pm-left-own]').textContent).toContain('makes its own worktrees, so Switchboard removes none of them');
+    const said = 'The start command may have made its own worktrees for A, B, so Switchboard removes none of those.';
+    expect($('[data-pm-left-own]').textContent).toContain(said);
+    expect($('[data-pm-left-own]').textContent).toContain('If there is one that you no longer need, remove it from the project.');
+    // issue 2194: by the sessions, not by the command the job has now
+    const sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work' as const, ownTree: true as const }];
+    const over = { ...after, rule: 'close-remove' as const };
+    const built = [{ cardId: 'v', name: 'v', at: AT, purpose: 'work' as const, folder: '/wt/c', built: true as const }];
+    const mixed = [ended('A', { after: over, sessions }), ended('B', { after: over, sessions }), ended('C', { after: over, sessions: built })];
+    for (const now of [{}, { start: { command: '/start-ticket {item}' } }, { start }]) {
+      await show(job({ ...now, items: mixed }));
+      expect($('[data-pm-left-own]').textContent, JSON.stringify(now)).toContain(said);
+    }
+    // the setting keeps everything of B, so there is nothing to say about it
+    const kept = ended('B', { after: { ...after, rule: 'keep' as const }, sessions });
+    await show(job({ items: [ended('A', { after: over, sessions }), kept] }));
+    expect($('[data-pm-left-own]').textContent).toContain('own worktrees for A, so');
+    await show(job({ items: [kept] }));
+    expect($('[data-pm-left]')).toBeNull();
+    await show(job({ items: Array.from({ length: 12 }, (_, i) => ended(`T-${i}`, { after: over, sessions })) }));
+    expect($('[data-pm-left-own]').textContent).toContain('T-8, T-9 and 2 more, so');
     await show(job({ start }));
     expect($('[data-pm-left]')).toBeNull();
     await show(job({ items: [ended('A', { after })] }));
@@ -619,5 +639,29 @@ describe('under the items (issue 2147)', () => {
     expect(old.getAttribute('aria-expanded')).toBe('true');
     await click(old);
     expect(rowIds()).toEqual(['N-1']);
+  });
+});
+
+describe('a job that runs can be changed (issue 2194)', () => {
+  it('Edit the job is there until the job has finished, and opens the form in this window', async () => {
+    const asked: unknown[][] = [];
+    const no = (): void => {};
+    setPmActions({ openForm: no, turnOff: no, resume: no, editJob: (...a) => asked.push(a) });
+    await show(job());
+    expect($('[data-pm-edit-job]').textContent).toBe('Edit the job…');
+    await click($('[data-pm-edit-job]'));
+    await show(job({ state: 'paused', paused: { why: 'stop', at: AT } }));
+    await click($('[data-pm-edit-job]'));
+    expect(asked).toEqual([[PM, window], [PM, window]]);
+    await show(job({ state: 'finished', finishedAt: AT }));
+    expect($('[data-pm-edit-job]')).toBeNull();
+    resetPmRolesForTest();
+  });
+
+  it('the head says the start command of the job, as it is now', async () => {
+    await show(job());
+    expect($('[data-pm-fact="command"]')).toBeNull();
+    await show(job({ start: { command: '/start {item}' } }));
+    expect($('[data-pm-fact="command"] dd').textContent).toBe('/start {item}');
   });
 });

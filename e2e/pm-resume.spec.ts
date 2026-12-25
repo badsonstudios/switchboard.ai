@@ -240,18 +240,27 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await expect(pmRow(w)).toBeVisible({ timeout: 25_000 });
     expect((await cards()).filter((c) => c.liveId).map((c) => c.title)).toEqual(['W-2']);
 
-    // every message the job's side sends from here on, and to whom
+    // every message the job's side sends from here on, and to whom. One that is worded when it
+    // goes in (issue 2194) is written down then, with those words
     await a!.app.evaluate(() => {
       const g = globalThis as unknown as {
         __told: { to: string; text: string }[];
-        __switchboardPm: { deps: { tell(to: string, text: string, ...rest: unknown[]): boolean } };
+        __switchboardPm: { deps: { tell(to: string, text: string | (() => string | undefined), ...rest: unknown[]): boolean } };
       };
       g.__told = [];
       const { deps } = g.__switchboardPm;
       const tell = deps.tell.bind(deps);
       deps.tell = (to, text, ...rest) => {
-        g.__told.push({ to, text });
-        return tell(to, text, ...rest);
+        if (typeof text === 'string') {
+          g.__told.push({ to, text });
+          return tell(to, text, ...rest);
+        }
+        const words = (): string | undefined => {
+          const now = text();
+          if (now !== undefined) g.__told.push({ to, text: now });
+          return now;
+        };
+        return tell(to, words, ...rest);
       };
     });
     const told = () => a!.app.evaluate(() => (globalThis as unknown as { __told: { to: string; text: string }[] }).__told);

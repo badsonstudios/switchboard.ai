@@ -49,6 +49,8 @@ export interface PmActions {
    */
   openForm: (cardId?: string, view?: Window, projectId?: string) => void;
   turnOff: (cardId: string, view?: Window) => void;
+  /** the form of the job that runs, to change it (issue 2194) */
+  editJob: (cardId: string, view?: Window) => void;
   /** the board's Resume (`pm:control`); main opens the session when it is closed */
   resume: (cardId: string, view?: Window) => void;
 }
@@ -63,6 +65,11 @@ export function openNewPmForm(projectId?: string): void {
   actions?.openForm(undefined, undefined, projectId);
 }
 
+/** "Edit the job…" on the board. */
+export function openPmEdit(cardId: string, view?: Window): void {
+  actions?.editJob(cardId, view);
+}
+
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 /**
@@ -72,7 +79,7 @@ type Translate = (key: string, vars?: Record<string, unknown>) => string;
  *    only refuse for good (another AI, or a session another one started) and
  *    dimmed where it cannot yet (a session that never started).
  *  * A PM session with no job running: start one, or turn the role off.
- *  * A PM session at work: off is there, dimmed, and says why.
+ *  * A PM session at work: edit its job. Off is there, dimmed, and says why.
  *  * Its job is paused: Resume too, whether the session is running or closed,
  *    because the board is only there while it runs (issue 2172).
  */
@@ -107,6 +114,17 @@ export function pmMenuItems(
             can: true,
             title: t('pmJob.menu.resumeHint'),
             run: () => act.resume(s.id, view),
+          },
+        ]
+      : []),
+    ...(running && claude
+      ? [
+          {
+            id: 'pm-edit',
+            label: t('pmJob.menu.edit'),
+            can: true,
+            title: t('pmJob.menu.editHint'),
+            run: () => act.editJob(s.id, view),
           },
         ]
       : []),
