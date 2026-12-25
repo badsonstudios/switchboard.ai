@@ -921,7 +921,8 @@ Good to know:
   will try again when you switch back to the app.
 - **You renamed or moved the repo's folder** — open one of its sessions and click
   **Choose its new folder…**. The project follows, with its colour, settings and
-  worktrees, and so do its other sessions if you say yes. See
+  worktrees, and so do its other sessions if you say yes. If nothing shows that
+  it is the same repository, you are asked first. See
   [Moving a session to its new folder](11-troubleshooting.md#moving-a-session-to-its-new-folder).
 - **A session isn't under the project** — it is in a different repo, or its
   folder isn't a git repo. Sessions in a project are found by their folder.

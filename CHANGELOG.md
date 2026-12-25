@@ -184,8 +184,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   the same card goes on there with its conversation, name, colour, group and
   note. If other sessions used that folder, you are asked once whether to move
   them too. A project moves along with its settings and worktrees, and so does a
-  PM session's job. If the folder's whole drive is missing, the card says that it
-  may not be connected. (Issue 2190)
+  PM session's job. You are asked first when the folder looks like another project,
+  and when nothing shows that it is the right one you can choose again before the
+  session starts. If the folder's drive is missing or doesn't answer, the card says
+  so. (Issue 2190)
 
 ### Changed
 

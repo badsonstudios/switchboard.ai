@@ -819,12 +819,12 @@ describe('a card whose folder is gone (issue 2190)', () => {
   let answer: unknown;
   let calls: { picked: unknown[][]; looked: unknown[]; moved: unknown[]; told: [string, unknown][] };
 
-  const LOOK = { ok: true, from: OLD, to: NEW, others: [], stay: [], conversation: 'goes-on', aiName: 'Claude Code' };
+  const LOOK = { ok: true, from: OLD, to: NEW, others: [], stay: [], projects: [], conversation: 'goes-on', aiName: 'Claude Code' };
   const other = (cardId: string, conversation = 'goes-on') => ({ cardId, title: `name-${cardId}`, conversation });
 
   beforeEach(() => {
     look = LOOK;
-    done = { ok: true, moved: [{ cardId: 'c1', folder: NEW }], notes: [] };
+    done = { ok: true, moved: [{ cardId: 'c1', folder: NEW }], notes: [], sure: true };
     answer = { notStarted: { reason: 'folder-missing', folder: OLD } };
     calls = { picked: [], looked: [], moved: [], told: [] };
     Object.assign((window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions, {
@@ -919,7 +919,7 @@ describe('a card whose folder is gone (issue 2190)', () => {
     expect(created).toBe(1);
     await press(CHOOSE);
     expect(calls.picked).toEqual([[undefined, OLD]]);
-    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [] }]);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [], projects: [] }]);
     expect(calls.told).toEqual([['session-c1', { folder: NEW }]]);
     expect(created).toBe(2);
   });
@@ -937,7 +937,7 @@ describe('a card whose folder is gone (issue 2190)', () => {
     expect(words).toContain('name-c5');
     expect(calls.moved).toEqual([]);
     await press('Move them too');
-    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: ['c2', 'c3', 'c4'] }]);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: ['c2', 'c3', 'c4'], projects: [] }]);
     expect(calls.told.map(([id]) => id)).toEqual(['session-c1', 'session-c2', 'session-c3', 'session-c4']);
   });
 
@@ -947,7 +947,7 @@ describe('a card whose folder is gone (issue 2190)', () => {
     await press(CHOOSE);
     expect(overlay().textContent).toContain('1 other session used this folder. Move it too?');
     await press(en.movedFolder.othersOnlyThis);
-    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [] }]);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [], projects: [] }]);
   });
 
   it('asks everything before it moves anything, and Cancel at any question changes nothing', async () => {
@@ -961,7 +961,8 @@ describe('a card whose folder is gone (issue 2190)', () => {
     await mount();
     await press(CHOOSE);
     expect(asked()).toBe('other-project');
-    expect(overlay().textContent).toContain('x.test/b');
+    // both folders are named, and what they are
+    for (const words of [OLD, NEW, 'x.test/a', 'x.test/b']) expect(overlay().textContent).toContain(words);
     await press(en.movedFolder.otherConfirm);
     expect(asked()).toBe('others');
     await press('Move it too');
@@ -976,7 +977,7 @@ describe('a card whose folder is gone (issue 2190)', () => {
     await press(en.movedFolder.otherConfirm);
     await press('Move it too');
     await press(en.movedFolder.conversationConfirm);
-    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: ['c2'] }]);
+    expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: ['c2'], projects: [] }]);
   });
 
   it('an AI that cannot reopen a conversation says that a new one starts', async () => {
@@ -1015,6 +1016,102 @@ describe('a card whose folder is gone (issue 2190)', () => {
     await press(CHOOSE);
     expect(overlay().querySelector('[role="status"]')).toBeNull();
     expect(calls.looked).toHaveLength(1);
+  });
+
+  it('asks before a project nobody can vouch for goes along, and takes no for an answer', async () => {
+    look = { ...LOOK, projects: [{ id: 'p', name: 'Acme', from: OLD, to: NEW }] };
+    for (const [label, projects] of [
+      ['Yes, move the project too', ['p']],
+      ['No, leave the project', []],
+    ] as const) {
+      calls.moved = [];
+      await mount();
+      await press(CHOOSE);
+      expect(asked()).toBe('projects');
+      for (const words of ['Acme', OLD, NEW]) expect(overlay().textContent).toContain(words);
+      await press(label);
+      expect(calls.moved).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, others: [], projects }]);
+    }
+  });
+
+  it('waits when nothing shows that it is the right folder, and can choose again until it starts', async () => {
+    done = { ...done, sure: false, moved: ['c1', 'c2'].map((cardId) => ({ cardId, folder: NEW })) };
+    await mount();
+    await press(CHOOSE);
+    expect(asked()).toBe('done');
+    expect(overlay().textContent).toContain(NEW);
+    // neither this card nor the other one may start there yet
+    expect(calls.told).toEqual([]);
+    expect(created).toBe(1);
+
+    // a cancelled picker, and a refusal, leave it so
+    const { sessions } = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard;
+    const pick = sessions.pickFolder;
+    sessions.pickFolder = () => Promise.resolve(null);
+    await press(en.movedFolder.chooseAgain);
+    expect(asked()).toBe('done');
+    sessions.pickFolder = pick;
+    look = { ok: false, reason: 'no-folder' };
+    await press(en.movedFolder.chooseAgain);
+    expect(asked()).toBe('done');
+    expect(overlay().querySelector('[role="status"]')?.textContent).toBe(en.movedFolder.refused['no-folder']);
+
+    // the next pick takes the place of the first
+    look = LOOK;
+    const RIGHT = 'E:\\right\\acme';
+    done = { ok: true, sure: true, notes: [], moved: [{ cardId: 'c1', folder: RIGHT }] };
+    calls.looked = [];
+    await press(en.movedFolder.chooseAgain);
+    expect(calls.looked).toEqual([{ cardId: 'c1', folder: OLD, to: NEW, again: true }]);
+    expect(calls.moved.at(-1)).toMatchObject({ folder: OLD, again: true });
+    expect(calls.told).toEqual([['session-c1', { folder: RIGHT }]]);
+    expect(created).toBe(2);
+  });
+
+  it('puts the keyboard back on the button when nothing came of it', async () => {
+    look = { ...LOOK, others: [other('c2')] };
+    await mount();
+    const button = (): HTMLElement => overlay().querySelector('[data-testid="card-choose-folder"]')!;
+    button().focus();
+    await press(CHOOSE);
+    await press(en.movedFolder.cancel);
+    expect(document.activeElement).toBe(button());
+    (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions.pickFolder = () =>
+      Promise.resolve(null);
+    await press(CHOOSE);
+    expect(document.activeElement).toBe(button());
+    // but not away from something else the user went to meanwhile
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions.pickFolder = () => {
+      elsewhere.focus();
+      return Promise.resolve(null);
+    };
+    await press(CHOOSE);
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it('says that a share does not answer', async () => {
+    answer = { notStarted: { reason: 'folder-missing', folder: OLD, noAnswer: true } };
+    await mount();
+    expect(overlay().textContent).toContain('does not answer');
+    expect(overlay().querySelector('[data-testid="card-choose-folder"]')).not.toBeNull();
+  });
+
+  it('says what git said, what to run and what stays; a copy is named as one', async () => {
+    done = {
+      ...done,
+      notes: [
+        { kind: 'git-unread', folder: NEW, name: 'Acme', reason: 'detected dubious ownership', command: 'git config --global --add safe.directory X' },
+        { kind: 'copy', folder: NEW, original: 'D:\\original' },
+        { kind: 'sessions-stay', titles: ['left behind'] },
+      ],
+    };
+    await mount();
+    await press(CHOOSE);
+    for (const words of ['detected dubious ownership', 'safe.directory X', 'Acme', 'D:\\original', 'left behind']) {
+      expect(overlay().textContent).toContain(words);
+    }
   });
 
   it('every reason, note and question has its words', async () => {

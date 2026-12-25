@@ -825,6 +825,13 @@ describe('a folder that was moved (issue 2190)', () => {
     expect(w.pm.readJob('s-pm', {}).ok).toBe(true);
   });
 
+  it('and takes back just what it changed, when the user chooses another folder', async () => {
+    const w = await running();
+    const back = w.pm.foldersMoved(['pm'], new Map([['pm', '/repo']]), (f) => (f === '/repo' ? '/new' : undefined));
+    back();
+    expect(w.records.get('pm')?.job?.folder).toBe('/repo');
+  });
+
   it('nothing is written for a job that names none of it', async () => {
     const w = await running();
     w.copies.length = 0;

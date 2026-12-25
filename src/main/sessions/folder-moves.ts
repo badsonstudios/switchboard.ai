@@ -2,6 +2,7 @@
 // really gone, where does the picker open, and where does something inside the
 // old folder lie under the new one.
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { isInside, pathKey } from '../../shared/projects';
 import { isPlausibleFolder } from './work-folder';
@@ -9,12 +10,16 @@ import { isPlausibleFolder } from './work-folder';
 /**
  * `gone`: nothing is at this path. `drive-gone`: neither is the drive, the
  * network share or the mounted volume it is on, which may only be
- * disconnected. `there`: anything else. A folder that may not be read has not
- * moved, and a file in its place is not a missing folder.
+ * disconnected. `no-answer`: that drive or share did not answer in time.
+ * `there`: anything else. A folder that may not be read has not moved, and a
+ * file in its place is not a missing folder.
  */
-export type FolderState = 'there' | 'gone' | 'drive-gone';
+export type FolderState = 'there' | 'gone' | 'drive-gone' | 'no-answer';
 
 const NOT_THERE = new Set(['ENOENT', 'ENOTDIR']);
+const DENIED = new Set(['EACCES', 'EPERM']);
+/** MEASURED: a dead share holds one question for 7 s (unknown host) to 21 s (no answer). */
+const ANSWER_MS = 3_000;
 
 /** The drive, share or mounted volume a path is on; `undefined` for the system's own `/`. */
 export function volumeOf(folder: string): string | undefined {
@@ -24,29 +29,89 @@ export function volumeOf(folder: string): string | undefined {
   return /^\/(?:Volumes\/[^/]+|mnt\/[^/]+|media\/[^/]+\/[^/]+|run\/media\/[^/]+\/[^/]+)/.exec(folder)?.[0];
 }
 
-type Stat = (p: string) => unknown;
+/** On the disk the system itself runs from, which always answers: one stat there may be waited for. */
+export function onSystemDisk(folder: string): boolean {
+  const volume = volumeOf(folder);
+  if (volume === undefined) return true;
+  const own = [os.tmpdir(), `${process.env.SystemDrive ?? 'C:'}\\`];
+  return process.platform === 'win32' && own.some((p) => pathKey(volumeOf(p) ?? '') === pathKey(volume));
+}
 
-export function folderState(folder: string, stat: Stat = fs.statSync): FolderState {
-  if (!isPlausibleFolder(folder)) return 'there';
-  let missing: boolean;
+/** `folderState` in one step, for a folder on that disk only. */
+export function stateOnSystemDisk(folder: string): 'there' | 'gone' {
   try {
-    stat(folder);
+    fs.statSync(folder);
     return 'there';
   } catch (err) {
-    missing = NOT_THERE.has((err as NodeJS.ErrnoException).code ?? '');
+    return NOT_THERE.has((err as NodeJS.ErrnoException).code ?? '') ? 'gone' : 'there';
   }
+}
+
+type Stat = (p: string) => Promise<unknown>;
+const diskStat: Stat = (p) => fs.promises.stat(p);
+
+type Answer = 'yes' | 'no' | 'denied' | 'error' | 'no-answer';
+const answerOf = (err: unknown): Answer => {
+  const code = (err as NodeJS.ErrnoException).code ?? '';
+  return NOT_THERE.has(code) ? 'no' : DENIED.has(code) ? 'denied' : 'error';
+};
+
+/**
+ * One question at a time per volume. A question to a dead share cannot be
+ * taken back and holds one of the few threads all file reads go through, so
+ * the next one waits for the answer to the first, or for what is left of its
+ * time.
+ */
+type Asked = Map<string, { answer: Promise<Answer>; since: number }>;
+const asked = new WeakMap<Stat, Asked>();
+
+async function within(answer: Promise<Answer>, ms: number): Promise<Answer> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<Answer>((resolve) => {
+    timer = setTimeout(() => resolve('no-answer'), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function ask(p: string, stat: Stat, ms: number): Promise<Answer> {
+  const answer = stat(p).then((): Answer => 'yes', answerOf);
+  return within(answer, ms);
+}
+
+function askVolume(volume: string, stat: Stat, ms: number): Promise<Answer> {
+  const open = asked.get(stat) ?? (new Map() as Asked);
+  asked.set(stat, open);
+  const key = pathKey(volume);
+  let one = open.get(key);
+  if (!one) {
+    const answer = stat(volume).then((): Answer => 'yes', answerOf);
+    one = { answer, since: Date.now() };
+    open.set(key, one);
+    void answer.then(() => open.delete(key));
+  }
+  return within(one.answer, ms - (Date.now() - one.since));
+}
+
+/** Never throws, and never takes much longer than `ms`. */
+export async function folderState(folder: string, stat: Stat = diskStat, ms = ANSWER_MS): Promise<FolderState> {
+  if (!isPlausibleFolder(folder)) return 'there';
   const volume = volumeOf(folder);
-  // a share that cannot be reached has codes of its own, so its root is asked
-  // whatever the first answer was
-  if (volume !== undefined && pathKey(volume) !== pathKey(folder)) {
-    try {
-      stat(volume);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code ?? '';
-      if (code !== 'EACCES' && code !== 'EPERM') return 'drive-gone';
-    }
-  } else if (volume !== undefined && missing) return 'drive-gone';
-  return missing ? 'gone' : 'there';
+  let up: Answer = 'yes';
+  if (volume !== undefined) {
+    up = await askVolume(volume, stat, ms);
+    if (up === 'no-answer') return 'no-answer';
+    if (pathKey(volume) === pathKey(folder)) return up === 'no' || up === 'error' ? 'drive-gone' : 'there';
+  }
+  const at = await ask(folder, stat, ms);
+  if (at === 'no-answer') return 'no-answer';
+  if (at === 'yes') return 'there';
+  // a share that cannot be reached has codes of its own
+  if (up === 'no' || up === 'error') return 'drive-gone';
+  return at === 'no' ? 'gone' : 'there';
 }
 
 /** One stat, false for anything that is not a folder we can see (#1616). */
@@ -58,7 +123,9 @@ export function isDirectorySync(p: string): boolean {
   }
 }
 
+/** A folder that is there; one on a drive that does not answer is not. */
 export async function isDirectory(p: string): Promise<boolean> {
+  if ((await folderState(p)) !== 'there') return false;
   try {
     return (await fs.promises.stat(p)).isDirectory();
   } catch {
@@ -70,7 +137,8 @@ export async function isDirectory(p: string): Promise<boolean> {
 export async function nearestFolder(folder: unknown): Promise<string | undefined> {
   if (!isPlausibleFolder(folder)) return undefined;
   // nothing above it can be there either, and each question to a dead share takes seconds
-  if (folderState(folder) === 'drive-gone') return undefined;
+  const state = await folderState(folder);
+  if (state === 'drive-gone' || state === 'no-answer') return undefined;
   for (let at = path.resolve(folder); ; at = path.dirname(at)) {
     if (await isDirectory(at)) return at;
     if (path.dirname(at) === at) return undefined;
@@ -86,10 +154,21 @@ export function mapInto(p: string, from: string, to: string): string | undefined
   return rest.includes('..') ? undefined : path.join(to, ...rest);
 }
 
-/** `mapInto` for a path kept in `pathKey` form. */
-export function mapKey(key: string, from: string, to: string): string {
-  const mapped = mapInto(key, from, to);
-  return mapped === undefined ? key : pathKey(mapped);
+/**
+ * Where `p` would be if a folder ABOVE `from` is what was moved or renamed, the
+ * nearest first: `from` and `to` themselves, the folders they are in, and so
+ * on. Only places to look at. Each one still has to prove what it is.
+ */
+export function placesAfter(p: string, from: string, to: string): string[] {
+  const out: string[] = [];
+  let [a, b] = [path.resolve(from), path.resolve(to)];
+  for (;;) {
+    const place = mapInto(p, a, b);
+    if (place !== undefined && pathKey(place) !== pathKey(p) && !out.includes(place)) out.push(place);
+    const [upA, upB] = [path.dirname(a), path.dirname(b)];
+    if (upA === a || upB === b) return out;
+    [a, b] = [upA, upB];
+  }
 }
 
 /**

@@ -841,6 +841,12 @@ async function spawnReason(folder: string): Promise<string> {
   return 'git could not be started — it may not be installed, or not on the PATH';
 }
 
+/** What `GitService.repoAt` found. */
+export type RepoAt =
+  | { kind: 'repo'; commonDir: string }
+  | { kind: 'none' }
+  | { kind: 'unread'; reason: string; command?: string };
+
 export class GitService {
   constructor(private readonly command: GitCommand = SYSTEM_GIT) {}
 
@@ -1633,10 +1639,36 @@ export class GitService {
   }
 
   /**
+   * Which repository a folder is in, told apart from "none" and from "git could
+   * not say" (issue 2190): a project must not be left behind in silence because
+   * git refused to look. `command` is what git itself says to run about it.
+   */
+  async repoAt(folder: string, budgetMs = 5_000): Promise<RepoAt> {
+    const r = await this.run(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], budgetMs);
+    const dir = r.out.trim();
+    if (r.ok && path.isAbsolute(dir)) return { kind: 'repo', commonDir: path.normalize(dir) };
+    // with a path after it, it is a `.git` file whose repository is not there
+    if (/not a git repository \(or any/i.test(r.err)) return { kind: 'none' };
+    const lines = r.err.split(/\r?\n/).map((l) => l.trim());
+    const command = lines.find((l) => /^git config --global --add safe\.directory \S/.test(l));
+    return {
+      kind: 'unread',
+      reason:
+        r.failure === 'timeout'
+          ? `git did not answer within ${Math.round(budgetMs / 1000)} seconds`
+          : r.failure === 'no-exec'
+            ? 'git could not be started'
+            : (lines.find((l) => l !== '') ?? 'git gave no reason').replace(/^fatal:\s*/, ''),
+      ...(command ? { command } : {}),
+    };
+  }
+
+  /**
    * Mend the links between a main folder and its worktrees after either was
    * moved (issue 2190, measured: `spike/findings/2190-moved-folder.md`). Run in
-   * a moved main folder, with the new places of worktrees that moved along; or
-   * in a moved worktree. It writes `.git` link files and nothing else.
+   * the main folder, with the places of the worktrees whose links are dead. It
+   * writes `.git` link files and nothing else. Never for a COPY: git would take
+   * the link away from the original.
    */
   async worktreeRepair(folder: string, moved: readonly string[] = [], budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
     const at = moved.length > 0 ? ['--', ...moved] : [];
@@ -1657,7 +1689,8 @@ export class GitService {
     const url = await ask(['config', '--get', 'remote.origin.url']);
     const origin = url ? plainOrigin(url) : undefined;
     const shallow = await ask(['rev-parse', '--is-shallow-repository']);
-    const roots = shallow === 'false' ? await ask(['rev-list', '--max-parents=0', 'HEAD']) : undefined;
+    // of every branch: a branch with a history of its own may be checked out
+    const roots = shallow === 'false' ? await ask(['rev-list', '--max-parents=0', 'HEAD', '--branches']) : undefined;
     return repoMarkOf({ origin, first: roots?.split(/\r?\n/) });
   }
 

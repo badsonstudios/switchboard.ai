@@ -112,7 +112,8 @@ deliberately different from the **Session ended** one — this session never ran
 so there was no crash, no exit code, and nothing was lost. Check the folder:
 
 - **Drive or share not connected?** The card says so when the whole drive is
-  missing. Connect it and click **Try again**. The card, its name and its
+  missing, and when a drive or network share doesn't answer within a few
+  seconds. Connect it and click **Try again**. The card, its name and its
   conversation history are all still there.
 - **Folder renamed or moved?** Click **Choose its new folder…** and pick the
   folder where it is now. The same card starts there and goes on with its
@@ -452,16 +453,40 @@ there says **Session didn't start**.
      that subfolder isn't there, the session stays where it was and the question
      names it. **Only this one** moves just the card you are on.
    - **"This looks like another project"** You see this when the folder you
-     picked is a different Git repository than the one the session worked in.
-     If you meant it, click **Use it anyway**. switchboard remembers which
-     repository a session works in from the first time it starts in version
-     0.8.166 or later, so an older card isn't asked.
-   - **"The conversation may not come along"** You see this only for an AI that
-     may not be able to carry on a conversation in another folder. Claude and
-     Codex can.
+     picked is a different Git repository than the one the session worked in, or
+     isn't a repository at all (easy to do by picking the folder above it). The
+     question names both folders. If you meant it, click **Use it anyway**. A
+     repository whose remote was renamed is still the same one, and isn't asked
+     about.
+   - **"Is this the same project?"** You see this when the folder was a project
+     and nothing shows whether the new one is the same repository, for example
+     because it has no commits yet. **Yes, move the project too** takes the
+     project along. **No, leave the project** moves only the session.
+   - **"The conversation may not come along"** You see this for an AI that may
+     not be able to carry on a conversation in another folder. Claude can. For
+     Codex and other AIs it isn't known yet. You choose whether to start there
+     anyway.
 3. The session starts in the new folder, with its conversation. If Claude
    doesn't know that folder yet, it asks whether you trust it, as for any new
    folder.
+
+**Sometimes the card waits first.** It says **"Moved to"** and the folder, with
+two buttons. This happens when there is something you should read, and when
+nothing shows that this is the folder you had before (a folder that isn't a
+repository, for example). Check the folder, then click **Start the session**.
+
+**Picked the wrong folder?**
+
+- **The card still says "Moved to":** click **Choose another folder…** and pick
+  the right one. Everything that went to the wrong folder goes to the right one:
+  the other sessions, the project and its worktrees. A session that has started
+  in the wrong folder in the meantime stays there.
+- **The session has already started there,** or you closed switchboard in
+  between: close the card. Open History on any card, switch it to **All
+  projects** and pick the conversation. It is marked **folder removed**, so
+  **Choose a folder…** lets you open it in the right one. If a project went along,
+  remove it from the Sessions list and open it again from the right folder. See
+  [Opening a conversation you had before](02-sessions.md#opening-a-conversation-you-had-before).
 
 **If the folder was a project,** the project in the Sessions list moves with it:
 its name, colour, settings, worktrees and their order. A
@@ -471,8 +496,25 @@ project stays as it was and the card says so.
 
 **If the repository has worktrees,** Git keeps the full path of each one, so
 moving the repository breaks those links. switchboard has Git repair them
-(`git worktree repair`) and tells you on the card. If Git can't, the card gives
-you the command to run and where to run it. Then click **Start the session**.
+(`git worktree repair`) and tells you on the card. This also works when the
+repository and its worktrees moved together, because the folder above them was
+renamed or the drive has another letter. If Git can't repair them, the card gives
+you the command to run and where to run it.
+
+Other things the card may tell you:
+
+- **"Git could not read"** the new folder, with Git's own reason. If the reason
+  is *dubious ownership*, the folder belongs to another user account, which
+  happens on external drives. Git gives a command that says you trust the
+  folder, and the card shows it. Run it in a terminal, then click **Choose
+  another folder…** and pick the same folder again. Until then a project stays
+  where it was.
+- **"switchboard doesn't use Git on a network share."** The session can still
+  run there. A project can't move there.
+- **"… is a copy"** You picked a copy of a worktree while the original is still
+  there. Git goes on using the original, so nothing is repaired.
+- **"These stay …"** These sessions worked in a part of the old folder that the
+  new one doesn't have. Choose a new folder on each of them.
 
 ## Where the logs are
 

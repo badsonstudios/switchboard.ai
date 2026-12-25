@@ -9,12 +9,19 @@
 //
 // The conversation stays filed under the OLD folder, which the card records
 // (`filedUnder`, issue 1643); the CLI finds it from any folder by its id.
+//
+// A pick can be a mistake, so nothing here takes a new place for granted. A
+// worktree is at a new place when GIT'S OWN LINK in it says so, a project when
+// its repository is shown to be the same one, or the user said it is. And until
+// the card has started, the user can choose again: what moved is kept
+// (`Kept`), and goes back before the next pick is carried out.
 import fs from 'fs';
 import path from 'path';
 import { errorText } from '../../shared/error-text';
 import {
   otherProjectOf,
   repoMarkOf,
+  sameRepo,
   type MovedConversation,
   type MovedFolderLookResult,
   type MovedFolderMoveResult,
@@ -25,13 +32,14 @@ import {
 } from '../../shared/moved-folder';
 import { isInside, pathKey, type ProjectRecord, type WorktreeInfo } from '../../shared/projects';
 import type { ProviderCapabilities } from '../extensibility/contributions';
+import type { RepoAt } from '../git/git-service';
 import { isAbsoluteLocal } from '../git/worktree-git';
 import type { IpcBroker } from '../ipc/broker';
 import type { Logger } from '../log/logger';
 import type { RepoGitQueue } from '../workspace/repo-git-queue';
 import type { PersistedSession } from '../workspace/store';
 import { longSpelling } from '../workspace/worktree-jobs';
-import { folderState, isDirectory, isDirectorySync, mapInto, mapKey, oldRootOf } from './folder-moves';
+import { folderState, isDirectory, isDirectorySync, mapInto, oldRootOf, placesAfter } from './folder-moves';
 import { resumeCandidates } from './lineage';
 import { findConversation, quotePosix, quotePowerShell, resumeShellFor } from './resume-command';
 import { isPlausibleFolder, sanitizeWorkPlace } from './work-folder';
@@ -46,17 +54,20 @@ export interface MovedFolderDeps {
   capabilitiesOf(providerId: string): ProviderCapabilities | undefined;
   providerName(providerId: string): string | undefined;
   git: {
-    root(folder: string, budgetMs?: number): Promise<string | null>;
-    commonDir(folder: string, budgetMs?: number): Promise<string | null>;
+    repoAt(folder: string, budgetMs?: number): Promise<RepoAt>;
     worktreeList(folder: string, budgetMs?: number): Promise<WorktreeInfo[] | null>;
     worktreeRepair(folder: string, moved?: readonly string[]): Promise<{ ok: boolean; reason?: string }>;
     repoMark(folder: string, budgetMs?: number): Promise<RepoMark | undefined>;
   };
   queue: RepoGitQueue;
   projects: { list(): ProjectRecord[]; upsert(p: ProjectRecord): boolean };
-  movePins(where: (folder: string) => string | undefined): void;
-  /** `moved`: the cards, and the folder each was in. The folders in job records that belong to them follow. */
-  movePmJobs(moved: ReadonlyMap<string, string>, where: (folder: string) => string | undefined): void;
+  /** answers the way back */
+  movePins(where: (folder: string) => string | undefined): () => void;
+  /**
+   * `moved`: the cards, and the folder each was in. The folders in job records
+   * that belong to them follow. Answers the way back.
+   */
+  movePmJobs(moved: ReadonlyMap<string, string>, where: (folder: string) => string | undefined): () => void;
   /** the cards and projects in the window are out of date */
   changed(): void;
   log: Logger;
@@ -69,28 +80,120 @@ interface Found {
   to: string;
   others: { card: PersistedSession; to: string }[];
   stay: PersistedSession[];
+  /** as they are, or as they were before the move that this pick replaces */
+  cards: PersistedSession[];
+  projects: ProjectRecord[];
+  kept?: Kept;
 }
 
-/** One repository, or one worktree, that is at a new place. */
-interface Root {
+/** Something that was in one place and is in another. */
+interface Moved {
   old: string;
   now: string;
 }
 
-const refuse = (reason: MovedFolderRefusal): { ok: false; reason: MovedFolderRefusal } => ({ ok: false, reason });
-const samePlace = (a: string, b: string): boolean => pathKey(longSpelling(a)) === pathKey(longSpelling(b));
+type CardPlace = Pick<PersistedSession, 'workFolder' | 'filedUnder' | 'repoMark'> & { folder: string };
+type ProjectPlace = Pick<
+  ProjectRecord,
+  'primaryPath' | 'commonDir' | 'hiddenWorktrees' | 'made' | 'worktreeOrder' | 'purposes' | 'worktreeRoot'
+>;
 
-/** The card as it is once its folder is `to`. Everything not named here stays. */
+/** What a move changed, until the card it was made for has started. */
+interface Kept {
+  from: string;
+  cards: Map<string, CardPlace>;
+  projects: Map<string, ProjectPlace>;
+  /** pins and PM jobs */
+  back: (() => void)[];
+  /** cards that have started in their new folder since: they stay there */
+  started: Set<string>;
+  /** repositories whose links were mended for it: a link to one of them may be taken away again */
+  mended: string[];
+}
+
+/** One repository's worktrees: the ones at a new place, and the links to mend. */
+interface Links {
+  commonDir: string;
+  trees: (Moved & { id: string })[];
+  mend: string[];
+  copies: { folder: string; original: string }[];
+}
+
+type Unread = Extract<RepoAt, { kind: 'unread' }>;
+
+interface ProjectPlan {
+  project: ProjectRecord;
+  now?: string;
+  commonDir?: string;
+  worktreeRoot?: string;
+  verdict: 'same' | 'unsure' | 'other' | 'nowhere' | 'taken' | 'unread';
+  takenBy?: string;
+  unread?: Unread;
+}
+
+interface Survey {
+  otherProject?: OtherProject;
+  plans: ProjectPlan[];
+  links: Links[];
+  /** the picked worktree, when the repository it belongs to was not found */
+  lost?: string;
+  /** git could not read the picked folder */
+  unread?: Unread & { folder: string };
+  sure: boolean;
+}
+
+const refuse = (reason: MovedFolderRefusal): { ok: false; reason: MovedFolderRefusal } => ({ ok: false, reason });
+/** For places that are there: what is gone, or on a drive that is, has no other spelling to ask the disk for. */
+const there = async (p: string): Promise<boolean> => (await folderState(p)) === 'there';
+const samePlace = async (a: string, b: string): Promise<boolean> => {
+  if (pathKey(a) === pathKey(b)) return true;
+  return (await there(a)) && (await there(b)) && pathKey(longSpelling(a)) === pathKey(longSpelling(b));
+};
+
+const placeOf = (c: PersistedSession): CardPlace => ({
+  folder: c.identity.folder,
+  workFolder: c.workFolder,
+  filedUnder: c.filedUnder,
+  repoMark: c.repoMark,
+});
+function cardAt(card: PersistedSession, at: CardPlace): PersistedSession {
+  const { folder, workFolder, filedUnder, repoMark } = at;
+  const rest = { ...card };
+  delete rest.workFolder;
+  delete rest.filedUnder;
+  delete rest.repoMark;
+  return {
+    ...rest,
+    identity: { ...card.identity, folder },
+    ...(workFolder !== undefined ? { workFolder } : {}),
+    ...(filedUnder !== undefined ? { filedUnder } : {}),
+    ...(repoMark !== undefined ? { repoMark } : {}),
+  };
+}
+const projectPlaceOf = ({
+  primaryPath,
+  commonDir,
+  hiddenWorktrees,
+  made,
+  worktreeOrder,
+  purposes,
+  worktreeRoot,
+}: ProjectRecord): ProjectPlace => ({ primaryPath, commonDir, hiddenWorktrees, made, worktreeOrder, purposes, worktreeRoot });
+
+/**
+ * The card as it is once its folder is `to`. Everything not named here stays.
+ * `keepsWork`: the worktree its agent was in is there, and not in the old folder.
+ */
 export function cardInNewFolder(
   card: PersistedSession,
   to: string,
-  at: { from: string; filed?: string; isDirectory: (p: string) => boolean }
+  at: { filed?: string; keepsWork: boolean }
 ): PersistedSession {
   const old = card.identity.folder;
   // a worktree inside the old folder has moved too, and the CLI does not find
   // its way back into it: it opens the conversation where it is started
   const work = card.workFolder;
-  const keeps = work !== undefined && !isInside(work, at.from) && at.isDirectory(work);
+  const keeps = work !== undefined && at.keepsWork;
   const filed = at.filed && !(keeps && pathKey(at.filed) === pathKey(work)) ? at.filed : undefined;
   return sanitizeWorkPlace({
     ...card,
@@ -100,37 +203,111 @@ export function cardInNewFolder(
   });
 }
 
-/** The project record of a repository that is at a new place. `links`: git knows its worktrees there. */
+/**
+ * A project's record after a move. `trees`: worktrees git has at a new place.
+ * What is known of a worktree goes with it, and never onto one that is known
+ * already. Every other name stays: it is what git still calls it.
+ */
 export function projectInNewFolder(
   p: ProjectRecord,
-  root: Root,
-  at: { primaryPath: string; commonDir: string; links: boolean }
+  trees: readonly Moved[],
+  main?: Moved & { commonDir: string; worktreeRoot?: string }
 ): ProjectRecord {
-  const key = (k: string): string => {
-    // a worktree git still has at its old place keeps its old name, or the
-    // next reading of git's list would drop what is known of it
-    if (!at.links && pathKey(k) !== pathKey(root.old)) return k;
-    return mapKey(k, root.old, root.now);
+  const moved = new Map([...trees, ...(main ? [main] : [])].map((t) => [pathKey(t.old), pathKey(t.now)]));
+  const keys = (list: readonly string[]): string[] => {
+    const known = new Set(list.map(pathKey));
+    return list.flatMap((k) => {
+      const now = moved.get(pathKey(k));
+      return now === undefined ? [k] : known.has(now) ? [] : [now];
+    });
   };
+  const purposes = p.purposes && Object.entries(p.purposes);
+  const named = new Set(purposes?.map(([k]) => pathKey(k)));
   return {
     ...p,
-    primaryPath: at.primaryPath,
-    commonDir: at.commonDir,
-    hiddenWorktrees: p.hiddenWorktrees.map(key),
-    ...(p.made ? { made: p.made.map(key) } : {}),
-    ...(p.worktreeOrder ? { worktreeOrder: p.worktreeOrder.map(key) } : {}),
-    ...(p.purposes ? { purposes: Object.fromEntries(Object.entries(p.purposes).map(([k, v]) => [key(k), v])) } : {}),
-    ...(p.worktreeRoot ? { worktreeRoot: mapInto(p.worktreeRoot, root.old, root.now) ?? p.worktreeRoot } : {}),
+    hiddenWorktrees: keys(p.hiddenWorktrees),
+    ...(p.made ? { made: keys(p.made) } : {}),
+    ...(p.worktreeOrder ? { worktreeOrder: keys(p.worktreeOrder) } : {}),
+    ...(purposes
+      ? {
+          purposes: Object.fromEntries(
+            purposes.flatMap(([k, v]) => {
+              const now = moved.get(pathKey(k));
+              return now === undefined ? [[k, v]] : named.has(now) ? [] : [[now, v]];
+            })
+          ),
+        }
+      : {}),
+    ...(main
+      ? {
+          primaryPath: main.now,
+          commonDir: main.commonDir,
+          ...(main.worktreeRoot !== undefined ? { worktreeRoot: main.worktreeRoot } : {}),
+        }
+      : {}),
   };
 }
 
-/** Where the `.git` file of a linked worktree points; `undefined` when there is no such file. */
-async function gitFileOf(folder: string): Promise<string | undefined> {
+// ── git's own links, read from its files ─────────────────────────────────────
+//
+// A linked worktree has a `.git` FILE that names `<common dir>/worktrees/<id>`,
+// and that directory has a `gitdir` file that names the worktree back. The two
+// together say which worktree a folder is, also when neither works any more.
+
+interface Link {
+  id: string;
+  /** `<common dir>/worktrees/<id>`, there or not */
+  admin: string;
+}
+
+/** The link in a linked worktree; `undefined` for a main folder, a submodule and anything else. */
+async function linkIn(folder: string): Promise<Link | undefined> {
   try {
     const text = await fs.promises.readFile(path.join(folder, '.git'), 'utf8');
-    return /^gitdir:\s*(.+?)\s*$/m.exec(text)?.[1];
+    const points = /^gitdir:\s*(.+?)\s*$/m.exec(text)?.[1];
+    if (points === undefined) return undefined;
+    const admin = path.resolve(folder, points);
+    return path.basename(path.dirname(admin)) === 'worktrees' ? { id: path.basename(admin), admin } : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Where a repository has its worktree `id`. */
+async function registered(commonDir: string, id: string): Promise<string | undefined> {
+  const admin = path.join(commonDir, 'worktrees', id);
+  try {
+    const text = (await fs.promises.readFile(path.join(admin, 'gitdir'), 'utf8')).trim();
+    return text ? path.dirname(path.resolve(admin, text)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function worktreesOf(commonDir: string): Promise<{ id: string; at: string }[]> {
+  let ids: string[] = [];
+  try {
+    ids = await fs.promises.readdir(path.join(commonDir, 'worktrees'));
+  } catch {
+    // none
+  }
+  const out: { id: string; at: string }[] = [];
+  for (const id of ids) {
+    const at = await registered(commonDir, id);
+    if (at !== undefined) out.push({ id, at });
+  }
+  return out;
+}
+
+const commonOf = (admin: string): string => path.dirname(path.dirname(admin));
+/** The folder to run git in, and to name to the user, for a repository. */
+const mainOf = (commonDir: string): string => (path.basename(commonDir) === '.git' ? path.dirname(commonDir) : commonDir);
+
+/** The folder at or above `folder` that has a `.git`. */
+async function topOf(folder: string): Promise<string | undefined> {
+  for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+    if (await there(path.join(at, '.git'))) return at;
+    if (path.dirname(at) === at) return undefined;
   }
 }
 
@@ -141,22 +318,35 @@ const quoted = (p: string): string => {
 };
 
 export class MovedFolders {
-  /** folders whose repository was read in this run of the app */
+  /** folders whose repository is being read just now */
   private readonly marks = new Map<string, Promise<RepoMark | undefined>>();
+  /** by the card the move was made for */
+  private readonly kept = new Map<string, Kept>();
 
   constructor(private readonly deps: MovedFolderDeps) {}
 
-  /** A card's session began in `folder`: remember which repository that is. Never throws, never waited for. */
+  /**
+   * A card's session began in `folder`: remember which repository that is, read
+   * now, because a remote can be renamed while the app runs. Never throws,
+   * never waited for.
+   */
   noteStarted(cardId: string, folder: string): void {
+    // it is at work there now, so there is no way back from here
+    this.kept.delete(cardId);
+    for (const k of this.kept.values()) k.started.add(cardId);
     void (async () => {
       const key = pathKey(folder);
       let mark = this.marks.get(key);
-      if (!mark) this.marks.set(key, (mark = this.deps.git.repoMark(folder, GIT_BUDGET_MS)));
+      if (!mark) {
+        mark = this.deps.git.repoMark(folder, GIT_BUDGET_MS).finally(() => this.marks.delete(key));
+        this.marks.set(key, mark);
+      }
       const now = await mark;
       const card = this.deps.cards.list().find((c) => c.id === cardId);
       if (!now || !card || pathKey(card.identity.folder) !== key) return;
-      // what could not be read this time is still what it was
-      const next = { ...repoMarkOf(card.repoMark), ...now };
+      const was = repoMarkOf(card.repoMark);
+      // what could not be read this time is still what it was, in the same repository
+      const next = was && !otherProjectOf(was, now) ? { ...was, ...now } : now;
       if (JSON.stringify(next) !== JSON.stringify(card.repoMark)) this.deps.cards.upsert({ ...card, repoMark: next });
     })().catch((err: unknown) =>
       this.deps.log.warn('could not read which repository a session works in', { cardId, error: errorText(err) })
@@ -167,7 +357,7 @@ export class MovedFolders {
     return this.guarded('sessions:movedFolderLook', async () => {
       const at = await this.find(raw);
       if ('reason' in at) return at;
-      const otherProject = await this.otherProject(at);
+      const { otherProject, plans } = await this.survey(at);
       const ai = at.card?.identity.providerId ?? '';
       return {
         ok: true,
@@ -180,6 +370,9 @@ export class MovedFolders {
         })),
         stay: at.stay.map((c) => c.identity.title),
         ...(otherProject ? { otherProject } : {}),
+        projects: plans.flatMap(({ verdict, project: p, now }) =>
+          verdict === 'unsure' && now !== undefined ? [{ id: p.id, name: p.name, from: p.primaryPath, to: now }] : []
+        ),
         conversation: this.conversation(at.card).state,
         aiName: this.deps.providerName(ai) ?? ai,
       };
@@ -188,70 +381,165 @@ export class MovedFolders {
 
   async move(raw: unknown): Promise<MovedFolderMoveResult> {
     return this.guarded('sessions:movedFolderMove', async () => {
-      const wanted = (raw as { others?: unknown } | null)?.others;
+      const { others: wanted, projects: agreed = [] } = (raw ?? {}) as { others?: unknown; projects?: unknown };
       if (!Array.isArray(wanted) || wanted.length > MAX_OTHERS) return refuse('bad-request');
+      if (!Array.isArray(agreed) || agreed.length > MAX_OTHERS) return refuse('bad-request');
       const at = await this.find(raw);
       if ('reason' in at) return at;
+      // back to where it was: nothing to work out
+      if (at.kept && (await samePlace(at.to, at.from))) return this.goBack(at, at.kept);
+
+      const found = await this.survey(at);
       const notes: MovedNote[] = [];
-      try {
-        await this.moveRepositories(at, (await this.otherProject(at)) !== undefined, notes);
-      } catch (err) {
-        // the cards still go: a session in the right folder is what was asked for
-        this.deps.log.error('moving a project record to its new folder threw', { error: errorText(err) });
+      const trees = await this.mend(found, notes);
+      const others = at.others.filter((o) => wanted.includes(o.card.id));
+      const go = [...(at.card ? [{ card: at.card, to: at.to }] : []), ...others];
+      const keepsWork = new Set<string>();
+      for (const { card: c } of go) {
+        if (c.workFolder && !isInside(c.workFolder, at.from) && (await isDirectory(c.workFolder))) keepsWork.add(c.id);
+      }
+      const projects = this.projectsAfter(at, found, trees, agreed, notes);
+      if (at.others.length === 0 && at.stay.length > 0) {
+        notes.push({ kind: 'sessions-stay', titles: at.stay.map((c) => c.identity.title) });
       }
 
-      // from here on nothing waits, so nothing can change in between
-      const go = [
-        ...(at.card ? [{ id: at.cardId, to: at.to }] : []),
-        ...at.others.filter((o) => wanted.includes(o.card.id)).map((o) => ({ id: o.card.id, to: o.to })),
-      ];
-      const moved: { cardId: string; folder: string }[] = at.card ? [] : [{ cardId: at.cardId, folder: at.to }];
-      const was = new Map<string, string>();
-      for (const { id, to } of go) {
-        const card = this.deps.cards.list().find((c) => c.id === id);
-        if (!card || !isInside(card.identity.folder, at.from) || this.deps.running(id)) continue;
-        this.deps.cards.upsert(
-          cardInNewFolder(card, to, {
-            from: at.from,
-            filed: this.conversation(card).folder,
-            isDirectory: isDirectorySync,
-          })
-        );
-        moved.push({ cardId: id, folder: to });
-        was.set(id, card.identity.folder);
-      }
-      if (!moved.some((m) => m.cardId === at.cardId)) return refuse('running');
+      // From here on nothing waits, so nothing can change in between: all of it
+      // is written, or none.
+      if (this.deps.running(at.cardId)) return refuse('running');
+      const open = new Set(this.deps.cards.list().map((c) => c.id));
+      if (at.card && !open.has(at.cardId)) return refuse('bad-request');
+      const cards = go.flatMap(({ card: { id }, to }) => {
+        const card = at.cards.find((c) => c.id === id);
+        if (!card || !open.has(id) || this.deps.running(id)) return [];
+        const next = cardInNewFolder(card, to, { filed: this.conversation(card).folder, keepsWork: keepsWork.has(id) });
+        // another repository: what is remembered of the old one is not true of it
+        return [found.otherProject && id === at.cardId ? { ...next, repoMark: undefined } : next];
+      });
+      const was = new Map(cards.map((c) => [c.id, at.cards.find((x) => x.id === c.id)!.identity.folder]));
+      const treeAt = trees.flatMap((l) => l.trees);
       const where = (p: string): string | undefined => {
-        const to = mapInto(p, at.from, at.to);
+        const t = treeAt.find((x) => isInside(p, x.old));
+        const to = mapInto(p, at.from, at.to) ?? (t ? mapInto(p, t.old, t.now) : undefined);
         return to !== undefined && isDirectorySync(to) ? to : undefined;
       };
-      this.deps.movePins(where);
-      this.deps.movePmJobs(was, where);
-      this.deps.cards.saveNow?.();
-      this.deps.changed();
+      this.write(at, cards, projects, [() => this.deps.movePins(where), () => this.deps.movePmJobs(was, where)], [
+        ...(at.kept?.mended ?? []),
+        ...trees.filter((l) => l.mend.length > 0).map((l) => l.commonDir),
+      ]);
+      const moved = [
+        ...(at.card ? [] : [{ cardId: at.cardId, folder: at.to }]),
+        ...cards.map((c) => ({ cardId: c.id, folder: c.identity.folder })),
+      ];
       this.deps.log.info('cards moved to their new folder', {
         cardId: at.cardId,
         from: at.from,
         to: at.to,
         cards: moved.length,
+        again: at.kept !== undefined || undefined,
         notes: notes.map((n) => n.kind).join(',') || undefined,
       });
-      return { ok: true, moved, notes };
+      return { ok: true, moved, notes, sure: found.sure };
     });
+  }
+
+  // ── writing it down ────────────────────────────────────────────────────────
+
+  /**
+   * All of a move, or none of it: when a part of it throws, the parts before it
+   * are taken back. Only places are written, onto the records as they are now:
+   * git took its time, and a card can have a new name since.
+   */
+  private write(
+    at: Found,
+    cards: PersistedSession[],
+    projects: ProjectRecord[],
+    rest: readonly (() => () => void)[],
+    mended: string[]
+  ): void {
+    const { deps } = this;
+    const kept: Kept = {
+      from: at.from,
+      cards: new Map(cards.map((c) => [c.id, placeOf(at.cards.find((x) => x.id === c.id)!)])),
+      projects: new Map(projects.map((p) => [p.id, projectPlaceOf(at.projects.find((x) => x.id === p.id)!)])),
+      back: [],
+      started: new Set(),
+      mended: [...new Set(mended)],
+    };
+    const cardsNow = deps.cards.list();
+    const projectsNow = deps.projects.list();
+    try {
+      if (at.kept) this.restore(at.kept);
+      for (const c of deps.cards.list()) {
+        const next = cards.find((x) => x.id === c.id);
+        if (next) deps.cards.upsert(cardAt(c, placeOf(next)));
+      }
+      for (const p of deps.projects.list()) {
+        const next = projects.find((x) => x.id === p.id);
+        if (next) deps.projects.upsert({ ...p, ...projectPlaceOf(next) });
+      }
+      for (const part of rest) kept.back.push(part());
+    } catch (err) {
+      const touched = (id: string): boolean => kept.cards.has(id) || (at.kept?.cards.has(id) ?? false);
+      for (const c of cardsNow) if (touched(c.id)) deps.cards.upsert(c);
+      for (const p of projectsNow) if (kept.projects.has(p.id) || at.kept?.projects.has(p.id)) deps.projects.upsert(p);
+      for (const undo of kept.back) undo();
+      throw err;
+    }
+    this.kept.set(at.cardId, kept);
+    deps.cards.saveNow?.();
+    deps.changed();
+  }
+
+  /** Everything an earlier pick moved is where it was, except a card that has started there since. */
+  private restore(kept: Kept): void {
+    const { cards, projects } = this.deps;
+    for (const c of cards.list()) {
+      const place = kept.cards.get(c.id);
+      if (place && !kept.started.has(c.id) && !this.deps.running(c.id)) cards.upsert(cardAt(c, place));
+    }
+    for (const p of projects.list()) {
+      const place = kept.projects.get(p.id);
+      if (place) projects.upsert({ ...p, ...place });
+    }
+    for (const undo of kept.back) undo();
+  }
+
+  private goBack(at: Found, kept: Kept): MovedFolderMoveResult {
+    if (this.deps.running(at.cardId)) return refuse('running');
+    this.restore(kept);
+    this.kept.delete(at.cardId);
+    this.deps.cards.saveNow?.();
+    this.deps.changed();
+    const ids = [...kept.cards.keys()].filter((id) => !kept.started.has(id));
+    return {
+      ok: true,
+      moved: [...new Set([at.cardId, ...ids])].map((cardId) => ({
+        cardId,
+        folder: kept.cards.get(cardId)?.folder ?? at.from,
+      })),
+      notes: [],
+      sure: true,
+    };
   }
 
   // ── what is asked about ────────────────────────────────────────────────────
 
   /** Everything both calls check: untrusted input (§5.29), and the disk as it is now. */
   private async find(raw: unknown): Promise<Found | { ok: false; reason: MovedFolderRefusal }> {
-    const { cardId, folder, to } = (raw ?? {}) as Record<string, unknown>;
+    const { cardId, folder, to, again } = (raw ?? {}) as Record<string, unknown>;
     if (typeof cardId !== 'string' || cardId === '' || cardId.length > 200) return refuse('bad-request');
     if (!isPlausibleFolder(to) || !isPlausibleFolder(folder)) return refuse('bad-request');
-    const all = this.deps.cards.list();
-    const card = all.find((c) => c.id === cardId);
-    const from = card?.identity.folder ?? folder;
-    if (folderState(from) === 'there') return refuse('not-missing');
+    const kept = again === true ? this.kept.get(cardId) : undefined;
+    const movable = (id: string): boolean => !kept?.started.has(id) && !this.deps.running(id);
+    const cards = this.deps.cards.list().map((c) => {
+      const place = kept?.cards.get(c.id);
+      return place && movable(c.id) ? cardAt(c, place) : c;
+    });
+    const projects = this.deps.projects.list().map((p) => ({ ...p, ...kept?.projects.get(p.id) }));
+    const card = cards.find((c) => c.id === cardId);
+    const from = kept?.from ?? card?.identity.folder ?? folder;
     if (this.deps.running(cardId)) return refuse('running');
+    if (!kept && (await there(from))) return refuse('not-missing');
     if (!(await isDirectory(to))) return refuse('no-folder');
     try {
       await (await fs.promises.opendir(to)).close();
@@ -260,19 +548,290 @@ export class MovedFolders {
     }
     const others: Found['others'] = [];
     const stay: PersistedSession[] = [];
-    for (const c of all) {
+    for (const c of cards) {
       if (c.id === cardId || !isInside(c.identity.folder, from) || this.deps.running(c.id)) continue;
       const place = mapInto(c.identity.folder, from, to);
       if (place !== undefined && (await isDirectory(place))) others.push({ card: c, to: place });
       else stay.push(c);
     }
-    return { card, cardId, from, to, others, stay };
+    return { card, cardId, from, to, others, stay, cards, projects, ...(kept ? { kept } : {}) };
   }
 
-  private async otherProject(at: Found): Promise<OtherProject | undefined> {
-    const was = repoMarkOf(at.card?.repoMark);
-    if (!was) return undefined;
-    return otherProjectOf(was, await this.deps.git.repoMark(at.to, GIT_BUDGET_MS).catch(() => undefined));
+  /** What is at the new place, and what it is to the old one. Changes nothing. */
+  private async survey(at: Found): Promise<Survey> {
+    const { git } = this.deps;
+    const { to, projects } = at;
+    // the disk's own spelling, as git writes it; only a drive that answers can say it
+    const state = await folderState(at.from);
+    const from = state === 'gone' || state === 'there' ? longSpelling(at.from) : at.from;
+    // git is never run on a network share here, as for every project
+    const local = isAbsoluteLocal(to);
+    const top = local ? await topOf(to) : undefined;
+    const link = top !== undefined ? await linkIn(top) : undefined;
+    let repo: RepoAt = local
+      ? await git.repoAt(to, GIT_BUDGET_MS)
+      : { kind: 'unread', reason: '' };
+
+    // ── a worktree: which repository's? ──
+    let commonDir = repo.kind === 'repo' ? repo.commonDir : undefined;
+    let lost: string | undefined;
+    let proven = false;
+    if (top !== undefined && link && !(await there(link.admin))) {
+      const oldTop = oldRootOf(from, to, top);
+      const places = [...projects.map((p) => p.commonDir), ...placesAfter(commonOf(link.admin), from, to)];
+      commonDir = undefined;
+      for (const c of places) {
+        const had = isAbsoluteLocal(c) && (await isDirectory(c)) ? await registered(c, link.id) : undefined;
+        if (had !== undefined && [oldTop, top].some((p) => p !== undefined && pathKey(p) === pathKey(had))) {
+          commonDir = c;
+          break;
+        }
+      }
+      if (commonDir === undefined) lost = top;
+      else {
+        repo = { kind: 'repo', commonDir };
+        proven = true;
+      }
+    }
+
+    const nowMark = commonDir !== undefined ? await git.repoMark(proven ? mainOf(commonDir) : to, GIT_BUDGET_MS) : undefined;
+
+    // ── the projects whose main folder is gone with it ──
+    const plans: ProjectPlan[] = [];
+    let wasProject = false;
+    for (const p of projects) {
+      const oldCommon = link ? commonOf(link.admin) : undefined;
+      let now: string | undefined;
+      if (isInside(p.primaryPath, from)) now = mapInto(p.primaryPath, from, to);
+      else if (isInside(from, p.primaryPath)) {
+        const rest = path.relative(p.primaryPath, from).split(path.sep);
+        const tail = path.resolve(to).split(path.sep).slice(-rest.length);
+        if (pathKey(rest.join('/')) === pathKey(tail.join('/'))) now = path.resolve(to, ...rest.map(() => '..'));
+      } else if (proven && oldCommon !== undefined && pathKey(p.commonDir) === pathKey(oldCommon)) now = mainOf(commonDir!);
+      else continue;
+      if (await there(p.primaryPath)) continue;
+      if (isInside(from, p.primaryPath)) wasProject = true;
+      plans.push(await this.planOf(p, now, { at, from, commonDir, nowMark, proven }));
+    }
+
+    // ── a worktree of a project that is still where it was ──
+    let owner: ProjectRecord | undefined;
+    if (plans.length === 0) {
+      for (const p of projects) {
+        if (!isAbsoluteLocal(p.commonDir) || !(await isDirectory(p.commonDir))) continue;
+        const keys = [...(p.made ?? []), ...Object.keys(p.purposes ?? {}), ...(p.worktreeOrder ?? [])];
+        const trees = [...keys, ...(await worktreesOf(p.commonDir)).map((w) => w.at)];
+        if (trees.some((t) => pathKey(t) !== pathKey(p.primaryPath) && isInside(from, t))) owner = p;
+        if (owner) break;
+      }
+    }
+    const stillOwn = owner !== undefined && commonDir !== undefined && (await samePlace(owner.commonDir, commonDir));
+    let was = repoMarkOf(at.card?.repoMark);
+    if (!was && owner && !stillOwn) was = await git.repoMark(owner.primaryPath, GIT_BUDGET_MS).catch(() => undefined);
+
+    const known = was !== undefined || wasProject || owner !== undefined;
+    const otherProject: OtherProject | undefined =
+      repo.kind === 'none' && known ? { by: 'none' } : stillOwn || proven ? undefined : otherProjectOf(was, nowMark);
+
+    // ── the links ──
+    const links: Links[] = [];
+    if (!otherProject) {
+      const dirs = [commonDir, ...plans.map((p) => (p.verdict === 'same' || p.verdict === 'unsure' ? p.commonDir : undefined))];
+      for (const c of dirs) {
+        if (c === undefined || links.some((l) => pathKey(l.commonDir) === pathKey(c))) continue;
+        const picked = top !== undefined && link && c === commonDir ? { id: link.id, top } : undefined;
+        links.push(await this.linksOf(c, from, to, picked, at.kept?.mended ?? []));
+      }
+    }
+    const hasMoved = links.some((l) => l.trees.some((t) => isInside(from, t.old)));
+    // another worktree of the same repository is the same project, and yet not its folder
+    const elsewhere = link !== undefined && !hasMoved;
+    return {
+      ...(otherProject ? { otherProject } : {}),
+      plans,
+      links,
+      ...(lost !== undefined ? { lost } : {}),
+      ...(repo.kind === 'unread' && lost === undefined && local ? { unread: { ...repo, folder: to } } : {}),
+      sure:
+        !otherProject &&
+        !elsewhere &&
+        (hasMoved ||
+          sameRepo(was, nowMark) ||
+          plans.some((p) => p.verdict === 'same' && p.now !== undefined && isInside(to, p.now))),
+    };
+  }
+
+  /** A project whose main folder is gone: is its repository at `now`? */
+  private async planOf(
+    project: ProjectRecord,
+    now: string | undefined,
+    ctx: { at: Found; from: string; commonDir?: string; nowMark?: RepoMark; proven: boolean }
+  ): Promise<ProjectPlan> {
+    const { git } = this.deps;
+    if (now === undefined || !(await isDirectory(now))) return { project, verdict: 'nowhere' };
+    if (!isAbsoluteLocal(now)) return { project, now, verdict: 'unread', unread: { kind: 'unread', reason: '' } };
+    const repo = await git.repoAt(now, GIT_BUDGET_MS);
+    if (repo.kind === 'unread') return { project, now, verdict: 'unread', unread: repo };
+    const listed = repo.kind === 'repo' ? await git.worktreeList(now, GIT_BUDGET_MS) : null;
+    // the first one git names is the main folder, at the place it has now
+    if (repo.kind === 'none' || !listed?.[0] || !(await samePlace(listed[0].path, now))) return { project, verdict: 'nowhere' };
+    const { commonDir } = repo;
+    const taken = ctx.at.projects.find((x) => x.id !== project.id && pathKey(x.commonDir) === pathKey(commonDir));
+    if (taken) return { project, verdict: 'taken', takenBy: taken.name };
+
+    // the same repository: one of its worktrees is one this project knows, or a
+    // session that worked in it knows its origin or its first commit
+    const keys = new Set(
+      [...(project.made ?? []), ...Object.keys(project.purposes ?? {}), ...(project.worktreeOrder ?? []), ...project.hiddenWorktrees]
+        .map(pathKey)
+        .filter((k) => k !== pathKey(project.primaryPath))
+    );
+    const mine = ctx.commonDir !== undefined && pathKey(ctx.commonDir) === pathKey(commonDir);
+    const mark = mine && ctx.nowMark ? ctx.nowMark : await git.repoMark(now, GIT_BUDGET_MS);
+    const said = ctx.at.cards.flatMap((c) => {
+      const m = isInside(c.identity.folder, project.primaryPath) ? repoMarkOf(c.repoMark) : undefined;
+      // one in a part of it may have been in a repository of its own in there
+      const whole = pathKey(c.identity.folder) === pathKey(project.primaryPath) || (mine && c.id === ctx.at.cardId);
+      return m ? [{ same: sameRepo(m, mark), other: whole && otherProjectOf(m, mark) !== undefined }] : [];
+    });
+    const same =
+      (ctx.proven && mine) || said.some((x) => x.same) || (await worktreesOf(commonDir)).some((w) => keys.has(pathKey(w.at)));
+    let worktreeRoot: string | undefined;
+    if (project.worktreeRoot && !(await there(project.worktreeRoot))) {
+      for (const p of placesAfter(project.worktreeRoot, project.primaryPath, now)) {
+        if (worktreeRoot === undefined && (await isDirectory(p))) worktreeRoot = p;
+      }
+    }
+    return {
+      project,
+      now,
+      commonDir,
+      ...(worktreeRoot !== undefined ? { worktreeRoot } : {}),
+      verdict: same ? 'same' : said.some((x) => x.other) ? 'other' : 'unsure',
+    };
+  }
+
+  /**
+   * Which worktrees of a repository are at a new place, and which links are
+   * dead. `picked`: the worktree the user pointed at. A link that leads to a
+   * repository that is THERE is left alone: then this is a copy.
+   */
+  private async linksOf(
+    commonDir: string,
+    from: string,
+    to: string,
+    picked: { id: string; top: string } | undefined,
+    undone: readonly string[]
+  ): Promise<Links> {
+    const out: Links = { commonDir, trees: [], mend: [], copies: [] };
+    const all = await worktreesOf(commonDir);
+    const listed = new Set(all.map((w) => pathKey(w.at)));
+    for (const { id, at } of all) {
+      const admin = path.join(commonDir, 'worktrees', id);
+      const ours = async (link: Link): Promise<'yes' | 'dead' | 'elsewhere'> => {
+        if (!(await there(link.admin))) return 'dead';
+        if (await samePlace(link.admin, admin)) return 'yes';
+        return undone.some((c) => pathKey(c) === pathKey(commonOf(link.admin))) ? 'dead' : 'elsewhere';
+      };
+      if (await there(at)) {
+        const link = await linkIn(at);
+        const state = link ? await ours(link) : 'yes';
+        if (state === 'dead') out.mend.push(at);
+        else if (state === 'elsewhere') {
+          out.copies.push({ folder: mainOf(commonDir), original: mainOf(commonOf(link!.admin)) });
+        } else if (picked?.id === id && !(await samePlace(picked.top, at))) {
+          out.copies.push({ folder: picked.top, original: at });
+        }
+        continue;
+      }
+      for (const place of [...(picked?.id === id ? [picked.top] : []), ...placesAfter(at, from, to)]) {
+        const link = listed.has(pathKey(place)) ? undefined : await linkIn(place);
+        if (link?.id !== id) continue;
+        if ((await ours(link)) === 'elsewhere') {
+          out.copies.push({ folder: mainOf(commonDir), original: mainOf(commonOf(link.admin)) });
+        } else {
+          out.mend.push(place);
+          out.trees.push({ id, old: at, now: place });
+        }
+        break;
+      }
+    }
+    return out;
+  }
+
+  // ── doing it ───────────────────────────────────────────────────────────────
+
+  /** Has git mend what is dead, and answers only what git then has at its new place. */
+  private async mend(found: Survey, notes: MovedNote[]): Promise<Links[]> {
+    const { git, queue, log } = this.deps;
+    const out: Links[] = [];
+    const say = (n: MovedNote): void => {
+      if (!notes.some((x) => JSON.stringify(x) === JSON.stringify(n))) notes.push(n);
+    };
+    for (const l of found.links) {
+      for (const c of l.copies) say({ kind: 'copy', ...c });
+      if (l.mend.length === 0) {
+        out.push(l);
+        continue;
+      }
+      const main = mainOf(l.commonDir);
+      const done = await queue
+        .run(l.commonDir, () => git.worktreeRepair(main, l.mend))
+        .catch((err: unknown) => ({ ok: false, reason: errorText(err) }));
+      const trees: Links['trees'] = [];
+      for (const t of l.trees) {
+        const at = await registered(l.commonDir, t.id);
+        if (at !== undefined && (await samePlace(at, t.now))) trees.push(t);
+      }
+      out.push({ ...l, trees });
+      if (done.ok && trees.length === l.trees.length) say({ kind: 'links-mended' });
+      else {
+        log.warn('git could not mend the links of a moved repository', { folder: main, reason: done.reason });
+        say({ kind: 'links-broken', command: ['git worktree repair', ...l.mend.map(quoted)].join(' '), folder: main });
+      }
+    }
+    if (found.lost !== undefined) say({ kind: 'links-broken', command: `git worktree repair ${quoted(found.lost)}` });
+    return out;
+  }
+
+  /** The records that change, and a word about every project that does not go. */
+  private projectsAfter(
+    at: Found,
+    found: Survey,
+    links: readonly Links[],
+    agreed: readonly unknown[],
+    notes: MovedNote[]
+  ): ProjectRecord[] {
+    const out: ProjectRecord[] = [];
+    let named = false;
+    for (const { project: p, now, commonDir, verdict, takenBy, unread, worktreeRoot } of found.plans) {
+      if (verdict === 'taken') notes.push({ kind: 'project-taken', name: p.name, other: takenBy! });
+      else if (verdict === 'unread') {
+        named = true;
+        const { reason, command } = unread!;
+        notes.push({
+          kind: 'git-unread',
+          folder: now!,
+          name: p.name,
+          ...(reason ? { reason } : {}),
+          ...(command ? { command } : {}),
+        });
+      } else if (verdict === 'same' || (verdict === 'unsure' && agreed.includes(p.id) && !found.otherProject)) {
+        const trees = links.find((l) => pathKey(l.commonDir) === pathKey(commonDir!))?.trees ?? [];
+        out.push(projectInNewFolder(p, trees, { old: p.primaryPath, now: now!, commonDir: commonDir!, worktreeRoot }));
+      } else notes.push({ kind: 'project-stays', name: p.name });
+    }
+    if (found.unread && !named) {
+      const { folder, reason, command } = found.unread;
+      notes.push({ kind: 'git-unread', folder, reason, ...(command ? { command } : {}) });
+    }
+    // a worktree that moved, of a project that did not
+    for (const l of links) {
+      if (l.trees.length === 0) continue;
+      const p = at.projects.find((x) => pathKey(x.commonDir) === pathKey(l.commonDir));
+      if (p && !out.some((x) => x.id === p.id)) out.push(projectInNewFolder(p, l.trees));
+    }
+    return out;
   }
 
   /** Can its AI open its conversation from another folder, and where is it filed? */
@@ -293,89 +852,6 @@ export class MovedFolders {
       this.deps.log.warn('could not ask an AI about a conversation', { cardId: card.id, error: errorText(err) });
       return { state: 'may-start-new' };
     }
-  }
-
-  // ── the repository: git's links, and the project record ────────────────────
-
-  private async moveRepositories(at: Found, otherProject: boolean, notes: MovedNote[]): Promise<void> {
-    // git is never run on a network share here, as for every project
-    if (!isAbsoluteLocal(at.to)) return;
-    const { git } = this.deps;
-    const roots: Root[] = [];
-    const add = (r: Root): void => {
-      if (folderState(r.old) !== 'there' && !roots.some((x) => pathKey(x.old) === pathKey(r.old))) roots.push(r);
-    };
-    const top = await git.root(at.to, GIT_BUDGET_MS);
-    if (top) {
-      // git spells the path its own way; `to` is the user's
-      const now = samePlace(top, at.to) ? at.to : path.normalize(top);
-      const old = oldRootOf(at.from, at.to, now);
-      if (old !== undefined) add({ old, now });
-    } else if (await gitFileOf(at.to)) add({ old: at.from, now: at.to });
-    // projects below a folder that is no repository itself
-    for (const p of this.deps.projects.list()) {
-      const now = mapInto(p.primaryPath, at.from, at.to);
-      if (now !== undefined && (await isDirectory(now))) add({ old: p.primaryPath, now });
-    }
-    for (const root of roots) await this.moveRepository(root, otherProject, notes);
-  }
-
-  private async moveRepository(root: Root, otherProject: boolean, notes: MovedNote[]): Promise<void> {
-    const { git, projects, log } = this.deps;
-    const listed = await git.worktreeList(root.now, GIT_BUDGET_MS);
-    const commonDir = await git.commonDir(root.now, GIT_BUDGET_MS);
-    if (!listed || !commonDir) {
-      // a worktree whose main folder is not where it says: only from there can it be mended
-      if (await gitFileOf(root.now)) notes.push({ kind: 'links-broken', command: `git worktree repair ${quoted(root.now)}` });
-      return;
-    }
-    // the first one git names is the main folder, at the place it has now
-    const isMain = listed[0] !== undefined && samePlace(listed[0].path, root.now);
-    const before = projects.list();
-
-    // ── git's links ──
-    const moved: string[] = [];
-    let broken = false;
-    if (isMain) {
-      for (const w of listed.slice(1)) {
-        const now = mapInto(w.path, root.old, root.now);
-        if (now !== undefined && (await isDirectory(now))) moved.push(now);
-        const points = now === undefined ? await gitFileOf(w.path) : undefined;
-        if (points !== undefined && isInside(points, root.old)) broken = true;
-      }
-      broken ||= moved.length > 0;
-    } else broken = !listed.some((w) => samePlace(w.path, root.now));
-    let links = true;
-    if (broken) {
-      const done = await this.deps.queue
-        .run(commonDir, () => git.worktreeRepair(root.now, moved))
-        .catch((err: unknown) => ({ ok: false, reason: errorText(err) }));
-      links = done.ok;
-      if (!done.ok) log.warn('git could not mend the links of a moved repository', { folder: root.now, reason: done.reason });
-      notes.push(
-        done.ok
-          ? { kind: 'links-mended' }
-          : {
-              kind: 'links-broken',
-              command: ['git worktree repair', ...moved.map(quoted)].join(' '),
-              folder: root.now,
-            }
-      );
-    }
-
-    // ── the project's record ──
-    if (!isMain) {
-      const p = before.find((x) => pathKey(x.commonDir) === pathKey(commonDir));
-      // not mended: git still has it at its old place, under its old name
-      if (p && links) projects.upsert(projectInNewFolder(p, root, { primaryPath: p.primaryPath, commonDir: p.commonDir, links }));
-      return;
-    }
-    const p = before.find((x) => samePlace(x.primaryPath, root.old));
-    if (!p) return;
-    const taken = before.find((x) => x.id !== p.id && pathKey(x.commonDir) === pathKey(commonDir));
-    if (taken) return void notes.push({ kind: 'project-taken', name: p.name, other: taken.name });
-    if (otherProject) return void notes.push({ kind: 'project-stays', name: p.name });
-    projects.upsert(projectInNewFolder(p, root, { primaryPath: root.now, commonDir, links }));
   }
 
   private async guarded<T extends { ok: true }>(

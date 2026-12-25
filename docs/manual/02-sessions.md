@@ -117,9 +117,10 @@ place at a time. Pick a different one, or go to the card that has it.
 To look further afield, click **This folder** at the top of the list and it
 becomes **All projects**: every conversation on your machine, with the folder
 each one belongs to shown beside it. A conversation from a **different folder**
-is the one case that opens a new card — a session belongs to its folder and
-cannot be moved to another one — and the session you clicked from carries on
-untouched.
+is the one case that opens a new card — a session belongs to its folder, and
+only follows it when
+[the folder itself has moved](11-troubleshooting.md#moving-a-session-to-its-new-folder)
+— and the session you clicked from carries on untouched.
 
 **Getting back.** After you open an older conversation in a card, the one you
 were in is still there, at the **top** of that card's list and marked **"you

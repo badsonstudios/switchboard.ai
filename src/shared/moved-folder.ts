@@ -11,11 +11,15 @@ export interface MovedFolderAsk {
   folder: string;
   /** the folder the user picked */
   to: string;
+  /** the card was moved and has not started there yet: this pick takes the place of that one */
+  again?: true;
 }
 
 export interface MovedFolderMove extends MovedFolderAsk {
   /** the other cards that go too: ids out of `MovedFolderLook.others` */
   others: string[];
+  /** the projects the user said go too: ids out of `MovedFolderLook.projects` */
+  projects?: string[];
 }
 
 export const MOVED_FOLDER_REFUSALS = [
@@ -45,8 +49,16 @@ export interface MovedOther {
   conversation: MovedConversation;
 }
 
-/** The picked folder is plainly another repository than the card's was. */
-export type OtherProject = { by: 'origin'; was: string; now: string } | { by: 'history' };
+/** The picked folder is plainly another repository than the card's was, or none at all. */
+export type OtherProject = { by: 'origin'; was: string; now: string } | { by: 'history' } | { by: 'none' };
+
+/** A project that would go to a new place, when nothing shows that it is the same repository. */
+export interface UnsureProject {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+}
 
 export interface MovedFolderLook {
   ok: true;
@@ -57,6 +69,7 @@ export interface MovedFolderLook {
   /** titles of cards in a part of the old folder that is not under the new one: they stay */
   stay: string[];
   otherProject?: OtherProject;
+  projects: UnsureProject[];
   conversation: MovedConversation;
   aiName: string;
 }
@@ -67,15 +80,23 @@ export type MovedNote =
   | { kind: 'links-mended' }
   /** they could not be mended: `command`, run in `folder` (unknown: the repository's main folder) */
   | { kind: 'links-broken'; command: string; folder?: string }
+  /** git's link names `original`, which is there: `folder` is a copy, and nothing was mended */
+  | { kind: 'copy'; folder: string; original: string }
+  /** git could not read the new folder. `name`: a project that stayed for it; `command`: git's own advice */
+  | { kind: 'git-unread'; folder: string; reason?: string; command?: string; name?: string }
   /** the new folder already belongs to another project in the list, so `name` stayed as it was */
   | { kind: 'project-taken'; name: string; other: string }
-  /** it is another repository, so `name` still points at the old folder */
-  | { kind: 'project-stays'; name: string };
+  /** `name` still points at the old folder: nothing at the new place is its repository, or the user said so */
+  | { kind: 'project-stays'; name: string }
+  /** sessions of the old folder that nobody asked about, because their part of it is not in the new one */
+  | { kind: 'sessions-stay'; titles: string[] };
 
 export interface MovedFolderDone {
   ok: true;
   moved: { cardId: string; folder: string }[];
   notes: MovedNote[];
+  /** it is shown to be the folder the card was in. Else the card waits, and offers to choose again */
+  sure: boolean;
 }
 
 export type MovedFolderRefused = { ok: false; reason: MovedFolderRefusal };
@@ -95,7 +116,7 @@ export interface RepoMark {
 }
 
 const ORIGIN_MAX = 300;
-const FIRST_MAX = 5;
+const FIRST_MAX = 20;
 
 /**
  * A remote's address without its scheme, its sign-in part and its `.git`, so
@@ -131,12 +152,21 @@ export function repoMarkOf(v: unknown): RepoMark | undefined {
   return { ...(origin ? { origin } : {}), ...(first.length > 0 ? { first } : {}) };
 }
 
+/**
+ * The same repository: the same origin, or a first commit in common. Either is
+ * enough, because a remote can be renamed and a branch can have a history of
+ * its own.
+ */
+export function sameRepo(was: RepoMark | undefined, now: RepoMark | undefined): boolean {
+  if (!was || !now) return false;
+  if (was.origin && now.origin && was.origin.toLowerCase() === now.origin.toLowerCase()) return true;
+  return was.first?.some((c) => now.first?.includes(c)) ?? false;
+}
+
 /** Plainly another repository? Only what is known of BOTH counts. */
 export function otherProjectOf(was: RepoMark | undefined, now: RepoMark | undefined): OtherProject | undefined {
-  if (!was || !now) return undefined;
-  if (was.origin && now.origin && was.origin.toLowerCase() !== now.origin.toLowerCase()) {
-    return { by: 'origin', was: was.origin, now: now.origin };
-  }
-  if (was.first?.length && now.first?.length && !was.first.some((c) => now.first!.includes(c))) return { by: 'history' };
+  if (!was || !now || sameRepo(was, now)) return undefined;
+  if (was.origin && now.origin) return { by: 'origin', was: was.origin, now: now.origin };
+  if (was.first?.length && now.first?.length) return { by: 'history' };
   return undefined;
 }

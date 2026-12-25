@@ -4750,16 +4750,24 @@ Designed answer:
   the not-started card, between Try again and Close. The new place is never
   guessed: the picker opens in the nearest parent that still exists. Two calls:
   *look* changes nothing and says what has to be asked, *move* checks it all again
-  and does it. Asked on the card, at most once each: another repository (another
-  origin, or another first commit, when the old one is known: a card records both
-  at each start); the other cards in the old folder or below it; an AI that may not
-  carry on a conversation elsewhere. Moved: the cards, the project's record, pinned
-  conversations and the folders in PM job records. **Nothing is copied or moved on
-  disk:** the transcript stays where it is filed (`filedUnder`), because the CLI
-  gives up on an id filed in two places. The one write outside the app is
-  `git worktree repair`, said on the card before the session starts; if it fails, the
-  card gives the command. A project stays when the new folder is another
-  repository, or already belongs to another project. Contracts:
+  and does it. Asked on the card, at most once each: another repository, or none
+  where one was; a project nothing can vouch for; the other cards in the old folder
+  or below it; an AI not known to carry on a conversation elsewhere (every AI but
+  Claude, until measured). **The same repository** means the same origin OR a first
+  commit in common, over all branches: a remote can be renamed and a branch can have
+  a history of its own. A card records both at each start. Moved: the cards, the
+  project's record, pinned conversations and the folders in PM job records, whole or
+  not at all. **Nothing is copied or moved on disk:** the transcript stays where it is
+  filed (`filedUnder`), because the CLI gives up on an id filed in two places. The
+  one write outside the app is `git worktree repair`, and only where git's own link
+  proves the new place: never for a copy whose original is there, never onto a
+  worktree git already lists. It is said on the card before the session starts; if it
+  fails, the card gives the command. A project stays when the new folder is another
+  repository, already belongs to another project, or cannot be read by git (said,
+  with git's reason). **A wrong pick can be made good until the card starts:** it
+  waits whenever there is something to read or nothing proves the folder is the same,
+  and *Choose another folder…* takes back every record the first pick moved. That
+  memory is main's own and ends with the app or the start. Contracts:
   `spike/findings/2190-moved-folder.md`.
 - **Session archive**: ended sessions keep identity, transcript, diff summary,
   and lineage; browsable + searchable (global search's corpus); one click

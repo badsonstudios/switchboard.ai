@@ -3,12 +3,13 @@
 // and does it (`main/sessions/moved-folder.ts`).
 import type { MovedFolderLook, MovedNote, MovedOther } from '../../../shared/moved-folder';
 
-export type MoveQuestion = 'other-project' | 'others' | 'conversation';
+export type MoveQuestion = 'other-project' | 'projects' | 'others' | 'conversation';
 
 /** Nothing to ask is the ordinary case: the card just starts in its new folder. */
 export function questionsOf(look: MovedFolderLook): MoveQuestion[] {
   return [
-    ...(look.otherProject ? (['other-project'] as const) : []),
+    // a project never goes to what is plainly another repository, so that question is enough
+    ...(look.otherProject ? (['other-project'] as const) : look.projects.length > 0 ? (['projects'] as const) : []),
     ...(look.others.length > 0 ? (['others'] as const) : []),
     ...(look.conversation === 'may-start-new' || look.conversation === 'starts-new' ? (['conversation'] as const) : []),
   ];
@@ -26,19 +27,38 @@ export function unsureOf(others: readonly MovedOther[]): string[] {
   return others.filter((o) => o.conversation === 'may-start-new' || o.conversation === 'starts-new').map((o) => o.title);
 }
 
-/** The words for one note, for `t`. */
-export function noteWords(n: MovedNote): { key: string; vars: Record<string, string> } {
+interface Words {
+  key: string;
+  vars: Record<string, string | number>;
+}
+
+/** The words for one note, for `t`, a line each. */
+export function noteWords(n: MovedNote): Words[] {
+  const of = (key: string, vars: Words['vars'] = {}): Words => ({ key: `movedFolder.${key}`, vars });
   switch (n.kind) {
     case 'links-mended':
-      return { key: 'movedFolder.linksMended', vars: {} };
+      return [of('linksMended')];
     case 'links-broken':
-      return n.folder
-        ? { key: 'movedFolder.linksBroken', vars: { command: n.command, folder: n.folder } }
-        : { key: 'movedFolder.linksBrokenElsewhere', vars: { command: n.command } };
+      return [
+        n.folder
+          ? of('linksBroken', { command: n.command, folder: n.folder })
+          : of('linksBrokenElsewhere', { command: n.command }),
+      ];
+    case 'copy':
+      return [of('copy', { folder: n.folder, original: n.original })];
+    case 'git-unread':
+      // no reason: it is on a network share, where git is never asked
+      return [
+        n.reason ? of('gitUnread', { folder: n.folder, reason: n.reason }) : of('gitNetwork', { folder: n.folder }),
+        ...(n.name ? [of('projectWaits', { name: n.name })] : []),
+        ...(n.reason ? [n.command ? of('gitUnreadRun', { command: n.command }) : of('gitUnreadThen')] : []),
+      ];
     case 'project-taken':
-      return { key: 'movedFolder.projectTaken', vars: { name: n.name, other: n.other } };
+      return [of('projectTaken', { name: n.name, other: n.other })];
     case 'project-stays':
-      return { key: 'movedFolder.projectStays', vars: { name: n.name } };
+      return [of('projectStays', { name: n.name })];
+    case 'sessions-stay':
+      return [of('othersStay', namesOf(n.titles))];
   }
 }
 

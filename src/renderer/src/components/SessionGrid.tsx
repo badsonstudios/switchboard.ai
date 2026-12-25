@@ -58,7 +58,6 @@ import { DocumentViewer, documentReopened } from './DocumentViewer';
 import type { DocumentAttribution } from './EditorBreadcrumb';
 import { SessionHistoryDialog, type HistoryPick } from './SessionHistoryDialog';
 import { goneFolderQuestion } from '../lib/history-gone';
-import { foldersMoved } from '../lib/moved-folder';
 import { useMovedFolder } from './MovedFolder';
 import { ContextHandoffPicker } from './ContextHandoffPicker';
 import { NameSessionDialog } from './NameSessionDialog';
@@ -488,7 +487,7 @@ export type CardEnded =
        * The card's folder is not there (issue 2190): main's own answer, never
        * read out of words. Only then does the card offer to choose a new one.
        */
-      folderMissing?: { folder: string; drive?: true };
+      folderMissing?: { folder: string; drive?: true; noAnswer?: true };
       /**
        * A DISPATCHED card whose briefing expired before it started (#1378).
        * Main refused rather than start an ordinary session on the default AI;
@@ -611,10 +610,14 @@ export function endedCopy(ended: CardEnded): {
     // its folder is gone (issue 2190). Try again stays first: a drive that is
     // only disconnected looks the same
     if (ended.folderMissing !== undefined) {
-      const { folder, drive } = ended.folderMissing;
+      const { folder, drive, noAnswer } = ended.folderMissing;
       return {
         heading: 'grid.sessionNotStarted',
-        detail: drive ? 'grid.notStartedDriveMissing' : 'grid.notStartedFolderMissing',
+        detail: noAnswer
+          ? 'grid.notStartedNoAnswer'
+          : drive
+            ? 'grid.notStartedDriveMissing'
+            : 'grid.notStartedFolderMissing',
         detailVars: { folder },
         action: 'grid.tryAgain',
         chooseFolder: 'movedFolder.choose',
@@ -2192,8 +2195,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         return markNeverStarted(why, { briefingExpired: expired });
       }
       if (named?.reason === 'folder-missing') {
-        const { folder: gone, driveMissing } = named;
-        return markNeverStarted(why, { folderMissing: { folder: gone, ...(driveMissing ? { drive: true } : {}) } });
+        const { folder: gone, driveMissing, noAnswer } = named;
+        return markNeverStarted(why, {
+          folderMissing: { folder: gone, ...(driveMissing ? { drive: true } : {}), ...(noAnswer ? { noAnswer } : {}) },
+        });
       }
       return markNeverStarted(
         why,
@@ -2977,7 +2982,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             : {}),
         });
       }
-      foldersMoved();
     },
     onStart: restartSelf,
     button: overlayBtn,
@@ -2988,7 +2992,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   React.useEffect(() => {
     if (lastFolder.current === folder) return;
     lastFolder.current = folder;
-    if (ended?.kind === 'never-started' && ended.folderMissing && !movedFolder.holding()) restartSelf();
+    if (ended?.kind === 'never-started' && ended.folderMissing) restartSelf();
   }, [folder]);
   // One overlay, two truths (#355). `endedCopy` picks the words; the buttons are
   // the same two either way — `restartSelf` re-arms the lazy spawn, which is
@@ -3050,6 +3054,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         )}
         {overlayCopy.chooseFolder && (
           <button
+            ref={movedFolder.chooseRef}
             data-testid="card-choose-folder"
             onClick={movedFolder.choose}
             disabled={movedFolder.busy}

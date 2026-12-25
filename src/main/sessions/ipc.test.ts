@@ -6010,13 +6010,29 @@ describe('a refused sessions call answers null and says why — it never throws 
       });
     });
 
-    it('says when the whole drive is missing, which may only be disconnected (issue 2190)', () => {
+    it('says when the whole drive is missing, which may only be disconnected (issue 2190)', async () => {
       const h = harness(undefined, dir);
       // no volume can be called this: a share's root on Windows, a mount elsewhere
       const gone = process.platform === 'win32' ? '\\\\?\\nowhere-2190\\app' : '/mnt/nowhere-2190/app';
-      const answer = h.call('sessions:create', { cardId: 'card-1', folder: gone, title: 'x' });
+      const answer = await h.call('sessions:create', { cardId: 'card-1', folder: gone, title: 'x' });
       expect(answer).toEqual({ notStarted: { reason: 'folder-missing', folder: gone, driveMissing: true } });
       expect(isSessionNotStarted(answer)).toBe(true);
+    });
+
+    it('does not hold the app up for a share that does not answer, and says so (issue 2190)', async () => {
+      const h = harness(undefined, dir);
+      const share = '\\\\dead-2190\\share\\app';
+      const stat = vi.spyOn(fs.promises, 'stat').mockImplementation(() => new Promise(() => {}));
+      const sync = vi.spyOn(fs, 'statSync');
+      try {
+        const answer = h.call('sessions:create', { cardId: 'card-1', folder: share, title: 'x' });
+        expect(answer).toBeInstanceOf(Promise);
+        expect(await answer).toEqual({ notStarted: { reason: 'folder-missing', folder: share, noAnswer: true } });
+        expect(sync.mock.calls.filter(([p]) => String(p).includes('dead-2190'))).toEqual([]);
+      } finally {
+        stat.mockRestore();
+        sync.mockRestore();
+      }
     });
 
     it('starts where the card was moved to when the saved layout still names the old folder (issue 2190)', () => {

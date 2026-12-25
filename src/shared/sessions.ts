@@ -551,6 +551,8 @@ export interface NotStartedFolderMissing {
   folder: string;
   /** neither is the drive or network share it is on: it may not be connected */
   driveMissing?: true;
+  /** that drive or share did not answer in time */
+  noAnswer?: true;
 }
 
 const optString = (v: unknown): boolean => v === undefined || typeof v === 'string';
@@ -596,7 +598,8 @@ export function isSessionNotStarted(v: unknown): v is SessionNotStarted {
   const r = n as Record<string, unknown>;
   if (r.reason === 'ai-missing') return typeof r.aiName === 'string';
   if (r.reason === 'folder-missing') {
-    return typeof r.folder === 'string' && (r.driveMissing === undefined || r.driveMissing === true);
+    const flag = (v: unknown): boolean => v === undefined || v === true;
+    return typeof r.folder === 'string' && flag(r.driveMissing) && flag(r.noAnswer);
   }
   if (r.reason === 'briefing-expired') {
     return optString(r.aiName) && optString(r.fromName) && optString(r.fromId) && optString(r.templateId);

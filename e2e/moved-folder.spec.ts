@@ -172,8 +172,50 @@ test.describe('a session whose folder was renamed (issue 2190)', () => {
     await overlay.getByTestId('card-choose-folder').click();
     const question = overlay.getByTestId('moved-folder');
     await expect(question).toHaveAttribute('data-moved-folder', 'other-project', { timeout: 15_000 });
+    await expect(question).toContainText('asked-old');
+    await expect(question).toContainText('stranger');
     await question.getByRole('button', { name: 'Cancel' }).click();
-    await expect(overlay.getByTestId('card-choose-folder')).toBeVisible();
+    // the keyboard is back where it was, which only a real window can show
+    await expect(overlay.getByTestId('card-choose-folder')).toBeFocused();
     expect((await foldersOf(a)).map(pathKey)).toEqual([pathKey(old)]);
+    // the folder it is in is an easy slip, and is asked about as well
+    await nextPick(a, base);
+    await overlay.getByTestId('card-choose-folder').click();
+    await expect(question).toContainText("which isn't one", { timeout: 15_000 });
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(overlay.getByTestId('card-choose-folder')).toBeFocused();
+  });
+
+  test('[direct] a folder nothing can vouch for waits, and a wrong pick is made good before the start', async () => {
+    test.setTimeout(180_000);
+    // no repository, so nothing says which folder is the right one
+    const base = fs.realpathSync.native(tempProjectFolder());
+    const [old, right, wrong] = ['plain-old', 'plain-new', 'plain-wrong'].map((n) => path.join(base, n));
+    for (const d of [old, wrong]) fs.mkdirSync(d);
+    a = await launchApp({ seedFolder: old, env: DIRECT });
+    const first = a;
+    await expect(row(first.window, 'plain-old')).toBeVisible({ timeout: 25_000 });
+    await streamPrompter(first)('plain-old', 'said before the move');
+    await expect(first.window.getByText('FAKE-REPLY: said before the move')).toBeVisible({ timeout: 30_000 });
+    await first.window.waitForTimeout(900); // debounced store save
+    await first.close();
+    fs.renameSync(old, right);
+
+    a = await launchApp({ home: first.home, env: DIRECT });
+    const w = a.window;
+    const overlay = w.getByTestId('card-overlay');
+    await expect(overlay).toBeVisible({ timeout: 25_000 });
+    await nextPick(a, wrong);
+    await overlay.getByTestId('card-choose-folder').click();
+    const box = overlay.getByTestId('moved-folder');
+    await expect(box).toHaveAttribute('data-moved-folder', 'done', { timeout: 15_000 });
+    await expect(box).toContainText('plain-wrong');
+    await nextPick(a, right);
+    await box.getByRole('button', { name: 'Choose another folder…' }).click();
+    await expect(box).toContainText('plain-new', { timeout: 15_000 });
+    expect((await foldersOf(a)).map(pathKey)).toEqual([pathKey(right)]);
+    await box.getByRole('button', { name: 'Start the session' }).click();
+    await expect(w.getByText('FAKE-REPLY: said before the move')).toBeVisible({ timeout: 30_000 });
+    await expect(overlay).toHaveCount(0);
   });
 });

@@ -26,7 +26,8 @@ state. It now appends to the original file, as the real one does.
 
 - **Codex** (`codex-acp` 2.2.2), read in the adapter, not measured:
   `session/load` becomes `thread/resume` with the thread's id and the new
-  `cwd`. Threads are not filed by folder.
+  `cwd`. Threads are not filed by folder. **Counted as not known until it is
+  measured**, so the card asks, as for any other ACP agent.
 - **Any other ACP agent:** the protocol passes a `cwd` with `session/load` and
   says nothing about a different one. Unknown, so the card says that a new
   conversation may start, before anything starts
@@ -43,6 +44,24 @@ worktree inside it and one beside it.
 | the main folder | `git worktree repair <new path of the inside one>` in it | both worktrees work again, exit 0 |
 | a worktree | `git worktree repair` in it | the main folder lists it at its new place, exit 0 |
 | nothing | `git worktree repair` | exit 0, nothing changed |
+| both, together | `git worktree repair <new path of the worktree>` in the main folder | both work again, exit 0 |
+| a worktree was COPIED, the original is there | nothing | git works in both, and neither looks broken; a repair would hand the original's record to the copy |
+| a submodule, alone | nothing | its `.git` is a relative path into the repository above it, so git fails; there is no worktree link to repair |
+| any | `git worktree repair <path that is no worktree>` | exit 1 |
 
 It writes link files and nothing else, so the app runs it (in the repository's
 git queue), says so on the card, and shows the command when it fails.
+
+## When git cannot say what a folder is
+
+Exit 128 each time; the words are git's.
+
+| Case | What git says |
+|---|---|
+| no repository | `not a git repository (or any of the parent directories): .git` |
+| a dead link | `not a git repository: <the path in the link>` |
+| the folder belongs to another account | `detected dubious ownership in repository at …`, and the `git config --global --add safe.directory …` line that ends it |
+
+So "none" and "could not be read" can be told apart, and the card shows git's
+command for the last one. Measured with git's own test switch
+`GIT_TEST_ASSUME_DIFFERENT_OWNER=1`, not with a second account.
