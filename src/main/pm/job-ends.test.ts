@@ -75,6 +75,7 @@ function world(hooks?: PmHooks) {
       text: () => '',
       hasCi: () => Promise.resolve(true),
       projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
+      projects: () => [],
       rules: () => w.rules && { rules: w.rules },
       isFolder: (f) => w.folders.has(f),
       treeMadeAt: (f) => (w.folders.has(f) && !w.plain.has(f) ? (w.madeAt.get(f) ?? T0 - 1) : undefined),

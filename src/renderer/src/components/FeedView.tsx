@@ -4632,7 +4632,7 @@ const Composer = React.memo(function Composer({
     // `/remote-control [name]` (#1782): the menu row's switch, typed. For an
     // AI without the control it is sent like any other line.
     if (intercept.kind === 'remote-control' && remoteOk) {
-      remoteControlCommand(sessionId, cardId, remoteView, intercept.name, title);
+      remoteControlCommand(sessionId, cardId, remoteView, intercept.name);
       clearComposerDraft();
       box.current?.focus();
       return;
@@ -4919,7 +4919,7 @@ const Composer = React.memo(function Composer({
       return;
     }
     if (intercept.kind === 'remote-control' && remoteOk) {
-      remoteControlCommand(sessionId, cardId, remoteView, intercept.name, title);
+      remoteControlCommand(sessionId, cardId, remoteView, intercept.name);
       return;
     }
     if (intercept.kind === 'open-model') {

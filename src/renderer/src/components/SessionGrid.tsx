@@ -4218,7 +4218,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                           <RemoteControlMenuRows
                             liveId={live.id}
                             cardId={cardId}
-                            sessionName={headerTitle}
                             onDone={() => setMenuOpen(false)}
                             itemStyle={menuItemStyle}
                           />

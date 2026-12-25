@@ -5,6 +5,7 @@ import { PENDING_PM_TTL_MS, PmSessions, type PmSessionsDeps } from './pm-session
 import { pmDefaults, type Job, type PmChange, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
+import type { NamedProject } from './phone-name';
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
 
@@ -32,6 +33,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     told: [] as { cardId: string; text: string }[],
     now: Date.parse('2026-12-22T10:00:00.000Z'),
     rules: null as ProjectRules | null,
+    projects: [{ id: 'p', name: 'Repo', primaryPath: '/repo' }] as NamedProject[],
     lock: undefined as RulesLock | undefined,
     pm: undefined as unknown as PmSessions,
   };
@@ -54,6 +56,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     text: (key) => (key === 'playbook' ? 'THE PLAYBOOK' : 'THE BRIEF'),
     hasCi: () => Promise.resolve(w.ci),
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
+    projects: () => w.projects,
     rules: () => w.rules && { rules: w.rules, ...(w.lock ? { lock: w.lock } : {}) },
     isFolder: (f) => f === '/repo',
     treeMadeAt: (f) => (f === '/repo' ? 0 : undefined),
@@ -842,5 +845,64 @@ describe('a folder that was moved (issue 2190)', () => {
     w.copies.length = 0;
     w.pm.foldersMoved(['pm'], new Map([['c', '/x']]), () => undefined);
     expect(w.copies).toEqual([]);
+  });
+});
+
+describe('the name on the phone (issue 2251)', () => {
+  it('a PM session and its worker sessions, by what the item and the project are called at that moment', async () => {
+    const w = await running();
+    worker(w, 'w', '12');
+    worker(w, 'r', '12', 'review');
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo');
+    expect(w.pm.phoneName('c-w')).toBe('Repo · 12 · First');
+    expect(w.pm.phoneName('c-r')).toBe('Repo · 12 review · First');
+    expect(w.pm.updateItem('s-pm', { item: '12', title: 'Footer fix' }).ok).toBe(true);
+    w.projects = [{ ...w.projects[0], name: 'ClaudeMon' }];
+    expect(w.pm.phoneName('pm')).toBe('PM: ClaudeMon');
+    expect(w.pm.phoneName('c-w')).toBe('ClaudeMon · 12 · Footer fix');
+  });
+
+  it('a worker session keeps it when its PM has gone on to another job', async () => {
+    const w = await running();
+    worker(w, 'w', '12');
+    for (const id of ['12', '13']) w.pm.endItem('s-pm', { item: id, ending: 'cancelled', reason: 'x' });
+    expect((await w.pm.startJob('pm', JOB)).ok).toBe(true);
+    expect(w.pm.phoneName('c-w')).toBe('Repo · 12 · First');
+  });
+
+  it('a PM session with no job yet goes by its folder’s project', () => {
+    const w = world();
+    w.pm.setRole('pm', true);
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo');
+    w.projects = [];
+    expect(w.pm.phoneName('pm')).toBe('PM: repo');
+  });
+
+  it('every other session has none, so it goes by its own', async () => {
+    const w = await running();
+    w.cards.set('plain', { providerId: 'claude-code', name: 'Plain', folder: '/repo' });
+    // started by the PM session, and on no item
+    w.cards.set('loose', { providerId: 'claude-code', name: 'Loose', folder: '/repo', startedBy: { cardId: 'pm' } });
+    expect(w.pm.phoneName('plain')).toBeUndefined();
+    expect(w.pm.phoneName('loose')).toBeUndefined();
+    expect(w.pm.phoneName('gone')).toBeUndefined();
+  });
+
+  it('a new PM session has it before its card has the role', async () => {
+    const w = world();
+    const made = await w.pm.create({ ...JOB, folder: '/repo' });
+    if (!made.ok) throw new Error(made.message);
+    expect(w.pm.phoneName('new')).toBeUndefined();
+    expect(w.pm.phoneNameOfStart({ startId: made.startId })).toBe('PM: Repo');
+    expect(w.pm.phoneNameOfStart({ startId: 'another' })).toBeUndefined();
+  });
+
+  it('fail-open: a store that throws costs the session its special name, nothing else', async () => {
+    const w = await running({
+      projects: () => {
+        throw new Error('broken');
+      },
+    });
+    expect(w.pm.phoneName('pm')).toBeUndefined();
   });
 });

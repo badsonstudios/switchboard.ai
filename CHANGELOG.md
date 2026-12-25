@@ -186,6 +186,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   added, for a second line in one answer, and the numbers it gave below go down by one:
   `1. a`, `2. b`, `c`, `3. d`. That works in a list with numbers you chose too, and a number
   you typed stays as it is. One Ctrl+Z takes the new numbers back. (Issue 2234)
+- **PM sessions and worker sessions have names you can tell apart on your phone.** With Remote
+  Control on, the Claude app lists a PM session as "PM: ClaudeMon" and a worker session as
+  "ClaudeMon · 14 · footer fix": the project, the item's number and its title. Other sessions
+  keep their own name, and a name you type after `/remote-control` still wins.
 
 ### Internal
 

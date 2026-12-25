@@ -9,6 +9,7 @@ import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedBy } f
 import { pmDefaults, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { WorktreeJob } from '../../shared/projects';
+import { withPmStarts } from '../pm/card-starts';
 import { PmSessions } from '../pm/pm-sessions';
 import type { Logger } from '../log/logger';
 
@@ -59,6 +60,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     text: () => 'THE BRIEF',
     hasCi: () => Promise.resolve(true),
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
+    projects: () => [],
     rules: () => w.rules && { rules: w.rules },
     isFolder: () => true,
     treeMadeAt: () => 0,
@@ -722,5 +724,26 @@ describe('a job that the user changed (issue 2194)', () => {
     expect(w.pm.editJob('pm', id, { overrides: { worker: choice } })).toMatchObject({ ok: true });
     await start(w, { item: '1' });
     expect(held(w)?.settings).toMatchObject({ model: 'sonnet' });
+  });
+});
+
+describe('the name on the phone (issue 2251)', () => {
+  it('a new worker session has it before it is tied to its item, and the same one after', async () => {
+    const w = await withJob();
+    const both = withPmStarts(w.starts, w.pm);
+    const peek = () => both.peek(w.pushed.at(-1)?.startId, w.pushed.at(-1)?.folder, 'fresh');
+    expect((await start(w, { item: '1' })).ok).toBe(true);
+    expect(peek()?.phoneName).toBe('Repo · 1 · Item 1');
+    open(w, 'w1');
+    expect(w.pm.phoneName('c-w1')).toBe('Repo · 1 · Item 1');
+  });
+
+  it('a session an ordinary session started has none', async () => {
+    const w = await withJob();
+    const both = withPmStarts(w.starts, w.pm);
+    expect((await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' })).ok).toBe(true);
+    const held = both.peek(w.pushed.at(-1)?.startId, w.pushed.at(-1)?.folder, 'fresh');
+    expect(held?.prompt).toContain('x');
+    expect(held?.phoneName).toBeUndefined();
   });
 });

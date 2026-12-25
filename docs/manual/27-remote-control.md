@@ -49,7 +49,8 @@ session on when the setting is unticked, or back on after turning it off.
    header, on its row in the Sessions list and on its pill along the top.
    Hover it to see the name the session is listed under.
 4. On your phone, open the Claude app (or go to claude.ai/code in a browser).
-   The session is listed there under its switchboard name.
+   The session is listed there under its name (see
+   [What it is called on your phone](#what-it-is-called-on-your-phone)).
 
 While it is turning on, the phone is drawn faint. It normally takes under a
 second. It is also drawn faint if the connection to claude.ai drops and Claude
@@ -60,6 +61,31 @@ When the connection comes back the phone goes solid again on its own.
 **Enter**. To list it on your phone under a different name, add the name:
 `/remote-control Fixing the build`. The command is answered by switchboard
 and is never sent to Claude.
+
+## What it is called on your phone
+
+The list on your phone shows one line for each session, so the name has to say
+what the session is:
+
+| Session | Its name on your phone | For example |
+|---|---|---|
+| An ordinary session | The name it has in switchboard | *Fixing the build* |
+| A [PM session](31-pm-sessions.md) | **PM:** and the project | *PM: ClaudeMon* |
+| A worker session on an item of a PM's job | The project, the item's number and the item's title | *ClaudeMon · 14 · footer fix* |
+| A worker session that reviews that item | The same, with **review** after the number | *ClaudeMon · 14 review · footer fix* |
+
+- In switchboard itself every session keeps the name it has there. Rest the
+  pointer on the phone badge to see what it is called on your phone.
+- With no project, the name of the folder stands where the project's would.
+- **Renamed an item, a project or a session, or made an open session a PM
+  session?** Your phone keeps the old name until Remote Control is turned on
+  again for that session: turn it off and on from its **⋯** menu. With **Remote
+  Control for every session** ticked, restarting the session does it too.
+- A name you give yourself, with `/remote-control <name>`, always wins, until
+  Remote Control is next turned on without one.
+
+A worker session is listed for a reason: when it asks for an approval, that
+session is the only place on your phone where you can answer it.
 
 ## Copying its link
 
@@ -92,7 +118,8 @@ Any of these turns it off, and the phone disappears everywhere:
   from outside, cannot. The phone badge is shown wherever the session is, for
   exactly as long as it might be reachable.
 - **Sessions that an orchestrating session starts get it too**, so a big run
-  can put a dozen entries in the list on your phone.
+  can put a dozen entries in the list on your phone. The
+  [names](#what-it-is-called-on-your-phone) say which is which.
 - **Prompts typed on your phone show up in the session's conversation** like
   any you type here, and the session works on them the same way.
 - **Approvals and questions still come to switchboard.** If the session asks

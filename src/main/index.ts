@@ -3885,6 +3885,7 @@ app
         const p = await projectOfFolder(folder);
         return p ? { id: p.id, name: p.name } : null;
       },
+      projects: () => workspace.listProjects(),
       rules: (projectId) => pmRules.read(projectId),
       isFolder: (folder) => {
         try {
@@ -4787,6 +4788,7 @@ app
         setOn: (on: boolean) => workspace.setPromptSuggestions(on),
       },
       streamRemoteControl,
+      phoneName: (cardId) => pmSessions.phoneName(cardId),
       remoteControlAuto: {
         on: () => workspace.getRemoteControlAuto(),
         setOn: (on: boolean) => workspace.setRemoteControlAuto(on),

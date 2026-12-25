@@ -60,6 +60,7 @@ async function world(items = ['a', 'b']) {
       text: () => '',
       hasCi: () => Promise.resolve(true),
       projectOf: () => Promise.resolve(null),
+      projects: () => [],
       rules: () => null,
       isFolder: () => true,
       treeMadeAt: () => 0,
