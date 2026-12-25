@@ -14,19 +14,41 @@
 // by then it is no finished work, and when its row is gone the session went on
 // or somebody looked. Half a second is nothing to someone who is told of a
 // finished session, and bringing back what was put away on purpose is not
-// undone by being quick.
+// undone by being quick. A card that the user puts away in that time stays
+// away: that is the later word.
 //
 // ── THE LOG ─────────────────────────────────────────────────────────────────
 //
 // One line for each reveal, and one for each decision against one when the
 // card is put away. The report that led here could not be traced, because
-// nothing said that a card had been revealed, or why. Ids, kinds and settings
-// only: never a session's name, or anything it said.
-import { attentionResponse, type FocusPolicy } from './focus-policy';
+// nothing said that a card had been revealed, or why. It says what HAPPENED:
+// the workspace is looked at again after the plan was carried out, since a card
+// put back behind another tab is not one that anybody can see. Ids, kinds and
+// settings only: never a session's name, or anything it said.
+import { attentionResponse, raisesHostWindow, type FocusPolicy } from './focus-policy';
 import { revealTargets, type RevealDecision, type RevealEvent, type RevealPlan } from './ladder';
 
 /** How long a finished turn waits for news that it is not finished. */
 export const REVEAL_SETTLE_MS = 500;
+
+/**
+ * Whose window a plan may raise (#756), and which session called for it: the
+ * card itself, or a worker of it. The last one of the batch. EVERY caller is
+ * asked: two workers of one PM session can ask in the same push, and one whose
+ * setting raises nothing must not hide one whose setting does (issue 2200).
+ *
+ * `'focus'` is not a guess: every card in `focusIds` is there because its
+ * response WAS `focus` (`revealTargets` lists only those).
+ */
+export function raiseOf(
+  plan: Pick<RevealPlan, 'focusIds' | 'callers'>,
+  policyFor: RevealPorts['policyFor']
+): { cardId: string; caller: string } | undefined {
+  return plan.focusIds
+    .flatMap((cardId) => (plan.callers.get(cardId) ?? []).map((caller) => ({ cardId, caller })))
+    .filter(({ cardId, caller }) => raisesHostWindow(policyFor(cardId, caller === cardId ? undefined : caller), 'focus'))
+    .at(-1);
+}
 
 type RevealRules = Parameters<typeof revealTargets>[2];
 
@@ -37,14 +59,16 @@ export interface RevealPorts {
   startedByAnother: NonNullable<RevealRules['startedByAnother']>;
   pmOf: NonNullable<RevealRules['pmOf']>;
   typing: NonNullable<RevealRules['typing']>;
+  wouldSee: NonNullable<RevealRules['wouldSee']>;
   /** the setting that governs `cardId`, brought forward for itself or for `askerId` */
   policyFor: (cardId: string, askerId?: string) => FocusPolicy;
   /** started by another session, and never opened by the user (issue 1892) */
   unopened: (cardId: string) => boolean;
   /** is it put away: collapsed, stacked or hidden? */
   minimized: (cardId: string) => boolean;
-  /** place and focus what the plan says; called only when there is something */
-  carryOut: (plan: RevealPlan) => void;
+  /** place and focus what the plan says; called only when there is something.
+   *  A promise is awaited before the log says what came of it. */
+  carryOut: (plan: RevealPlan) => Promise<void> | void;
   log: (line: string) => void;
 }
 
@@ -52,8 +76,8 @@ export class RevealWatch {
   private seen: ReadonlySet<number> = new Set();
   private seeded = false;
   private events: readonly RevealEvent[] = [];
-  /** events that wait, by id, with when they were first here */
-  private readonly waits = new Map<number, { event: RevealEvent; since: number }>();
+  /** events that wait, by id, with when they were first here and whether the card was put away by then */
+  private readonly waits = new Map<number, { event: RevealEvent; since: number; away: boolean }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly ports: RevealPorts) {}
@@ -88,6 +112,8 @@ export class RevealWatch {
       startedByAnother: ports.startedByAnother,
       pmOf: ports.pmOf,
       typing: ports.typing,
+      wouldSee: ports.wouldSee,
+      putAway: (id, cardId) => this.waits.get(id)?.away === false && ports.minimized(cardId),
       now,
       settled: (id) => now - (this.waits.get(id)?.since ?? now) >= REVEAL_SETTLE_MS,
     });
@@ -95,10 +121,18 @@ export class RevealWatch {
     this.seeded = true;
     const still = new Set(plan.waiting.map((e) => e.id));
     for (const id of [...this.waits.keys()]) if (!still.has(id)) this.waits.delete(id);
-    for (const event of plan.waiting) if (!this.waits.has(event.id)) this.waits.set(event.id, { event, since: now });
+    for (const event of plan.waiting) {
+      if (this.waits.has(event.id)) continue;
+      this.waits.set(event.id, { event, since: now, away: ports.minimized(ports.cardIdFor(event.sessionId)) });
+    }
     this.arm(now);
-    for (const d of plan.decisions) this.say(d);
-    if (plan.cardIds.length > 0 || plan.focusIds.length > 0) ports.carryOut(plan);
+    const lines = plan.decisions.map((d) => this.lineFor(d));
+    const say = (): void => {
+      for (const line of lines) line();
+    };
+    const moved = plan.cardIds.length > 0 || plan.focusIds.length > 0 ? ports.carryOut(plan) : undefined;
+    if (moved) void moved.then(say, say);
+    else say();
   }
 
   /** An event that left the list while it waited: the session went on, or somebody looked. */
@@ -122,31 +156,36 @@ export class RevealWatch {
     this.timer = setTimeout(() => this.pass(), Math.max(1, first + REVEAL_SETTLE_MS - now));
   }
 
-  private say(d: RevealDecision): void {
+  /** Asked BEFORE the plan is carried out; the line it returns is said after. */
+  private lineFor(d: RevealDecision): () => void {
+    const { ports } = this;
     const { cardId, target } = d;
-    const policy = this.ports.policyFor(target, target === cardId ? undefined : cardId);
+    const policy = ports.policyFor(target, target === cardId ? undefined : cardId);
     const answered = d.answer ? `${policy}/${d.answer}` : policy;
-    const other = target === cardId ? '' : `the PM session session-${target} shows it and `;
-    const away = this.ports.minimized(cardId);
-    const left = away ? 'left minimized' : 'left where it is';
-    let end: string;
-    switch (d.outcome) {
-      case 'placed':
-        end = other ? `${left}, ${other}was brought back` : 'brought back';
-        break;
-      case 'focused':
-        end = other ? `${left}, ${other}was gone to` : 'gone to, it was on screen';
-        break;
-      case 'in-view':
-        if (!away) return; // it can be seen, and nothing moved
-        end = `${left}, ${other}is on screen`;
-        break;
-      case 'left':
-        if (!away) return;
-        end = `${left}, ${other}${this.reason(d)}`;
-        break;
+    const away = ports.minimized(cardId);
+    const targetWasAway = ports.minimized(target);
+    const say = (end: string) => (): void => this.line(d.event, cardId, answered, d.background, end);
+    const nothing = (): void => undefined;
+    if (d.outcome === 'left') return away ? say(`left minimized, ${this.reason(d)}`) : nothing;
+    if (target === cardId) {
+      if (d.outcome === 'in-view') return nothing; // it can be seen, and nothing moved
+      if (d.outcome === 'focused') return say('gone to, it was on screen');
+      return () => {
+        if (ports.onScreen(cardId)) say(targetWasAway ? 'brought back' : 'brought to the front')();
+        else if (ports.minimized(cardId)) say('left minimized, it could not be brought back')();
+        else if (targetWasAway) say('brought back, behind another tab or window')();
+        // else it was in the workspace behind another tab, and still is: nothing moved
+      };
     }
-    this.line(d.event, cardId, answered, d.background, end);
+    const pm = `${away ? 'left minimized' : 'left where it is'}, the PM session session-${target}`;
+    if (d.outcome === 'in-view') return say(`${pm} shows it and is on screen`);
+    if (d.outcome === 'focused') return say(`${pm} shows it and was gone to`);
+    return () =>
+      say(
+        ports.onScreen(target)
+          ? `${pm} shows it and was ${targetWasAway ? 'brought back' : 'brought to the front'}`
+          : `${pm} was to show it and cannot be seen`
+      )();
   }
 
   private reason(d: RevealDecision): string {
@@ -155,6 +194,8 @@ export class RevealWatch {
         return 'something still runs in the background';
       case 'started':
         return 'another session started it and hears of it';
+      case 'put-away':
+        return 'it was put away after its turn ended';
       default:
         return this.ports.unopened(d.target) ? 'it was never opened' : 'the setting leaves it';
     }

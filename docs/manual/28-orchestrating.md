@@ -335,7 +335,8 @@ off.
   back to a session you started.
 - **A worker session you have opened and put away again stays away** when it
   finishes a turn. It comes back by itself only when it asks you something. (When it
-  belongs to a [PM session](31-pm-sessions.md), the PM session comes forward instead.)
+  belongs to a [PM session](31-pm-sessions.md), the PM session comes forward instead,
+  if you can see the question there.)
 - **Quitting Switchboard stops a run.** When you reopen it, sessions come back
   the way they always do. Worker sessions that are not running are left out of
   the count the orchestrator is told until they are running again.

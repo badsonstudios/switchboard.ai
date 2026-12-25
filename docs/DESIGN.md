@@ -1866,19 +1866,26 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
   > - **A session that another session started is not revealed by its own `done`**, on
   >   screen or not. It is its starter's news: its row and the Board carry it.
   > - **A request of a PM session's worker brings the PM session forward**, because it is
-  >   answered there (issue 2195). Only while the PM session SHOWS that request: its job
-  >   and the session run, the user has opened it before, it is on the Session or the
-  >   Board tab, and main holds the request. Otherwise the worker is revealed as before,
-  >   so that no request goes unseen. A worker that is on screen shows its own request,
-  >   and then nothing else moves.
-  > - **The quieter of the two focus policies governs that**, and the keyboard is never
-  >   taken out of a text field for it, under `focus` too: the strip is made not to
-  >   take the focus, and neither may what brings it up.
-  > - **Queue mode follows the same rules** for a worker's `done` and its requests.
+  >   answered there (issue 2195). One question decides: **can the user see the request
+  >   after this?** The PM session must carry it (its job and the session run, the user
+  >   has opened it before, it is on the Session or the Board tab, main holds the
+  >   request) AND its card must be on screen, or be put there by bringing it back:
+  >   not a tab behind another one, not a window without the keyboard
+  >   (`cardWouldShow`). Otherwise the worker is revealed as before, by its own policy.
+  >   A worker that is on screen shows its own request, and then nothing else moves.
+  > - **The PM session comes by the quieter of the two focus policies**, and never takes
+  >   the keyboard out of a text field, under `focus` too: the strip is made not to
+  >   take the focus, and neither may what brings it up. A PM session whose own policy
+  >   does not let it come is one that would not be seen, so the worker comes. A worker
+  >   that comes back itself is an ordinary session: under `focus` it takes the keyboard.
+  > - **A card the user puts away in that half second stays away.** That is the later word.
+  > - **Queue mode follows the same rules** for a worker's `done` and its requests, and
+  >   asks the same `cardWouldShow`.
   >
   > Each reveal, and each decision against one for a card that is put away, is one info
   > line in the log (`[reveal]`): card, session, event, policy and its answer,
-  > background or not, and why (`lib/reveal-watch.ts`).
+  > background or not, and why (`lib/reveal-watch.ts`). It says what happened, read off
+  > the workspace after the move, and not what was meant.
 - **Delayed urgency reset** (research v2: i3 `force_display_urgency_hint`): after
   jumping to a session that demanded attention, its urgency lamp stays lit for a
   configurable beat (~0.5–2s) — you can still see WHICH session called you after

@@ -3,9 +3,9 @@
 // walk over the feed; the order in which the real app hears of things is
 // `e2e/stay-minimized.spec.ts`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FocusPolicy } from './focus-policy';
+import { quieterPolicy, type FocusPolicy } from './focus-policy';
 import type { RevealEvent, RevealPlan } from './ladder';
-import { REVEAL_SETTLE_MS, RevealWatch } from './reveal-watch';
+import { raiseOf, REVEAL_SETTLE_MS, RevealWatch } from './reveal-watch';
 
 let id = 0;
 const ev = (sessionId: string, kind: RevealEvent['kind'], over: Partial<RevealEvent> = {}): RevealEvent => ({
@@ -22,9 +22,11 @@ function world() {
     background: new Set<string>(),
     started: new Set<string>(),
     unopened: new Set<string>(),
-    minimized: new Set<string>(['a', 'b', 'worker', 'pm']),
+    minimized: new Set<string>(['a', 'b', 'worker', 'worker2', 'pm']),
     pm: undefined as { cardId: string; shows: boolean } | undefined,
     typing: false,
+    /** cards that come back behind another tab unless they take the focus */
+    behind: new Set<string>(),
     policy: 'smart' as FocusPolicy,
     policies: {} as Record<string, FocusPolicy>,
     plans: [] as RevealPlan[],
@@ -35,12 +37,23 @@ function world() {
     onScreen: (c) => w.onScreen.has(c),
     inBackground: (c) => w.background.has(c),
     startedByAnother: (c) => w.started.has(c),
-    pmOf: (c) => (c === 'worker' ? w.pm : undefined),
+    pmOf: (c) => (c.startsWith('worker') ? w.pm : undefined),
     typing: () => w.typing,
-    policyFor: (c, asker) => w.policies[asker ?? c] ?? w.policies[c] ?? w.policy,
+    wouldSee: (c, focus) => focus || !w.behind.has(c),
+    policyFor: (c, asker) => {
+      const own = w.policies[c] ?? w.policy;
+      return asker ? quieterPolicy(own, w.policies[asker] ?? w.policy) : own;
+    },
     unopened: (c) => w.unopened.has(c),
     minimized: (c) => w.minimized.has(c),
-    carryOut: (p) => w.plans.push(p),
+    // what the grid does with a plan
+    carryOut: (p) => {
+      w.plans.push(p);
+      for (const c of [...p.cardIds, ...p.focusIds]) {
+        w.minimized.delete(c);
+        if (p.focusIds.includes(c) || !w.behind.has(c)) w.onScreen.add(c);
+      }
+    },
     log: (l) => w.lines.push(l),
   });
   watch.update([]); // the first list is only noted
@@ -109,6 +122,60 @@ describe('a finished turn', () => {
     expect(w.plans).toEqual([]);
     expect(w.lines).toEqual([
       '[reveal] session-a (live-a) done policy=smart background=no: left minimized, the session went on',
+    ]);
+  });
+
+  it('of a session that is put away while it waits stays away (review round 1)', () => {
+    const { w, watch } = world();
+    w.minimized.delete('a');
+    watch.update([ev('live-a', 'done')]);
+    vi.advanceTimersByTime(REVEAL_SETTLE_MS / 2);
+    w.minimized.add('a');
+    vi.advanceTimersByTime(60_000);
+    expect(w.plans).toEqual([]);
+    expect(w.lines).toEqual([
+      '[reveal] session-a (live-a) done policy=smart background=no: left minimized, it was put away after its turn ended',
+    ]);
+  });
+
+  it('the line says what happened: behind another tab is not "brought back", and nothing moved is no line', () => {
+    const { w, watch } = world();
+    w.behind.add('a').add('b');
+    watch.update([ev('live-a', 'done')]);
+    settle();
+    expect(w.lines).toEqual([
+      '[reveal] session-a (live-a) done policy=smart/reveal background=no: brought back, behind another tab or window',
+    ]);
+    w.minimized.delete('b'); // a tab behind another one, before and after
+    watch.update([ev('live-b', 'done')]);
+    settle();
+    expect(w.lines).toHaveLength(1);
+  });
+
+  it('the line waits for the plan to be carried out, and is there when that failed too', async () => {
+    const lines: string[] = [];
+    let fail: (e: Error) => void = () => undefined;
+    const watch = new RevealWatch({
+      cardIdFor: (s) => s,
+      onScreen: () => false,
+      inBackground: () => false,
+      startedByAnother: () => false,
+      pmOf: () => undefined,
+      typing: () => false,
+      wouldSee: () => true,
+      policyFor: () => 'smart',
+      unopened: () => false,
+      minimized: () => true,
+      carryOut: () => new Promise((_, no) => (fail = no)),
+      log: (l) => lines.push(l),
+    });
+    watch.update([]);
+    watch.update([ev('a', 'needs-input')]);
+    expect(lines).toEqual([]);
+    fail(new Error('no grid'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lines).toEqual([
+      '[reveal] session-a (a) needs-input policy=smart/reveal background=no: left minimized, it could not be brought back',
     ]);
   });
 
@@ -187,7 +254,6 @@ describe('a question or an approval', () => {
     watch.update([ev('live-worker', 'needs-permission')]);
     expect(placed()).toEqual(['pm']);
     expect(focused()).toEqual([]);
-    expect(w.plans[0].askers.get('pm')).toBe('worker');
     expect(w.lines).toEqual([
       '[reveal] session-worker (live-worker) needs-permission policy=smart/reveal background=no: left minimized, the PM session session-pm shows it and was brought back',
     ]);
@@ -212,6 +278,7 @@ describe('a question or an approval', () => {
     expect(placed()).toEqual(['worker']);
     // and with no PM session at all there is nothing to wait for
     w.pm = undefined;
+    w.onScreen.clear();
     watch.update([ev('live-worker', 'needs-input')]);
     expect(placed()).toEqual(['worker', 'worker']);
   });
@@ -234,7 +301,7 @@ describe('a question or an approval', () => {
     w.typing = true;
     watch.update([ev('live-worker', 'needs-permission')]); // the PM session is put away
     expect(placed()).toEqual(['pm']);
-    w.onScreen.add('pm');
+    expect([...w.onScreen]).toEqual(['pm']);
     watch.update([ev('live-worker', 'needs-permission')]); // it is on screen
     w.onScreen.add('worker');
     watch.update([ev('live-worker', 'needs-permission')]); // the worker is
@@ -258,6 +325,79 @@ describe('a question or an approval', () => {
     expect(w.lines).toEqual([]);
   });
 
+  // Review round 1: the PM session was a tab behind the one that was typed in,
+  // and the request was on no screen at all.
+  describe('of a worker whose PM session the user would not see', () => {
+    it.each([true, false])('brings the worker itself (the PM session put away: %s)', (away) => {
+      const { w, watch, placed, focused } = world();
+      w.pm = { cardId: 'pm', shows: true };
+      w.behind.add('pm');
+      if (!away) w.minimized.delete('pm');
+      w.typing = true;
+      watch.update([ev('live-worker', 'needs-input')]);
+      expect(placed()).toEqual(['worker']);
+      expect(focused()).toEqual([]);
+      expect([...w.onScreen]).toEqual(['worker']);
+      expect(w.lines).toEqual([
+        '[reveal] session-worker (live-worker) needs-input policy=smart/reveal background=no: brought back',
+      ]);
+    });
+
+    it('under "always jump" its tab comes forward, unless somebody is typing: then it is the worker, by its own setting', () => {
+      const { w, watch, placed, focused } = world();
+      w.policy = 'focus';
+      w.pm = { cardId: 'pm', shows: true };
+      w.behind.add('pm');
+      w.minimized.delete('pm');
+      watch.update([ev('live-worker', 'needs-input')]);
+      expect(focused()).toEqual(['pm']);
+      expect(w.lines.at(-1)).toContain('left minimized, the PM session session-pm shows it and was brought to the front');
+
+      w.plans.length = 0;
+      w.onScreen.clear();
+      w.typing = true;
+      watch.update([ev('live-worker', 'needs-input')]);
+      expect(placed()).toEqual(['worker']);
+      expect(focused()).toEqual(['worker']);
+      expect(w.lines.at(-1)).toContain('policy=focus/focus background=no: brought back');
+    });
+
+    it('nor when the PM session is not to be brought forward: its setting says nothing of the worker', () => {
+      const { w, watch, placed } = world();
+      w.pm = { cardId: 'pm', shows: true };
+      w.policies.pm = 'urgent';
+      watch.update([ev('live-worker', 'needs-input')]);
+      expect(placed()).toEqual(['worker']);
+      // on screen it shows the request whatever its setting
+      w.onScreen.clear();
+      w.onScreen.add('pm');
+      w.minimized.add('worker');
+      watch.update([ev('live-worker', 'needs-input')]);
+      expect(placed()).toEqual(['worker']);
+      expect(w.lines.at(-1)).toContain('left minimized, the PM session session-pm shows it and is on screen');
+    });
+  });
+
+  it('two workers in one push: the PM session is there for both, and each that jumps is named (review round 1)', () => {
+    const { w, watch, placed, focused } = world();
+    w.pm = { cardId: 'pm', shows: true };
+    w.policies = { pm: 'focus', worker2: 'focus' };
+    watch.update([ev('live-worker', 'needs-input'), ev('live-worker2', 'needs-input')]);
+    expect(placed()).toEqual(['pm']);
+    expect(focused()).toEqual(['pm']);
+    // the first one's setting is the default, which raises no window: it must not hide the second
+    expect(w.plans[0].callers.get('pm')).toEqual(['worker2']);
+    // ...and with the PM session on screen both take the focus there, the first by its default
+    w.onScreen.add('pm');
+    watch.update([ev('live-worker', 'needs-input'), ev('live-worker2', 'needs-input')]);
+    expect(w.plans[1].callers.get('pm')).toEqual(['worker', 'worker2']);
+    const policyFor = (c: string, asker?: string): FocusPolicy =>
+      asker ? quieterPolicy(w.policies[c], w.policies[asker] ?? 'smart') : (w.policies[c] ?? 'smart');
+    expect(raiseOf(w.plans[1], policyFor)).toEqual({ cardId: 'pm', caller: 'worker2' });
+    w.policies.worker2 = 'smart';
+    expect(raiseOf(w.plans[1], policyFor)).toBeUndefined();
+  });
+
   it.each(['urgent', 'none'] as const)('goes by the setting: %s on the worker brings nothing forward', (policy) => {
     const { w, watch } = world();
     w.pm = { cardId: 'pm', shows: true };
@@ -279,10 +419,11 @@ describe('the watch', () => {
       startedByAnother: () => false,
       pmOf: () => undefined,
       typing: () => false,
+      wouldSee: () => true,
       policyFor: () => 'smart',
       unopened: () => false,
       minimized: () => true,
-      carryOut: (p) => w.plans.push(p),
+      carryOut: (p) => void w.plans.push(p),
       log: (l) => w.lines.push(l),
     });
     const waiting = [ev('a', 'needs-permission'), ev('b', 'done')];

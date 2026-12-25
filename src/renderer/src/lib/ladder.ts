@@ -143,9 +143,12 @@ export interface RevealDecision {
    *  * `focused`: it was on screen, and was taken to;
    *  * `in-view`: it was on screen, and nothing had to move;
    *  * `left`: nothing comes forward, for `why`.
+   *
+   * What is PLANNED: whether a `placed` card can be seen is known only after it
+   * was placed, and `lib/reveal-watch` looks then.
    */
   outcome: 'placed' | 'focused' | 'in-view' | 'left';
-  why?: 'background' | 'started' | 'policy';
+  why?: 'background' | 'started' | 'put-away' | 'policy';
 }
 
 export interface RevealPlan {
@@ -162,8 +165,12 @@ export interface RevealPlan {
   seen: ReadonlySet<number>;
   /** the events it is too soon to decide (`settled`): NOT in `seen`, ask again */
   waiting: RevealEvent[];
-  /** a card that comes forward for another one's request -> the card that asks */
-  askers: ReadonlyMap<string, string>;
+  /**
+   * For each of `focusIds`: the cards whose event takes the focus there. More
+   * than one when several workers of a PM session ask in the same push, and
+   * not all of them may raise its window.
+   */
+  callers: ReadonlyMap<string, readonly string[]>;
   /** one per event decided in this pass, in event order */
   decisions: RevealDecision[];
 }
@@ -248,12 +255,22 @@ export function revealTargets(
      * PM session's board say it.
      */
     startedByAnother?: (cardId: string) => boolean;
+    /** Did the user put the card away after this event came (issue 2200)? Asked for a `done` that waited. */
+    putAway?: (eventId: number, cardId: string) => boolean;
     /**
      * The PM session whose running job this card works for, and whether that
      * PM session shows the card's request at this moment (issue 2200): then IT
      * comes forward, since the request can be answered there (issue 2195).
      */
     pmOf?: (cardId: string) => { cardId: string; shows: boolean } | undefined;
+    /**
+     * Would the user SEE this card, brought back with or without the focus?
+     * The other half of "shows": a PM session behind the tab the user types in
+     * shows the request to nobody, and then the worker comes forward as if
+     * there were no PM session. A request always brings what shows it. Absent
+     * = yes.
+     */
+    wouldSee?: (cardId: string, focus: boolean) => boolean;
     /** Is the keyboard in a text field? Asked only for a request of a worker of a PM session. */
     typing?: () => boolean;
   }
@@ -262,7 +279,7 @@ export function revealTargets(
   const cardIds: string[] = [];
   const focusIds: string[] = [];
   const waiting: RevealEvent[] = [];
-  const askers = new Map<string, string>();
+  const callers = new Map<string, string[]>();
   const decisions: RevealDecision[] = [];
   for (const e of events) {
     live.add(e.id);
@@ -278,6 +295,7 @@ export function revealTargets(
 
     let target = cardId;
     let pm: { cardId: string; shows: boolean } | undefined;
+    const isSettled = !opts.settled || opts.settled(e.id);
     if (e.kind === 'done') {
       const why = opts.startedByAnother?.(cardId) ? 'started' : background ? 'background' : undefined;
       if (why) {
@@ -286,13 +304,29 @@ export function revealTargets(
       }
     } else {
       pm = opts.pmOf?.(cardId);
-      // a worker that is on screen shows its own request, and nothing has to
-      // come forward for it
-      if (pm?.shows && !opts.onScreen(cardId)) target = pm.cardId;
     }
-    if ((e.kind === 'done' || (pm && !pm.shows)) && opts.settled && !opts.settled(e.id)) {
+    if (!isSettled && (e.kind === 'done' || (pm && !pm.shows))) {
       waiting.push(e);
       continue;
+    }
+    if (e.kind === 'done' && opts.putAway?.(e.id, cardId)) {
+      decide({ target, outcome: 'left', why: 'put-away' });
+      continue;
+    }
+
+    // THE ONE QUESTION for a worker's request: can the user see it after this?
+    // A worker that is on screen shows its own, and nothing has to come forward.
+    // Its PM session comes when that puts the request in front of the user. In
+    // every other case the worker itself comes, by its own policy.
+    if (pm?.shows && !opts.onScreen(cardId)) {
+      const there = opts.onScreen(pm.cardId);
+      const reply = opts.respond(pm.cardId, there, cardId);
+      const focus = takesFocus(reply) && !opts.typing?.();
+      const seen =
+        there ||
+        focusIds.includes(pm.cardId) ||
+        (revealsCard(reply) && (opts.wouldSee?.(pm.cardId, focus) ?? true));
+      if (seen) target = pm.cardId;
     }
 
     const onScreen = opts.onScreen(target);
@@ -300,14 +334,19 @@ export function revealTargets(
     // `mark` and `ignore` change nothing about the workspace — the lamp and the
     // queue are the whole of their answer, and neither is ours to place here.
     if (!revealsCard(answer)) {
-      decide({ target, answer, outcome: 'left', why: 'policy' });
+      if (target !== cardId && onScreen) decide({ target, answer, outcome: 'in-view' });
+      else decide({ target, answer, outcome: 'left', why: 'policy' });
       continue;
     }
-    if (target !== cardId && !askers.has(target)) askers.set(target, cardId);
-    // a request that can be answered in the PM session never takes the keyboard
-    // from a text field, whatever the policy: the field may be the PM session's own
-    const focus = takesFocus(answer) && !(pm?.shows && opts.typing?.());
-    if (focus && !focusIds.includes(target)) focusIds.push(target);
+    // a request the user can see without it never takes the keyboard from a text
+    // field, whatever the policy: the field may be the PM session's own. A
+    // worker that has to come back itself goes by its policy, like any session.
+    const visible = target !== cardId || onScreen;
+    const focus = takesFocus(answer) && !(pm?.shows && visible && opts.typing?.());
+    if (focus) {
+      if (!focusIds.includes(target)) focusIds.push(target);
+      callers.set(target, [...(callers.get(target) ?? []), cardId]);
+    }
     // A card you can already see has nothing to place, whatever rung it is on.
     // Placing it anyway would be a move for nothing at best — and at worst it
     // would drag a `tabbed` card out of the stack it was deliberately put in,
@@ -321,6 +360,6 @@ export function revealTargets(
   for (const id of seen) if (live.has(id)) next.add(id);
   for (const id of live) next.add(id);
   for (const e of waiting) next.delete(e.id);
-  return { cardIds, focusIds, seen: next, waiting, askers, decisions };
+  return { cardIds, focusIds, seen: next, waiting, callers, decisions };
 }
 

@@ -207,7 +207,7 @@ import type {
   PushWriteResult,
 } from '../../shared/push';
 import type { RevealPlan } from './lib/ladder';
-import { RevealWatch } from './lib/reveal-watch';
+import { raiseOf, RevealWatch } from './lib/reveal-watch';
 import { pmOfWorker, startedByAnother } from './lib/worker-asks';
 import { useUrgencyBeat } from './lib/use-urgency-beat';
 import { installSeenWatch, noteBroughtForward } from './lib/seen';
@@ -220,7 +220,6 @@ import { interpretPushAnswer } from './lib/push-answer';
 import {
   FocusPolicy,
   quieterPolicy,
-  raisesHostWindow,
   withFocusCard,
   withFocusGlobal,
 } from './lib/focus-policy';
@@ -2214,7 +2213,7 @@ export function App(): React.JSX.Element {
   // decides, lib/ladder's `revealTargets` walks the feed), and so is when each
   // event is decided and what the log says of it (lib/reveal-watch). Here is
   // only the wiring: what the rules ask the window, and what a plan does to it.
-  const carryOutReveal = React.useRef<(plan: RevealPlan) => void>(() => undefined);
+  const carryOutReveal = React.useRef<(plan: RevealPlan) => Promise<void> | void>(() => undefined);
   const [revealWatch] = useState(() => {
     return new RevealWatch({
       cardIdFor: (liveId) => sessionStore.cardIdForLive(liveId),
@@ -2229,6 +2228,7 @@ export function App(): React.JSX.Element {
         const here = document.hasFocus() ? document : { activeElement: null };
         return classifyTarget(focusedElementIn(openPopoutWindows(), here)).typing;
       },
+      wouldSee: (cardId, focus) => grid.current?.wouldCardShow(cardId, focus) ?? false,
       policyFor: revealPolicyFor,
       // A worker nobody has opened (issue 1892) is only marked, whatever the
       // policy: the view is the user's to open.
@@ -2284,15 +2284,13 @@ export function App(): React.JSX.Element {
     // ONE window per batch, the last card's — the same coin toss the ordering
     // note above declines to load. Asked after the reveals settle, because a
     // card coming back from hidden only has a host once it has a panel.
-    // `'focus'` is not a guess: every card in `focusIds` is there because its
-    // response WAS `focus` (revealTargets lists only those)
-    const raiseFor = plan.focusIds
-      .filter((cardId) => raisesHostWindow(revealPolicyFor(cardId, plan.askers.get(cardId)), 'focus'))
-      .at(-1);
-    if (raiseFor) {
-      // allSettled: one reveal that fails must not cost the raise (or surface
-      // as an unhandled rejection) — the card may still have a host
-      void Promise.allSettled(reveals).then(async () => {
+    const raise = raiseOf(plan, revealPolicyFor);
+    // allSettled: one reveal that fails must not cost the raise (or surface
+    // as an unhandled rejection) — the card may still have a host
+    const settled = Promise.allSettled(reveals);
+    if (raise) {
+      const raiseFor = raise.cardId;
+      void settled.then(async () => {
         const host = grid.current?.hostWindowOf(raiseFor);
         if (!host) return;
         let outcome: string | undefined;
@@ -2303,7 +2301,7 @@ export function App(): React.JSX.Element {
               groupId: host.popoutGroupId,
               // the session that CALLED: main raises only for one it heard
               // call, and has what was in front at that moment under its id
-              cardId: plan.askers.get(raiseFor) ?? raiseFor,
+              cardId: raise.caller,
             })
           );
         } catch {
@@ -2319,6 +2317,7 @@ export function App(): React.JSX.Element {
         if (outcome === 'raised') sessionStore.markUrgency(raiseFor);
       });
     }
+    return settled.then(() => undefined);
   };
   useEffect(() => {
     // Two things must be TRUE before this may act, and both are about not
