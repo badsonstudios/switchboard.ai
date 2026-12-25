@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import {
   attentionEvents,
   attentionResponse,
+  quieterPolicy,
   DEFAULT_FOCUS_BOOK,
   DEFAULT_FOCUS_POLICY,
   FocusBook,
@@ -290,5 +291,14 @@ describe('a worker nobody has opened (issue 1892)', () => {
   it('once opened it is an ordinary card again', () => {
     expect(attentionResponse('smart', { visible: false, unopened: false })).toBe('reveal');
     expect(attentionResponse('focus', { visible: false, unopened: false })).toBe('focus');
+  });
+});
+
+describe('quieterPolicy (issue 2200)', () => {
+  it('is the quieter of the two, whichever way round they are given', () => {
+    // FOCUS_POLICY_ORDER is loudest to quietest
+    FOCUS_POLICY_ORDER.forEach((a, i) =>
+      FOCUS_POLICY_ORDER.forEach((b, j) => expect(quieterPolicy(a, b)).toBe(FOCUS_POLICY_ORDER[Math.max(i, j)]))
+    );
   });
 });

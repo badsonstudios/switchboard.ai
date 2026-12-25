@@ -312,6 +312,15 @@ worker session, not for the others and not for the PM session. For how to answer
 When the PM session itself asks you something, that is below the violet box and as wide as
 the card, as in any session.
 
+**Worker sessions don't pop up.** One you have put away stays away when it finishes a turn,
+or while something of its runs in the background. When it asks you something, the PM session
+comes forward instead, if your setting for
+[interruptions](07-workspace.md#when-a-session-interrupts-you) lets a session come forward
+at all. The worker session comes back itself when you would not see the question in the PM
+session: it is not running, it is behind another tab or in a window you are not in, or it is
+open on another view than **Session** or **Board**. A worker session you have never opened is
+then only marked in the Sessions list.
+
 **The PM session's AI does not see what was asked or what you answered**, and it can't
 answer for you. If a session has waited for you for two minutes, it is told that, and whether
 it is for an answer or for which tool, as before.

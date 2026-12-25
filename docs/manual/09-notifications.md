@@ -332,6 +332,10 @@ does not pick up again, you hear about it about three seconds later instead;
 in that case, if you have already looked at the session by then, nothing is
 said.
 
+A wake-up that Claude has set for itself is different: the session says **waiting for
+you**, and you do hear about the turn. Only a session you had put away stays put away
+until Claude has woken up and finished.
+
 **The taskbar icon also shows how many sessions need you.** A small yellow
 circle with the number sits on switchboard's taskbar icon: the same number as
 **N need you** in the window, so you can see it with switchboard minimised or

@@ -18,6 +18,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import {
   applyLayout,
   captureSlots,
+  cardOnScreen,
+  cardWouldShow,
   clusterCardWithGroup,
   cycleLayoutMode,
   endedCopy,
@@ -45,6 +47,9 @@ import { DEFAULT_LAYOUT, withMaximized, withMode } from '../lib/layout-mode';
 import type { SweepRequest } from '../lib/layout-sweep';
 import type { Ladder } from '../lib/presentation';
 import type { RailSession } from '../model/types';
+import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
+import type { PmRecord } from '../../../shared/pm';
+import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
 
 /** A dockview api that would throw on any real use — the point being that
  *  nothing in these tests may get far enough to touch it. */
@@ -293,6 +298,65 @@ describe('layoutSweepPort.plan — computed over the store', () => {
     expect(layoutSweepPort.plan(sweep({ trigger: 'switch' }))).toEqual([
       { cardId: 'b', rung: 'collapsed' },
     ]);
+  });
+
+  // issue 2200: the attention reveal's two rules hold in queue mode as well
+  describe('a worker of a PM session', () => {
+    const pmJob = {
+      cardId: 'pm',
+      past: [],
+      job: { id: 'j', state: 'running', items: [{ id: '1', title: 'x', stage: 'Working', sessions: [{ cardId: 'w', name: 'w', purpose: 'work' }] }] },
+    } as unknown as PmRecord;
+    const request = { requestId: 'r', sessionId: 'live-w', cardId: 'w', tool: 'Bash', input: {} } as unknown as PermissionRequestDto;
+    beforeEach(() => {
+      setPmRecord({ cardId: 'pm', record: pmJob });
+      place('pm', 'collapsed');
+      place('w', 'collapsed');
+      sessionStore.setLayout(withMode('queue'));
+    });
+    afterEach(() => {
+      resetPmRecordsForTest();
+      sessionStore.removePendingPermission('r');
+    });
+
+    it('is not expanded by its own finished turn', () => {
+      seed([{ id: 'pm', status: 'working' }, { id: 'w', status: 'done' }]);
+      expect(layoutSweepPort.plan(sweep({ trigger: 'react' }))).toEqual([]);
+    });
+
+    const inGrid = (api: DockviewApi): never => ({ ...sweep({ trigger: 'react' }), api }) as never;
+    it('asks: the PM session that shows it is expanded, and the worker when none does', () => {
+      const { api } = fakeGrid(); // nothing open: the PM session gets a pane of its own
+      seed([{ id: 'pm', status: 'working', liveId: 'live-pm' }, { id: 'w', status: 'needs-permission', liveId: 'live-w' }]);
+      sessionStore.addPendingPermission(request);
+      expect(layoutSweepPort.plan(inGrid(api))).toEqual([{ cardId: 'pm', rung: 'expanded' }]);
+      seed([{ id: 'pm', status: 'ended', liveId: 'live-pm' }, { id: 'w', status: 'needs-permission', liveId: 'live-w' }]);
+      expect(layoutSweepPort.plan(inGrid(api))).toEqual([{ cardId: 'w', rung: 'expanded' }]);
+    });
+
+    // review round 1: it folded the worker for a PM session that nobody could see
+    it('asks: the worker is held up while its PM session is behind another tab, and let go once it is in front', () => {
+      const grid = fakeGrid();
+      grid.addGroups({ id: 'g' });
+      const pm = grid.addPanel('session-pm', 'g');
+      const mine = grid.addPanel('session-mine', 'g');
+      place('pm', 'expanded');
+      seed([
+        { id: 'pm', status: 'working', liveId: 'live-pm' },
+        { id: 'mine', status: 'working', liveId: 'live-mine' },
+        { id: 'w', status: 'needs-permission', liveId: 'live-w' },
+      ]);
+      sessionStore.addPendingPermission(request);
+      sessionStore.setActiveCard('mine');
+      const rungOfWorker = (): string | undefined =>
+        layoutSweepPort.plan(inGrid(grid.api)).find((m) => m.cardId === 'w')?.rung;
+      front(mine);
+      expect(rungOfWorker()).toBe('expanded');
+      front(pm);
+      expect(rungOfWorker()).toBeUndefined(); // it stays collapsed
+      place('w', 'expanded');
+      expect(rungOfWorker()).toBe('collapsed');
+    });
   });
 
   // #1427 (Dan's call on it): a dismissed "waiting" is calm on every surface
@@ -950,6 +1014,128 @@ function fakeGrid(): {
     removed,
   };
 }
+
+/** Bring a stand-in panel to the front of its pane, as dockview answers for it. */
+function front(p: FakePanel): void {
+  (p.group as unknown as { activePanel: FakePanel }).activePanel = p;
+  for (const x of p.group.panels) (x.api as unknown as { isVisible: boolean }).isVisible = x === p;
+}
+
+// issue 2200, review round 1: a PM session comes forward for its worker only
+// when the user SEES it then. The reveal and queue mode both ask this.
+describe('would the user see this card, brought back now?', () => {
+  const focusedWin = { closed: false, document: { hasFocus: () => true } } as unknown as Window;
+  const behindWin = { closed: false, document: { hasFocus: () => false } } as unknown as Window;
+  const slot = (groupId: string, location: 'grid' | 'popout' = 'grid', box?: object): void =>
+    sessionStore.setPresentation('pm', { slot: { groupId, index: 0, location, ...(box ? { box } : {}) } as never });
+  const both = (api: DockviewApi): [boolean, boolean] => [cardWouldShow(api, 'pm', false), cardWouldShow(api, 'pm', true)];
+  afterEach(() => sessionStore.forgetPresentation('pm'));
+
+  it('on screen it is seen; behind another tab only when it takes the focus', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'g' });
+    const pm = grid.addPanel('session-pm', 'g');
+    const other = grid.addPanel('session-x', 'g');
+    place('pm', 'expanded');
+    front(pm);
+    expect(cardOnScreen(grid.api, 'pm')).toBe(true);
+    expect(both(grid.api)).toEqual([true, true]);
+    front(other);
+    expect(cardOnScreen(grid.api, 'pm')).toBe(false);
+    expect(both(grid.api)).toEqual([false, true]);
+  });
+
+  it('in a window of its own only while that window has the keyboard, and there too only in front', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'back', type: 'popout', win: behindWin }, { id: 'here', type: 'popout', win: focusedWin });
+    place('pm', 'expanded', true);
+    const pm = grid.addPanel('session-pm', 'back');
+    front(pm);
+    expect(both(grid.api)).toEqual([false, false]); // behind, or minimized: focus inside it shows nothing
+    grid.api.removePanel(pm as never);
+    const again = grid.addPanel('session-pm', 'here');
+    const other = grid.addPanel('session-x', 'here');
+    front(again);
+    expect(both(grid.api)).toEqual([true, true]);
+    front(other);
+    expect(both(grid.api)).toEqual([false, true]);
+  });
+
+  it('put away: behind what is in front of its old pane, and in view when that pane is blank or gone', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'g' }, { id: 'back', type: 'popout', win: behindWin });
+    place('pm', 'collapsed');
+    slot('g');
+    expect(both(grid.api)).toEqual([true, true]); // a blank pane
+    front(grid.addPanel('session-x', 'g'));
+    expect(both(grid.api)).toEqual([false, true]);
+    slot('gone');
+    expect(both(grid.api)).toEqual([true, true]); // it gets a pane of its own
+    slot('back');
+    expect(both(grid.api)).toEqual([false, false]); // its old pane is in a window that is behind
+  });
+
+  it('that would open a window of its own is not for somebody who is not to be moved', () => {
+    const grid = fakeGrid();
+    place('pm', 'hidden');
+    slot('gone', 'popout', { left: 0, top: 0, width: 400, height: 300 });
+    expect(both(grid.api)).toEqual([false, true]);
+  });
+
+  it('in the tab stack: by the pane it goes home to, and in view when it needs a new one', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'home' }, { id: 'stack' });
+    front(grid.addPanel('session-x', 'home'));
+    grid.addPanel('session-pm', 'stack');
+    front(grid.addPanel('session-y', 'stack'));
+    place('pm', 'tabbed');
+    place('y', 'tabbed');
+    slot('home');
+    expect(both(grid.api)).toEqual([false, true]);
+    slot('stack'); // the stack is its home: it gets a pane of its own
+    expect(both(grid.api)).toEqual([true, true]);
+    sessionStore.forgetPresentation('y');
+  });
+
+  // review round 2: sessions that shared a pane come back TOGETHER, so the
+  // second one is a tab behind the first and not in a new pane of its own
+  it('put away, its old pane gone: behind the session it shared that with, when that one came back first', async () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'g' });
+    front(grid.addPanel('session-y', 'g')); // what the user is looking at
+    stubBridge([{ cardId: 'x' }, { cardId: 'pm' }]);
+    const shared = { slot: { groupId: 'shared-and-gone', index: 0, location: 'grid' } as never };
+    for (const id of ['x', 'pm']) {
+      place(id, 'collapsed');
+      sessionStore.setPresentation(id, shared);
+    }
+    expect(both(grid.api)).toEqual([true, true]); // it would be the first: a new pane
+    await revealCardPanel(grid.api, 'x', false);
+    const pane = grid.groupOf('session-x');
+    expect(pane).toMatch(/^new-/);
+    front(grid.api.getPanel('session-x') as unknown as FakePanel);
+    expect(both(grid.api)).toEqual([false, true]);
+    await revealCardPanel(grid.api, 'pm', false);
+    expect(grid.groupOf('session-pm')).toBe(pane); // as foretold
+    sessionStore.forgetPresentation('x');
+  });
+
+  it('is what a reveal then does: a pane with something in front keeps it, an old pane that is gone is made again', async () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'g' });
+    front(grid.addPanel('session-x', 'g'));
+    stubBridge([{ cardId: 'pm' }]);
+    place('pm', 'collapsed');
+    slot('g');
+    await revealCardPanel(grid.api, 'pm', false);
+    expect(grid.groupOf('session-pm')).toBe('g'); // a tab behind session-x, as foretold
+    grid.api.removePanel(grid.api.getPanel('session-pm')!);
+    place('pm', 'collapsed');
+    slot('gone');
+    await revealCardPanel(grid.api, 'pm', false);
+    expect(grid.groupOf('session-pm')).toMatch(/^new-/);
+  });
+});
 
 const deadWindow = { closed: true } as unknown as Window;
 const liveWindow = { closed: false } as unknown as Window;

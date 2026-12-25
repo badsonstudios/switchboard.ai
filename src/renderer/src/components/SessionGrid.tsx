@@ -143,6 +143,7 @@ import { isAutonomy, type Autonomy } from '../lib/autonomy';
 import { followsNewSessionMode, getNewSessionMode, newSessionModeOf } from '../lib/new-session-mode';
 import { bulkClose } from '../lib/pinning';
 import { finishedWorkerIds } from '../lib/started-sessions';
+import { pmOfWorker, startedByAnother } from '../lib/worker-asks';
 import {
   mayRetire,
   owesAsAuthor,
@@ -7323,8 +7324,20 @@ export function stepCardLadder(
  * includes cards with NO PANEL, which is the whole point — a mode has to be
  * able to bring a hidden session back.
  */
-function layoutCards(): LayoutCard[] {
-  return sessionStore.getRailOrder().flat.map((s) => {
+function layoutCards(api: DockviewApi | null): LayoutCard[] {
+  const rows = sessionStore.getRailOrder().flat;
+  // the same two rules as the attention reveal (issue 2200): a request holds up
+  // the PM session and not the worker when the user can see it there, and a
+  // session another one started is not held up by its own finished turn
+  const pmFor = new Map<string, string>();
+  for (const s of rows) {
+    if (s.status !== 'needs-permission' && s.status !== 'needs-input') continue;
+    const pm = pmOfWorker(s.id);
+    // without focus: a sweep never takes it (see `applyMove`)
+    if (pm?.shows && cardWouldShow(api, pm.cardId, false)) pmFor.set(s.id, pm.cardId);
+  }
+  const asked = new Set(pmFor.values());
+  return rows.map((s) => {
     const p = sessionStore.getPresentation(s.id);
     return {
       cardId: s.id,
@@ -7332,7 +7345,9 @@ function layoutCards(): LayoutCard[] {
       // the same vocabulary the rail rows and the lamps use,
       // read through `shownStatus` like them: a dismissed "waiting" no longer
       // holds the card on screen (#1427)
-      needsAttention: cardShowsNeedsYou(s.id, s.status),
+      needsAttention:
+        asked.has(s.id) ||
+        (cardShowsNeedsYou(s.id, s.status) && !pmFor.has(s.id) && !(s.status === 'done' && startedByAnother(s.id))),
       poppedOut: p.poppedOut,
     };
   });
@@ -7386,7 +7401,7 @@ export const layoutSweepPort: SweepPort<LayoutSweep> = {
   plan: (req) =>
     layoutPlan({
       state: sessionStore.getLayout(),
-      cards: layoutCards(),
+      cards: layoutCards(req.api),
       activeCardId: sessionStore.getState().activeCard,
       trigger: req.trigger,
       ...(req.restore ? { restore: req.restore } : {}),
@@ -7504,7 +7519,7 @@ export function toggleMaximizeCard(api: DockviewApi | null, cardId: string): voi
   const cur = sessionStore.getLayout();
   // ONE read of the rungs for both questions below — asking twice could see two
   // different workspaces if anything landed between them.
-  const cards = layoutCards();
+  const cards = layoutCards(api);
   const standing = isMaximizeStanding(cur, cards);
   // UNDO ONLY A MAXIMIZE THAT IS STILL STANDING (#818). A held maximize whose
   // card the user has since collapsed, tabbed or hidden is not something this
@@ -7620,6 +7635,38 @@ async function toTabbed(api: DockviewApi, cardId: string): Promise<void> {
   }
 }
 
+/** The pane a TABBED card goes back to, or undefined when it needs a new one. */
+function stackHome(api: DockviewApi, cardId: string): DockviewGroupPanel | undefined {
+  // `slotGroup` and not the location-blind `find` this replaces (#502). It is
+  // the same husk blindness #501 closed on the `+ session` and reveal doors,
+  // one path over — and this was the third sighting of the pattern:
+  //
+  //  * a remembered group that has become a HUSK is still this card's slot, and
+  //    is reported here so the move can un-hide it. Landing in a hidden leaf
+  //    puts the card in the DOM, in the right window, and ~1px wide — which
+  //    `toBeVisible()` cannot see, hence the e2e measuring geometry;
+  //  * one that has become the DOCUMENT AREA is refused: a session never
+  //    displaces what you are reading (#462/#501), even when the group used to
+  //    be its own;
+  //  * one that is now a POPOUT is refused too, which the old code did not do
+  //    at all — a rung change would have moved the card into another OS window,
+  //    the exact surprise the fresh-group branch below already argues against.
+  const home = slotGroup(api, sessionStore.getPresentation(cardId).slot);
+  // Is the card's remembered home the tab stack itself? It is for the card that
+  // SEEDED the stack: the first card tabbed finds no stack to join, stays put,
+  // and records the group it is standing in as home. Expanding it would then
+  // find home == its current group, move nothing, and leave it stacked with the
+  // tabbed cards while claiming to be expanded — the rung as a lie, which is
+  // exactly what `moveHome`'s fresh-group branch exists to prevent.
+  const homeIsStack =
+    !!home &&
+    home.panels.some((p) => {
+      const m = /^session-(.+)$/.exec(p.id);
+      return !!m && m[1] !== cardId && sessionStore.getPresentation(m[1]).ladder === 'tabbed';
+    });
+  return homeIsStack ? undefined : home;
+}
+
 /**
  * Put a card that HAS a panel back at its home slot, and mark it expanded.
  *
@@ -7639,34 +7686,7 @@ function moveHome(
   focus: boolean
 ): void {
   const slot = sessionStore.getPresentation(cardId).slot;
-  // `slotGroup` and not the location-blind `find` this replaces (#502). It is
-  // the same husk blindness #501 closed on the `+ session` and reveal doors,
-  // one path over — and this was the third sighting of the pattern:
-  //
-  //  * a remembered group that has become a HUSK is still this card's slot, and
-  //    is reported here so the move can un-hide it. Landing in a hidden leaf
-  //    puts the card in the DOM, in the right window, and ~1px wide — which
-  //    `toBeVisible()` cannot see, hence the e2e measuring geometry;
-  //  * one that has become the DOCUMENT AREA is refused: a session never
-  //    displaces what you are reading (#462/#501), even when the group used to
-  //    be its own;
-  //  * one that is now a POPOUT is refused too, which the old code did not do
-  //    at all — a rung change would have moved the card into another OS window,
-  //    the exact surprise the fresh-group branch below already argues against.
-  const home = slotGroup(api, slot);
-  // Is the card's remembered home the tab stack itself? It is for the card that
-  // SEEDED the stack: the first card tabbed finds no stack to join, stays put,
-  // and records the group it is standing in as home. Expanding it would then
-  // find home == its current group, move nothing, and leave it stacked with the
-  // tabbed cards while claiming to be expanded — the rung as a lie, which is
-  // exactly what the fresh-group branch below exists to prevent.
-  const homeIsStack =
-    !!home &&
-    home.panels.some((p) => {
-      const m = /^session-(.+)$/.exec(p.id);
-      return !!m && m[1] !== cardId && sessionStore.getPresentation(m[1]).ladder === 'tabbed';
-    });
-  const target = homeIsStack ? undefined : home;
+  const target = stackHome(api, cardId);
   // OUR move, not a user drag — see setMoving. The fresh-group branch is the
   // one that MUST be flagged: a group with no siblings adopts `null`, which
   // would erase the session's persistent group outright.
@@ -7738,6 +7758,74 @@ function moveHome(
   if (focus) panel.focus();
   // a fresh group reached with `skipSetActive` has no selected tab (#1258)
   else showIfPaneIsBlank(panel);
+}
+
+/**
+ * Is this card's panel on screen right now? See `GridController.isCardOnScreen`.
+ */
+export function cardOnScreen(api: DockviewApi | null, cardId: string): boolean {
+  const panel = api?.getPanel(`session-${cardId}`);
+  // No panel at all (collapsed, tabbed-away, hidden) is trivially not on
+  // screen. `api.isVisible` is false for the unselected tabs of a group,
+  // which is exactly the distinction the policy needs and the one a rung
+  // cannot make.
+  if (!panel?.api.isVisible) return false;
+  // A POPPED-OUT panel is where dockview's answer stops being the user's.
+  // `isVisible` stays true for the active tab of a popout group whatever
+  // that OS window is doing — behind this one, minimised, on another
+  // virtual desktop — because dockview has no way to know. Taking it at
+  // face value would let `smart`, the DEFAULT, raise a whole other window
+  // over whatever the user is looking at, which is the loudest thing the
+  // app can do and precisely what this setting exists to gate. So the
+  // popout answers for itself: on screen means it already has focus, in
+  // which case focusing it is a no-op and nothing is stolen.
+  return groupInView(panel.group);
+}
+
+/** Can what this pane has in front be seen? In the main window it can; in a
+ *  popped-out one only while that has the keyboard, as above. */
+function groupInView(group: DockviewGroupPanel): boolean {
+  const loc = group.api.location;
+  if (loc.type !== 'popout') return true;
+  try {
+    return loc.getWindow()?.document.hasFocus() ?? false;
+  } catch {
+    // a window torn down between the lookup and the read: not on screen
+    return false;
+  }
+}
+
+/**
+ * Would the user SEE this card if it were brought back now, with or without
+ * the focus (issue 2200)? A PM session comes forward in its worker's place only
+ * when it does, so that a request is never answered with a tab behind another
+ * one. The attention reveal and queue mode ask the same function.
+ *
+ * It follows `revealCardPanel` branch by branch and moves nothing. What they
+ * share: a card brought back WITHOUT focus is in front only of a pane that has
+ * nothing in front, or of a pane of its own.
+ */
+export function cardWouldShow(api: DockviewApi | null, cardId: string, focus: boolean): boolean {
+  if (!api) return false;
+  if (cardOnScreen(api, cardId)) return true;
+  const inFrontOf = (g: DockviewGroupPanel): boolean => groupInView(g) && (focus || !g.activePanel);
+  const panel = api.getPanel(`session-${cardId}`);
+  if (panel) {
+    // in the workspace already: without focus nothing moves at all
+    if (sessionStore.getPresentation(cardId).ladder !== 'tabbed') return focus && groupInView(panel.group);
+    const home = stackHome(api, cardId);
+    return home ? inFrontOf(home) : true; // none: it gets a pane of its own
+  }
+  const slot = sessionStore.getPresentation(cardId).slot;
+  const place = placeAt(
+    slot,
+    api.groups.map((g) => g.id)
+  );
+  // a new window of its own comes up in front, and takes the keyboard: not
+  // something to do to somebody who was not to be moved
+  if (place.popout) return focus;
+  const lands = api.groups.find((g) => g.id === (place.groupId ?? (slot ? rehomed.get(slot.groupId) : undefined)));
+  return lands ? inFrontOf(lands) : true; // its pane is gone: it gets one again
 }
 
 /** Create a card's panel at its remembered slot (or monitor). */
@@ -8121,6 +8209,8 @@ export interface GridController {
    * card, where dockview cannot know and the window is asked instead.
    */
   isCardOnScreen: (cardId: string) => boolean;
+  /** Would the user see it, if `revealCard` were called now? (issue 2200) */
+  wouldCardShow: (cardId: string, focus: boolean) => boolean;
   /**
    * Put a card on a named rung of §5.8's ladder (P2-E9-05).
    *
@@ -8795,33 +8885,8 @@ export function SessionGrid(props: {
         const groupId = popoutWindowKey(panel.group);
         return groupId ? { popoutGroupId: groupId } : null;
       },
-      isCardOnScreen: (cardId) => {
-        const panel = apiRef.current?.getPanel(`session-${cardId}`);
-        // No panel at all (collapsed, tabbed-away, hidden) is trivially not on
-        // screen. `api.isVisible` is false for the unselected tabs of a group,
-        // which is exactly the distinction the policy needs and the one a rung
-        // cannot make.
-        if (!panel) return false;
-        const loc = panel.group.api.location;
-        // A POPPED-OUT panel is where dockview's answer stops being the user's.
-        // `isVisible` stays true for the active tab of a popout group whatever
-        // that OS window is doing — behind this one, minimised, on another
-        // virtual desktop — because dockview has no way to know. Taking it at
-        // face value would let `smart`, the DEFAULT, raise a whole other window
-        // over whatever the user is looking at, which is the loudest thing the
-        // app can do and precisely what this setting exists to gate. So the
-        // popout answers for itself: on screen means it already has focus, in
-        // which case focusing it is a no-op and nothing is stolen.
-        if (loc.type === 'popout') {
-          try {
-            return loc.getWindow()?.document.hasFocus() ?? false;
-          } catch {
-            // a window torn down between the lookup and the read: not on screen
-            return false;
-          }
-        }
-        return panel.api.isVisible;
-      },
+      isCardOnScreen: (cardId) => cardOnScreen(apiRef.current, cardId),
+      wouldCardShow: (cardId, focus) => cardWouldShow(apiRef.current, cardId, focus),
       setLadder,
       stepLadder,
       setLayoutMode: (mode) => setLayoutMode(apiRef.current, mode),

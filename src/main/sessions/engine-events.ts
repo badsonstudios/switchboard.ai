@@ -511,6 +511,18 @@ export interface PlanLimitEvent extends PlanLimitReport {
 }
 
 /**
+ * The session's AI set itself a wakeup (issue 2200), due `at` this time (epoch
+ * ms); null when it fired or was called off. A turn that ends with one pending is not
+ * the end of the work, and nothing else on the stream says that one is
+ * pending. Kept per session by `sessions/stream-wakeups`, read by the window's
+ * reveal only: the session goes on reading "waiting for you".
+ */
+export interface WakeupEvent {
+  type: 'wakeup';
+  at: number | null;
+}
+
+/**
  * A tool call was made, or was answered (E43 step 6c, issue 2108). Every call and
  * every answer, whichever way it ended: `StreamFileEdits` needs the ones that
  * write nothing too, to know whose turn it is. Nothing else reads it.
@@ -529,6 +541,7 @@ export type ToolRunEvent = { type: 'tool-run'; callId: string } & (
 export type EngineEvent =
   | PlanLimitEvent
   | ToolRunEvent
+  | WakeupEvent
   | WorktreeMadeEvent
   | ActivityEvent
   | ConversationEvent
