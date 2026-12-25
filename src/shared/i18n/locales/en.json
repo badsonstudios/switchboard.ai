@@ -611,6 +611,13 @@
       "asleep": "The PM session is not running now. It is told what you changed when it runs again.",
       "over": "This job is over, so there is nothing left to change.",
       "noAnswer": "Switchboard did not answer. Look at the board to see whether the change is there before you try again.",
+      "unread": {
+        "stored": "What is stored for this job can’t be read as a command: {stored}. Type another one, or use none.",
+        "gone": "This job’s command can’t be read any more, and nothing is left of it to show. Type another one, or use none.",
+        "box": "Can’t be read",
+        "none": "Use none",
+        "noneOf": "Use none: {field}"
+      },
       "differs": {
         "other": "This project’s PM rules have another command: {command}",
         "own": "This project’s PM rules say that this command makes its own branch and worktree.",
@@ -650,7 +657,7 @@
       "off": "Off for this job: its worker sessions follow the worker brief.",
       "project": "From this project’s PM rules. Each worker session runs it as its first message.",
       "job": "For this job only. Each worker session runs it as its first message.",
-      "ownBranch": "It makes its own branch and worktree, so Switchboard makes none, and removes none when an item ends."
+      "ownBranch": "It makes its own branch and worktree, so Switchboard makes none, and never removes the ones the command made."
     },
     "ending": {
       "none": "None",
@@ -4464,7 +4471,7 @@
         "draft": "({item}) has something in its message box that was not sent, so it is yours to close."
       },
       "worktree": "{item}: the worktree {name} was kept, because {why}.",
-      "own": "The start command of this job makes its own worktrees, so Switchboard removes none of them. When you no longer need one, remove it from the project.",
+      "own": "The start command made its own worktrees for {items}{more, plural, =0 {} other { and # more}}, so Switchboard removes none of those. When you no longer need one, remove it from the project.",
       "kept": {
         "dirty": "it had uncommitted changes",
         "unsaved": "you have a file of it open with changes that are not saved",

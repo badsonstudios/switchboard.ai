@@ -55,6 +55,8 @@ class World {
   pm!: PmSessions;
   waker!: CardWaker;
   both!: ReturnType<typeof withPmStarts>;
+  /** runs while a prompt goes in, before whoever sent it knows that it did */
+  onSubmit: (() => void) | undefined;
   private n = 0;
   build: 'never' | 'none' = 'none';
   /** the project's commands; without them both moments pass at once, as in a project that has none */
@@ -187,6 +189,7 @@ class World {
     const l = this.live.get(id);
     if (!l) return false;
     this.sent.push({ to: l.cardId, text });
+    this.onSubmit?.();
     this.status(l.cardId, 'working');
     if (this.limitUntil > Date.now()) {
       l.limit = this.limitUntil;
@@ -1370,6 +1373,103 @@ describe('the user changes the job (issue 2194)', () => {
     expect(w.to('pm')).toHaveLength(1);
   });
 
+  it('on a question: a number, a choice or a setting that moved meanwhile is told as it is when it hears it', async () => {
+    const w = await commanded();
+    edit(w, { startCommand: '' });
+    w.sent = [];
+    w.status('pm', 'needs-input');
+    edit(w, { finishCommand: '/finish {item}' });
+    expect(w.pm.setAtOnce('pm', 7)).toEqual({ ok: true });
+    w.settings = { ...w.settings, mergePolicy: 'open-pr' };
+    w.status('pm', 'working');
+    expect(w.to('pm')).toHaveLength(1);
+    const [told] = w.to('pm');
+    expect(told).toContain('Finish command: was none. NOW: /finish {item}.');
+    expect(told).toContain('Worker sessions at once: 7.');
+    expect(told).not.toContain('at once: 3');
+    expect(told).toContain('open a pull request and wait for the user to merge it');
+    expect(told).not.toContain('the PM session merges it');
+    expect(w.job).not.toHaveProperty('editedFrom');
+  });
+
+  it('changed again in the very moment it goes in: only what was said counts as said', async () => {
+    const w = await commanded();
+    w.status('pm', 'needs-input');
+    edit(w, { startCommand: '/b {item}' });
+    w.onSubmit = () => {
+      w.onSubmit = undefined;
+      edit(w, { startCommand: '/other {item}' });
+    };
+    w.status('pm', 'working');
+    expect(w.to('pm')).toHaveLength(2);
+    expect(w.to('pm')[0]).toContain('NOW: /b {item}.');
+    expect(w.to('pm')[1]).toContain(`was /b {item}. ${NEW}`);
+    expect(w.job).not.toHaveProperty('editedFrom');
+  });
+
+  describe('the message that picks the job up waits behind a question', () => {
+    /** After a relaunch, with that message queued. `before`: what the user changed that it was to say. */
+    const behind = async (before: object, more: (w: World) => void = () => {}): Promise<World> => {
+      const w = await commanded();
+      edit(w, { startCommand: '' });
+      await w.worker('one', 'a');
+      w.status('pm', 'needs-input');
+      edit(w, before);
+      more(w);
+      await w.relaunch('quit', false);
+      const there = w.window();
+      w.status('pm', 'needs-input');
+      await there;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(w.to('pm')).toEqual([]);
+      return w;
+    };
+
+    it('a change that is taken back by then is not in it', async () => {
+      const w = await behind({ overrides: { mergePolicy: 'open-pr' } });
+      expect(edit(w, { overrides: { mergePolicy: null } })).toEqual({ ok: true, told: 'nothing' });
+      w.status('pm', 'working');
+      expect(w.to('pm')).toHaveLength(1);
+      expect(w.to('pm')[0]).toContain('Pick the job up');
+      expect(w.to('pm')[0]).not.toContain('NOW:');
+      expect(w.to('pm')[0]).not.toContain('open a pull request and wait');
+    });
+
+    it('a second change is in it, and the first is not said beside it', async () => {
+      const w = await behind({ overrides: { mergePolicy: 'leave-branch' } });
+      expect(edit(w, { overrides: { mergePolicy: 'open-pr' } })).toEqual({ ok: true, told: 'later' });
+      w.status('pm', 'working');
+      w.status('pm', 'done');
+      expect(w.to('pm')).toHaveLength(1);
+      expect(w.to('pm')[0].match(/Merge: was/g)).toHaveLength(1);
+      expect(w.to('pm')[0]).toContain('NOW: open a pull request and wait for the user.');
+      expect(w.to('pm')[0]).not.toContain('work on its branch');
+      expect(w.job).not.toHaveProperty('editedFrom');
+    });
+
+    it('a first change that comes only then is in it too', async () => {
+      const w = await behind({});
+      expect(edit(w, { finishCommand: '/a' })).toEqual({ ok: true, told: 'later' });
+      w.status('pm', 'working');
+      w.status('pm', 'done');
+      expect(w.to('pm')).toHaveLength(1);
+      expect(w.to('pm')[0]).toContain('Finish command: was none. NOW: /a.');
+    });
+
+    it('a job that is given again from the start has the settings of that moment', async () => {
+      const w = await behind({}, (x) => void x.empty.add('pm'));
+      edit(w, { overrides: { mergePolicy: 'open-pr' } });
+      w.pm.setAtOnce('pm', 7);
+      w.status('pm', 'working');
+      w.status('pm', 'done');
+      expect(w.to('pm')).toHaveLength(1);
+      expect(w.to('pm')[0]).toContain('Worker sessions at once: 7.');
+      expect(w.to('pm')[0]).toContain('open a pull request and wait for the user to merge it');
+      expect(w.to('pm')[0]).not.toContain('NOW:');
+      expect(w.job).not.toHaveProperty('editedFrom');
+    });
+  });
+
   it('a change that is taken back before it was heard says nothing', async () => {
     const w = await commanded();
     w.status('pm', 'needs-input');
@@ -1452,6 +1552,26 @@ describe('the user changes the job (issue 2194)', () => {
     expect(w.to('pm')).toHaveLength(1);
     expect(w.to('pm')[0]).toContain('resumed this job');
     expect(w.to('pm')[0]).toContain(NEW);
+  });
+
+  it('...and when that Resume does not go through, the PM session that is open now is told all the same', async () => {
+    const w = await commanded();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    w.status('pm', 'done');
+    w.exit('pm', true);
+    w.sent = [];
+    expect(edit(w, { startCommand: '/other {item}' })).toEqual({ ok: true, told: 'later' });
+    const said = w.pm.control('pm', 'resume');
+    await vi.advanceTimersByTimeAsync(1000);
+    w.pm.control('pm', 'stop');
+    await w.window();
+    expect(await said).toMatchObject({ ok: false, reason: 'paused-again' });
+    await vi.advanceTimersByTimeAsync(10);
+    const told = w.to('pm').filter((x) => x.includes(NEW));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('start nothing yet');
+    expect(w.job).not.toHaveProperty('editedFrom');
   });
 
   it('paused, and open: it is told at once, and to start nothing', async () => {

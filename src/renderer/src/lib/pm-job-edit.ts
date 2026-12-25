@@ -21,9 +21,29 @@ export interface JobChanges {
 
 export const noChanges = (): JobChanges => ({ overrides: {} });
 
-/** What the job runs now; '' also for one that cannot be read any more. */
-const heldCommand = (job: Job, field: CommandField): string =>
-  (field === 'startCommand' ? job.start?.command : field === 'finishCommand' ? job.finish : job.wrapUp) ?? '';
+/** Is there anything in it that closing the form would lose? */
+export const isChanged = (c: JobChanges): boolean => Object.keys(c).length > 1 || Object.keys(c.overrides).length > 0;
+
+const IN_JOB = { startCommand: 'start', finishCommand: 'finish', wrapUpCommand: 'wrapUp' } as const satisfies Record<CommandField, string>;
+
+/** What the job runs now, '' for none; null = there is one that cannot be read any more, and that is not "none". */
+const heldCommand = (job: Job, field: CommandField): string | null => {
+  const held = field === 'startCommand' ? job.start?.command : field === 'finishCommand' ? job.finish : job.wrapUp;
+  return held === undefined ? '' : held === '' ? null : held;
+};
+
+/** The commands that cannot be read any more and that nobody has dealt with in the form, each with what is stored for it. */
+export function unreadIn(job: Job, c: JobChanges): Partial<Record<CommandField, string>> {
+  return Object.fromEntries(
+    COMMAND_FIELDS.filter((f) => heldCommand(job, f) === null && c[f] === undefined).map((f) => [f, job.unread?.[IN_JOB[f]] ?? ''])
+  );
+}
+
+/** The user says "none". For a command that cannot be read an empty box does not say that: it looks the same. */
+export const withoutCommand = (job: Job, c: JobChanges, field: CommandField): JobChanges => ({
+  ...changesFrom(job, c, { ...shownDraft(job, c), [field]: '' }),
+  ...(heldCommand(job, field) === '' ? {} : { [field]: '' }),
+});
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const keysOf = (o: object): (keyof JobOverrides)[] => Object.keys(o) as (keyof JobOverrides)[];
@@ -39,7 +59,7 @@ export function shownDraft(job: Job, c: JobChanges): JobDraft {
     text: job.text,
     atOnce: c.atOnce ?? String(job.atOnce),
     overrides,
-    ...Object.fromEntries(COMMAND_FIELDS.map((f) => [f, c[f] ?? heldCommand(job, f)])),
+    ...Object.fromEntries(COMMAND_FIELDS.map((f) => [f, c[f] ?? heldCommand(job, f) ?? ''])),
   };
 }
 
@@ -52,7 +72,9 @@ export function changesFrom(job: Job, c: JobChanges, next: JobDraft): JobChanges
   if (next.atOnce !== undefined && next.atOnce !== String(job.atOnce)) out.atOnce = next.atOnce;
   for (const f of COMMAND_FIELDS) {
     const said = next[f] ?? '';
-    if (said !== heldCommand(job, f)) out[f] = said;
+    const held = heldCommand(job, f);
+    // over one that cannot be read, typed and rubbed out again is a change too: "none"
+    if (held === null ? said !== '' || c[f] !== undefined : said !== held) out[f] = said;
   }
   for (const key of new Set([...keysOf(job.overrides), ...keysOf(next.overrides)])) {
     if (same(job.overrides[key], next.overrides[key])) continue;
@@ -71,7 +93,7 @@ export function jobEditOf(job: Job, c: JobChanges): JobEdit | null {
     if (said !== undefined && said !== heldCommand(job, f)) edit[f] = said;
   }
   // with no start command there is nothing for it to be about
-  const none = (c.startCommand ?? heldCommand(job, 'startCommand')).trim() === '';
+  const none = (c.startCommand ?? heldCommand(job, 'startCommand') ?? '').trim() === '';
   if (!none && c.ownBranch !== undefined && c.ownBranch !== (job.start?.ownBranch === true)) edit.ownBranch = c.ownBranch;
   const overrides = Object.fromEntries(
     keysOf(c.overrides).flatMap((key) => (same(job.overrides[key], c.overrides[key] ?? undefined) ? [] : [[key, c.overrides[key]]]))

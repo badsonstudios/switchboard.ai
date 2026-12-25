@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { editedSettings, sameSettings, saidCommands, settingsTold, withSettings } from './job-edit';
 import { changedLines, editWords } from './job-edit-news';
 import { addItems, linkSession, newJob, noCommandReason, pauseJob, takenUp } from './job-record';
-import { jobOf, jobSettings, pmDefaults, type Job, type JobSettings } from '../../shared/pm';
+import { jobOf, jobSettings, pmDefaults, ranInOwnTree, type Job, type JobSettings } from '../../shared/pm';
 
 const AT = '2026-12-24T10:00:00.000Z';
 const TEMPLATE = { id: 'simple', name: 'Simple', stages: ['Queued', 'Working', 'Done'] };
@@ -56,6 +56,16 @@ describe('what a change does', () => {
     expect(edited(j, { startCommand: '/new' }).start).toEqual({ command: '/new' });
   });
 
+  it('...and can be taken away, or replaced, one by one', () => {
+    const j = job({ start: { command: '' }, finish: '', unread: { start: '7', finish: '8' } });
+    const next = withSettings(j, edited(j, { startCommand: '' }));
+    expect(next).not.toHaveProperty('start');
+    expect(next).toMatchObject({ finish: '', unread: { finish: '8' } });
+    const both = withSettings(next, edited(next, { finishCommand: '/tidy' }));
+    expect(both.finish).toBe('/tidy');
+    expect(both).not.toHaveProperty('unread');
+  });
+
   it('what can not be changed, or not be read, is refused by name, and nothing of it is taken', () => {
     expect(refused(job(), { template: TEMPLATE })).toContain('template');
     expect(refused(job(), { templateId: 'code', atOnce: 1 })).toContain('templateId');
@@ -100,6 +110,19 @@ describe('what the job remembers until the PM session has been told', () => {
     const j = commanded();
     expect(jobOf(JSON.parse(JSON.stringify(j)))).toEqual(j);
     expect(jobOf({ ...j, editedFrom: 'x' })).not.toHaveProperty('editedFrom');
+  });
+
+  it('a session from before this, whose command made its own worktree, is still known to be one after a change', () => {
+    const j = commanded({ start: { command: '/start {item}', ownBranch: true } });
+    const items = addItems(j, [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }], AT);
+    if (!items.ok) throw new Error(items.reason);
+    const began = linkSession(items.job, 'a', { cardId: 'w', name: 'w', at: AT, purpose: 'work' });
+    if (!began.ok) throw new Error(began.reason);
+    const next = jobOf(JSON.parse(JSON.stringify(withSettings(began.job, edited(began.job, { startCommand: '' })))))!;
+    expect(next.items.map((i) => ranInOwnTree(next, i))).toEqual([true, false]);
+    // ...and one that is in a folder switchboard knows is not
+    const there = linkSession(items.job, 'b', { cardId: 'v', name: 'v', at: AT, purpose: 'work', folder: '/wt/b' });
+    expect(there.ok && ranInOwnTree(there.job, there.item)).toBe(false);
   });
 
   it('settings are compared by what they say, not by the order they are written in', () => {

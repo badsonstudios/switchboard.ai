@@ -530,13 +530,28 @@ function lateReport(id: string, title: string | undefined, reported: WorkerOutco
   );
 }
 
+/**
+ * What a session is told. One that has to wait is told when it can be, and by
+ * then the words may be out of date: a function is asked for them at the moment
+ * they go in (issue 2194). `undefined` = there is nothing to say any more: the
+ * notice is dropped, and its `onLost` runs.
+ */
+export type NoticeText = string | (() => string | undefined);
+
+interface Notice {
+  text: NoticeText;
+  onSent?: () => void;
+  onLost?: () => void;
+  wanted?: () => boolean;
+}
+
 export class StartedSessions {
   private readonly pending = new Map<string, PendingStart>();
   /** startId → the `start` call waiting to hear the session began */
   private readonly waiting = new Map<string, (r: Began | null) => void>();
   private stopped = false;
   /** starter card → messages it was not ready for, oldest first */
-  private readonly outbox = new Map<string, { text: string; onSent?: () => void; onLost?: () => void; wanted?: () => boolean }[]>();
+  private readonly outbox = new Map<string, Notice[]>();
   /** worker cards whose starter has been told it ended without reporting */
   private readonly toldEnded = new Set<string>();
   /** worker cards whose starter has been told it sat idle, or has it queued to be said */
@@ -2567,7 +2582,7 @@ export class StartedSessions {
    * ended, or the queue overflowed); not when this returns false. `wanted` is
    * asked when a queued message goes out: by then it may be wrong to say.
    */
-  tell(starterCard: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean {
+  tell(starterCard: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean {
     if (this.stopped) return false;
     const liveId = this.deps.liveIdFor(starterCard);
     const s = liveId ? this.deps.resolve(liveId) : undefined;
@@ -2575,9 +2590,16 @@ export class StartedSessions {
       this.deps.log.info('a starter is not running; it was not told', { cardId: starterCard });
       return false;
     }
-    if (READY.has(s.value.status) && this.send(liveId, text)) {
-      this.run(onSent, 'recording a sent notice');
-      return true;
+    if (READY.has(s.value.status)) {
+      const words = this.wordsOf(text);
+      if (words === undefined) {
+        this.run(onLost, 'recording a lost notice');
+        return true;
+      }
+      if (this.send(liveId, words)) {
+        this.run(onSent, 'recording a sent notice');
+        return true;
+      }
     }
     // `onSent` runs when this really goes in, and NOT when it is dropped (the
     // starter ended, the app quit, or the queue overflowed): whatever it
@@ -2599,17 +2621,36 @@ export class StartedSessions {
   }
 
   private flush(starterCard: string, liveId: string): void {
-    const q = (this.outbox.get(starterCard) ?? []).filter((e) => this.stillWanted(e.wanted));
+    const q = (this.outbox.get(starterCard) ?? [])
+      .filter((e) => this.stillWanted(e.wanted))
+      .flatMap((e) => {
+        const words = this.wordsOf(e.text);
+        if (words !== undefined) return [{ e, words }];
+        this.run(e.onLost, 'recording a lost notice');
+        return [];
+      });
     // out of the queue BEFORE it is sent: a prompt that goes in makes the session
     // `working`, which comes back here before `send` returns and would send it twice
     this.outbox.delete(starterCard);
     if (q.length === 0) return;
     // one prompt, so a starter that was away for five reports takes one turn
-    if (!this.send(liveId, q.map((e) => e.text).join('\n\n'))) {
-      this.outbox.set(starterCard, [...q, ...(this.outbox.get(starterCard) ?? [])]);
+    if (!this.send(liveId, q.map((n) => n.words).join('\n\n'))) {
+      // what it says is asked for again when it does go in
+      this.outbox.set(starterCard, [...q.map((n) => n.e), ...(this.outbox.get(starterCard) ?? [])]);
       return;
     }
-    for (const e of q) this.run(e.onSent, 'recording a sent notice');
+    for (const { e } of q) this.run(e.onSent, 'recording a sent notice');
+  }
+
+  /** The words of a notice as they are now; undefined when it has none (any more). */
+  private wordsOf(text: NoticeText): string | undefined {
+    if (typeof text === 'string') return text;
+    try {
+      return text();
+    } catch (err) {
+      this.deps.log.error('started-sessions: putting a notice together threw', { error: errorText(err) });
+      return undefined;
+    }
   }
 
   private stillWanted(wanted: (() => boolean) | undefined): boolean {

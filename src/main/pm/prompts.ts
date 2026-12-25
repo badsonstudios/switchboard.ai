@@ -18,6 +18,7 @@
 // session's goal.
 import {
   effectivePolicy,
+  ranInOwnTree,
   workerOf,
   type AfterEnding,
   type ItemLeft,
@@ -77,7 +78,8 @@ function reviewLine(p: JobPolicy, forPm = false): string {
 
 /** What a start command changes for the PM session. Where the playbook says otherwise, this is what counts. */
 function startLines(job: Job): string[] {
-  if (!job.start) return [];
+  if (!job.start) return ownTreeLines(job);
+  const built = job.start.ownBranch ? named(job, (i) => i.sessions.some((s) => s.built)) : '';
   return [
     `Start command: ${job.start.command}. It replaces the worker brief. The first message of a worker session that does ` +
       "an item is this command and nothing else, with the item's id for {item}: switchboard sends it. What you write in " +
@@ -91,6 +93,37 @@ function startLines(job: Job): string[] {
         'say in "prompt" which branch and worktree the first one made, so that it builds on them. Switchboard did not make ' +
         'these worktrees, so it removes none of them when an item ends. Neither do you: leave them for the user.'
       : 'The start command runs in the worktree switchboard makes for it, so give "branch" as usual.',
+    ...(built
+      ? [
+          `The worktree of ${built} was made by switchboard, before the job had this command. What becomes of that one is what the ` +
+            'settings for the end of an item say.',
+        ]
+      : []),
+    ...ownTreeLines(job),
+  ];
+}
+
+/** The open items this is so of, by their ids; '' when there are none. */
+const named = (job: Job, which: (i: JobItem) => boolean): string =>
+  job.items
+    .filter((i) => !i.ending && which(i))
+    .map((i) => `"${i.id}"`)
+    .join(', ');
+
+/**
+ * Items that began with a command that made its own worktree, in a job that has
+ * no such command any more (issue 2194): a new session with a branch of its own
+ * would start from nothing, beside the work that is there.
+ */
+function ownTreeLines(job: Job): string[] {
+  const ids = job.start?.ownBranch ? '' : named(job, (i) => ranInOwnTree(job, i));
+  if (ids === '') return [];
+  return [
+    `Worker sessions of ${ids} ran with a start command that made its own worktree. What they did is in there, and switchboard ` +
+      'does not know where that is: look in their report or their output, or at "git worktree list". Whoever you start next for ' +
+      'one of these items, a retry or a reviewer, starts in that worktree: pass it as "folder", and no "branch". If there is ' +
+      'none, start as usual. Switchboard did not make these worktrees, so it removes none of them when an item ends. Neither do ' +
+      'you: leave them for the user.',
   ];
 }
 
@@ -172,7 +205,7 @@ const WORKTREE_LEFT: Record<WorktreeLeft, string> = {
   dirty: 'it has uncommitted changes',
   unsaved: 'the user has a file of it open with changes that are not saved',
   'not-made': 'switchboard did not make it for this job, so it may be the user\'s own',
-  'in-use': 'another session is starting in it, or another item still needs it',
+  'in-use': 'another session or another item may still need it',
   'not-offered': 'another session works in it, or its repository is not open as a project in switchboard',
   'no-branch': 'it is on no branch and has commits that are nowhere else',
   'no-session': 'its session was closed before the item ended',

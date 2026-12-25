@@ -472,6 +472,11 @@ export interface ItemSession {
    */
   built?: true;
   /**
+   * Its start command made a worktree of its own (issue 2194). Switchboard does not
+   * know where, so there is no `folder`; and it never removes that worktree.
+   */
+  ownTree?: true;
+  /**
    * It was asked to save its work and stop (Stop). Its next report is about
    * that, so it is no try at the item. Gone once it has reported, or its PM
    * session has sent it on.
@@ -626,6 +631,8 @@ export interface JobPause {
 export const REPORT_STEPS = ['wrap-up', 'owed', 'asked', 'written'] as const;
 export type ReportStep = (typeof REPORT_STEPS)[number];
 
+export type UnreadCommands = Partial<Record<'start' | 'finish' | 'wrapUp', string>>;
+
 export interface Job {
   id: string;
   /** what the user asked for, in their words */
@@ -643,6 +650,11 @@ export interface Job {
   finish?: string;
   /** the same for its wrap-up command */
   wrapUp?: string;
+  /**
+   * What is stored for each command that cannot be read any more, as text: the
+   * user sees it in the job's form, and says what is to be there (issue 2194).
+   */
+  unread?: UnreadCommands;
   /** no CI was found in the repository when the job started */
   noCi?: true;
   /** the readable copy is written into the repository (the project's choice when the job started) */
@@ -670,16 +682,17 @@ export interface Job {
 }
 
 /** The part of a job that the user can change while it runs (issue 2194). */
-export type JobSettings = Pick<Job, 'atOnce' | 'overrides' | 'start' | 'finish' | 'wrapUp'>;
+export type JobSettings = Pick<Job, 'atOnce' | 'overrides' | 'start' | 'finish' | 'wrapUp' | 'unread'>;
 
 export function jobSettings(job: JobSettings): JobSettings {
-  const { atOnce, overrides, start, finish, wrapUp } = job;
+  const { atOnce, overrides, start, finish, wrapUp, unread } = job;
   return {
     atOnce,
     overrides,
     ...(start === undefined ? {} : { start }),
     ...(finish === undefined ? {} : { finish }),
     ...(wrapUp === undefined ? {} : { wrapUp }),
+    ...(unread === undefined ? {} : { unread }),
   };
 }
 
@@ -716,6 +729,16 @@ export function workerOf(item: JobItem): ItemSession | undefined {
   return item.sessions.filter((s) => s.purpose === 'work').at(-1);
 }
 
+/**
+ * Did a worker session of this item run with a start command that makes its own
+ * worktree (issue 2194)? Asked of the session, not of the command the job has now.
+ * One from before that was written down has no folder, in a job with such a command.
+ */
+export function ranInOwnTree(job: Pick<Job, 'start'>, item: Pick<JobItem, 'sessions'>): boolean {
+  const own = job.start?.ownBranch === true;
+  return item.sessions.some((s) => s.ownTree === true || (own && s.purpose === 'work' && !s.folder));
+}
+
 /** With a start command, that command's own workflow makes the pull request and merges it. */
 export const BY_START_COMMAND = 'start-command';
 
@@ -735,8 +758,6 @@ export interface JobPolicy {
   workerMode: WorkerMode;
   whenDone: AfterEnding;
   whenFailed: AfterEnding;
-  /** a worktree was to be removed, and is not: the start command made it, so it is not switchboard's to delete */
-  treesKept: boolean;
   worker: ModelChoice;
   light: ModelChoice;
   slowDown: SlowDown;
@@ -747,21 +768,14 @@ export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides
   const byCommand = job?.start !== undefined;
   const asked = o.mergePolicy ?? settings.mergePolicy;
   const mergeFellBack = !byCommand && asked === 'merge-on-green' && job?.noCi === true;
-  const done = o.whenDone ?? settings.whenDone;
-  const failed = o.whenFailed ?? settings.whenFailed;
-  // its worker sessions share the project's main folder, and where each one went
-  // from there is the command's business: the sessions are closed, no folder is touched
-  const ownTrees = job?.start?.ownBranch === true;
-  const ending = (a: AfterEnding): AfterEnding => (ownTrees && a === 'close-remove' ? 'close-keep' : a);
   return {
     mergePolicy: byCommand ? BY_START_COMMAND : mergeFellBack ? 'open-pr' : asked,
     mergeFellBack,
     qa: { ...(o.qa ?? settings.qa) },
     qaByStartCommand: byCommand && o.qa === undefined,
     workerMode: o.workerMode ?? settings.workerMode,
-    whenDone: ending(done),
-    whenFailed: ending(failed),
-    treesKept: ownTrees && (done === 'close-remove' || failed === 'close-remove'),
+    whenDone: o.whenDone ?? settings.whenDone,
+    whenFailed: o.whenFailed ?? settings.whenFailed,
     worker: { ...(o.worker ?? settings.worker) },
     light: { ...(o.light ?? settings.light) },
     slowDown: { ...settings.slowDown },
@@ -898,6 +912,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
       ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
       ...(folderOf(e.folder) ? { folder: folderOf(e.folder), ...(e.built === true ? { built: true as const } : {}) } : {}),
+      ...(e.ownTree === true && !folderOf(e.folder) ? { ownTree: true as const } : {}),
       ...(e.wrapUp === true ? { wrapUp: true as const } : {}),
       ...(e.asking === true ? { asking: true as const } : {}),
       ...(e.failed === 'reported' || e.failed === 'died' ? { failed: e.failed } : {}),
@@ -931,18 +946,34 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   };
 }
 
+const UNREAD_MAX = 200;
+
 function jobSettingsOf(r: Record<string, unknown>): JobSettings {
   const start = recordOf(r.start);
+  const unread: UnreadCommands = {};
+  const before = recordOf(r.unread);
+  /** '' = there is one and it cannot be read; what is there instead is kept as text */
+  const read = (of: keyof UnreadCommands, raw: unknown): string => {
+    const said = typeof raw === 'string' ? lineOf(raw, 1000) : '';
+    if (said !== '') return said;
+    // read before, and saved again as ''
+    const kept = before?.[of];
+    unread[of] = lineOf(typeof kept === 'string' ? kept : typeof raw === 'string' ? raw : (JSON.stringify(raw) ?? ''), UNREAD_MAX);
+    return '';
+  };
   // unreadable is still a start command: dropped, the job would go on by the
   // merge policy in Settings, which the user never chose for it
-  const command = start && typeof start.command === 'string' ? lineOf(start.command, 1000) : '';
+  const command = start && read('start', start.command);
+  // the same for these: one that cannot be read is not "none", which would close what it was to finish first
+  const finish = r.finish === undefined ? undefined : read('finish', r.finish);
+  const wrapUp = r.wrapUp === undefined ? undefined : read('wrapUp', r.wrapUp);
   return {
     atOnce: atOnceOf(r.atOnce) ?? PM_SETTINGS_DEFAULTS.atOnce,
     overrides: jobOverridesOf(r.overrides),
-    ...(start ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
-    // the same: one that cannot be read is not "none", which would close what it was to finish first
-    ...(r.finish === undefined ? {} : { finish: typeof r.finish === 'string' ? lineOf(r.finish, 1000) : '' }),
-    ...(r.wrapUp === undefined ? {} : { wrapUp: typeof r.wrapUp === 'string' ? lineOf(r.wrapUp, 1000) : '' }),
+    ...(start && command !== undefined ? { start: { command, ...(start.ownBranch === true ? { ownBranch: true as const } : {}) } } : {}),
+    ...(finish === undefined ? {} : { finish }),
+    ...(wrapUp === undefined ? {} : { wrapUp }),
+    ...(Object.keys(unread).length > 0 ? { unread } : {}),
   };
 }
 

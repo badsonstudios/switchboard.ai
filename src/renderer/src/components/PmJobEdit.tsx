@@ -7,7 +7,7 @@ import type { CliModel } from '../../../shared/models';
 import type { Job, PmSettings } from '../../../shared/pm';
 import type { PmRulesFile } from '../../../shared/pm-rules';
 import { announce } from '../lib/live-region';
-import { changesFrom, jobEditOf, noChanges, rulesDiffer, shownDraft, shownOwnBranch, withRule, type JobChanges } from '../lib/pm-job-edit';
+import { changesFrom, jobEditOf, rulesDiffer, shownDraft, shownOwnBranch, unreadIn, withRule, withoutCommand, type JobChanges } from '../lib/pm-job-edit';
 import { usePmRecord } from '../lib/pm-records';
 import { pmRefusalWords } from '../lib/pm-role';
 import { PmJobDialog } from './PmJobDialog';
@@ -21,6 +21,9 @@ export interface PmJobEditProps {
   settings: PmSettings;
   models: readonly CliModel[];
   rules?: PmRulesFile;
+  /** what was changed in it and is not saved: kept by the host, because the form may move to another window */
+  changes: JobChanges;
+  onChanges: (next: JobChanges) => void;
   busy: boolean;
   onBusy: (busy: boolean) => void;
   /** `saved`: it did what it was opened for */
@@ -35,11 +38,11 @@ export function PmJobEdit(props: PmJobEditProps): React.JSX.Element {
   if (live) last.current = live;
   const job = last.current;
   const over = !live || live.state === 'finished';
-  const [changes, setChanges] = React.useState<JobChanges>(noChanges);
+  const { changes } = props;
   const [error, setError] = React.useState<string | undefined>();
   const change = (next: JobChanges): void => {
     setError(undefined);
-    setChanges(next);
+    props.onChanges(next);
   };
   const draft = shownDraft(job, changes);
   const ownBranch = shownOwnBranch(job, changes);
@@ -74,6 +77,8 @@ export function PmJobEdit(props: PmJobEditProps): React.JSX.Element {
         onOwnBranch: (own) => change({ ...changes, ownBranch: own }),
         differs: over ? [] : rulesDiffer(rules, draft, ownBranch),
         onUseRule: (field) => rules && change(withRule(job, changes, rules, field)),
+        unread: over ? {} : unreadIn(job, changes),
+        onNone: (field) => change(withoutCommand(job, changes, field)),
       }}
       folders={[]}
       onPickFolder={() => undefined}

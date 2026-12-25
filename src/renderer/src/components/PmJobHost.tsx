@@ -41,6 +41,7 @@ import {
   unsent,
   type JobDraft,
 } from '../lib/pm-job-draft';
+import { isChanged, noChanges, type JobChanges } from '../lib/pm-job-edit';
 import { inProject, looseFolder, newPmFolder, type Clicked } from '../lib/pm-project';
 import { pmRecordFor } from '../lib/pm-records';
 import { applyPmChange, initPmRoles, pmRefusalWords, pmRoleOf, setPmActions } from '../lib/pm-role';
@@ -64,6 +65,8 @@ interface Ask {
   cardId?: string;
   /** the job of that session, to be changed: `PmJobEdit` has the form, and `draft` is not used */
   edit?: Job;
+  /** what was changed in that form and is not saved: nothing keeps it but this */
+  changes?: JobChanges;
   doc: Document | null;
   /** where the keyboard was, for when the form has done its work */
   from: HTMLElement | null;
@@ -82,6 +85,9 @@ function ownAgain(a: Ask, draft: JobDraft): Ask {
   delete own.note;
   return own;
 }
+
+/** Something in this form would be lost with it. The words of a new job are saved; a change to a running one is not. */
+const unsaved = (a: Ask): boolean => a.edit !== undefined && a.changes !== undefined && isChanged(a.changes);
 
 const isRunning = (s: RailSession | undefined): boolean =>
   !!s?.liveId && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
@@ -168,11 +174,11 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
         draft,
         ...(why ? { note: why } : {}),
       };
-      // asked for by hand it takes the screen (the one it replaces is saved);
-      // handed back, it waits its turn
+      // asked for by hand it takes the screen (the one it replaces is saved, or
+      // comes back after it); handed back, it waits its turn
       setAsks((all) => {
         const others = all.filter((a) => a.cardId !== cardId && (!cardId || a.owed !== cardId));
-        return note ? [...others, one] : [one, ...others.filter((a) => a.note === 'notSent')];
+        return note ? [...others, one] : [one, ...others.filter((a) => a.note === 'notSent' || unsaved(a))];
       });
       // asked for in a popped-out window that then closes: the form goes with
       // it, and its words are kept
@@ -187,18 +193,26 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
       const job = pmRecordFor(cardId)?.job;
       if (busyNow.current || !job || job.state === 'finished') return;
       const doc = view && !view.closed ? view.document : null;
+      const same = (a: Ask): boolean => a.cardId === cardId && a.edit?.id === job.id;
+      // open already, perhaps in another window: it comes here, with what is not saved
+      const { changes } = openForms.current.find(same) ?? {};
       const one: Ask = {
         seq: ++seq.current,
         cardId,
         edit: job,
+        ...(changes ? { changes } : {}),
         doc,
         from: (doc ?? document).activeElement as HTMLElement | null,
         draft: emptyDraft(),
       };
-      setAsks((all) => [one, ...all.filter((a) => a.note === 'notSent')]);
-      if (doc) view?.addEventListener('pagehide', () => close(one), { once: true });
+      setAsks((all) => [one, ...all.filter((a) => a.note === 'notSent' || (unsaved(a) && !same(a)))]);
+      if (!doc) return;
+      // that window closes: with something in it that is not saved, the form goes on in this one
+      const gone = (): void =>
+        setAsks((all) => all.flatMap((a) => (a.seq !== one.seq ? [a] : unsaved(a) ? [{ ...a, doc: null, from: null }] : [])));
+      view?.addEventListener('pagehide', gone, { once: true });
     },
-    [close]
+    []
   );
 
   // ── the role, and the news about a job ────────────────────────────────────
@@ -404,6 +418,8 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
         settings={settings}
         models={models}
         {...(rulesFile ? { rules: rulesFile } : {})}
+        changes={ask.changes ?? noChanges()}
+        onChanges={(changes) => setAsks((all) => all.map((a) => (a.seq === ask.seq ? { ...a, changes } : a)))}
         busy={busy}
         onBusy={(b) => {
           busyNow.current = b;

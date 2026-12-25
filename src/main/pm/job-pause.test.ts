@@ -45,7 +45,8 @@ async function world(items = ['a', 'b']) {
       runningFor: (id) => (w.pmRuns ? `s-${id}` : null),
       hasTools: () => true,
       submit: () => true,
-      tell: (cardId, text, onSent, _onLost, wanted) => {
+      tell: (cardId, say, onSent, _onLost, wanted) => {
+        const text = typeof say === 'string' ? say : (say() ?? '');
         const wait = w.later.get(cardId);
         if (wait) wait.push({ text, onSent, wanted });
         else {

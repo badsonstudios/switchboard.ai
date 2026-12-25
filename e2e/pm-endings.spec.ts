@@ -229,13 +229,55 @@ test.describe('how a job’s items end (issue 2147)', () => {
     const cards = (): Promise<string[]> =>
       w.evaluate(async () => ((await window.switchboard.sessions.cards()) as Array<{ title: string }>).map((c) => c.title));
     await expect.poll(cards, { timeout: 40_000 }).not.toContain('W-7');
-    await expect(w.locator('[data-pm-left-own]')).toContainText('removes none of them');
+    await expect(w.locator('[data-pm-left-own]')).toContainText('own worktrees for 7, so Switchboard removes none of those');
     // nothing was refused: nothing was asked
     await expect(w.locator('[data-pm-left-item]')).toHaveCount(0);
     expect(await cards()).toEqual(expect.arrayContaining(['end-repo', 'W-8']));
     expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# repo\n');
     expect(fs.existsSync(at('seven'))).toBe(true);
     expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(2);
+  });
+
+  // issue 2194: which worktree goes is a question of who made it, not of the command the job has by then
+  test('the job gets a command that makes its own worktree, and loses it again: the worktree Switchboard made goes, the other is named', async () => {
+    test.setTimeout(120_000);
+    const { repo } = repository([]);
+    fs.mkdirSync(path.join(repo, '.claude', 'commands'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.claude', 'commands', 'start-ticket.md'), 'Do ticket $ARGUMENTS\n');
+    a = await launchApp({ seedFolder: repo, env: ENV });
+    const w = a.window;
+    await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
+    await openProject(w, repo);
+    const pm = await cardOf('end-repo');
+    expect(await job(w, pm, 'Two tickets')).toMatchObject({ ok: true });
+    await must('addItems', pm.liveId, { items: [{ id: '7', title: 'Seven' }, { id: '8', title: 'Eight' }] });
+    const change = (edit: object): Promise<unknown> =>
+      w.evaluate(
+        async ([cardId, e]) => {
+          const all = (await window.switchboard.pm.all()) as Array<{ cardId: string; job?: { id: string } }>;
+          return window.switchboard.pm.editJob(cardId, all.find((r) => r.cardId === cardId)!.job!.id, e);
+        },
+        [pm.cardId, edit] as const
+      );
+
+    const seven = String((await must('start', pm.liveId, { branch: 'feat/7', prompt: 'Go', name: 'W-7', item: '7' })).folder);
+    await must('report', (await workerOf('W-7')).liveId, { outcome: 'done', summary: 'did it' });
+    expect(fs.existsSync(seven)).toBe(true);
+    expect(await change({ startCommand: '/start-ticket {item}', ownBranch: true })).toMatchObject({ ok: true });
+    await must('start', pm.liveId, { prompt: 'Go', name: 'W-8', item: '8' });
+    await must('report', (await workerOf('W-8')).liveId, { outcome: 'done', summary: 'did it' });
+
+    await openBoard(w);
+    await must('endItem', pm.liveId, { item: '7', ending: 'done' });
+    const why = async (): Promise<string> => (await w.locator('[data-pm-left]').allInnerTexts()).join('; ');
+    await expect.poll(async () => (fs.existsSync(seven) ? `still there: ${await why()}` : 'gone'), { timeout: 60_000 }).toBe('gone');
+    expect(git(repo, 'branch', '--list', 'feat/7')).toContain('feat/7');
+    await expect(w.locator('[data-pm-left]')).toHaveCount(0);
+
+    expect(await change({ startCommand: '' })).toMatchObject({ ok: true });
+    await must('endItem', pm.liveId, { item: '8', ending: 'done' });
+    await expect(w.locator('[data-pm-left-own]')).toContainText('own worktrees for 8, so', { timeout: 40_000 });
+    expect(fs.existsSync(path.join(repo, 'README.md'))).toBe(true);
   });
 
   test('Pause holds across a relaunch and Resume lets the job go on; Stop asks the worker sessions to wrap up', async () => {

@@ -9,14 +9,17 @@ import {
   isJobOverride,
   jobOverridesOf,
   jobSettings,
+  ranInOwnTree,
   unusableOverrides,
   type Job,
+  type JobItem,
   type JobOverrides,
   type JobSettings,
   type JobStart,
   type PmRefusal,
 } from '../../shared/pm';
 import { COMMAND_FIELDS, commandProblem, type CommandField } from '../../shared/pm-rules';
+import { saysNoCommand } from './job-record';
 
 type No = { ok: false; reason: PmRefusal; message: string };
 const no = (reason: PmRefusal, message: string): No => ({ ok: false, reason, message });
@@ -107,6 +110,13 @@ export function editedSettings(job: Job, raw: unknown): { ok: true; settings: Jo
   else if (finishCommand !== undefined) next.finish = finishCommand;
   if (wrapUpCommand === '') delete next.wrapUp;
   else if (wrapUpCommand !== undefined) next.wrapUp = wrapUpCommand;
+  // one that was taken away or replaced is not an unreadable one any more
+  const left = { ...next.unread };
+  if (startCommand !== undefined) delete left.start;
+  if (finishCommand !== undefined) delete left.finish;
+  if (wrapUpCommand !== undefined) delete left.wrapUp;
+  if (Object.keys(left).length > 0) next.unread = left;
+  else delete next.unread;
   return { ok: true, settings: next };
 }
 
@@ -120,22 +130,30 @@ export function sameSettings(a: JobSettings, b: JobSettings): boolean {
   return text(jobSettings(a)) === text(jobSettings(b));
 }
 
+/** Its worker sessions made worktrees of their own: written on them, because the job may have another command from here on. */
+function inOwnTree(job: Job, item: JobItem): JobItem {
+  if (!ranInOwnTree(job, item) || saysNoCommand(item)) return item;
+  return { ...item, sessions: item.sessions.map((s) => (s.purpose === 'work' && !s.folder ? { ...s, ownTree: true as const } : s)) };
+}
+
 /**
  * The job with these settings. It remembers what the PM session was last told
  * to go by, until that one has heard of the change.
  */
 export function withSettings(job: Job, settings: JobSettings): Job {
-  const next: Job = { ...job, editedFrom: job.editedFrom ?? jobSettings(job) };
+  const next: Job = { ...job, items: job.items.map((i) => inOwnTree(job, i)), editedFrom: job.editedFrom ?? jobSettings(job) };
   // one that is not in the new settings is none now
   delete next.start;
   delete next.finish;
   delete next.wrapUp;
+  delete next.unread;
   return { ...next, ...jobSettings(settings) };
 }
 
-/** The PM session goes by what the job says now. */
-export function settingsTold(job: Job): Job | undefined {
+/** The PM session goes by these settings now. The job may have others already: that is still to be said. */
+export function settingsTold(job: Job, told: JobSettings = job): Job | undefined {
   if (job.editedFrom === undefined) return undefined;
+  if (!sameSettings(job, told)) return { ...job, editedFrom: jobSettings(told) };
   const next = { ...job };
   delete next.editedFrom;
   return next;

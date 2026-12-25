@@ -686,7 +686,7 @@ describe('the start command (issue 2145)', () => {
     await open();
     expect(command().value).toBe('/start-ticket {item}');
     expect(q('[data-pm-job-command-from]').textContent).toContain('PM rules');
-    expect(q('[data-pm-job-command-from]').textContent).toContain('Switchboard makes none, and removes none when an item ends');
+    expect(q('[data-pm-job-command-from]').textContent).toContain('Switchboard makes none, and never removes the ones the command made');
     expect(q('[data-pm-job-stages]').textContent).toBe('Queued → Working → Done');
     await click('[data-pm-job-more]');
     const merge = q<HTMLSelectElement>(choice('merge'));

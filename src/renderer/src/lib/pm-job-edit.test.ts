@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../../shared/pm-rules';
-import { changesFrom, jobEditOf, noChanges, rulesDiffer, shownDraft, shownOwnBranch, withRule, type JobChanges } from './pm-job-edit';
+import { changesFrom, jobEditOf, noChanges, rulesDiffer, shownDraft, shownOwnBranch, unreadIn, withRule, withoutCommand, type JobChanges } from './pm-job-edit';
 import { withCommand, withOverride, type JobDraft } from './pm-job-draft';
 
 const job = (over: Partial<Job> = {}): Job => ({
@@ -31,6 +31,21 @@ describe('the changes', () => {
     expect(jobEditOf(j, did(j, noChanges(), (d) => withCommand(d, 'finishCommand', '')))).toEqual({ finishCommand: '' });
     // only a space more is the same command
     expect(jobEditOf(j, did(j, noChanges(), (d) => ({ ...d, startCommand: '/start {item} ' })))).toBeNull();
+  });
+
+  it('a command that can not be read any more: untouched it stays, and "none" is a change like any other', () => {
+    const j = job({ start: { command: '' }, unread: { start: '7' } });
+    expect(unreadIn(j, noChanges())).toEqual({ startCommand: '7' });
+    expect(jobEditOf(j, did(j, noChanges(), (d) => withCommand(d, 'finishCommand', '/tidy')))).toEqual({ finishCommand: '/tidy' });
+    const none = withoutCommand(j, noChanges(), 'startCommand');
+    expect(jobEditOf(j, none)).toEqual({ startCommand: '' });
+    expect(unreadIn(j, none)).toEqual({});
+    // another change in the form keeps that
+    expect(jobEditOf(j, did(j, none, (d) => ({ ...d, atOnce: '3' })))).toEqual({ startCommand: '', atOnce: 3 });
+    // typed and rubbed out again is none too
+    const typed = did(j, noChanges(), (d) => withCommand(d, 'startCommand', '/a'));
+    expect(jobEditOf(j, typed)).toEqual({ startCommand: '/a' });
+    expect(jobEditOf(j, did(j, typed, (d) => withCommand(d, 'startCommand', '')))).toEqual({ startCommand: '' });
   });
 
   it('a choice is a change of that choice alone, and "Settings:" hands it back', () => {

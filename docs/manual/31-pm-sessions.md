@@ -291,11 +291,34 @@ too.
   **Use it** to take it. Until you do, the job keeps its own.
 - **The job's text and its stages** are only shown. To change what the job is, tell the PM
   session. The stages stay, because the items are in them.
+- **If the start command makes its own worktrees**, or you change to one that does, see
+  [below](#when-you-change-who-makes-the-worktrees).
+- **A command that can't be read any more** is shown with what is stored for it. Type
+  another one, or press **Use none**.
+- **What you typed and did not save** stays in the form when you open it from another
+  window, or close the window it was in. **Cancel** throws it away.
 - **A paused or stopped job** can be changed too. It stays paused.
 - **A finished job** can't. Start a new one.
 
 Only you can change these. The PM session and its worker sessions have no way to change
 the job's commands.
+
+### When you change who makes the worktrees
+
+Some start commands [make their own worktrees](33-project-rules.md#when-the-command-makes-its-own-worktree).
+If you change to such a command, or away from one, while items are being worked on, each
+worktree goes by **who made it**:
+
+- **Switchboard made it:** it is removed when its item ends, if your choice for that says so.
+  The usual checks apply, and the board says why one was kept. It also stays while the
+  session of a second try is open, because that one may be working in it.
+- **The command made it:** Switchboard never removes it. The board goes on saying for which
+  items there is one, also when the job has no such command any more. When you no longer need
+  one, press **⋯** on it in the Sessions list and choose **Remove worktree…**.
+
+After you change away from such a command, the PM session is told which open items already
+have work in a worktree of the command's, so that a second try carries on there. Switchboard
+doesn't know which folder that is, and the PM session looks it up.
 
 ## Pause, Resume and Stop
 

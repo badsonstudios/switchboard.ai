@@ -13,6 +13,10 @@
 //    earlier one of the item's stayed there, or another item still needs it.
 //  * A worktree is removed only when switchboard BUILT it for this job. One the
 //    PM session was pointed at may be the user's own, with files git ignores.
+//    Who made it counts, not the command the job has now (issue 2194).
+//  * A session whose folder is not known, because its start command moved it to
+//    one, may be at work in a worktree an EARLIER one of the item had. That
+//    worktree is asked for only once such a session is closed.
 //  * The record is read again before EVERY close: time passed, and the user may
 //    have stepped into the next one meanwhile.
 //  * A question waits for a PERSON (`asking`), whatever the status says.
@@ -165,7 +169,7 @@ export class ItemCloser {
     if (!seen) return;
     const left: ItemLeft[] = [];
     for (const here of this.byFolder(seen.sessions)) {
-      const done = await this.folder(ref, seen.after, here, left);
+      const done = await this.folder(ref, seen, here, left);
       // the record or the app went away while a close was under way: say nothing
       if (!done) return;
     }
@@ -176,18 +180,32 @@ export class ItemCloser {
     if (JSON.stringify(after) !== JSON.stringify(now.after)) this.deps.save(ref, after);
   }
 
-  /** The sessions that share a folder, together; one whose folder is not known stands alone. */
+  /** The sessions that share a folder, together; one whose folder is not known stands alone, and comes first. */
   private byFolder(sessions: readonly ItemSession[]): ItemSession[][] {
     const groups = new Map<string, ItemSession[]>();
     for (const s of sessions) {
       const key = s.folder ? this.deps.key(s.folder) : `?${s.cardId}`;
       groups.set(key, [...(groups.get(key) ?? []), s]);
     }
-    return [...groups.values()];
+    const known = (g: ItemSession[]): number => (g[0].folder ? 1 : 0);
+    return [...groups.values()].sort((a, b) => known(a) - known(b));
+  }
+
+  /**
+   * A session that began after these, is still open, and may be at work in their
+   * folder: nobody knows where it went. 'yet' = it closes later by itself.
+   */
+  private maybeThere(ref: ItemRef, item: JobItem, here: readonly ItemSession[], left: readonly ItemLeft[]): 'yet' | 'stays' | undefined {
+    const after = item.sessions.slice(item.sessions.findIndex((s) => s.cardId === here[0].cardId) + 1);
+    const open = after.filter((s) => !s.folder && this.deps.isOpen(ref, s.cardId));
+    if (open.length === 0) return undefined;
+    const theirs = open.every((s) => left.some((l) => l.what === 'session' && l.cardId === s.cardId && !isYet(l.why)));
+    return theirs ? 'stays' : 'yet';
   }
 
   /** One folder's sessions. False when there is no point in going on. */
-  private async folder(ref: ItemRef, after: ItemAfter, all: ItemSession[], left: ItemLeft[]): Promise<boolean> {
+  private async folder(ref: ItemRef, item: JobItem & { after: ItemAfter }, all: ItemSession[], left: ItemLeft[]): Promise<boolean> {
+    const { after } = item;
     const folder = all[0].folder ?? '';
     const removing = after.rule === 'close-remove';
     // a folder that is not known is never removed: nobody could say who else needs it
@@ -226,11 +244,17 @@ export class ItemCloser {
       }
       const last = i === open.length - 1;
       const wanted = removing && isTree && last && !stayed;
+      const there = wanted && this.deps.built(ref, folder) ? this.maybeThere(ref, item, all, left) : undefined;
+      // kept open for now: the worktree goes with the last session in it, or not at all
+      if (there === 'yet') {
+        stay(s, 'unsure');
+        continue;
+      }
       const keep: WorktreeLeft | undefined = !wanted
         ? undefined
         : !this.deps.built(ref, folder)
           ? 'not-made'
-          : this.deps.needed(ref, folder)
+          : there || this.deps.needed(ref, folder)
             ? 'in-use'
             : undefined;
       const r = await this.deps.close(ref, s.cardId, wanted && !keep ? folder : undefined);

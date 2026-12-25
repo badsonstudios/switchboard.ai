@@ -59,7 +59,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     treeMadeAt: (f) => (f === '/repo' ? 0 : undefined),
     stateOf: () => 'working',
     tell: (cardId, text, onSent) => {
-      w.told.push({ cardId, text });
+      w.told.push({ cardId, text: typeof text === 'string' ? text : (text() ?? '') });
       onSent?.();
       return true;
     },

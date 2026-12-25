@@ -339,7 +339,13 @@ describe('a job off disk', () => {
   it('a finish or wrap-up command that cannot be read is still one', () => {
     const back = jobOf({ ...job(), finish: '/finish {item}', wrapUp: '/wrap-up' });
     expect(back).toMatchObject({ finish: '/finish {item}', wrapUp: '/wrap-up' });
-    expect(jobOf({ ...job(), finish: 7, wrapUp: null })).toMatchObject({ finish: '', wrapUp: '' });
+    const odd = jobOf({ ...job(), start: { command: ['/a'] }, finish: 7, wrapUp: null });
+    expect(odd).toMatchObject({ finish: '', wrapUp: '' });
+    // what is there is kept as text, across saves, for the user to see (issue 2194)
+    expect(odd?.unread).toEqual({ start: '["/a"]', finish: '7', wrapUp: 'null' });
+    expect(jobOf(JSON.parse(JSON.stringify(odd)))).toEqual(odd);
+    expect(jobOf({ ...job(), finish: '' })?.unread).toEqual({ finish: '' });
+    expect(jobOf({ ...job(), finish: '/a', unread: { finish: '7' } })).not.toHaveProperty('unread');
     const over = { ...job(), items: [], state: 'finished', finishedAt: AT, reportNote: 'It was closed.' };
     expect(jobOf({ ...over, report: 'owed' })?.reportNote).toBe('It was closed.');
     expect(jobOf(over)).not.toHaveProperty('reportNote');
@@ -451,12 +457,12 @@ describe('the policy of one job', () => {
     expect(effectivePolicy(pmDefaults(), { overrides: {} }).qaByStartCommand).toBe(false);
   });
 
-  it('a worktree the start command made is not switchboard’s to remove, whatever was chosen', () => {
+  it('what becomes of an item goes by the setting, also with a start command that makes its own worktrees (issue 2194)', () => {
     const own = { command: '/start-ticket {item}', ownBranch: true as const };
     const p = (overrides: object, start: object = own) => effectivePolicy(pmDefaults(), { overrides, start } as never);
-    expect(p({ whenFailed: 'close-remove' })).toMatchObject({ whenDone: 'close-keep', whenFailed: 'close-keep', treesKept: true });
-    expect(p({ whenDone: 'keep' })).toMatchObject({ whenDone: 'keep', whenFailed: 'keep', treesKept: false });
-    expect(p({}, { command: '/start-ticket {item}' })).toMatchObject({ whenDone: 'close-remove', treesKept: false });
+    // which worktree may go is a question of who made it, and that is asked where it is removed (`ItemCloser`)
+    expect(p({ whenFailed: 'close-remove' })).toMatchObject({ whenDone: 'close-remove', whenFailed: 'close-remove' });
+    expect(p({ whenDone: 'keep' })).toMatchObject({ whenDone: 'keep', whenFailed: 'keep' });
   });
 
   it('overrides from the window: only the keys a job may choose', () => {

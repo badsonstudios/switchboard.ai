@@ -588,9 +588,21 @@ describe('under the items (issue 2147)', () => {
   it('says that the start command’s own worktrees stay, once a session of the job was closed', async () => {
     const start = { command: '/start-ticket {item}', ownBranch: true as const };
     const after = { step: 'over' as const, rule: 'close-keep' as const, left: [] };
-    await show(job({ start, items: [ended('A', { after }), ended('B', { after }), item('C', 'QA')] }));
+    await show(job({ start, items: [ended('A', { after, sessions: [work('o')] }), ended('B', { after, sessions: [work('p')] }), item('C', 'QA')] }));
     expect(all('[data-pm-left] li')).toHaveLength(1);
-    expect($('[data-pm-left-own]').textContent).toContain('makes its own worktrees, so Switchboard removes none of them');
+    const said = 'The start command made its own worktrees for A, B, so Switchboard removes none of those.';
+    expect($('[data-pm-left-own]').textContent).toContain(said);
+    // issue 2194: by the sessions, not by the command the job has now
+    const sessions = [{ cardId: 'w', name: 'w', at: AT, purpose: 'work' as const, ownTree: true as const }];
+    const over = { ...after, rule: 'close-remove' as const };
+    const built = [{ cardId: 'v', name: 'v', at: AT, purpose: 'work' as const, folder: '/wt/c', built: true as const }];
+    const mixed = [ended('A', { after: over, sessions }), ended('B', { after: over, sessions }), ended('C', { after: over, sessions: built })];
+    for (const now of [{}, { start: { command: '/start-ticket {item}' } }, { start }]) {
+      await show(job({ ...now, items: mixed }));
+      expect($('[data-pm-left-own]').textContent, JSON.stringify(now)).toContain(said);
+    }
+    await show(job({ items: Array.from({ length: 12 }, (_, i) => ended(`T-${i}`, { after: over, sessions })) }));
+    expect($('[data-pm-left-own]').textContent).toContain('T-8, T-9 and 2 more, so');
     await show(job({ start }));
     expect($('[data-pm-left]')).toBeNull();
     await show(job({ items: [ended('A', { after })] }));

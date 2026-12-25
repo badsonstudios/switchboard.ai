@@ -23,6 +23,7 @@
 import { errorText } from '../../shared/error-text';
 import type { ItemStart, Job, JobItem, PmSettings } from '../../shared/pm';
 import type { StartedBy } from '../../shared/started-sessions';
+import type { NoticeText } from '../sessions/started-sessions';
 import type { Logger } from '../log/logger';
 import type { Woken } from '../sessions/card-waker';
 import type { FolderLook } from './folder-look';
@@ -85,7 +86,7 @@ export interface JobResumeDeps {
   jobOfSession(workerCard: string): { pmCard: string; job: Job } | undefined;
   runningFor(cardId: string): string | null;
   isFolder(folder: string): boolean;
-  tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
+  tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   briefing(job: Job): { settings: PmSettings; playbook: string };
   /** what the user changed on the job, and the PM session has not been told (issue 2194) */
   edits?: Pick<JobEditNews, 'owed' | 'release' | 'due'>;
@@ -497,20 +498,28 @@ export class JobResume {
     if (fresh) sayers.push(() => this.deps.sessions.briefed(pmCard));
     const edit = this.deps.edits?.owed(pmCard);
     if (edit) sayers.push(() => edit.said());
-    const text = pickUpText({
-      head,
-      job,
-      items,
-      stuck: job.items.flatMap((i) =>
-        i.ending && i.after?.step === 'stuck' && i.needsYou ? [{ id: i.id, title: i.title, reason: i.needsYou.reason }] : []
-      ),
-      strays: strays.map((s) => s.name || 'a session with no name'),
-      reports: reports.texts,
-      moreReports: reports.more,
-      // one that is given the job from the start is given it as it is now
-      ...(edit?.words !== undefined && !fresh ? { edited: edit.words } : {}),
-      ...(fresh ? { briefing: this.deps.briefing(job) } : {}),
-    });
+    // Put together when it goes in: it may wait behind a question for hours, and what it says
+    // of the settings has to be so by then (issue 2194). What became of the worker sessions is
+    // as it was found here: what they do from now on is news of its own (`composed`).
+    const text = (): string | undefined => {
+      const now = this.deps.book.record(pmCard).job;
+      if (now?.id !== jobId) return undefined;
+      const edited = edit?.words();
+      return pickUpText({
+        head,
+        job: now,
+        items,
+        stuck: now.items.flatMap((i) =>
+          i.ending && i.after?.step === 'stuck' && i.needsYou ? [{ id: i.id, title: i.title, reason: i.needsYou.reason }] : []
+        ),
+        strays: strays.map((s) => s.name || 'a session with no name'),
+        reports: reports.texts,
+        moreReports: reports.more,
+        // one that is given the job from the start is given it as it is now
+        ...(edited !== undefined && !fresh ? { edited } : {}),
+        ...(fresh ? { briefing: this.deps.briefing(now) } : {}),
+      });
+    };
     const refused = this.refused.get(pmCard);
     await new Promise<void>((resolve) => {
       // not said: it is still owed, and said when the PM session is next opened

@@ -6,6 +6,11 @@
 // changes made while it was closed are one message, a change that was taken back
 // is none, and a relaunch in between loses nothing and says nothing twice.
 //
+// THE WORDS ARE MADE WHEN THEY GO IN. A PM session with a question on the
+// screen hears nothing until that is answered. By then the number on the Board,
+// the choices in Settings and the job itself may be others. A message that was
+// worded before would give it a state that is over, and nothing would put that right.
+//
 // Another message that is about to go in takes this one with it: the one that
 // picks a job up after a relaunch, or after Resume.
 import {
@@ -14,10 +19,12 @@ import {
   type JobPolicy,
   type JobSettings,
   type EditTold,
+  jobSettings,
   type PmSettings,
 } from '../../shared/pm';
 import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
+import type { NoticeText } from '../sessions/started-sessions';
 import { settingsTold } from './job-edit';
 import type { JobBook } from './job-ends';
 import { pausedWords, saysNoCommand } from './job-record';
@@ -105,7 +112,7 @@ export interface JobEditNewsDeps {
   /** change the job without telling the window: it shows nothing of this */
   note(pmCard: string, jobId: string, f: (job: Job) => Job | undefined): void;
   settings(): PmSettings;
-  tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
+  tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /** a message of another kind is about to go in, and takes this with it (`owed`) */
   waits(pmCard: string): boolean;
   log: Logger;
@@ -113,48 +120,51 @@ export interface JobEditNewsDeps {
 
 const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done', 'working']);
 
+/** The change as another message says it: `words` as that one goes in, and `said` once it has. */
+export interface OwedEdit {
+  words(): string | undefined;
+  said(): void;
+}
+
 export class JobEditNews {
-  /** the message that is on its way to each PM session; an older one that is still queued is dropped */
+  /** the message that will say it to each PM session, one of its own or another; it is worded when it goes in */
   private readonly telling = new Map<string, object>();
   private stopped = false;
 
   constructor(private readonly deps: JobEditNewsDeps) {}
-
-  /** The user has just changed the job, and that is saved. */
-  edited(pmCard: string): EditTold {
-    // what is still queued says less than this does
-    this.telling.delete(pmCard);
-    return this.due(pmCard);
-  }
 
   /** A PM session moved: tell it what it could not be told before. */
   moved(pmCard: string, to: SessionStatus): void {
     if (READY.has(to)) this.due(pmCard);
   }
 
+  /** Tell this PM session what has changed, if anything has: now, or when it can hear it. */
   due(pmCard: string): EditTold {
     const job = this.deps.book.record(pmCard).job;
     if (this.stopped || !job?.editedFrom || job.state === 'finished') return 'nothing';
-    if (this.telling.has(pmCard)) return 'later';
-    const words = editWords(this.deps.settings(), job.editedFrom, job);
-    if (words === undefined) {
-      this.deps.note(pmCard, job.id, settingsTold);
+    if (editWords(this.deps.settings(), job.editedFrom, job) === undefined) {
+      this.deps.note(pmCard, job.id, (j) => settingsTold(j));
       return 'nothing';
     }
-    if (this.deps.waits(pmCard)) return 'later';
+    // one that is waiting to go in says this too
+    if (this.telling.has(pmCard) || this.deps.waits(pmCard)) return 'later';
     const mine = {};
     this.telling.set(pmCard, mine);
     let sent = false;
     const over = (): void => {
       if (this.telling.get(pmCard) === mine) this.telling.delete(pmCard);
     };
+    const edit = this.news(pmCard, job.id);
     const told = this.deps.tell(
       pmCard,
-      `[switchboard: ${words}]`,
+      () => {
+        const words = edit.words();
+        return words && `[switchboard: ${words}]`;
+      },
       () => {
         sent = true;
         over();
-        this.deps.note(pmCard, job.id, settingsTold);
+        edit.said();
         this.deps.log.info('pm: a PM session was told that its job was changed', { cardId: pmCard, jobId: job.id });
       },
       over,
@@ -169,21 +179,26 @@ export class JobEditNews {
     return sent ? 'now' : 'later';
   }
 
-  /** For a message that is going in anyway. `said`: it has gone in. */
-  owed(pmCard: string): { words?: string; said(): void } | undefined {
+  /** For a message that is going in anyway, until `release`. One of our own that is still queued is dropped. */
+  owed(pmCard: string): OwedEdit | undefined {
     const job = this.deps.book.record(pmCard).job;
-    if (!job?.editedFrom) return undefined;
-    const mine = {};
-    // one of our own that is still queued would say it a second time
-    this.telling.set(pmCard, mine);
-    const words = editWords(this.deps.settings(), job.editedFrom, job);
+    if (!job) return undefined;
+    this.telling.set(pmCard, {});
+    return this.news(pmCard, job.id);
+  }
+
+  private news(pmCard: string, jobId: string): OwedEdit {
+    let told: JobSettings | undefined;
     return {
-      ...(words === undefined ? {} : { words }),
+      words: () => {
+        const job = this.deps.book.record(pmCard).job;
+        if (job?.id !== jobId) return undefined;
+        told = jobSettings(job);
+        return job.editedFrom && editWords(this.deps.settings(), job.editedFrom, job);
+      },
       said: () => {
-        // changed again since: that is still to be said
-        if (this.telling.get(pmCard) !== mine) return;
-        this.telling.delete(pmCard);
-        this.deps.note(pmCard, job.id, settingsTold);
+        const what = told;
+        if (what) this.deps.note(pmCard, jobId, (j) => settingsTold(j, what));
       },
     };
   }

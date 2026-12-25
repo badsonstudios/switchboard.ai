@@ -6,6 +6,7 @@ import {
   ITEM_HISTORY_MAX,
   ITEM_SESSIONS_MAX,
   WORKER_TRIES,
+  ranInOwnTree,
   lineOf,
   stageNamed,
   stageOnStart,
@@ -184,6 +185,8 @@ export function failedTooSoon(
     const folder = (retry.ok && retry.back) || last.folder;
     const where = job.start?.ownBranch
       ? ' (leave "folder" and "branch" out, and say in "prompt" which branch and worktree the first one made)'
+      : !folder && ranInOwnTree(job, item)
+        ? ' in the worktree the start command made for the first one (pass it as "folder", and no "branch")'
       : !folder
         ? ' in the same worktree'
         : holds(folder)

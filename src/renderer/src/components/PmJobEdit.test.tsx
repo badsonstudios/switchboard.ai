@@ -11,7 +11,7 @@ import { pmDefaults, type Job } from '../../../shared/pm';
 import { readRules, type PmRulesFile } from '../../../shared/pm-rules';
 import type { RailSession } from '../model/types';
 import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
-import { openPmEdit, resetPmRolesForTest } from '../lib/pm-role';
+import { openNewPmForm, openPmEdit, resetPmRolesForTest } from '../lib/pm-role';
 import { PmJobHost } from './PmJobHost';
 
 declare global {
@@ -144,6 +144,103 @@ describe('Edit the job…', () => {
     expect(said()).toContain('must be a number');
     await set('[data-pm-job-at-once]', '2');
     expect(save().disabled).toBe(false);
+  });
+
+  it('a stored command that can not be used is shown with the reason, and can be cleared', async () => {
+    // one that is there and is no command: in its box, and Save waits
+    await open(job({ start: { command: 'rm -rf' } }));
+    expect(value(COMMAND)).toBe('rm -rf');
+    expect(said()).toContain('begins with “/”');
+    expect(save().disabled).toBe(true);
+    await set(COMMAND, '');
+    await click(save());
+    expect(editJob.mock.calls).toEqual([['a', 'j', { startCommand: '' }]]);
+  });
+
+  it('...and one that is not even text is shown beside its box, with a button for none', async () => {
+    await open(job({ start: { command: '' }, finish: '', unread: { start: '["/a"]', finish: '' } }));
+    const notice = (f: string): HTMLElement => q(`[data-pm-job-unread="${f}"]`);
+    expect(notice('startCommand').textContent).toContain('can’t be read as a command: ["/a"]');
+    expect(notice('finishCommand').textContent).toContain('nothing is left of it');
+    expect(q<HTMLInputElement>(COMMAND).placeholder).not.toContain('None');
+    expect(q('[data-pm-job-unread="wrapUpCommand"]')).toBeNull();
+    await click(notice('startCommand').querySelector('button')!);
+    expect(q('[data-pm-job-unread="startCommand"]')).toBeNull();
+    expect(q<HTMLInputElement>(COMMAND).placeholder).toContain('None');
+    expect(document.activeElement).toBe(q(COMMAND));
+    await click(save());
+    expect(editJob.mock.calls).toEqual([['a', 'j', { startCommand: '' }]]);
+  });
+
+  describe('opened a second time, from another window (issue 2194)', () => {
+    /** a popped-out window; `shut` closes it */
+    const popout = (): { view: Window; body: () => HTMLElement; shut: () => Promise<void> } => {
+      const frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+      const view = frame.contentWindow!;
+      return {
+        view,
+        body: () => view.document.body,
+        shut: () => act(async () => void view.dispatchEvent(new Event('pagehide'))),
+      };
+    };
+    const setIn = (body: HTMLElement, sel: string, v: string): Promise<void> =>
+      act(async () => {
+        const el = body.querySelector(sel)!;
+        const view = body.ownerDocument.defaultView as unknown as typeof globalThis;
+        Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')?.set?.call(el, v);
+        el.dispatchEvent(new view.Event('input', { bubbles: true }));
+      });
+    const editing = async (): Promise<ReturnType<typeof popout>> => {
+      await put(job());
+      await mount();
+      const out = popout();
+      await act(async () => openPmEdit('a', out.view));
+      await settle();
+      await setIn(out.body(), COMMAND, '/typed {item}');
+      return out;
+    };
+
+    it('the form comes along with what was typed and not saved', async () => {
+      const out = await editing();
+      expect(form()).toBeNull();
+      await act(async () => openPmEdit('a'));
+      await settle();
+      expect(out.body().querySelector('[data-testid="pm-job-dialog"]')).toBeNull();
+      expect(value(COMMAND)).toBe('/typed {item}');
+      await click(save());
+      expect(editJob.mock.calls).toEqual([['a', 'j', { startCommand: '/typed {item}' }]]);
+      // saved is not unsaved any more
+      await act(async () => openPmEdit('a'));
+      await settle();
+      expect(value(COMMAND)).toBe('/start {item}');
+    });
+
+    it('a form for something else waits its turn behind it, and brings it back', async () => {
+      await editing();
+      await act(async () => openNewPmForm());
+      await settle();
+      expect(form()!.querySelector(COMMAND)).not.toBeNull();
+      expect(form()!.textContent).not.toContain('Edit the job');
+      await click([...form()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!);
+      const back = document.querySelector('iframe')!.contentDocument!.body;
+      expect(back.querySelector<HTMLInputElement>(COMMAND)!.value).toBe('/typed {item}');
+    });
+
+    it('that window closes: with something typed the form goes on in the main one, without it goes too', async () => {
+      const out = await editing();
+      await out.shut();
+      await settle();
+      expect(value(COMMAND)).toBe('/typed {item}');
+      await click([...form()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!);
+      expect(form()).toBeNull();
+      const second = popout();
+      await act(async () => openPmEdit('a', second.view));
+      await settle();
+      expect(second.body().querySelector<HTMLInputElement>(COMMAND)!.value).toBe('/start {item}');
+      await second.shut();
+      expect(form()).toBeNull();
+    });
   });
 
   it('what main says no to is in the form, with what was typed', async () => {

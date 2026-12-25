@@ -6951,6 +6951,16 @@ PM session, and `PmJobEdit` is the job form over the record of a job that runs.
   changes while it was away are one message, a change that was taken back is none,
   and a relaunch loses nothing and repeats nothing. A message that picks the job up
   (after a relaunch, or Resume) carries it instead of a second one.
+- **A text that states settings is worded when it goes in,** not when it is queued
+  (`NoticeText`). A PM session on a question can wait for hours. Meanwhile the user
+  may lower the number on the board, or change Settings to "open the PR and wait".
+  Told the state from before, it would merge what it should not, and nothing would
+  put that right. What counts as told is what was in the text that went in.
+- **An unsaved change is not lost without a word.** The host keeps it, not the form:
+  opened in another window, the form comes there with it; another form waits in
+  front of it; and when its window closes it goes on in the main one.
+- **A command that cannot be read is shown** (`unread`: what is stored, as text), and
+  "none" is a button beside it. An empty box would look like none, and would not be.
 - **Only the user can do it.** The start command is something that gets run. No tool
   of a session reaches `job-edit.ts`; the only way in is `pm:editJob`, from the form.
   The words that refuse a command are those of Start, from one function.
@@ -7064,6 +7074,15 @@ be shown to be safe stays, and is listed.
   switchboard did not make them, and cannot tell for certain where they are. The
   board, the form and the manual say so. A project that wants them gone has its
   finish command for it.
+- **Who made the worktree counts, not the command the job has now** (issue 2194).
+  The command can be changed while items are under way, so each worker session
+  says it itself: `built`, or `ownTree` for one whose command made its own. An
+  item that began in a worktree switchboard built loses that one by the setting,
+  also when its retry ran under a command that makes its own. Such a retry may be
+  at work in the first one's worktree, and nobody can see that. So the worktree is
+  asked for only once that session is closed, and stays when the user keeps it
+  open. The other way round, the board goes on naming the items whose worktree a
+  command made, and the PM session is told to send a retry there.
 - A session that was sent nothing, because its start command does not exist, has
   not had a go: it uses up no retry. While the job is held up it is given no work
   either.

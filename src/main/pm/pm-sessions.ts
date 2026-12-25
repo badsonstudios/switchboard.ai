@@ -80,7 +80,7 @@ import type { WorkerOutcome } from '../../shared/started-sessions';
 import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
-import { nativeFolder } from '../sessions/started-sessions';
+import { nativeFolder, type NoticeText } from '../sessions/started-sessions';
 import { ItemCloser, closeLater, type ItemClose, type ItemRef } from './item-close';
 import { badChoices, editedSettings, sameSettings, saidCommands, withSettings } from './job-edit';
 import { JobEditNews } from './job-edit-news';
@@ -195,7 +195,7 @@ export interface PmSessionsDeps {
   hasTools(liveId: string): boolean;
   submit(liveId: string, text: string): boolean;
   /** a prompt from switchboard: now, or once the session is ready; false when it is not running */
-  tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
+  tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /** `close_session`'s own path, for a worker session of an item that has ended */
   closeWorker(pmCard: string, workerCard: string, removeWorktree?: string): Promise<ItemClose>;
   /** the plan limit as every session last reported it */
@@ -818,7 +818,7 @@ export class PmSessions {
     if (sameSettings(r.job, next.settings)) return { ok: true, told: 'nothing' };
     this.save({ ...r, job: withSettings(r.job, next.settings) });
     this.deps.log.info('pm: the user changed a job that runs', { cardId, jobId });
-    return { ok: true, told: this.edits.edited(cardId) };
+    return { ok: true, told: this.edits.due(cardId) };
   }
 
   /** The board's Pause, Resume and Stop, and Resume in the PM session's menu. Only Resume may have to wait. */
@@ -983,6 +983,7 @@ export class PmSessions {
         at: this.stamp(),
         purpose: start.item.purpose,
         ...(folder ? { folder, ...(built ? { built: true as const } : {}) } : {}),
+        ...(start.inMain && noCommand === undefined ? { ownTree: true as const } : {}),
       },
       noCommand
     );

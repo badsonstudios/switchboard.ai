@@ -67,6 +67,9 @@ export type PmJobTarget =
       /** where the project's rules have another command than the form */
       differs: readonly RuleDiffers[];
       onUseRule: (field: CommandField) => void;
+      /** commands of the job that cannot be read any more, each with what is stored for it, as text */
+      unread: Partial<Record<CommandField, string>>;
+      onNone: (field: CommandField) => void;
     };
 
 export interface PmJobFolder {
@@ -211,6 +214,35 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     );
   };
 
+  /** The job's own command cannot be read, which its empty box does not say. */
+  const unread = (field: CommandField): React.JSX.Element | null => {
+    const stored = edit?.unread[field];
+    if (stored === undefined) return null;
+    return (
+      <div
+        data-pm-job-unread={field}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--status-crashed-ink)' }}
+      >
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+          {t(stored === '' ? 'pmJob.edit.unread.gone' : 'pmJob.edit.unread.stored', { stored })}
+        </span>
+        <button
+          type="button"
+          disabled={props.busy || edit?.over}
+          aria-label={t('pmJob.edit.unread.noneOf', { field: t(`pmRules.field.${field}`) })}
+          onClick={(e) => {
+            // the button goes with the notice: the keyboard goes to the box it was about
+            e.currentTarget.parentElement?.parentElement?.querySelector<HTMLInputElement>(`[data-pm-job-box="${field}"]`)?.focus();
+            edit?.onNone(field);
+          }}
+          style={{ ...dialogButton, whiteSpace: 'nowrap' }}
+        >
+          {t('pmJob.edit.unread.none')}
+        </button>
+      </div>
+    );
+  };
+
   /** The finish or the wrap-up command, for this job only. */
   const ending = (field: 'finishCommand' | 'wrapUpCommand'): React.JSX.Element => {
     const now = draftCommand(draft, rules, field);
@@ -221,11 +253,12 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
         <input
           type="text"
           data-pm-job-ending={field}
+          data-pm-job-box={field}
           data-from={from}
           spellCheck={false}
           disabled={props.busy}
           value={draft[field] ?? rules?.[field] ?? ''}
-          placeholder={t('pmJob.ending.none')}
+          placeholder={t(edit?.unread[field] === undefined ? 'pmJob.ending.none' : 'pmJob.edit.unread.box')}
           onChange={(e) => onDraft(withCommand(draft, field, e.target.value, rules))}
           style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
         />
@@ -240,6 +273,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
     return edit ? (
       <div style={column}>
         {box}
+        {unread(field)}
         {differs(field)}
       </div>
     ) : (
@@ -470,11 +504,12 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
         <input
           type="text"
           data-pm-job-command
+          data-pm-job-box="startCommand"
           {...(edit ? { 'data-autofocus': true, 'aria-describedby': statusId } : {})}
           spellCheck={false}
           disabled={props.busy}
           value={draft.startCommand ?? rules?.startCommand ?? ''}
-          placeholder={t('pmJob.start-command.none')}
+          placeholder={t(edit?.unread.startCommand === undefined ? 'pmJob.start-command.none' : 'pmJob.edit.unread.box')}
           onChange={(e) => onDraft(withCommand(draft, 'startCommand', e.target.value, rules))}
           style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
         />
@@ -501,6 +536,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           {t('pmRules.field.ownBranch')}
         </label>
       )}
+      {unread('startCommand')}
       {differs('startCommand')}
       {props.rules && (props.rules.lock || props.rules.problems.length > 0) && (
         <div role="alert" data-pm-job-rules-problem style={{ fontSize: 11.5, color: 'var(--status-crashed-ink)' }}>

@@ -210,8 +210,9 @@ only if your command really makes a worktree.
 - Worker sessions then all start in the project's main folder, and several can be there at once until
   each has moved to its own worktree.
 - If you tick it for a command that stays in the main folder, two of them get in each other's way.
-- **Switchboard never removes these worktrees**, because it did not make them. When you no longer need
-  one, press **⋯** on it in the Sessions list and choose **Remove worktree…**.
+- **Switchboard never removes these worktrees**, because it did not make them, also when the job gets
+  another command later. The board says for which items there is one. When you no longer need one,
+  press **⋯** on it in the Sessions list and choose **Remove worktree…**.
 
 ## The file itself
 
