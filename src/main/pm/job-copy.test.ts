@@ -5,7 +5,7 @@ import { tempDir } from '../../test-temp-dirs';
 import type { Job } from '../../shared/pm';
 import type { Logger } from '../log/logger';
 import { hasCiConfig } from './ci-config';
-import { JobCopies, REPO_COPY_DIR, renderJob } from './job-copy';
+import { JobCopies, renderJob } from './job-copy';
 import { addItems, endItem, linkSession, moveStage, newJob } from './job-record';
 
 const AT = '2026-12-22T10:00:00.000Z';
@@ -46,18 +46,15 @@ describe('the readable copy', () => {
     expect(out).toContain('> Do it | all\n> \n> and carefully');
   });
 
-  it('goes outside the repository, or inside it for a project that asked', async () => {
+  it('goes to the app’s own folder, and nothing into the repository', async () => {
     const dir = path.join(tempDir('sb-pm-'), 'jobs');
     const copies = new JobCopies(dir, log);
     const out = job();
-    const within = job({ copyInRepo: true });
     copies.write(out, 'Runner');
-    copies.write(within, 'Runner');
     await copies.settled();
     expect(copies.fileFor(out)).toBe(path.join(dir, `job-2026-12-22-${out.id.slice(0, 8)}.md`));
-    expect(path.dirname(copies.fileFor(within))).toBe(path.join(within.folder, REPO_COPY_DIR));
     expect(fs.readdirSync(out.folder)).toEqual([]);
-    for (const j of [out, within]) expect(fs.readFileSync(copies.fileFor(j), 'utf8')).toBe(renderJob(j, 'Runner'));
+    expect(fs.readFileSync(copies.fileFor(out), 'utf8')).toBe(renderJob(out, 'Runner'));
   });
 
   it('many changes at once end with the newest one on disk, and no leftovers', async () => {
@@ -81,16 +78,6 @@ describe('the readable copy', () => {
     copies.write(job(), 'Runner');
     await copies.settled();
     expect(warnings).toHaveLength(1);
-  });
-
-  it('never writes through a link where its folder in the repository would be', async () => {
-    const elsewhere = tempDir('sb-else-');
-    const j = job({ copyInRepo: true });
-    fs.symlinkSync(elsewhere, path.join(j.folder, REPO_COPY_DIR), 'junction');
-    const copies = new JobCopies(tempDir('sb-pm-'), log);
-    copies.write(j, 'Runner');
-    await copies.settled();
-    expect(fs.readdirSync(elsewhere)).toEqual([]);
   });
 });
 

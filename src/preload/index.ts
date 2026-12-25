@@ -1348,16 +1348,12 @@ const api = {
       ipcRenderer.invoke('projects:open', opts),
     update: (
       id: string,
-      /**
-       * `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's.
-       * `pmCopyInRepo` (issue 2143): write the readable copy of a PM session's job into the repository.
-       */
+      /** `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's. */
       patch: {
         name?: string;
         color?: string;
         hiddenWorktrees?: string[];
         worktreeOrder?: string[];
-        pmCopyInRepo?: boolean;
       }
     ): Promise<ProjectRecord | null> => ipcRenderer.invoke('projects:update', id, patch),
     /** take it off the sessions list; its sessions keep running */

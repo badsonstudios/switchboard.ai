@@ -3877,7 +3877,7 @@ app
       hasCi: async (folder) => hasCiConfig((await gitService.root(folder, 5_000)) ?? folder),
       projectOf: async (folder) => {
         const p = await projectOfFolder(folder);
-        return p ? { id: p.id, name: p.name, copyInRepo: p.pmCopyInRepo === true } : null;
+        return p ? { id: p.id, name: p.name } : null;
       },
       projects: () => workspace.listProjects(),
       rules: (projectId) => pmRules.read(projectId),
