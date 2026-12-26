@@ -1,7 +1,7 @@
-// Two kinds of start main can be holding for a new card, asked as one (issue
-// 2143): a session another session started, and a PM session the user is
-// starting with a job. `sessions:create` needs the same things of both (the
-// first prompt, the model and effort, the mode) and must not know which it is.
+// Two kinds of start main can be holding for a card, asked as one (issue 2143):
+// a session another session started, and a PM that its first message starts.
+// `sessions:create` needs the same things of both (the first prompt, the model
+// and effort, the mode) and must not know which it is.
 import type { TearDownWhy } from '../../shared/started-sessions';
 import type { CardWaker } from '../sessions/card-waker';
 import type { StartedSessions } from '../sessions/started-sessions';
@@ -14,21 +14,27 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   /** `why`: the app ended it (a close, a restart). Absent: it ended by itself */
   ended(liveId: string, why?: TearDownWhy): void;
   peek(startId: unknown, folder?: unknown, cardId?: unknown): CardStart | undefined;
+  /** a PM nobody has written to: only a message starts it (issue 2254) */
+  isIdlePm?(cardId: string): boolean;
+  /** what a PM is told in its system prompt, at every start of it */
+  pmStanding?(cardId: string): string | undefined;
 }
 
 type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClosing(cardId: string): void };
 
 export function withPmStarts(
   started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart'>,
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor'>,
   waker?: Pick<CardWaker, 'started'>
 ): Started {
   return {
     opened: (cardId, liveId, resumed) => {
       waker?.started(cardId, liveId, resumed);
       started.opened(cardId, liveId);
-      pm.cardOpened(cardId);
+      pm.cardOpened(cardId, resumed);
     },
+    isIdlePm: (cardId) => pm.isIdle(cardId),
+    pmStanding: (cardId) => pm.standingFor(cardId),
     peek: (startId, folder, cardId) => {
       const held = started.peek(startId, folder, cardId) ?? pm.peek(startId, folder, cardId);
       const phoneName = held && pm.phoneNameOfStart(held);

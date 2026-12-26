@@ -125,7 +125,7 @@
     "menu": {
       "new": "New worktree…",
       "settings": "Project settings…",
-      "settingsHint": "How its worktrees are made, and what PM sessions do differently in this project",
+      "settingsHint": "How its worktrees are made, and what the PM does differently in this project",
       "cleanup": "Clean up finished worktrees…",
       "openInEditor": "Open folder in editor"
     },
@@ -514,181 +514,49 @@
       "hint": "Off: a session that tries to start one is told you have turned this off. Sessions already started keep running."
     }
   },
-  "pmJob": {
-    "add": "+ PM",
-    "addHint": "Give a job to a new PM session. It splits the job into items and runs them side by side in worker sessions.",
-    "addHere": "Start a PM session in {project}",
-    "defaultText": "I will tell you what to work on here, and you will manage it. Wait for my first instruction.",
-    "defaultName": "{project} PM",
-    "title": {
-      "new": "New PM session",
-      "make": "Make “{session}” a PM session",
-      "again": "Start a job in “{session}”",
-      "edit": "Edit the job of “{session}”"
+  "pm": {
+    "resumed": "The work goes on.",
+    "resumeNoAnswer": "Switchboard did not answer, so the work may still be paused. Try again.",
+    "menu": {
+      "resume": "Resume the work",
+      "resumeHint": "The paused work of this project goes on. If the PM is closed, it is opened."
     },
-    "blurb": {
-      "new": "The PM session splits the job into items and starts worker sessions for them, without asking you to approve anything first. If the job only says to wait, it waits for your first message.",
-      "make": "It keeps its conversation, splits the job into items and starts worker sessions for them at once. There is nothing to approve first.",
-      "again": "It splits the job into items and starts worker sessions for them at once. Its last job moves to its past jobs.",
-      "edit": "What you change counts from the next worker session that starts. One that is running, or is just starting, keeps what it was started with. What becomes of an item when it ends goes by the change from now on. The PM session is told what you changed."
-    },
-    "project": "Project",
-    "noProject": "Pick a project or a folder",
-    "otherFolder": "Other folder…",
-    "job": "The job",
-    "jobHint": "A list of tickets, “the next 10 tickets”, or a goal in your own words",
-    "template": "Stage template",
-    "atOnce": "Worker sessions at once",
-    "atOnceHint": "A reviewer counts as one.",
-    "more": "Choices for this job only",
-    "moreHint": "“Settings:” means the job follows what Settings says.",
-    "moreHintNew": "“Settings:” and “Project rules:” say where a choice comes from when you make none here.",
-    "fromSettings": "Settings: {value}",
-    "projectChose": "From the project rules: {list}",
-    "templateGone": "The project rules name “{name}”, which is not in your Settings.",
-    "fromProject": "Project rules: {value}",
-    "merge": {
-      "label": "When an item’s work is good",
-      "merge-on-green": "Merge on green CI",
-      "open-pr": "Open the PR and wait for me",
-      "leave-branch": "Leave the branch, no PR",
-      "start-command": "Let the start command decide"
-    },
-    "qa": {
-      "label": "Who checks an item",
-      "reviewer": "A separate reviewer",
-      "self": "The worker session itself",
-      "rounds": "Rounds of fixes, at most",
-      "roundsShort": "{n, plural, one {# round} other {# rounds}} of fixes at most",
-      "projectRounds": "{n, plural, one {# round} other {# rounds}} of fixes at most, from the project rules."
-    },
-    "after": {
-      "done": "When an item is Done",
-      "failed": "When an item Fails or is Cancelled",
-      "close-remove": "Close, remove worktree",
-      "close-keep": "Close, keep worktree",
-      "keep": "Keep both"
-    },
-    "mode": {
-      "label": "Worker session permission mode",
-      "same": "Same as the PM session"
-    },
-    "model": {
-      "worker": "Worker sessions run on",
-      "light": "Lighter items run on",
-      "default": "its own default",
-      "modelOf": "{which}: model",
-      "effortOf": "{which}: effort"
-    },
-    "cancel": "Cancel",
-    "start": "Start the job",
-    "starting": "Starting…",
-    "startKey": "Ctrl+Enter",
-    "started": "The job is starting.",
-    "note": {
-      "notSent": "The new session opened but did not take its job. What you wrote is here: press Start the job to hand it over again.",
-      "undelivered": "This job was given to a new PM session that never began it. What you wrote is here to start again."
-    },
-    "problem": {
-      "no-folder": "Pick a project or a folder to work in.",
-      "too-long": "That is too long for a job: the limit is {limit, number} characters.",
-      "at-once": "Worker sessions at once must be a number from {min} to {max}.",
-      "command-not-a-command": "A start command begins with “/” and a command’s name, such as /start-ticket.",
-      "command-not-one-line": "The start command has to be one line of plain text.",
-      "command-too-long": "The start command is too long: the limit is {commandMax, number} characters.",
-      "command-settings-command": "That is one of Claude’s own settings commands, and a job cannot run it."
+    "first": {
+      "title": "This project’s PM has not started",
+      "body": "Tell it what to work on. It splits the work into items and runs them side by side in worker sessions. Your first message starts it, and until then it uses none of your plan.",
+      "placeholder": "A list of tickets, “the next 10 tickets”, or a goal in your own words",
+      "send": "Send",
+      "sending": "Starting…",
+      "notTaken": "The PM did not take your message. It is back in its message box."
     },
     "refused": {
-      "badRequest": "Switchboard could not read that. Check the job and try again.",
-      "unknownSession": "That session is no longer open.",
-      "notClaude": "Only a Claude session can be a PM session.",
-      "startedSession": "Another session started this one, and a session started that way cannot run a job of its own.",
-      "notAPm": "This session is not a PM session.",
-      "noJob": "This PM session has no job.",
-      "jobRunning": "This PM session is already running a job, and it runs one at a time.",
-      "notRunning": "This session is not running. Resume it first, then give it the job.",
-      "noTools": "This session cannot reach the Switchboard tools a PM session needs. Restart it, then try again.",
-      "noText": "Say what the job is first.",
-      "unknownTemplate": "That stage template is no longer in Settings. Pick another one.",
-      "notAFolder": "That folder is not there any more. Pick another one.",
-      "notSent": "The session did not take the job, so nothing was started. Try again.",
-      "folderGone": "The job is still paused. The folder of its PM session is not there any more, so the session could not be opened. Put the folder back, then resume the job.",
-      "notOpened": "The job is still paused, because its PM session could not be opened. Click that session to see why, then resume the job.",
-      "pausedAgain": "The job is still paused. It was paused again before its PM session was open.",
-      "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
+      "badRequest": "Switchboard could not read that. Check it and try again.",
+      "notAPm": "This session is not a PM.",
+      "noJob": "This PM has no job.",
+      "notRunning": "This session is not running. Resume it first.",
+      "noText": "Type a message first.",
+      "alreadyStarted": "This PM has started already. Close this card and open it again, then type in its own message box.",
+      "folderGone": "The work is still paused. The folder of the PM is not there any more, so it could not be opened. Put the folder back, then resume the work.",
+      "notOpened": "The work is still paused, because the PM could not be opened. Click it to see why, then resume the work.",
+      "pausedAgain": "The work is still paused. It was paused again before the PM was open.",
       "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
-      "rulesLocked": "This project’s rules can’t be used as they are now. Choose Project settings… on the project, then Project rules, to see why.",
-      "badCommand": "One of the commands cannot be used. Each has to be one line that begins with “/”.",
       "jobFinished": "This job has finished."
+    }
+  },
+  "pmJob": {
+    "fromSettings": "Settings: {value}",
+    "merge": {
+      "merge-on-green": "Merge on green CI",
+      "open-pr": "Open the PR and wait for me",
+      "leave-branch": "Leave the branch, no PR"
     },
-    "edit": {
-      "save": "Save",
-      "saving": "Saving…",
-      "text": "To change the job itself, tell the PM session in its chat.",
-      "template": "It stays as it is while the job runs, because the items are in these stages.",
-      "asleep": "The PM session is not running now. It is told what you changed when it runs again.",
-      "over": "This job is over, so there is nothing left to change.",
-      "noAnswer": "Switchboard did not answer. Look at the board to see whether the change is there before you try again.",
-      "unread": {
-        "stored": "What is stored for this job can’t be read as a command: {stored}. Type another one, or use none.",
-        "gone": "This job’s command can’t be read any more, and nothing is left of it to show. Type another one, or use none.",
-        "box": "Can’t be read",
-        "none": "Use none",
-        "noneOf": "Use none: {field}"
-      },
-      "differs": {
-        "other": "This project’s rules have another command: {command}",
-        "own": "This project’s rules say that this command makes its own branch and worktree.",
-        "notOwn": "This project’s rules say that this command does not make its own branch and worktree."
-      },
-      "use": "Use it",
-      "useOf": "Use the project’s rules for: {field}",
-      "saved": {
-        "now": "The job is changed, and the PM session has been told.",
-        "later": "The job is changed. The PM session is told as soon as it can take a message.",
-        "nothing": "Nothing about the job is different."
-      }
-    },
-    "offDone": "The PM role is off.",
-    "offNoAnswer": "Switchboard did not answer, so the PM role may still be on. Try again.",
-    "resumed": "The job goes on.",
-    "resumeNoAnswer": "Switchboard did not answer, so the job may still be paused. Try again.",
-    "menu": {
-      "newHere": "New PM session…",
-      "make": "Make this a PM session…",
-      "makeHint": "Give this session a job to split into items and run in worker sessions.",
-      "startJob": "Start a job…",
-      "startJobHint": "Give this PM session its next job.",
-      "notStarted": "This session has not started yet.",
-      "edit": "Edit the job…",
-      "editHint": "Change the commands and choices of the job that is running.",
-      "resume": "Resume the job",
-      "resumeHint": "The paused job goes on. If this session is closed, it is opened.",
-      "off": "Turn off the PM role",
-      "offHint": "It goes back to being an ordinary session. Its conversation stays.",
-      "offRunning": "The job is not finished. The PM role can be turned off once every item has ended."
-    },
-    "start-command": {
-      "label": "Start command",
-      "none": "None: worker sessions follow the worker brief",
-      "hint": "Optional. A command such as /start-ticket '{item}' that does the work in place of the worker brief.",
-      "off": "Off for this job: its worker sessions follow the worker brief.",
-      "project": "From this project’s rules. Each worker session runs it as its first message.",
-      "job": "For this job only. Each worker session runs it as its first message.",
-      "ownBranch": "It makes its own branch and worktree, so Switchboard makes none, and never removes the ones the command made."
-    },
-    "ending": {
-      "none": "None",
-      "off": "Off for this job.",
-      "project": "From this project’s rules.",
-      "job": "For this job only.",
-      "finishCommand": "Runs in an item’s worker session once the item is Done, before anything is closed.",
-      "wrapUpCommand": "Runs once in the PM session when every item has ended, before its report."
-    },
-    "rulesProblem": "Some of this project’s rules are not used:"
+    "qa": {
+      "reviewer": "A separate reviewer",
+      "self": "The worker session itself"
+    }
   },
   "pmRules": {
-    "blurb": "What PM sessions and their worker sessions do differently in this project. It is a file in the repository: it works as soon as you save it, and other people get it only if you commit it. A job that is already running keeps the stages, choices and commands it started with.",
+    "blurb": "What the PM and its worker sessions do differently in this project. It is a file in the repository: it works as soon as you save it, and other people get it only if you commit it. A job that is already running keeps the stages, choices and commands it started with.",
     "notYet": "{path} (made when you first save)",
     "atLine": "Line {line}: {what}",
     "notUsed": "Not used from this file:",
@@ -716,18 +584,18 @@
       "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, leave this unticked. Switchboard does not remove the command’s worktrees when an item ends.",
       "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item needs you and nothing is closed.",
-      "wrapUpCommand": "When every item has ended, the PM session runs this once, before it writes its report.",
-      "playbook": "Every PM session in this project reads this after the playbook.",
+      "wrapUpCommand": "When every item of a job has ended, the PM runs this once, before it writes its report.",
+      "playbook": "This project’s PM reads this after the playbook.",
       "workerBrief": "Every worker session in this project reads this, with a start command too."
     },
     "templateDefault": "Default template: {name}",
     "templateGone": "{name} (not in your Settings)",
     "mergeUnread": "Can’t be read: work waits for you",
     "lock": {
-      "unreadable": "This file could not be read, so nothing in it is used and it can’t be changed here. New jobs open the pull request and wait for you. The log has the reason.",
-      "too-long": "This file is longer than {max, number} characters, so nothing in it is used and it can’t be changed here. New jobs open the pull request and wait for you. Shorten it in your editor.",
-      "conflict": "This file holds an unfinished merge, so nothing in it is used. New jobs open the pull request and wait for you. Finish the merge in your editor, then open this again.",
-      "link": "This file or its folder is a link to somewhere else, so it is not used. New jobs open the pull request and wait for you. Put a real file in its place."
+      "unreadable": "This file could not be read, so nothing in it is used and it can’t be changed here. The PM starts no new job until it can be read. The log has the reason.",
+      "too-long": "This file is longer than {max, number} characters, so nothing in it is used and it can’t be changed here. The PM starts no new job until you shorten it in your editor.",
+      "conflict": "This file holds an unfinished merge, so nothing in it is used, and the PM starts no new job. Finish the merge in your editor, then open this again.",
+      "link": "This file or its folder is a link to somewhere else, so it is not used, and the PM starts no new job. Put a real file in its place."
     },
     "problem": {
       "not-a-command": "{field} has to begin with “/” and a command’s name, such as /start-ticket.",
@@ -1044,6 +912,7 @@
     "closeDerivedTab": "Close",
     "closeTabIcon": "✕",
     "closeConfirm": "Close \"{title}\"? This ends the session and removes the card.",
+    "closePmConfirm": "Close “{title}”? It stops working. Its conversation, its jobs and its row in the Sessions list stay, and a click on that row opens it again.",
     "closeAllConfirm": "Close {count, plural, one {# session} other {# sessions}}? This ends them and removes their cards.{spared, plural, =0 {} one { # pinned session is kept.} other { # pinned sessions are kept.}}",
     "closeAllNothing": "Nothing to close — {count, plural, one {the # open session is pinned} other {all # open sessions are pinned}}.",
     "viewDiff": "Changes",
@@ -3825,7 +3694,7 @@
     },
     "atOnce": {
       "title": "Worker sessions at once",
-      "blurb": "How many worker sessions one PM session may have running at the same time. Each job starts with this number, and a job that is already running keeps its own."
+      "blurb": "How many worker sessions one project may have running at the same time, for all its jobs together. A project uses this number until you set another one on its board."
     },
     "model": "Model",
     "modelOf": "Model: {name}",
@@ -3836,20 +3705,20 @@
     "unlisted": "“{model}” is not on the list Claude gives here, so Claude may not accept it. Pick one from the list to be sure.",
     "noEfforts": "This model has no effort levels.",
     "models": {
-      "pm": "PM session model and effort",
-      "pmBlurb": "What a new PM session starts on. An ordinary session you turn into a PM session keeps the model it has.",
+      "pm": "The PM’s model and effort",
+      "pmBlurb": "What a project’s PM starts on. One that has already started keeps the model it has. You change that under its own message box.",
       "worker": "Worker session model and effort",
-      "workerBlurb": "What a worker session runs on, unless the PM session picks the light option for its item.",
+      "workerBlurb": "What a worker session runs on, unless the PM picks the light option for its item.",
       "light": "Light option for easy items",
-      "lightBlurb": "A cheaper choice the PM session may use for a routine item.",
+      "lightBlurb": "A cheaper choice the PM may use for a routine item.",
       "asking": "Asking Claude which models it has…",
       "none": "The list of models comes from a running Claude session, and none answered. What is set is still shown. Start a Claude session, then look again.",
       "again": "Look again"
     },
     "workerMode": {
       "title": "Worker session permission mode",
-      "blurb": "A worker session never gets a looser mode than its PM session has, whatever you pick here.",
-      "same": "Same as the PM session"
+      "blurb": "A worker session never gets a looser mode than its PM has, whatever you pick here.",
+      "same": "Same as the PM"
     },
     "slowDown": {
       "title": "Slow down near the weekly limit",
@@ -3885,7 +3754,7 @@
     },
     "layout": {
       "title": "Board layout",
-      "blurb": "How a PM session's board is first drawn.",
+      "blurb": "How a PM’s board is first drawn.",
       "list": "List",
       "listNote": "One row for each item.",
       "columns": "Columns",
@@ -3942,12 +3811,12 @@
       "copyLabel": "Copy the line for your skill",
       "copied": "Copied",
       "copyFailed": "It could not be copied. Select the text and copy it yourself.",
-      "leftOut": "Left out: {stages}. Switchboard and the PM session set those."
+      "leftOut": "Left out: {stages}. Switchboard and the PM set those."
     },
     "text": {
       "unread": "The two files could not be read. The log has the reason.",
       "playbook": "Playbook",
-      "playbookBlurb": "What every PM session is told: how to split a job into items, what to run side by side, how to check and finish an item. A job that is already running keeps the text it was given.",
+      "playbookBlurb": "What every project’s PM is told: how to split a job into items, what to run side by side, how to check and finish an item. A PM that has already started keeps the text it was given, until you ask it to read its playbook again.",
       "workerBrief": "Worker brief",
       "workerBriefBlurb": "What every worker session is told: how to work on its item, what never to do, and how to report back.",
       "state": {
@@ -3968,7 +3837,7 @@
       "clash": "This file was changed outside Switchboard while you had unsaved changes here. Keep my text replaces the file. Use the file's text throws your changes away.",
       "over": "{count, plural, one {# character} other {# characters}} too long. The limit is {max, number}.",
       "problem": {
-        "unreadable": "This file could not be read, so it can't be changed here. The built-in text is shown, and PM sessions use that for now.",
+        "unreadable": "This file could not be read, so it can't be changed here. The built-in text is shown, and that is what is used for now.",
         "too-long": "This file is longer than {max, number} characters. Only its start is shown and used, so it can't be changed here. Shorten it in your editor."
       },
       "said": {
@@ -4519,7 +4388,7 @@
     "waiting": "{count} more waiting:",
     "waitingLabel": "Waiting behind this one",
     "small": "There is too little room here to show this request. Make the window taller, or open the session.",
-    "arrived": "{who}. {count, plural, one {# request from a worker session} other {# requests from worker sessions}} waiting in the PM session.",
+    "arrived": "{who}. {count, plural, one {# request from a worker session} other {# requests from worker sessions}} waiting in the PM.",
     "more": "More below: scroll to the end",
     "late": "{who}: already answered, or it ran out. Nothing was sent.",
     "unsure": "{who}: your answer could not be sent. Try again, or open the session."
@@ -4545,14 +4414,15 @@
     },
     "row": {
       "tag": "PM",
-      "tagHint": "This is a PM session: it runs a job by handing its items to worker sessions",
+      "tagHint": "This is the project's PM: it runs jobs by handing their items to worker sessions",
       "fold": "Worker sessions of {name}",
       "join": " · ",
       "noJob": "No job yet",
       "noItems": "No items yet",
       "finished": "Finished",
       "paused": "Paused",
-      "hiddenNeeds": "{n, plural, one {# session needs you} other {# sessions need you}}"
+      "hiddenNeeds": "{n, plural, one {# session needs you} other {# sessions need you}}",
+      "jobs": "{n, plural, one {# job} other {# jobs}}"
     },
     "layout": {
       "label": "Board layout",
@@ -4571,7 +4441,7 @@
     "finishedAt": "finished {when}",
     "atOnce": {
       "label": "At once",
-      "hint": "Worker sessions running now, and how many this PM session may have at once. Changing the number starts or stops nothing by itself.",
+      "hint": "Worker sessions running now, and how many this project may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
       "running": "{n} of",
       "input": "Worker sessions at once"
     },
@@ -4595,23 +4465,21 @@
       "reached": "limit reached"
     },
     "control": {
-      "label": "The job",
-      "edit": "Edit the job…",
-      "editHint": "Change its commands and choices. It counts from the next worker session that starts.",
+      "label": "The work in this project",
       "pause": "Pause",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "resume": "Resume",
-      "resumeHint": "Let the PM session carry on with the job",
+      "resumeHint": "Let the PM carry on",
       "stop": "Stop",
-      "notRunning": "The PM session is not running, so the job cannot go on. Start the session again first.",
+      "notRunning": "The PM is not running, so the work cannot go on. Start its session again first.",
       "noAnswer": "Switchboard did not answer. Look at the board before you try again.",
       "stopHint": "Start nothing new, and ask the running worker sessions to save their work, stop and report. No session is ended or closed.",
       "asked": "{n, plural, =0 {No worker session was running.} one {# worker session was asked to save its work, stop and report.} other {# worker sessions were asked to save their work, stop and report.}}"
     },
     "paused": {
       "user": "Paused {when}. Nothing new is started until you press Resume. Worker sessions that are running carry on.",
-      "stop": "Stopped {when}. Nothing new is started, and the worker sessions that were running were asked to wrap up. Press Resume to go on, or tell the PM session to cancel what is left to end the job.",
-      "week": "Paused {when}: {percent}% of your weekly limit is used. The job goes on by itself when the limit resets, {reset}. Press Resume to go on now."
+      "stop": "Stopped {when}. Nothing new is started, and the worker sessions that were running were asked to wrap up. Press Resume to go on, or tell the PM to cancel what is left to end a job.",
+      "week": "Paused {when}: {percent}% of your weekly limit is used. The work goes on by itself when the limit resets, {reset}. Press Resume to go on now."
     },
     "left": {
       "label": "Not closed",
@@ -4649,8 +4517,8 @@
       "label": "Past jobs",
       "empty": "Stopped before it had any items."
     },
-    "noJob": "This PM session has no job yet. Once it has one, the items of the job show here.",
-    "noItems": "No items yet. They show here as soon as the PM session has work to split up.",
+    "noJob": "There is no job yet. Tell the PM what to work on, and the items show here.",
+    "noItems": "No items yet. They show here as soon as the PM has work to split up.",
     "openHint": "{title}\n\nOpen its worker session",
     "openNone": "No worker session has started on {item} yet, so there is nothing to open.",
     "openClosed": "The worker session of {item} has been closed, so there is nothing to open.",
@@ -4666,7 +4534,7 @@
     "closedHint": "The worker session \"{name}\" has been closed",
     "reviewer": "Review: {name}",
     "yours": "You're in this one",
-    "yoursHint": "You were the last to message this worker session, so the PM session leaves it alone until it reports",
+    "yoursHint": "You were the last to message this worker session, so the PM leaves it alone until it reports",
     "now": {
       "done": "Done {when}",
       "doneWhy": "Done {when}: {what}",
@@ -4679,14 +4547,14 @@
       "question": "Its session is asking you a question",
       "approval": "Its session is waiting for your approval",
       "notStarted": "Not started yet",
-      "closed": "Its worker session was closed; the PM session has it",
+      "closed": "Its worker session was closed; the PM has it",
       "stopped": "Its worker session is not running",
       "turnEnded": "Finished a turn; no report yet",
       "background": "Waiting for work in the background",
       "reported": {
-        "done": "Reported done; the PM session is checking it",
-        "failed": "Reported failed; the PM session decides what is next",
-        "blocked": "Reported blocked; the PM session decides what is next"
+        "done": "Reported done; the PM is checking it",
+        "failed": "Reported failed; the PM decides what is next",
+        "blocked": "Reported blocked; the PM decides what is next"
       },
       "working": "Working",
       "tests": "Running tests",
@@ -4707,6 +4575,9 @@
       "toolWhat": "Using {what}",
       "thinking": "Thinking",
       "writing": "Writing"
-    }
+    },
+    "jobNo": "Job {n}",
+    "instruction": "For this job only: {text}",
+    "command": "Start command"
   }
 }

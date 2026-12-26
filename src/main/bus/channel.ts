@@ -61,7 +61,9 @@ export const BUS_OPS = [
   'report_to_orchestrator',
   // a starter closing a session it started, once it has reported or ended (#1844)
   'close_session',
-  // PM sessions (issue 2143): a PM session keeping its own job's record...
+  // PMs (issue 2143): a PM putting jobs on its board (issue 2254) and keeping their record...
+  'start_job',
+  'update_job',
   'add_items',
   'update_item',
   'end_item',

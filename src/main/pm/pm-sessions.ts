@@ -1,19 +1,22 @@
-// PM sessions (issue 2143, epic 2142): the role, the jobs, the tools that move
-// them, and what a PM session's `start_session` may do.
+// The PMs (issue 2143; one standing PM per project since issue 2254): the jobs,
+// the tools that move them, and what a PM's `start_session` may do.
 //
 // THE RULES THIS MODULE KEEPS
 //
-//  * The role is a switch on an ordinary Claude session's card. It cannot be
-//    turned off while a job is running, and a session another session started
-//    cannot have it (it could not start worker sessions anyway).
-//  * Main owns the record (ADR 0001). It changes only through here: a PM
-//    session's tools, its worker sessions' `set_item_stage`, and the user's own
-//    asks from the window. Who is calling comes from the bus token, never from
-//    an argument.
+//  * A PM IS ITS PROJECT'S, and nothing here makes one: `project-pm.ts` does,
+//    when a project is there and has none. No session is turned into one.
+//  * A JOB IS A MESSAGE. The user types to the PM, and the PM puts what is new
+//    work on the board with `start_job`, in the user's words. Several can be
+//    open at once (`PmRecord`); they share one number at once and one pause.
+//  * A PM HAS NO PROCESS until somebody writes to it (`firstMessage`): it costs
+//    none of the user's plan before that.
+//  * Main owns the record (ADR 0001). It changes only through here: a PM's
+//    tools, its worker sessions' `set_item_stage`, and the user's own asks from
+//    the window. Who is calling comes from the bus token, never from an argument.
 //  * Every change is saved, pushed to the window and copied to a readable
 //    file, in that order. The copy is the one that may fail.
-//  * What the user decided is held HERE, not in the PM session's instructions:
-//    a paused job starts nothing, and an item gets one retry before it ends as
+//  * What the user decided is held HERE, not in the PM's instructions:
+//    paused work starts nothing, and an item gets one retry before it ends as
 //    Failed (issue 2147). What follows an ending is `job-ends.ts`'s and
 //    `item-close.ts`'s; pausing is `job-pause.ts`'s.
 //  * Fail-open: nothing here throws at a caller, and a PM feature that breaks
@@ -28,22 +31,24 @@ import {
   JOB_TEXT_MAX,
   PAST_JOBS_MAX,
   YOU_CLOSED_IT,
+  allJobs,
   atOnceOf,
+  currentJobs,
   effectivePolicy,
   isJobControl,
-  jobOverridesOf,
-  jobRunning,
   itemThatEndsWith,
   lineOf,
+  nextJobNo,
+  openJobs,
+  projectAtOnce,
   ruleFor,
+  withJobs,
   type AfterEnding,
-  type EditTold,
+  type FirstMessage,
   type ItemSession,
   type Job,
   type JobItem,
-  type JobRequest,
   type ModelChoice,
-  type NewPmStart,
   type PmAnswer,
   type PmChange,
   type PmRecord,
@@ -58,7 +63,12 @@ import {
   ITEM_ENDING_ARG,
   ITEM_REASON_ARG,
   ITEM_STAGE_ARG,
+  JOB_ARG,
+  JOB_FOLLOW_ARG,
+  JOB_INSTRUCTION_ARG,
+  JOB_INSTRUCTION_MAX,
   JOB_PLAYBOOK_ARG,
+  JOB_WORDS_ARG,
   START_ITEM_ARG,
   START_PURPOSE_ARG,
   WORKER_PURPOSES,
@@ -66,18 +76,9 @@ import {
   type WorkerPurpose,
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
-import {
-  COMMAND_FIELDS,
-  NO_RULES,
-  commandName,
-  fillCommand,
-  UNREAD_RULES,
-  projectChoices,
-  type ProjectRules,
-  type RulesLock,
-} from '../../shared/pm-rules';
+import { commandName, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import { pathKey } from '../../shared/projects';
-import { isAutonomyMode, type AutonomyMode } from '../../shared/sessions';
+import type { AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
 import { START_NAME_MAX, isWorkerOutcome, type StartSettings } from '../../shared/started-sessions';
 import type { PlanLimitReport } from '../../shared/plan-limit';
@@ -87,16 +88,19 @@ import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
 import { nativeFolder, type NoticeText } from '../sessions/started-sessions';
 import { ItemCloser, afterFor, closeLater, type ItemClose, type ItemRef } from './item-close';
-import { badChoices, editedSettings, sameSettings, saidCommands, withSettings } from './job-edit';
+import { sameSettings, settingsTold, withSettings } from './job-edit';
 import { JobEditNews } from './job-edit-news';
-import { JobEnds, leftAsItIs, type JobBook } from './job-ends';
+import { JobEnds, isOver, type JobBook } from './job-ends';
 import type { PmHooks } from './job-hooks';
-import { pmPhoneName, projectNameFor, workerPhoneName, type NamedProject } from './phone-name';
+import { jobStanding, rulesOf } from './new-job';
+import { pmPhoneName, projectFor, projectNameFor, workerPhoneName, type NamedProject } from './phone-name';
 import { JobPauses } from './job-pause';
 import { JobResume, type ResumeSessions } from './job-resume';
 import {
   addItems,
+  boardJob,
   jobInNewFolder,
+  jobWithItem,
   endItem,
   failedTooSoon,
   itemIn,
@@ -106,7 +110,8 @@ import {
   markFailed,
   moveStage,
   newJob,
-  noSuchItem,
+  noSuchItemOn,
+  pauseJob,
   pausedWords,
   retryOf,
   sessionIn,
@@ -115,10 +120,23 @@ import {
   updateItem,
   userWrote,
 } from './job-record';
-import { commandInstructions, describeJob, pmBriefing, settingsBlock, withProjectText, workerPrompt } from './prompts';
+import {
+  EMPTY_BOARD,
+  commandInstructions,
+  describeBoard,
+  jobName,
+  jobOnBoard,
+  pmCatchUp,
+  pmStanding,
+  settingsBlock,
+  withProjectText,
+  workerPrompt,
+} from './prompts';
 
-/** A new PM session nobody opened a card for is forgotten after this. */
-export const PENDING_PM_TTL_MS = 15 * 60_000;
+/** A first message whose session nobody started is forgotten after this. The window has the words. */
+export const FIRST_MESSAGE_TTL_MS = 15 * 60_000;
+/** The most jobs open at once on one board. More than that is a PM that opens one for every message. */
+export const OPEN_JOBS_MAX = 30;
 
 /** Windows has said it may be ending the session: an exit this soon after it is no news. */
 export const QUIT_SOON_MS = 60_000;
@@ -133,7 +151,7 @@ export interface CardStart {
   allowAll?: boolean;
   /** the AI it must run on; absent = the user's default */
   ai?: string;
-  /** words added to its system prompt, on this start and every later one of the card (issue 2145) */
+  /** words added to its system prompt, on this start and every later one of the card (issue 2145). A PM's are its own (`standingFor`) */
   standing?: string;
   /** `prompt` is this command and nothing else; it goes in only when the AI has a command of this name */
   command?: string;
@@ -184,15 +202,23 @@ export type PmGate = Pick<
 >;
 
 /** What the bus host calls. */
-export type BusPm = Pick<PmSessions, 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage' | 'commandResult'>;
+export type BusPm = Pick<PmSessions, 'startJob' | 'updateJob' | 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage' | 'commandResult'>;
 
 export interface PmSessionsDeps {
   store: {
     /** the card, or undefined when there is none */
-    card(cardId: string): { providerId: string; name: string; folder: string; startedBy?: { cardId: string } } | undefined;
+    card(cardId: string):
+      | {
+          providerId: string;
+          name: string;
+          folder: string;
+          startedBy?: { cardId: string };
+          /** it has had a conversation */
+          begun?: boolean;
+        }
+      | undefined;
     /** every card with the role */
     pmCards(): string[];
-    setPm(cardId: string, on: boolean): void;
     record(cardId: string): PmRecord | undefined;
     setRecord(record: PmRecord): void;
     settings(): PmSettings;
@@ -200,9 +226,6 @@ export interface PmSessionsDeps {
   cardIdFor(liveId: string): string | null;
   /** the card's session, when its process is running */
   runningFor(cardId: string): string | null;
-  /** can this session reach the switchboard tools at all? */
-  hasTools(liveId: string): boolean;
-  submit(liveId: string, text: string): boolean;
   /** a prompt from switchboard: now, or once the session is ready; false when it is not running */
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /** `close_session`'s own path, for a worker session of an item that has ended */
@@ -235,15 +258,23 @@ export interface PmSessionsDeps {
   recoverMs?: number;
 }
 
-interface PendingPm extends CardStart {
-  folder: string;
+interface PendingFirst extends CardStart {
+  cardId: string;
   at: number;
-  job: Job;
   claimed?: boolean;
 }
 
 const no = (reason: PmRefusal, message: string): { ok: false; reason: PmRefusal; message: string } => ({ ok: false, reason, message });
 const refuse = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+
+const WRONG_INSTRUCTION = `"${JOB_INSTRUCTION_ARG}" must be one line of text, at most ${JOB_INSTRUCTION_MAX} characters`;
+/** What the user said about one job, in one line; '' = nothing, null = it cannot be used. */
+function instructionOf(v: unknown): string | null {
+  if (v === undefined || v === null) return '';
+  if (typeof v !== 'string') return null;
+  const line = lineOf(v, JOB_INSTRUCTION_MAX + 1);
+  return line.length > JOB_INSTRUCTION_MAX ? null : line;
+}
 
 /** What `end_item` answers. `report`: whose move the final report is; `after`: the setting that applies to its sessions. */
 export interface EndedItem {
@@ -251,15 +282,15 @@ export interface EndedItem {
   open: number;
   finished: boolean;
   report?: 'now' | 'later';
+  /** the words that ask for that report, when it is to be written now */
+  ask?: string;
   after?: AfterEnding;
 }
 
-const jobsOf = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
-
 export class PmSessions {
-  private readonly pending = new Map<string, PendingPm>();
-  /** cards with a `startJob` under way: a double click must not start two */
-  private readonly starting = new Set<string>();
+  private readonly pending = new Map<string, PendingFirst>();
+  /** conversations from before the standing PM that have not read the board yet: each prompt tells them (`context`) */
+  private readonly caughtUp = new Set<string>();
   private readonly book: JobBook;
   private readonly ends: JobEnds;
   private readonly closer: ItemCloser;
@@ -281,7 +312,7 @@ export class PmSessions {
     };
     const { log } = deps;
     this.closer = new ItemCloser({
-      item: (ref) => jobsOf(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.items.find((i) => i.id === ref.itemId),
+      item: (ref) => allJobs(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.items.find((i) => i.id === ref.itemId),
       save: (ref, after) =>
         void this.change(ref.pmCard, ref.jobId, (j) => ({
           ...j,
@@ -291,14 +322,14 @@ export class PmSessions {
       close: (ref, cardId, remove) => this.deps.closeWorker(ref.pmCard, cardId, remove),
       key: (folder) => this.key(folder),
       isPmFolder: (ref, folder) => {
-        const own = jobsOf(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.folder;
+        const own = allJobs(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.folder;
         const now = this.deps.store.card(ref.pmCard)?.folder;
         return [own, now].some((f) => f !== undefined && this.key(f) === this.key(folder));
       },
       isFolder: (folder) => this.deps.isFolder(folder),
       built: (ref, folder) => {
         const key = this.key(folder);
-        const job = jobsOf(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId);
+        const job = allJobs(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId);
         const here = job?.items.flatMap((i) => i.sessions).filter((s) => s.built && !!s.folder && this.key(s.folder) === key) ?? [];
         // one made after that session began is another one, in the same place
         const made = here.length === 0 ? undefined : this.deps.treeMadeAt(folder);
@@ -357,7 +388,7 @@ export class PmSessions {
           runningFor: (cardId) => this.deps.runningFor(cardId),
           isFolder: (folder) => this.deps.isFolder(folder),
           tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
-          briefing: (job) => ({ settings: this.deps.store.settings(), playbook: this.playbook(job) }),
+          briefing: (pmCard) => this.boardWords(pmCard),
           edits: this.edits,
           now: () => this.now(),
           log,
@@ -387,7 +418,7 @@ export class PmSessions {
       if (this.isPm(cardId)) {
         const r = this.recordOf(cardId);
         const folder = this.deps.store.card(cardId)?.folder ?? '';
-        return pmPhoneName(this.projectName(folder, r.job ?? r.past.at(-1)));
+        return pmPhoneName(this.projectName(folder, allJobs(r).at(-1)));
       }
       const job = this.jobOfSession(cardId)?.job;
       const item = itemOfSession(job, cardId);
@@ -407,10 +438,10 @@ export class PmSessions {
   phoneNameOfStart(held: Pick<CardStart, 'startId'> & { byCard?: string; pm?: PmStart }): string | undefined {
     try {
       const mine = this.pending.get(held.startId);
-      if (mine) return pmPhoneName(this.projectName(mine.folder, mine.job));
+      if (mine) return this.phoneName(mine.cardId);
       const on = held.pm?.item;
       if (!on || held.byCard === undefined) return undefined;
-      const job = jobsOf(this.recordOf(held.byCard)).find((j) => j.id === on.jobId);
+      const job = allJobs(this.recordOf(held.byCard)).find((j) => j.id === on.jobId);
       const item = job && itemIn(job, on.id);
       return job && item && workerPhoneName(this.projectName(job.folder, job), item, on.purpose);
     } catch (err) {
@@ -428,218 +459,112 @@ export class PmSessions {
     return this.deps.store.pmCards().map((cardId) => this.recordOf(cardId));
   }
 
-  setRole(cardId: unknown, on: unknown): PmAnswer {
-    if (typeof cardId !== 'string' || typeof on !== 'boolean') return no('bad-request', 'That request could not be read.');
-    if (on) {
-      const barred = this.barred(cardId);
-      if (barred) return barred;
-    } else if (jobRunning(this.deps.store.record(cardId))) {
-      return no('job-running', 'This PM session is running a job. The role can be turned off once the job has finished.');
-    }
-    if (this.deps.store.pmCards().includes(cardId) === on) return { ok: true };
-    this.deps.store.setPm(cardId, on);
-    this.deps.log.info(on ? 'pm: a session was made a PM session' : 'pm: a session is no longer a PM session', { cardId });
-    this.push(cardId);
-    return { ok: true };
-  }
-
-  /** Why this card cannot be a PM session, or null when it can. */
-  private barred(cardId: string): ReturnType<typeof no> | null {
-    const card = this.deps.store.card(cardId);
-    if (!card) return no('unknown-session', 'That session is not open in switchboard.');
-    if (card.providerId !== CLAUDE_PROVIDER_ID) return no('not-claude', 'Only a Claude session can be a PM session.');
-    if (card.startedBy) {
-      return no('started-session', 'Another session started this one, and a session started that way cannot run a job of its own.');
-    }
-    return null;
-  }
-
-  // ── starting a job ────────────────────────────────────────────────────────
-
-  /** Hand a job to a session that is already running, making it a PM session if it is not one. */
-  async startJob(cardId: unknown, request: unknown): Promise<PmAnswer<{ jobId: string }>> {
-    if (typeof cardId !== 'string') return no('bad-request', 'That request could not be read.');
-    if (this.starting.has(cardId)) return no('job-running', 'A job is already being started in this session.');
-    this.starting.add(cardId);
+  /** What `sessions:create` adds to the system prompt of a PM, on every start of it. Undefined for any other card. */
+  standingFor(cardId: string): string | undefined {
     try {
-      const before = this.canTake(cardId);
-      if (!before.ok) return before;
-      const card = this.deps.store.card(cardId)!;
-      const made = await this.makeJob(request, card.folder);
-      if (!made.ok) return made;
-      // asked again: the reads above took a moment, and the session may have ended or been closed in it
-      const after = this.canTake(cardId);
-      if (!after.ok) return after;
-      const prompt = pmBriefing(made.job, this.deps.store.settings(), this.playbook(made.job));
-      if (!this.deps.submit(after.liveId, prompt)) {
-        return no('not-sent', 'The session would not take the job. Nothing was started.');
-      }
-      this.begin(cardId, made.job);
-      return { ok: true, jobId: made.job.id };
+      if (!this.isPm(cardId)) return undefined;
+      const { name, playbook } = this.project(cardId);
+      return pmStanding(name, playbook);
     } catch (err) {
-      this.deps.log.error('pm: starting a job threw', { cardId, error: errorText(err) });
-      return no('not-sent', 'The job could not be started.');
-    } finally {
-      this.starting.delete(cardId);
+      this.deps.log.warn('pm: the instructions of a PM could not be made; it starts without them', { cardId, error: errorText(err) });
+      return undefined;
     }
-  }
-
-  private canTake(cardId: string): { ok: true; liveId: string } | ReturnType<typeof no> {
-    const barred = this.barred(cardId);
-    if (barred) return barred;
-    if (jobRunning(this.deps.store.record(cardId))) {
-      return no('job-running', 'This PM session is already running a job, and it runs one at a time.');
-    }
-    const liveId = this.deps.runningFor(cardId);
-    if (!liveId) return no('not-running', 'This session is not running. Resume it first, then give it the job.');
-    if (!this.deps.hasTools(liveId)) {
-      return no('no-tools', 'This session cannot reach the switchboard tools a PM session needs. Restart it, then try again.');
-    }
-    return { ok: true, liveId };
   }
 
   /**
-   * A job for a PM session that does not exist yet. The window opens a card
-   * with the `startId` this answers, and everything else follows from the
-   * card's own start: `peek`, then `began`.
+   * What goes along with the user's next message to a PM, unseen by them. The CLI
+   * keeps the system prompt a conversation began with, so one from before there
+   * was a standing PM hears of the change this way, until it has read the playbook.
    */
-  async create(request: unknown): Promise<PmAnswer<NewPmStart>> {
+  context(cardId: string): string | undefined {
     try {
-      const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
-      if (typeof r.folder !== 'string' || !path.isAbsolute(r.folder) || !this.deps.isFolder(r.folder)) {
-        return no('not-a-folder', 'That folder is not there.');
-      }
-      if (r.mode !== undefined && !isAutonomyMode(r.mode)) return no('bad-request', 'That permission mode is not one switchboard knows.');
-      const made = await this.makeJob(request, r.folder);
-      if (!made.ok) return made;
-      const settings = this.deps.store.settings();
-      const title =
-        (typeof r.title === 'string' ? lineOf(r.title, START_NAME_MAX) : '') || lineOf(made.job.text.split('\n')[0], 60);
-      const startId = crypto.randomUUID();
-      this.sweep();
-      this.pending.set(startId, {
-        startId,
-        folder: r.folder,
-        at: this.now(),
-        job: made.job,
-        prompt: pmBriefing(made.job, settings, this.playbook(made.job)),
-        ai: CLAUDE_PROVIDER_ID,
-        ...(isAutonomyMode(r.mode) ? { mode: r.mode } : {}),
-        ...(settings.pm.model || settings.pm.effort
-          ? {
-              settings: {
-                ...(settings.pm.model ? { model: settings.pm.model } : {}),
-                ...(settings.pm.effort ? { effort: settings.pm.effort } : {}),
-              },
-            }
-          : {}),
-      });
-      return { ok: true, startId, folder: r.folder, title };
+      if (!this.isPm(cardId) || this.caughtUp.has(cardId) || this.recordOf(cardId).standing) return undefined;
+      return pmCatchUp(this.project(cardId).name);
     } catch (err) {
-      this.deps.log.error('pm: preparing a new PM session threw', { error: errorText(err) });
-      return no('bad-request', 'The PM session could not be prepared.');
+      this.deps.log.warn('pm: telling a PM what has changed threw', { cardId, error: errorText(err) });
+      return undefined;
     }
   }
 
-  private async makeJob(request: unknown, folder: string): Promise<{ ok: true; job: Job } | ReturnType<typeof no>> {
-    const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof JobRequest, unknown>>;
-    const text = typeof r.text === 'string' ? normalizeNewlines(r.text).trim() : '';
-    if (text === '') return no('no-text', 'Say what the job is first.');
-    if (text.length > JOB_TEXT_MAX) {
-      return no('bad-request', `The job is too long: the limit is ${JOB_TEXT_MAX.toLocaleString('en-US')} characters.`);
-    }
-    if (hasUnsafeControl(text)) return no('bad-request', 'The job contains control characters. Paste it as plain text.');
-    // a choice that cannot be read is refused, never dropped: a job that asked
-    // to wait and silently merges is the one mistake that cannot be taken back
-    const bad = badChoices(r.overrides);
-    if (bad) return bad;
-    const said = saidCommands(r);
-    if (!said.ok) return said;
-    const { own } = said;
+  /** A PM's session has begun. `resumed`: in the conversation it had, which knows only what it was told then. */
+  private hasStanding(cardId: string, resumed: boolean): void {
+    if (resumed || !this.isPm(cardId)) return;
+    const r = this.recordOf(cardId);
+    if (!r.standing) this.deps.store.setRecord({ ...r, standing: true });
+  }
+
+  /** The project as its PM is told of it. */
+  private project(cardId: string): { name: string; playbook: string } {
+    const folder = this.deps.store.card(cardId)?.folder ?? '';
+    const known = allJobs(this.recordOf(cardId)).at(-1)?.project;
+    const held = projectFor(this.deps.projects(), folder, known);
+    return { name: this.projectName(folder, undefined), playbook: this.playbook(held?.id ?? known?.id) };
+  }
+
+  /** The board in words, with the playbook when it is asked for. */
+  private boardWords(cardId: string, playbook = false): string {
+    const r = this.recordOf(cardId);
     const settings = this.deps.store.settings();
-    const template = settings.stageTemplates.find((t) => t.id === r.templateId);
-    if (!template) return no('unknown-template', 'That stage template is no longer in Settings. Pick another one.');
-    const [ci, project] = await Promise.all([
-      // unreadable is "none": the job then waits for the user instead of merging
-      this.deps.hasCi(folder).catch(() => false),
-      this.deps.projectOf(folder).catch(() => null),
-    ]);
-    // read once, here: the file moves with every pull, and a job must not change under
-    // the user. Only they change it, on the job itself (`editJob`)
-    const { rules, lock } = this.rulesOf(project?.id);
-    // nobody saw a form without them. Going on without the start command would
-    // merge by the policy in Settings; without the finish command it would close
-    // sessions that the project has something to do in first
-    if (lock && COMMAND_FIELDS.some((f) => own[f] === undefined)) {
-      return no('rules-locked', `The project's rules cannot be used as they are now (${lock}), so its commands are not known.`);
+    const book = playbook ? { playbook: this.project(cardId).playbook } : {};
+    const jobs = currentJobs(r);
+    if (jobs.length === 0) return [EMPTY_BOARD, ...(book.playbook ? [book.playbook] : [])].join('\n\n');
+    return describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ...book });
+  }
+
+  // ── its first start ───────────────────────────────────────────────────────
+
+  /**
+   * Has this PM never been written to? Then it has no process, and nothing starts
+   * one but a message: showing its card must not cost the user anything. One with
+   * work on its board is not that, whatever became of its conversation.
+   */
+  isIdle(cardId: string): boolean {
+    try {
+      return (
+        this.isPm(cardId) &&
+        !this.deps.store.card(cardId)?.begun &&
+        this.deps.runningFor(cardId) === null &&
+        openJobs(this.recordOf(cardId)).length === 0
+      );
+    } catch (err) {
+      this.deps.log.warn('pm: asking whether a PM has started threw', { cardId, error: errorText(err) });
+      return false;
     }
-    const command = own.startCommand ?? rules.startCommand;
-    const finish = own.finishCommand ?? rules.finishCommand;
-    const wrapUp = own.wrapUpCommand ?? rules.wrapUpCommand;
-    const ownBranch = typeof r.ownBranch === 'boolean' ? r.ownBranch : rules.ownBranch;
-    return {
-      ok: true,
-      job: newJob({
-        text,
-        folder,
-        ...(project ? { project: { id: project.id, name: project.name } } : {}),
-        template: { ...template, stages: [...template.stages] },
-        atOnce: atOnceOf(r.atOnce) ?? settings.atOnce,
-        // what the project chose, unless this job chose for itself. Read here too, not only
-        // by the form: a project that waits for the user must not depend on who asks
-        overrides: { ...projectChoices(rules, settings, command !== ''), ...jobOverridesOf(r.overrides) },
-        ...(command === '' ? {} : { start: { command, ...(ownBranch ? { ownBranch: true as const } : {}) } }),
-        ...(finish === '' ? {} : { finish }),
-        ...(wrapUp === '' ? {} : { wrapUp }),
-        ...(ci ? {} : { noCi: true as const }),
-        startedAt: this.stamp(),
-      }),
-    };
   }
 
   /**
-   * The project's rules, or none. A file nobody can read must not cost the user
-   * their job, but its work then waits for them (`UNREAD_RULES`).
+   * The first message to a PM, which is what starts it. The window then starts the
+   * card with the `startId` this answers, and the words go in as its first prompt.
    */
-  private rulesOf(projectId: string | undefined): { rules: ProjectRules; lock?: RulesLock } {
-    try {
-      return (projectId !== undefined && this.deps.rules(projectId)) || { rules: NO_RULES };
-    } catch (err) {
-      this.deps.log.warn('pm: reading a project\'s rules threw', { projectId, error: errorText(err) });
-      return { rules: UNREAD_RULES };
+  firstMessage(cardId: unknown, text: unknown): PmAnswer<FirstMessage> {
+    if (typeof cardId !== 'string' || typeof text !== 'string') return no('bad-request', 'That request could not be read.');
+    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM.');
+    const words = normalizeNewlines(text).trim();
+    if (words === '') return no('no-text', 'Type a message first.');
+    if (words.length > JOB_TEXT_MAX) {
+      return no('bad-request', `The message is too long: the limit is ${JOB_TEXT_MAX.toLocaleString('en-US')} characters.`);
     }
+    if (hasUnsafeControl(words)) return no('bad-request', 'The message contains control characters. Paste it as plain text.');
+    if (!this.isIdle(cardId)) return no('already-started', 'This PM has started already. Type in its own message box.');
+    const { model, effort } = this.deps.store.settings().pm;
+    const startId = crypto.randomUUID();
+    this.sweep();
+    this.pending.set(startId, {
+      startId,
+      cardId,
+      at: this.now(),
+      prompt: words,
+      ai: CLAUDE_PROVIDER_ID,
+      ...(model || effort ? { settings: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) } } : {}),
+    });
+    return { ok: true, startId };
   }
 
-  /** The playbook with what the job's project adds to it. */
-  private playbook(job: Job): string {
-    return withProjectText(this.deps.text('playbook'), this.rulesOf(job.project?.id).rules.playbook, 'playbook');
-  }
-
-  /** The job is the card's current one; a finished one before it is kept as a past job. */
-  private begin(cardId: string, job: Job): void {
-    this.deps.store.setPm(cardId, true);
-    const held = this.recordOf(cardId);
-    this.save({ cardId, job, past: [...held.past, ...(held.job ? [leftAsItIs(held.job)] : [])].slice(-PAST_JOBS_MAX) });
-    this.deps.log.info('pm: a job began', { cardId, jobId: job.id, template: job.template.name, atOnce: job.atOnce });
-    this.resume?.forget(cardId);
-    this.edits.forget(cardId);
-    // it has just been given the job, and that turn began before there was a record to say so in
-    this.resume?.turnBegan(cardId);
-    this.pauses.week(cardId);
-  }
-
-  // ── a new PM session's card (the same moments `StartedSessions` has) ──────
-
-  peek(startId: unknown, folder: unknown, cardId: unknown): CardStart | undefined {
+  peek(startId: unknown, _folder: unknown, cardId: unknown): CardStart | undefined {
     if (typeof startId !== 'string') return undefined;
     this.sweep();
     const p = this.pending.get(startId);
-    if (!p || p.claimed || typeof cardId !== 'string' || typeof folder !== 'string') return undefined;
-    if (this.key(folder) !== this.key(p.folder)) {
-      this.deps.log.warn('pm: a card asked for a PM start that was for another folder; ignored', { startId });
-      return undefined;
-    }
-    return p;
+    return p && !p.claimed && p.cardId === cardId ? p : undefined;
   }
 
   /** True when the start was one of ours. */
@@ -653,20 +578,80 @@ export class PmSessions {
     const p = this.pending.get(startId);
     if (!p) return false;
     this.pending.delete(startId);
-    try {
-      if (problems.length > 0) this.deps.log.warn('pm: a new PM session did not take all its settings', { cardId, problems });
-      if (sent) this.begin(cardId, p.job);
-      else {
-        // the role and no job: a job whose session never heard of it could not
-        // be ended. The user's words go back to the window, to hand over again.
-        this.deps.log.error('pm: a new PM session would not take its job', { cardId });
-        this.deps.store.setPm(cardId, true);
-        this.push(cardId, { notSent: p.job.text });
-      }
-    } catch (err) {
-      this.deps.log.error('pm: recording a new PM session threw', { cardId, error: errorText(err) });
-    }
+    if (problems.length > 0) this.deps.log.warn('pm: a PM did not take all its settings', { cardId, problems });
+    if (!sent) {
+      // the user's words go back to the window, to be sent again
+      this.deps.log.error('pm: a PM would not take its first message', { cardId });
+      this.push(cardId, { notSent: p.prompt });
+    } else this.deps.log.info('pm: a PM was started by its first message', { cardId });
     return true;
+  }
+
+  // ── what a job goes by ────────────────────────────────────────────────────
+
+  private rulesOf(projectId: string | undefined): { rules: ProjectRules; lock?: RulesLock } {
+    return rulesOf(this.deps, projectId);
+  }
+
+  /** The playbook with what the project adds to it. */
+  private playbook(projectId: string | undefined): string {
+    return withProjectText(this.deps.text('playbook'), this.rulesOf(projectId).rules.playbook, 'playbook');
+  }
+
+  private standing(cardId: string): ReturnType<typeof jobStanding> {
+    const folder = this.deps.store.card(cardId)?.folder ?? '';
+    return jobStanding(
+      {
+        settings: () => this.deps.store.settings(),
+        hasCi: (f) => this.deps.hasCi(f),
+        projectOf: (f) => this.deps.projectOf(f),
+        rules: (id) => this.deps.rules(id),
+        log: this.deps.log,
+      },
+      folder
+    );
+  }
+
+  /** A job goes on the board, beside whatever is open there. */
+  private begin(cardId: string, made: Omit<Job, 'id' | 'state' | 'items' | 'no'>): Job {
+    this.makeRoom(cardId, true);
+    let r = this.recordOf(cardId);
+    // one from before jobs had a number gets one now: from here on there are two to tell apart
+    for (const old of currentJobs(r)) {
+      if (old.no === undefined) r = this.with(r, { ...old, no: nextJobNo(r) });
+    }
+    const beside = boardJob(r);
+    let job: Job = { ...newJob(made), no: nextJobNo(r) };
+    // the pause is the project's, and so is the user's word to go on past the week
+    if (beside?.paused) job = pauseJob(job, beside.paused);
+    if (beside?.weekOk) job.weekOk = beside.weekOk;
+    this.save(withJobs(r, [...currentJobs(r), job]), job);
+    this.deps.log.info('pm: a job began', { cardId, jobId: job.id, no: job.no, template: job.template.name, beside: currentJobs(r).length });
+    if (!beside) {
+      this.resume?.forget(cardId);
+      this.edits.forget(cardId);
+    }
+    // it asked for this in a turn that began before there was a record to say so in
+    this.resume?.turnBegan(cardId);
+    this.pauses.week(cardId);
+    return openJobs(this.recordOf(cardId)).find((j) => j.id === job.id) ?? job;
+  }
+
+  /**
+   * Finished jobs leave the board for the past ones once nothing more is to come
+   * of them, as long as something else is on it. The last one stays, so that a
+   * board does not go empty the moment its work is done. `all`: a job is about to
+   * take its place.
+   */
+  private makeRoom(cardId: string, all = false): void {
+    const r = this.deps.store.record(cardId);
+    const jobs = currentJobs(r);
+    const over = jobs.filter(isOver);
+    if (!r || over.length === 0) return;
+    const stays = !all && over.length === jobs.length ? over.at(-1) : undefined;
+    const go = over.filter((j) => j !== stays);
+    if (go.length === 0) return;
+    this.save({ ...withJobs(r, jobs.filter((j) => !go.includes(j))), past: [...r.past, ...go].slice(-PAST_JOBS_MAX) }, undefined);
   }
 
   /**
@@ -681,7 +666,7 @@ export class PmSessions {
       const item = itemThatEndsWith(at?.job, cardId);
       if (!at || !item) return undefined;
       // a job that made room for the next one is left as it was
-      if (this.recordOf(at.pmCard).job?.id !== at.job.id || isWorkerOutcome(this.deps.stateOf(cardId))) return undefined;
+      if (!currentJobs(this.recordOf(at.pmCard)).some((j) => j.id === at.job.id) || isWorkerOutcome(this.deps.stateOf(cardId))) return undefined;
       return item.id;
     } catch (err) {
       this.deps.log.warn('pm: asking which item a closing session has threw', { cardId, error: errorText(err) });
@@ -714,7 +699,7 @@ export class PmSessions {
     const itemId = this.itemClosedWith(cardId);
     this.change(at.pmCard, at.job.id, (j) => setFlag(j, cardId, 'closed', true));
     if (itemId === undefined) return;
-    const job = this.recordOf(at.pmCard).job;
+    const job = currentJobs(this.recordOf(at.pmCard)).find((j) => j.id === at.job.id);
     const v = job && endItem(job, itemId, 'cancelled', YOU_CLOSED_IT, this.stamp());
     if (!v?.ok) return;
     // the setting decides about the sessions that are left. The worktree stays
@@ -755,6 +740,7 @@ export class PmSessions {
       else if (to === 'idle' || to === 'done') this.resume?.turnOver(cardId, liveId);
       if (this.deps.store.record(cardId)?.job) {
         this.ends.moved(cardId, to);
+        this.makeRoom(cardId);
         this.edits.moved(cardId, to);
         // a job that waited for the week goes on when its PM session is back
         if (to === 'idle' || to === 'done') this.pauses.week(cardId);
@@ -826,7 +812,8 @@ export class PmSessions {
   // ── after a relaunch (issue 2148) ─────────────────────────────────────────
 
   /** A card's session has begun, whoever asked for it. */
-  cardOpened(cardId: string): void {
+  cardOpened(cardId: string, resumed = true): void {
+    this.quietly('what a PM was told at its start', () => this.hasStanding(cardId, resumed));
     this.quietly('a session opening', () => this.resume?.cardOpened(cardId));
   }
 
@@ -892,8 +879,7 @@ export class PmSessions {
 
   /** Is this session's turn that just ended the one with its job's final report? */
   reportWritten(cardId: string): boolean {
-    const report = this.deps.store.record(cardId)?.job?.report;
-    return report === 'asked' || report === 'written';
+    return currentJobs(this.deps.store.record(cardId)).some((j) => j.report === 'asked' || j.report === 'written');
   }
 
   private quietly(what: string, run: () => void): void {
@@ -906,50 +892,30 @@ export class PmSessions {
 
   private sweep(): void {
     for (const [id, p] of this.pending) {
-      if (p.claimed || this.now() - p.at <= PENDING_PM_TTL_MS) continue;
+      if (p.claimed || this.now() - p.at <= FIRST_MESSAGE_TTL_MS) continue;
       this.pending.delete(id);
-      this.deps.log.warn('pm: no card opened for a new PM session in time; its job was dropped', { startId: id });
+      this.deps.log.warn('pm: a PM was not started in time; its first message was dropped', { startId: id });
     }
   }
 
-  // ── what the user changes on a running job ────────────────────────────────
+  // ── what the user changes on the board ───────────────────────────────────
 
   setAtOnce(cardId: unknown, n: unknown): PmAnswer {
     const atOnce = atOnceOf(n);
     if (typeof cardId !== 'string' || atOnce === undefined) return no('bad-request', 'That request could not be read.');
-    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
+    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM.');
     const r = this.recordOf(cardId);
-    if (!r.job) return no('no-job', 'This PM session has no job.');
-    if (r.job.atOnce !== atOnce) this.save({ ...r, job: { ...r.job, atOnce } });
+    // the project's number, for every job of it, and for the next ones too
+    if (projectAtOnce(r, this.deps.store.settings()) !== atOnce || r.atOnce === undefined) this.save({ ...r, atOnce });
     return { ok: true };
   }
 
-  /**
-   * The user has changed the job in its form (issue 2194): its commands, and the
-   * choices it makes for itself. It counts from the next worker session that
-   * starts, a retry too; what is running, or on its way, was given its command
-   * already. `jobId`: the form was for this job, and another may have begun since.
-   */
-  editJob(cardId: unknown, jobId: unknown, edit: unknown): PmAnswer<{ told: EditTold }> {
-    if (typeof cardId !== 'string' || typeof jobId !== 'string') return no('bad-request', 'That request could not be read.');
-    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
-    const r = this.recordOf(cardId);
-    if (!r.job) return no('no-job', 'This PM session has no job.');
-    if (r.job.id !== jobId || r.job.state === 'finished') return no('job-finished', 'This job has finished.');
-    const next = editedSettings(r.job, edit);
-    if (!next.ok) return next;
-    if (sameSettings(r.job, next.settings)) return { ok: true, told: 'nothing' };
-    this.save({ ...r, job: withSettings(r.job, next.settings) });
-    this.deps.log.info('pm: the user changed a job that runs', { cardId, jobId });
-    return { ok: true, told: this.edits.due(cardId) };
-  }
-
-  /** The board's Pause, Resume and Stop, and Resume in the PM session's menu. Only Resume may have to wait. */
+  /** The board's Pause, Resume and Stop, and Resume in the PM's menu: for every open job. Only Resume may have to wait. */
   control(cardId: unknown, what: 'pause' | 'stop'): PmAnswer<{ asked?: number }>;
   control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>>;
   control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>> {
     if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
-    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM session.');
+    if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM.');
     const said = this.pauses.control(cardId, what);
     // opened for a Resume that did not go through: nobody has told it of a change yet
     return said instanceof Promise ? said.finally(() => this.edits.due(cardId)) : said;
@@ -971,24 +937,30 @@ export class PmSessions {
   ): QueryResult<PmStart> {
     // asked here too: the usage may have moved with nobody reporting a change
     this.pauses.week(cardId);
-    const job = this.recordOf(cardId).job;
+    const r = this.recordOf(cardId);
+    const open = openJobs(r);
     const settings = this.deps.store.settings();
     const purpose = args[START_PURPOSE_ARG] ?? 'work';
     if (!isWorkerPurpose(purpose)) return refuse(`the purpose must be one of: ${WORKER_PURPOSES.join(', ')}`);
     const asked = args[START_ITEM_ARG];
     const named = asked !== undefined && asked !== null && asked !== '';
     let item: JobItem | undefined;
-    const held = job && pausedWords(job);
+    let job: Job | undefined;
+    const board = boardJob(r);
+    const held = board && pausedWords(board);
     if (held) return refuse(held);
-    if (jobRunning({ cardId, past: [], ...(job ? { job } : {}) }) && job) {
+    if (open.length > 0) {
       if (!named) {
         return refuse(
           'say which item this worker session is for: pass its id as "item". Add the item with add_items first if it is not ' +
-            'in the job yet'
+            'on the board yet'
         );
       }
-      item = itemIn(job, asked);
-      if (!item) return refuse(noSuchItem(job, asked));
+      // an open job's, or one of a job that has just finished: that one says "has already ended"
+      const jobs = currentJobs(r);
+      job = jobWithItem(jobs, asked);
+      item = job && itemIn(job, asked);
+      if (!job || !item) return refuse(noSuchItemOn(open, asked));
       if (item.ending) return refuse(`item "${item.id}" has already ended (${item.ending.kind}). Add a new item if there is more to do`);
       const has = item.sessions.filter((s) => s.purpose === purpose).at(-1);
       if (has && busy(has.cardId)) {
@@ -1002,13 +974,13 @@ export class PmSessions {
         if (wrong) return refuse(wrong);
       }
     } else if (named) {
-      return refuse('this PM session has no job running, so there is no item to start a worker session for');
+      return refuse('no job is open, so there is no item to start a worker session for. Put the work on the board first, with start_job and add_items');
     }
-    const atOnce = job?.atOnce ?? settings.atOnce;
+    const atOnce = projectAtOnce(r, settings);
     if (running >= atOnce) {
       return refuse(
-        `you have ${running} worker session${running === 1 ? '' : 's'} running, and this PM session may have ${atOnce} at ` +
-          'once. Wait until one has reported, then start this one. The user can change the number'
+        `you have ${running} worker session${running === 1 ? '' : 's'} running, and this project may have ${atOnce} at ` +
+          'once, for all its jobs together. Wait until one has reported, then start this one. The user can change the number'
       );
     }
     const p = effectivePolicy(settings, job);
@@ -1061,7 +1033,8 @@ export class PmSessions {
    * arguments; the rest is `standing`.
    */
   workerPromptFor(cardId: string, start: PmStart, pmName: string, task: string): WorkerWords {
-    const job = this.recordOf(cardId).job;
+    const jobs = currentJobs(this.recordOf(cardId));
+    const job = start.item ? jobs.find((j) => j.id === start.item?.jobId) : jobs.at(-1);
     const item = job && start.item ? itemIn(job, start.item.id) : undefined;
     const words = {
       pmName,
@@ -1088,7 +1061,9 @@ export class PmSessions {
   workerBegan(cardId: string, start: PmStart, workerCard: string, name: string, noCommand?: string, built = false): void {
     const r = this.recordOf(cardId);
     if (!start.item) return;
-    if (r.job?.id !== start.item.jobId) {
+    const jobId = start.item.jobId;
+    const job = currentJobs(r).find((j) => j.id === jobId);
+    if (!job) {
       this.deps.log.warn('pm: a worker session began for a job that is over', { cardId, item: start.item.id });
       return;
     }
@@ -1098,7 +1073,7 @@ export class PmSessions {
     // it, and another item's finish command does not hold this session open.
     const folder = start.inMain ? undefined : this.deps.store.card(workerCard)?.folder;
     const linked = linkSession(
-      r.job,
+      job,
       start.item.id,
       {
         cardId: workerCard,
@@ -1111,7 +1086,7 @@ export class PmSessions {
       noCommand
     );
     if (linked.ok) {
-      this.save({ ...r, job: linked.job });
+      this.put(r, linked.job);
       // its first turn began before the item knew of it
       if (this.deps.stateOf(workerCard) === 'working') this.resume?.turnBegan(workerCard);
       // the item ended while this one was starting: it goes the way the others go
@@ -1169,8 +1144,7 @@ export class PmSessions {
    */
   userWrote(cardId: string): void {
     this.quietly('what the user wrote', () => {
-      const job = this.deps.store.record(cardId)?.job;
-      if (job) this.note(cardId, job.id, userWrote);
+      for (const { id } of currentJobs(this.deps.store.record(cardId))) this.note(cardId, id, userWrote);
     });
   }
 
@@ -1189,12 +1163,12 @@ export class PmSessions {
     return sessionIn(this.jobOfSession(cardId)?.job, cardId)?.failed === 'died';
   }
 
-  /** Why this PM session gives out no work now: its job is held up. Undefined when it may. */
+  /** Why this PM gives out no work now: the project's work is held up. Undefined when it may. */
   onHold(cardId: string): string | undefined {
     // asked here too, for the reason `admit` gives
     this.pauses.week(cardId);
-    const job = this.recordOf(cardId).job;
-    return job && pausedWords(job);
+    const board = boardJob(this.recordOf(cardId));
+    return board && pausedWords(board);
   }
 
   /**
@@ -1206,7 +1180,7 @@ export class PmSessions {
     const pmCard = card?.startedBy?.cardId;
     if (!pmCard) return false;
     const key = card.folder ? this.key(card.folder) : undefined;
-    return jobsOf(this.recordOf(pmCard)).some((j) =>
+    return allJobs(this.recordOf(pmCard)).some((j) =>
       j.items.some(
         (i) =>
           (i.after?.step === 'finish' || i.after?.step === 'stuck') &&
@@ -1226,7 +1200,7 @@ export class PmSessions {
   private jobOfSession(cardId: string): { pmCard: string; job: Job } | undefined {
     const pmCard = this.deps.store.card(cardId)?.startedBy?.cardId;
     const r = pmCard ? this.deps.store.record(pmCard) : undefined;
-    const job = r && [...jobsOf(r)].reverse().find((j) => itemOfSession(j, cardId));
+    const job = r && [...allJobs(r)].reverse().find((j) => itemOfSession(j, cardId));
     return pmCard && job ? { pmCard, job } : undefined;
   }
 
@@ -1240,7 +1214,7 @@ export class PmSessions {
   private folderNeeded(ref: ItemRef, folder: string): boolean {
     const key = this.key(folder);
     return this.deps.store.pmCards().some((pm) =>
-      jobsOf(this.recordOf(pm)).some((j) =>
+      allJobs(this.recordOf(pm)).some((j) =>
         j.items.some(
           (i) =>
             !(pm === ref.pmCard && j.id === ref.jobId && i.id === ref.itemId) &&
@@ -1261,29 +1235,139 @@ export class PmSessions {
 
   // ── the tools ─────────────────────────────────────────────────────────────
 
-  addItems(callerId: string, args: Record<string, unknown>): QueryResult<{ items: { id: string; title: string }[]; total: number }> {
-    return this.asPm(callerId, 'add_items', (r, job) => {
-      const v = addItems(job, args[ITEMS_ARG], this.stamp());
+  /** `start_job`: the user's message brought new work, and this is what they said. */
+  async startJob(callerId: string, args: Record<string, unknown>): Promise<QueryResult<{ text: string }>> {
+    const who = this.guarded('start_job', callerId, () => this.pmOf(callerId, 'start_job'));
+    if (!who.ok) return who;
+    const cardId = who.value;
+    const said = args[JOB_WORDS_ARG];
+    const text = typeof said === 'string' ? normalizeNewlines(said).trim() : '';
+    if (text === '') return refuse('give "words": what the user asked for, in the words they typed');
+    if (text.length > JOB_TEXT_MAX) return refuse(`"words" is too long: the limit is ${JOB_TEXT_MAX.toLocaleString('en-US')} characters`);
+    if (hasUnsafeControl(text)) return refuse('"words" contains control characters. Give it as plain text');
+    const instruction = instructionOf(args[JOB_INSTRUCTION_ARG]);
+    if (instruction === null) return refuse(WRONG_INSTRUCTION);
+    try {
+      const made = await this.standing(cardId);
+      if (!made.ok) return made;
+      // the reads took a moment: the card may be gone, or on another AI
+      if (!this.isPm(cardId)) return refuse('this session is no PM any more');
+      return this.guarded('start_job', callerId, () => {
+        const beside = openJobs(this.recordOf(cardId));
+        if (beside.length >= OPEN_JOBS_MAX) {
+          return refuse(`${beside.length} jobs are open already, and a board holds no more. Add this to one of them with add_items`);
+        }
+        const job = this.begin(cardId, {
+          text,
+          ...(instruction ? { instruction } : {}),
+          folder: this.deps.store.card(cardId)?.folder ?? '',
+          startedAt: this.stamp(),
+          ...made.value,
+        });
+        const settings = this.deps.store.settings();
+        const now = this.recordOf(cardId);
+        // the ones that were there have a number by now
+        const others = openJobs(now).filter((j) => j.id !== job.id);
+        return { ok: true, value: { text: jobOnBoard(job, others, settings, projectAtOnce(now, settings)) } };
+      });
+    } catch (err) {
+      this.deps.log.error('start_job threw', { cardId, error: errorText(err) });
+      return refuse('switchboard could not put the job on the board. Tell the user');
+    }
+  }
+
+  /** `update_job`: what the user has said about one job since. */
+  async updateJob(callerId: string, args: Record<string, unknown>): Promise<QueryResult<{ text: string }>> {
+    const who = this.guarded('update_job', callerId, () => this.pmOf(callerId, 'update_job'));
+    if (!who.ok) return who;
+    const cardId = who.value;
+    const found = this.jobNamed(cardId, args[JOB_ARG]);
+    if (!found.ok) return found;
+    const { id } = found.value;
+    const given = args[JOB_INSTRUCTION_ARG] !== undefined && args[JOB_INSTRUCTION_ARG] !== null;
+    const instruction = instructionOf(args[JOB_INSTRUCTION_ARG]);
+    if (instruction === null) return refuse(WRONG_INSTRUCTION);
+    const follow = args[JOB_FOLLOW_ARG] === true;
+    if (!given && !follow) return refuse(`give at least one of: ${JOB_INSTRUCTION_ARG}, ${JOB_FOLLOW_ARG}`);
+    try {
+      const made = follow ? await this.standing(cardId) : undefined;
+      if (made && !made.ok) return made;
+      return this.guarded('update_job', callerId, () => {
+        let changed = false;
+        const job = this.change(cardId, id, (j) => {
+          if (j.state === 'finished') return undefined;
+          let next: Job = { ...j };
+          if (given) {
+            delete next.instruction;
+            if (instruction) next.instruction = instruction;
+          }
+          if (made?.ok && !sameSettings(next, made.value)) {
+            const at = withSettings(next, made.value);
+            // the answer to this call has the settings in it, so nothing is left to be told
+            next = settingsTold(at) ?? at;
+            changed = true;
+          }
+          return next;
+        });
+        if (!job) return refuse('that job is over, so nothing about it is changed. Start a new one for new work');
+        const name = jobName(job);
+        const settings = this.deps.store.settings();
+        const lines = [
+          ...(given ? [instruction ? `The one-off instruction of ${name} is now: ${instruction}` : `The one-off instruction of ${name} is gone.`] : []),
+          ...(follow
+            ? changed
+              ? [
+                  `${name[0].toUpperCase()}${name.slice(1)} now follows Settings and the project's rules as they are. A worker session that ` +
+                    'is running keeps what it was started with; the next one you start gets the change.\n\nThe settings for this job:\n' +
+                    settingsBlock(settings, job, projectAtOnce(this.recordOf(cardId), settings)),
+                ]
+              : [`Nothing in Settings or in the project's rules is different from what ${name} goes by already. Its stages stay as they were when it began.`]
+            : []),
+        ];
+        return { ok: true, value: { text: lines.join('\n') } };
+      });
+    } catch (err) {
+      this.deps.log.error('update_job threw', { cardId, error: errorText(err) });
+      return refuse('switchboard could not change the job');
+    }
+  }
+
+  addItems(callerId: string, args: Record<string, unknown>): QueryResult<{ items: { id: string; title: string }[]; total: number; job?: string }> {
+    return this.asPm(callerId, 'add_items', (r, jobs) => {
+      const found = this.jobNamed(r.cardId, args[JOB_ARG]);
+      if (!found.ok) return found;
+      const job = found.value;
+      const v = addItems(job, args[ITEMS_ARG], this.stamp(), jobs.filter((j) => j !== job));
       if (!v.ok) return v;
-      this.save({ ...r, job: v.job });
-      // a finished job that this opens again has no turn written down, and the caller is in one
-      if (job.state === 'finished') this.resume?.turnBegan(r.cardId);
-      return { ok: true, value: { items: v.items.map((i) => ({ id: i.id, title: i.title })), total: v.job.items.length } };
+      const held = boardJob(r)?.paused;
+      // a finished job that this opens again: what holds the others up holds it up too
+      const back = job.state === 'finished';
+      this.put(r, back && held ? pauseJob(v.job, held) : v.job);
+      // it has no turn written down, and the caller is in one
+      if (back) this.resume?.turnBegan(r.cardId);
+      return {
+        ok: true,
+        value: {
+          items: v.items.map((i) => ({ id: i.id, title: i.title })),
+          total: v.job.items.length,
+          ...(job.no !== undefined ? { job: jobName(job) } : {}),
+        },
+      };
     });
   }
 
   updateItem(callerId: string, args: Record<string, unknown>): QueryResult<JobItem> {
-    return this.asPm(callerId, 'update_item', (r, job) => {
+    return this.onItem(callerId, 'update_item', args, (r, job) => {
       const v = updateItem(job, args[ITEM_ARG], args, this.stamp());
       if (!v.ok) return v;
-      this.save({ ...r, job: v.job });
+      this.put(r, v.job);
       this.ends.updated({ pmCard: r.cardId, jobId: job.id, itemId: v.item.id });
       return { ok: true, value: v.item };
     });
   }
 
   endItem(callerId: string, args: Record<string, unknown>): QueryResult<EndedItem> {
-    return this.asPm(callerId, 'end_item', (r, job) => {
+    return this.onItem(callerId, 'end_item', args, (r, job) => {
       const kind = args[ITEM_ENDING_ARG];
       const v = endItem(job, args[ITEM_ARG], kind, args[ITEM_REASON_ARG], this.stamp());
       if (!v.ok) return v;
@@ -1291,21 +1375,33 @@ export class PmSessions {
       if (soon) return refuse(soon);
       const after = this.ends.first(v.job, v.item.ending!.kind);
       const item: JobItem = { ...v.item, ...(after ? { after } : {}) };
-      this.save({ ...r, job: { ...v.job, items: v.job.items.map((i) => (i.id === item.id ? item : i)) } });
+      this.put(r, { ...v.job, items: v.job.items.map((i) => (i.id === item.id ? item : i)) });
       const report = this.ends.ended({ pmCard: r.cardId, jobId: job.id, itemId: item.id });
       const open = v.job.items.filter((i) => !i.ending).length;
+      const finished = v.job.state === 'finished';
       return {
         ok: true,
-        value: { item, open, finished: v.job.state === 'finished', ...(report ? { report } : {}), ...(after ? { after: after.rule } : {}) },
+        value: {
+          item,
+          open,
+          finished,
+          ...(report ? { report } : {}),
+          ...(finished && report !== 'later' ? { ask: this.ends.asks(r.cardId, v.job) } : {}),
+          ...(after ? { after: after.rule } : {}),
+        },
       };
     });
   }
 
   readJob(callerId: string, args: Record<string, unknown>): QueryResult<{ text: string }> {
-    return this.asPm(callerId, 'read_job', (_r, job) => {
-      const settings = settingsBlock(this.deps.store.settings(), job);
-      const playbook = args[JOB_PLAYBOOK_ARG] === true ? `\n\n${this.playbook(job)}` : '';
-      return { ok: true, value: { text: `${describeJob(job, (c) => this.deps.stateOf(c))}\n\nSettings for this job:\n${settings}${playbook}` } };
+    return this.guarded('read_job', callerId, () => {
+      const who = this.pmOf(callerId, 'read_job');
+      if (!who.ok) return who;
+      const playbook = args[JOB_PLAYBOOK_ARG] === true;
+      const text = this.boardWords(who.value, playbook);
+      // it knows how work reaches it from here on
+      if (playbook) this.caughtUp.add(who.value);
+      return { ok: true, value: { text } };
     });
   }
 
@@ -1317,36 +1413,37 @@ export class PmSessions {
       if (!cardId || !starter) {
         return refuse(
           cardId && this.isPm(cardId)
-            ? 'this is a PM session and has no item of its own; move an item with update_item'
-            : 'this session was not started by a PM session, so it has no item to move. Carry on without this tool'
+            ? 'this is a PM and has no item of its own; move an item with update_item'
+            : 'this session was not started by a PM, so it has no item to move. Carry on without this tool'
         );
       }
       const r = this.recordOf(starter);
       // by the record, not `isPm`: the job goes on while its PM session is on
       // another AI for a while, and the item must not stand still for it
-      const item = itemOfSession(r.job, cardId);
-      if (!r.job || !item) {
+      const job = currentJobs(r).find((j) => itemOfSession(j, cardId));
+      const item = itemOfSession(job, cardId);
+      if (!job || !item) {
         return refuse('this session is not working on an item of a running job, so there is no stage to set. Carry on without this tool');
       }
       // two sessions moving one item would write rounds that never happened (issue 2172)
-      const purpose = sessionIn(r.job, cardId)?.purpose;
+      const purpose = sessionIn(job, cardId)?.purpose;
       if (item.sessions.filter((s) => s.purpose === purpose).at(-1)?.cardId !== cardId) {
         return refuse('another session has taken over from this one on the item, so this one no longer moves it. Carry on without this tool');
       }
       if (isWorkerOutcome(this.deps.stateOf(cardId))) {
         return refuse('you have reported, so the PM session moves the item; if it sends you more work you can again');
       }
-      const v = moveStage(r.job, item.id, args[ITEM_STAGE_ARG], this.stamp());
+      const v = moveStage(job, item.id, args[ITEM_STAGE_ARG], this.stamp());
       if (!v.ok) return v;
       const moved = v.item.stage !== item.stage;
-      const last = r.job.template.stages.at(-1);
+      const last = job.template.stages.at(-1);
       if (moved && v.item.stage === last) {
         return refuse(
           `"${last}" is the last stage, and an item gets there when the PM session ends it. Carry on, and say in your report that ` +
             'your work is finished'
         );
       }
-      if (moved) this.save({ ...r, job: v.job });
+      if (moved) this.put(r, v.job);
       return { ok: true, value: { id: item.id, stage: v.item.stage, moved } };
     });
   }
@@ -1360,16 +1457,46 @@ export class PmSessions {
     );
   }
 
-  /** Run a PM tool for the caller's own job, or say in a sentence why it cannot. */
-  private asPm<T>(callerId: string, tool: string, run: (r: PmRecord, job: Job) => QueryResult<T>): QueryResult<T> {
+  /** The caller's own card, when it is a PM. */
+  private pmOf(callerId: string, tool: string): QueryResult<string> {
+    const cardId = this.deps.cardIdFor(callerId);
+    return cardId && this.isPm(cardId)
+      ? { ok: true, value: cardId }
+      : refuse(`this session is not its project's PM, and only a PM can use ${tool}. Carry on without it`);
+  }
+
+  /** Run a PM tool on the caller's own board, or say in a sentence why it cannot. */
+  private asPm<T>(callerId: string, tool: string, run: (r: PmRecord, jobs: Job[]) => QueryResult<T>): QueryResult<T> {
     return this.guarded(tool, callerId, () => {
-      const cardId = this.deps.cardIdFor(callerId);
-      if (!cardId || !this.isPm(cardId)) {
-        return refuse(`this session is not a PM session, and only a PM session can use ${tool}. The user decides which session is one`);
-      }
-      const r = this.recordOf(cardId);
-      return r.job ? run(r, r.job) : refuse('this PM session has no job yet. The user gives it one in switchboard');
+      const who = this.pmOf(callerId, tool);
+      if (!who.ok) return who;
+      const r = this.recordOf(who.value);
+      const jobs = currentJobs(r);
+      return jobs.length > 0 ? run(r, jobs) : refuse('the board is empty. Put the work on it first, with start_job');
     });
+  }
+
+  /** ...on the job that has the item it names. */
+  private onItem<T>(callerId: string, tool: string, args: Record<string, unknown>, run: (r: PmRecord, job: Job) => QueryResult<T>): QueryResult<T> {
+    return this.asPm(callerId, tool, (r, jobs) => {
+      const job = jobWithItem(jobs, args[ITEM_ARG]);
+      return job ? run(r, job) : refuse(noSuchItemOn(jobs, args[ITEM_ARG]));
+    });
+  }
+
+  /** The job of this number. Left out: the one that is open, or the one on the board that has finished. */
+  private jobNamed(cardId: string, no_: unknown): QueryResult<Job> {
+    const jobs = currentJobs(this.recordOf(cardId));
+    if (jobs.length === 0) return refuse('the board is empty. Put the work on it first, with start_job');
+    const have = jobs.map((j) => jobName(j)).join(', ');
+    if (no_ === undefined || no_ === null || no_ === '') {
+      const open = jobs.filter((j) => j.state !== 'finished');
+      const only = open.length > 0 ? open : jobs;
+      return only.length === 1 ? { ok: true, value: only[0] } : refuse(`say which job, by its number in "${JOB_ARG}": ${have}`);
+    }
+    const n = Number(no_);
+    const job = jobs.find((j) => j.no === n) ?? (jobs.length === 1 && jobs[0].no === undefined && n === 1 ? jobs[0] : undefined);
+    return job ? { ok: true, value: job } : refuse(`there is no job ${typeof no_ === 'string' || typeof no_ === 'number' ? lineOf(String(no_), 20) : 'like that'} on the board. It has: ${have}`);
   }
 
   private guarded<T>(tool: string, callerId: string, run: () => QueryResult<T>): QueryResult<T> {
@@ -1399,7 +1526,7 @@ export class PmSessions {
     for (const cardId of cards) {
       const r = this.deps.store.record(cardId);
       if (!r) continue;
-      for (const job of jobsOf(r)) {
+      for (const job of allJobs(r)) {
         const [was, now] = [new Map<string, string>(), new Map<string, string>()];
         const note = (folder: string): string | undefined => {
           const to = where(folder);
@@ -1435,22 +1562,33 @@ export class PmSessions {
   /** Change one job of a record, the current one or a past one. */
   private change(cardId: string, jobId: string, f: (job: Job) => Job | undefined): Job | undefined {
     const r = this.deps.store.record(cardId);
-    const held = r && jobsOf(r).find((j) => j.id === jobId);
+    const held = r && allJobs(r).find((j) => j.id === jobId);
     const next = held && f(held);
     if (!r || !next) return undefined;
-    if (r.job?.id === jobId) this.save({ ...r, job: next });
-    else this.save({ ...r, past: r.past.map((j) => (j.id === jobId ? next : j)) }, next);
+    this.put(r, next);
     return next;
   }
 
-  /** Change the current job without telling the window or writing the readable copy: neither shows this. */
+  /** Change a job on the board without telling the window or writing the readable copy: neither shows this. */
   private note(cardId: string, jobId: string, f: (job: Job) => Job | undefined): void {
     const r = this.deps.store.record(cardId);
-    const next = r?.job?.id === jobId ? f(r.job) : undefined;
-    if (r && next) this.deps.store.setRecord({ ...r, job: next });
+    const held = currentJobs(r).find((j) => j.id === jobId);
+    const next = held && f(held);
+    if (r && next) this.deps.store.setRecord(this.with(r, next));
   }
 
-  private save(record: PmRecord, changed: Job | undefined = record.job): void {
+  /** The record with this job in the place of the one that has its id. */
+  private with(r: PmRecord, job: Job): PmRecord {
+    const inPlace = (jobs: readonly Job[]): Job[] => jobs.map((j) => (j.id === job.id ? job : j));
+    return { ...withJobs(r, inPlace(currentJobs(r))), past: inPlace(r.past) };
+  }
+
+  private put(r: PmRecord, job: Job): void {
+    this.save(this.with(r, job), job);
+  }
+
+  /** `changed`: the job whose readable copy is written again. */
+  private save(record: PmRecord, changed?: Job): void {
     this.deps.store.setRecord(record);
     this.push(record.cardId);
     if (!changed) return;

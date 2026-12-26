@@ -83,6 +83,12 @@ export interface ProjectRecord {
    * sections are named; `shared/worktree-order` derives the rest.
    */
   worktreeOrder?: string[];
+  /**
+   * The card of the project's one PM (issue 2254). Main writes it, at launch and
+   * when the project is added; absent only until then, or in a file main may not
+   * write to.
+   */
+  pm?: string;
 }
 
 // ── Finishing a worktree (E42 step 3, #1638; mockup screen D) ───────────────

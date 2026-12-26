@@ -39,7 +39,9 @@ export function renderJob(job: Job, pmName: string): string {
   return (
     `# Job: ${cell(job.text.trim().split('\n')[0].slice(0, 200))}\n\n` +
     '> Written by Switchboard. This is a copy to read: edits made here are overwritten and never read back.\n\n' +
-    `- PM session: ${cell(pmName)}\n` +
+    `- PM: ${cell(pmName)}\n` +
+    (job.no === undefined ? '' : `- Job: ${job.no}\n`) +
+    (job.instruction ? `- One-off instruction: ${cell(job.instruction)}\n` : '') +
     `- Project: ${cell(job.project?.name ?? job.folder)}\n` +
     `- State: ${job.state}, ${ended} of ${job.items.length} items ended\n` +
     `- Started: ${job.startedAt}\n${job.finishedAt ? `- Finished: ${job.finishedAt}\n` : ''}` +

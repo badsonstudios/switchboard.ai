@@ -91,7 +91,9 @@ import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from 
 import { startOffersOf } from '../shared/models';
 import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
+import type { PmChange } from '../shared/pm';
 import { PmSessions } from './pm/pm-sessions';
+import { ProjectPms } from './pm/project-pm';
 import { ProjectCommands } from './pm/project-commands';
 import { hasCommand } from './pm/start-command';
 import { PmRulesFiles } from './pm/pm-rules-file';
@@ -2199,6 +2201,8 @@ app
     let clearNotesForLive: (liveId: string, source: 'prompt-sent' | 'prompt-started') => void = () => {};
     // the same, for the clash guard (E43 step 6a): assigned with `fsIpc`
     let sessionWroteFile: (liveId: string, write: ToolWrite) => void = () => {};
+    // late-bound: the PMs are wired far below, and no prompt runs before that
+    let pmContext: (cardId: string) => string | undefined = () => undefined;
     const hooks = new HookListener({
       stateDir,
       // #1612: exec-form hooks only on a CLI known to understand them
@@ -2220,8 +2224,16 @@ app
       // waiting notes (#1544 part 4): each prompt's hook carries the one line
       // that asks the AI to leave one, while the switch is on and the session
       // has the tool to do it with. Read per prompt, so a flip applies at once.
-      promptContext: (sessionId) =>
-        workspace.getWaitingNotes() && hasNoteBus(sessionId) ? WAITING_NOTE_CONTEXT : undefined,
+      // A PM whose conversation is from before issue 2254 hears here how work
+      // reaches it now, until it has read that for itself.
+      promptContext: (sessionId) => {
+        const cardId = cardIdForLive(sessionId);
+        const says = [
+          workspace.getWaitingNotes() && hasNoteBus(sessionId) ? WAITING_NOTE_CONTEXT : undefined,
+          cardId ? pmContext(cardId) : undefined,
+        ].filter((s) => s !== undefined);
+        return says.length > 0 ? says.join('\n\n') : undefined;
+      },
       // ...and a turn that really starts clears the last one's waiting note,
       // and a sticky note the AI wrote (issue 1987)
       onPromptStarted: (sessionId) => clearNotesForLive(sessionId, 'prompt-started'),
@@ -3528,7 +3540,19 @@ app
       store: workspace,
       log: projectLog,
     });
+    // every project's one PM (issue 2254); `pmSessions` is made below, and nothing
+    // here asks for it before then
+    const projectPms = new ProjectPms({
+      store: workspace,
+      commonDir: (folder) => gitService.commonDir(folder, 5_000),
+      isIdle: (cardId) => pmSessions.isIdle(cardId),
+      changed: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
+      role: (cardId, on) =>
+        broker.send(currentWindow, 'pm:changed', { cardId, ...(on ? { record: { cardId, past: [] } } : {}) } satisfies PmChange),
+      log: projectLog,
+    });
     registerProjectIpc(workspace, gitService, broker, projectLog, {
+      pms: projectPms,
       jobs: worktreeJobs,
       finisher: worktreeFinisher,
       defaultRoot: worktreeRootDefault,
@@ -3861,24 +3885,17 @@ app
                 name: s.identity.title,
                 folder: s.identity.folder,
                 ...(s.startedBy ? { startedBy: s.startedBy } : {}),
+                begun: s.nativeSessionId !== undefined || (s.nativeSessionLineage?.length ?? 0) > 0,
               }
             : undefined;
         },
         pmCards: () => workspace.pmCards(),
-        setPm: (cardId, on) => workspace.setCardPm(cardId, on),
         record: (cardId) => workspace.pmRecord(cardId),
         setRecord: (record) => workspace.setPmRecord(record),
         settings: () => workspace.getPmSettings(),
       },
       cardIdFor: (liveId) => cardIdForLive(liveId),
       runningFor: (cardId) => liveNow(cardId)?.liveId ?? null,
-      hasTools: (liveId) => e2ePm || hasNoteBus(liveId),
-      submit: (liveId, text) => {
-        // the user's own click, as "Let Claude write it" is: a dispatched
-        // session stops being treated as unattended (P2-E13-03)
-        streamPermissions.clearDispatched(liveId);
-        return manager.submitPrompt(liveId, text);
-      },
       text: (key) => pmTexts.read(key).text,
       hasCi: async (folder) => hasCiConfig((await gitService.root(folder, 5_000)) ?? folder),
       projectOf: async (folder) => {
@@ -3968,13 +3985,23 @@ app
     broker.handle('sessions:wakeCardDone', (_e, cardId: unknown): void => {
       if (typeof cardId === 'string') cardWaker.done(cardId);
     });
-    if (e2ePm) (globalThis as { __switchboardPm?: PmSessions }).__switchboardPm = pmSessions;
+    pmContext = (cardId) => pmSessions.context(cardId);
+    if (e2ePm) {
+      Object.assign(globalThis, {
+        __switchboardPm: pmSessions,
+        // a session with the role as version 0.8.167 gave it: a spec that needs a PM
+        // at work, and is not about how a project gets one, starts from there
+        __switchboardOldPm: (cardId: string): void => {
+          const s = workspace.listSessions().find((x) => x.id === cardId);
+          if (s) workspace.upsertSession({ ...s, pm: true });
+        },
+      });
+    }
     registerPmIpc({
       broker,
       pm: pmSessions,
       texts: pmTexts,
       rules: pmRules,
-      projectIdOf: async (folder) => (await projectOfFolder(folder))?.id ?? null,
       store: workspace,
       pushSettings: (settings) => {
         broker.send(currentWindow, 'pm:settingsChanged', settings);
@@ -4105,6 +4132,7 @@ app
     streamPermissions.onPermissionWithdrawn((sessionId) => pmSessions.questionAnswered(sessionId));
     streamBackground.onChange((sessionId) => pmSessions.backgroundChanged(sessionId));
     if (!workspace.isReadOnly()) pmSessions.recover();
+    void projectPms.ensureAll();
     // "sessions may start sessions" (issue 1922: a switch; the count is gone)
     broker.handle('settings:getStartedSessionsOn', (): boolean => workspace.getStartedSessionsOn());
     broker.handle('settings:setStartedSessionsOn', (_e, on: unknown): boolean => {
@@ -4860,6 +4888,7 @@ app
       dispatches,
       // ...and where the round-trip is opened, harvested and closed (P2-E13-05).
       dispatchResults,
+      isProjectPm: (cardId) => projectPms.isProjectPm(cardId),
       persist: {
         list: () => workspace.listSessions(),
         upsert: (s) => workspace.upsertSession(s),

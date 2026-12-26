@@ -7,7 +7,7 @@
 // the stage it stands at. So the parts always add up to "of N".
 //
 // Pure: no window, no words for a person (the drawing side has those).
-import { jobRunning, workerOf, type ItemSession, type Job, type JobItem, type PmRecord } from './pm';
+import { currentJobs, jobRunning, workerOf, type ItemSession, type Job, type JobItem, type PmRecord } from './pm';
 
 /** What a worker session's own state adds to the record's "needs you". */
 export type WorkerWait = 'question' | 'approval';
@@ -146,6 +146,42 @@ export function jobCounts(job: Job, waiting: WaitingOf): JobCounts {
     total: job.items.length,
     bar: some([done, ...[...moving].reverse(), needs, ended('failed'), ended('cancelled'), ...queued]),
   };
+}
+
+/** ...of several jobs together, for the PM's one row: two jobs with a stage of the same name count it once. */
+export function countsOf(jobs: readonly Job[], waiting: WaitingOf): JobCounts {
+  const all = jobs.map((j) => jobCounts(j, waiting));
+  if (all.length === 1) return all[0];
+  const FLAT: readonly Tone[] = ['needs', 'failed', 'cancelled'];
+  const rank = (p: CountPart): number =>
+    p.tone === 'done' ? 0 : FLAT.includes(p.tone) ? 2 + FLAT.indexOf(p.tone) : isQueued(p.stage ?? '') ? 9 : 1;
+  const together = (lists: CountPart[][]): CountPart[] => {
+    const by = new Map<string, CountPart>();
+    for (const p of lists.flat()) {
+      const key = `${FLAT.includes(p.tone) || p.tone === 'done' ? p.tone : ''}:${(p.stage ?? '').toLowerCase()}`;
+      const had = by.get(key);
+      by.set(key, had ? { ...had, count: had.count + p.count } : p);
+    }
+    return [...by.values()].sort((a, b) => rank(a) - rank(b));
+  };
+  const sum = (of: (c: JobCounts) => number): number => all.reduce((n, c) => n + of(c), 0);
+  return { parts: together(all.map((c) => c.parts)), done: sum((c) => c.done), total: sum((c) => c.total), bar: together(all.map((c) => c.bar)) };
+}
+
+/**
+ * The item a session is on, and its job. An item that is still open before one
+ * that has ended: a session can go from one to the next.
+ */
+export function workOfSession(record: PmRecord | undefined, cardId: string): { job: Job; item: JobItem } | undefined {
+  let found: { job: Job; item: JobItem } | undefined;
+  for (const job of currentJobs(record)) {
+    for (const item of job.items) {
+      if (!item.sessions.some((s) => s.cardId === cardId)) continue;
+      if (!item.ending) return { job, item };
+      found ??= { job, item };
+    }
+  }
+  return found;
 }
 
 /** What a PM session has to show for itself. */

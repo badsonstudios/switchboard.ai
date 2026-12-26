@@ -1,24 +1,25 @@
-// The words a PM session and its worker sessions are given (issue 2143).
+// The words a PM and its worker sessions are given (issue 2143; a standing PM
+// since issue 2254).
 //
-// HOW THEY ARRIVE: as a submitted prompt, for a new session and for one that is
-// already running alike. The alternative was the CLI's appended system prompt,
-// and that is recorded with a conversation at its FIRST start: measured on
-// 2.1.356 (`spike/findings/2145-slash-command-args.md`), a conversation that
-// already exists ignores the flag when it is resumed. So "Make this a PM
-// session" could never use it, and one route that works for both beats two
-// that must be kept saying the same. A worker session with a START COMMAND is
-// the exception: it is always new, and its first message is the command alone
-// (`commandInstructions`).
+// HOW THEY ARRIVE. A PM: in the CLI's appended system prompt (`pmStanding`),
+// which it records with a conversation at its FIRST start. That survives a
+// clear, and a conversation that exists already ignores it (measured on 2.1.356
+// and 2.1.358: `spike/findings/2145-slash-command-args.md`,
+// `spike/findings/2254-standing-pm.md`), so an old one hears it beside the
+// user's next message instead (`pmCatchUp`). A worker session: as its first
+// prompt. One with a START COMMAND is the exception: its first message is the
+// command alone (`commandInstructions`).
 //
-// What a prompt costs is that a long conversation is compacted and the prompt
-// with it; `read_job` hands the same text back for that day.
+// A long conversation is compacted, or cleared; `read_job` hands the board and
+// the playbook back for that day.
 //
-// THE USER'S WORDS COME FIRST in each of them: the first lines of a prompt are
+// THE TASK COMES FIRST in a worker session's prompt: the first lines of a prompt are
 // what a person sees in the folded message, and what switchboard quotes as the
 // session's goal.
 import {
   YOU_CLOSED_IT,
   effectivePolicy,
+  lineOf,
   ranInOwnTree,
   workerOf,
   type AfterEnding,
@@ -172,11 +173,11 @@ export const AFTER_WORDS: Record<AfterEnding, string> = {
 };
 
 /** The settings that apply to this job, one line each, as the PM session reads them. */
-export function settingsBlock(settings: PmSettings, job: Job): string {
+export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnce): string {
   const p = effectivePolicy(settings, job);
   return [
     `Stages (template "${job.template.name}"): ${job.template.stages.join(' > ')}`,
-    `Worker sessions at once: ${job.atOnce}. Switchboard refuses a start over that.`,
+    `Worker sessions at once, for all jobs together: ${atOnce}. Switchboard refuses a start over that.`,
     ...startLines(job),
     ...endLines(job),
     `Worker default: ${choice(p.worker)}. Switchboard fills it in when you leave "model" and "effort" out.`,
@@ -187,7 +188,7 @@ export function settingsBlock(settings: PmSettings, job: Job): string {
       ? 'Permission mode of worker sessions: the same as yours.'
       : `Permission mode of worker sessions: ${p.workerMode}, or yours if that is stricter.`,
     p.slowDown.on
-      ? `Weekly limit: from ${p.slowDown.percent}% used, switchboard pauses the job by itself and refuses every start until the limit resets or the user resumes it.`
+      ? `Weekly limit: from ${p.slowDown.percent}% used, switchboard pauses the work by itself and refuses every start until the limit resets or the user resumes it.`
       : 'Weekly limit: no slow-down.',
     `When an item is Done: ${AFTER_WORDS[p.whenDone]}. When it is Failed or Cancelled: ${AFTER_WORDS[p.whenFailed]}. ` +
       'Switchboard does this by itself; do not close the sessions of an item before it has ended.',
@@ -252,21 +253,10 @@ function userIn(s: ItemSession, state: string): string[] {
   ];
 }
 
-/**
- * A job can be "wait for me": the text + PM starts with (issue 2193), alone or
- * with work added under it. Every text that says how to begin says which is
- * which in these words, the playbook too. It is said here as well because a
- * playbook the user has edited is theirs and does not get the new ones.
- */
-const NAMES_WORK = 'If the job names any work, start on it, also when it still says to wait for the first instruction.';
-const WAIT_FIRST =
-  `${NAMES_WORK} If it names no work and says that the user will tell you, there is nothing to do yet: add no items, start no ` +
-  'worker session, say in one line that you are ready and end your turn. What the user writes next is the job, and you start on that at once.';
-/** The same, for a job that has begun and has no items. */
+/** A job with no items yet. One from before issue 2254 can be "wait for me", with or without work under it. */
 export const STILL_WAITING =
-  `${NAMES_WORK} If it names no work, what the user has told you since is the job; if they have told you nothing yet, go on waiting.`;
-/** A job with items, given again: whatever it says about waiting, that was before them. */
-const WAIT_OVER = 'It is under way. If it says to wait for a first instruction, that is out of date: the items were made since.';
+  'If the job names any work, start on it, also when it still says to wait for the first instruction. If it names no work, what ' +
+  'the user has told you since is the job; if they have told you nothing yet, go on waiting.';
 
 /** The record in words. `stateOf` is what a session is doing, in a word. */
 export function describeJob(job: Job, stateOf: (cardId: string) => string): string {
@@ -298,7 +288,8 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
   const open = job.items.filter((i) => !i.ending).length;
   const held = pausedWords(job);
   return (
-    `The job, ${job.state}, started ${job.startedAt}:\n${job.text}\n\n` +
+    `${job.no === undefined ? 'The job' : `Job ${job.no}`}, ${job.state}, started ${job.startedAt}:\n${job.text}\n\n` +
+    (job.instruction ? `One-off instruction, for this job only: ${job.instruction}\n\n` : '') +
     (held ? `NOTE: ${held}.\n\n` : '') +
     (job.report === 'owed' ? 'Its final report is still to be written.\n\n' : '') +
     (job.items.length === 0
@@ -309,15 +300,99 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
   );
 }
 
-/** The first prompt of a job, for the PM session. `playbook` has the project's own text in it already. */
-export function pmBriefing(job: Job, settings: PmSettings, playbook: string): string {
+/**
+ * What a project's PM is told in its system prompt, from its first start on
+ * (issue 2254). Not in a message: nobody hands it a job, the user just types to
+ * it, and this survives a clear, which a message does not. The CLI records it with
+ * a conversation at that conversation's first start, so one from before this
+ * hears it another way (`pmCatchUp`).
+ *
+ * THE PLAYBOOK IS THE USER'S TO EDIT and this is not, so what the board depends
+ * on is said here too: a message with new work opens a job, and a conversation
+ * that knows nothing reads the board first.
+ */
+export function pmStanding(project: string, playbook: string): string {
   return (
-    `${job.text}\n\n` +
-    '[switchboard: the text above is a job, and this session is now a PM session: it runs the job by handing its ' +
-    'items to worker sessions and keeping the job record. Follow the playbook below. Start now; nobody will ' +
-    `approve a plan first. ${job.items.length === 0 ? WAIT_FIRST : WAIT_OVER} The switchboard tools for it are ` +
-    'add_items, update_item, end_item, read_job and start_session.]\n\n' +
-    `${playbook.trim()}\n\n## The settings for this job\n\n${settingsBlock(settings, job)}`
+    `# You are the PM of the project "${project}"\n\n` +
+    'This is a switchboard session with a standing role: the one PM of this project. The user types to you directly, and ' +
+    'nobody hands you a form.\n\n' +
+    `${PM_ROLE}\n\n${playbook.trim()}`
+  );
+}
+
+/**
+ * The same, as context beside the user's next message, for a conversation that
+ * began before `pmStanding` was in its system prompt: the CLI goes on with the
+ * one it recorded, whatever a later start passes.
+ */
+export function pmCatchUp(project: string): string {
+  return (
+    `[switchboard: this session is the one standing PM of the project "${project}". How work reaches you has changed: there is ` +
+    'no job form any more, the user types to you.\n' +
+    `${PM_ROLE}\n` +
+    '- Your instructions, the playbook, have changed too. Before you act on new work, read them once with read_job and ' +
+    'playbook set to true.]'
+  );
+}
+
+const PM_ROLE =
+  '- A message that brings work that is not on the board yet starts a job: call the switchboard tool start_job with the ' +
+  "user's own words, add its items with add_items, and start on them. Do that also while other jobs are running; several " +
+  'can be open at once.\n' +
+  '- A message that only steers work that is on the board already, or asks something, starts no job.\n' +
+  '- The board remembers for you. When this conversation does not show you what is on it, because it is new or was cleared, ' +
+  'shortened or resumed, call read_job before you do or answer anything else, and carry on from there.\n' +
+  '- The switchboard tools for this are start_job, update_job, add_items, update_item, end_item, read_job and start_session. ' +
+  'Their full names begin with mcp__switchboard__.';
+
+/** What a job is called in a sentence: its number, and how it begins. One from before there were numbers is "the job". */
+export function jobName(job: Pick<Job, 'no' | 'text'>): string {
+  if (job.no === undefined) return 'the job';
+  const first = lineOf(job.text, 200);
+  return `job ${job.no} ("${first.length > 60 ? `${first.slice(0, 57).trimEnd()}...` : first}")`;
+}
+
+export interface BoardWords {
+  jobs: readonly Job[];
+  settings: PmSettings;
+  atOnce: number;
+  stateOf: (cardId: string) => string;
+  playbook?: string;
+}
+
+/** The whole board in words, for `read_job`: every job on it, and the settings of each, once where they are the same. */
+export function describeBoard(b: BoardWords): string {
+  const open = b.jobs.filter((j) => j.state !== 'finished').length;
+  const blocks = new Map<string, Job[]>();
+  for (const j of b.jobs) {
+    const block = settingsBlock(b.settings, j, b.atOnce);
+    blocks.set(block, [...(blocks.get(block) ?? []), j]);
+  }
+  const whose = (jobs: readonly Job[]): string =>
+    b.jobs.length === 1 ? 'this job' : jobs.length === b.jobs.length ? 'every job' : jobs.map((j) => `job ${j.no}`).join(', ');
+  return [
+    ...(b.jobs.length > 1 ? [`${open} of the ${b.jobs.length} jobs on the board are open. They share one plan and one number of worker sessions.`] : []),
+    ...b.jobs.map((j) => describeJob(j, b.stateOf)),
+    ...[...blocks].map(([block, jobs]) => `Settings for ${whose(jobs)}:\n${block}`),
+    ...(b.playbook ? [b.playbook] : []),
+  ].join('\n\n');
+}
+
+/** A board with nothing on it, for a PM that reads it back. */
+export const EMPTY_BOARD =
+  'The board is empty: no job is open. New work from the user starts one, with start_job. If the user has asked for nothing, do nothing.';
+
+/** What `start_job` answers. `beside`: the jobs that were open already. */
+export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number): string {
+  const held = pausedWords(job);
+  return (
+    `This is job ${job.no} on the board now.${job.instruction ? ` Its one-off instruction: ${job.instruction}` : ''}\n` +
+    (beside.length > 0
+      ? `Open beside it: ${beside.map(jobName).join(', ')}. Fit the new items in with what is running and waiting there.\n`
+      : '') +
+    `Add its items now with add_items (job ${job.no}). ` +
+    (held ? `Start none of them yet: ${held}.` : 'Then start on them.') +
+    `\n\nThe settings for this job:\n${settingsBlock(settings, job, atOnce)}`
   );
 }
 

@@ -18,6 +18,7 @@ import {
   ITEM_REASON_MAX,
   ITEM_TITLE_MAX,
   ITEM_STAGE_ARG,
+  JOB_INSTRUCTION_MAX,
   JOB_ITEMS_MAX,
   SET_STAGE_TOOL_FULL,
   isItemEnding,
@@ -658,11 +659,24 @@ export interface JobPause {
 export const REPORT_STEPS = ['wrap-up', 'owed', 'asked', 'written'] as const;
 export type ReportStep = (typeof REPORT_STEPS)[number];
 
+export const JOB_ASKERS = ['user', 'operator'] as const;
+export type JobAsker = (typeof JOB_ASKERS)[number];
+
 export type UnreadCommands = Partial<Record<'start' | 'finish' | 'wrapUp', string>>;
 
 export interface Job {
   id: string;
-  /** what the user asked for, in their words */
+  /**
+   * Its number on the project's board, counted up and never used twice (issue
+   * 2254): what the PM calls it by, since several can be open. Absent on a job
+   * from before that, until a second one opens beside it.
+   */
+  no?: number;
+  /** who asked for it; absent = the user. `operator` is for E45 step 16 */
+  by?: JobAsker;
+  /** what they said about this job only ("wait for me on this one"), in one line */
+  instruction?: string;
+  /** what was asked for, in the words it was asked in */
   text: string;
   /** the folder the PM session works in */
   folder: string;
@@ -721,19 +735,73 @@ export function jobSettings(job: JobSettings): JobSettings {
   };
 }
 
-/** A PM session's jobs. `past` is oldest first. */
+/**
+ * A PM's jobs. `past` is oldest first.
+ *
+ * SEVERAL CAN BE OPEN (issue 2254). `job` is the first of them, as it always
+ * was, and `also` has the others, in the order they came. Read them with
+ * `currentJobs` and write them with `withJobs`: a record from before that has
+ * no `also`, and one with nothing beside `job` is written as it was then.
+ */
 export interface PmRecord {
-  /** the PM session's card */
+  /** the PM's card */
   cardId: string;
   job?: Job;
+  also?: Job[];
   past: Job[];
+  /** worker sessions at once in this project, set on its board; absent = as Settings says */
+  atOnce?: number;
+  /** its conversation began with the standing PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
+  standing?: true;
+}
+
+type HasJobs = Pick<PmRecord, 'job' | 'also'>;
+
+/** The jobs on the board, oldest first: the open ones, and one that has finished and made no room yet. */
+export function currentJobs(r: HasJobs | undefined): Job[] {
+  return r?.job ? [r.job, ...(r.also ?? [])] : [];
+}
+
+/** ...the ones that are not over. A paused one is not. */
+export function openJobs(r: HasJobs | undefined): Job[] {
+  return currentJobs(r).filter((j) => j.state !== 'finished');
+}
+
+/** Every job of the record, the past ones first. */
+export function allJobs(r: Pick<PmRecord, 'job' | 'also' | 'past'> | undefined): Job[] {
+  return r ? [...r.past, ...currentJobs(r)] : [];
+}
+
+/** The record with these on its board. */
+export function withJobs(r: PmRecord, jobs: readonly Job[]): PmRecord {
+  const next = { ...r };
+  delete next.job;
+  delete next.also;
+  const [job, ...also] = jobs;
+  return { ...next, ...(job ? { job } : {}), ...(also.length > 0 ? { also } : {}) };
+}
+
+/** The number the next job gets. */
+export function nextJobNo(r: Pick<PmRecord, 'job' | 'also' | 'past'>): number {
+  return Math.max(0, ...allJobs(r).map((j) => j.no ?? 0)) + 1;
+}
+
+/**
+ * How many worker sessions the project may have at once. One number for all its
+ * jobs. A job from before it was the project's has its own, and that is the
+ * number its board showed.
+ */
+export function projectAtOnce(r: PmRecord | undefined, settings: Pick<PmSettings, 'atOnce'>): number {
+  if (r?.atOnce !== undefined) return r.atOnce;
+  const old = openJobs(r).filter((j) => j.no === undefined).at(-1);
+  return old?.atOnce ?? settings.atOnce;
 }
 
 /** `pm:changed`: a card's PM role or its record moved. No `record` = not a PM session (any more). */
 export interface PmChange {
   cardId: string;
   record?: PmRecord;
-  /** a new PM session opened and would not take this job: the user's words, to hand over again */
+  /** a PM started and would not take its first message: the user's words, to send again */
   notSent?: string;
 }
 
@@ -746,7 +814,7 @@ export const WORKER_TRIES = 2;
 
 /** Is a job under way on this record? A paused one is. */
 export function jobRunning(r: PmRecord | undefined): boolean {
-  return !!r?.job && r.job.state !== 'finished';
+  return openJobs(r).length > 0;
 }
 
 /** The worker session that has the item now: the last one started to work on it. */
@@ -1033,8 +1101,13 @@ export function jobOf(raw: unknown): Job | undefined {
   // the state follows from the items; only `paused` is a fact of its own
   const state: JobState = ended ? 'finished' : r.state === 'paused' ? 'paused' : 'running';
   const report = state === 'finished' ? oneOf(REPORT_STEPS, r.report) : undefined;
+  const instruction = typeof r.instruction === 'string' ? lineOf(r.instruction, JOB_INSTRUCTION_MAX) : '';
+  const by = oneOf(JOB_ASKERS, r.by);
   return {
     id: r.id,
+    ...(typeof r.no === 'number' && Number.isInteger(r.no) && r.no > 0 ? { no: r.no } : {}),
+    ...(by ? { by } : {}),
+    ...(instruction ? { instruction } : {}),
     text: clipCodeUnits(r.text, JOB_TEXT_MAX),
     folder: r.folder,
     ...(p && typeof p.id === 'string' && typeof p.name === 'string' ? { project: { id: p.id, name: lineOf(p.name, 200) } } : {}),
@@ -1063,9 +1136,14 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
     if (!r || typeof r.cardId !== 'string' || !cardExists(r.cardId)) continue;
     const cardId = r.cardId;
     if (out.some((o) => o.cardId === cardId)) continue;
-    const job = jobOf(r.job);
+    // ragged ones are dropped, and the ones after them move up
+    const jobs = [r.job, ...(Array.isArray(r.also) ? (r.also as unknown[]) : [])].flatMap((j) => jobOf(j) ?? []);
+    const atOnce = atOnceOf(r.atOnce);
     const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_MAX);
-    if (job || past.length > 0) out.push({ cardId, ...(job ? { job } : {}), past });
+    const standing = r.standing === true;
+    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing) {
+      out.push(withJobs({ cardId, past, ...(atOnce !== undefined ? { atOnce } : {}), ...(standing ? { standing } : {}) }, jobs));
+    }
   }
   return out;
 }
@@ -1075,22 +1153,13 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
 /** Why main would not do it: a code the window has words for, and a plain sentence. */
 export type PmRefusal =
   | 'bad-request'
-  | 'unknown-session'
-  | 'not-claude'
-  | 'started-session'
   | 'not-a-pm'
   | 'no-job'
-  | 'job-running'
   | 'not-running'
-  | 'no-tools'
   | 'no-text'
-  | 'unknown-template'
-  | 'bad-command'
-  /** the project's rules cannot be used, and nobody chose a start command without them */
-  | 'rules-locked'
-  | 'not-a-folder'
-  | 'not-sent'
-  /** Resume: the PM session was closed and could not be opened, so the job is still paused */
+  /** a first message to a PM that has had one */
+  | 'already-started'
+  /** Resume: the PM was closed and could not be opened, so the work is still paused */
   | 'folder-gone'
   | 'not-opened'
   | 'paused-again'
@@ -1105,65 +1174,9 @@ export function isJobControl(v: unknown): v is JobControl {
 
 export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
 
-/** What the job form sends. */
-export interface JobRequest {
-  text: string;
-  templateId: string;
-  /** absent = the setting */
-  atOnce?: number;
-  overrides?: JobOverrides;
-  /**
-   * '' = none, follow the worker brief; absent = the project's rules, read by
-   * main. The form sends what it SHOWED, so a file that changes under it cannot
-   * change what the user agreed to.
-   */
-  startCommand?: string;
-  /** the same, for whether that command makes its own branch and worktree */
-  ownBranch?: boolean;
-  /** the same, for the two commands at the end of an item and of the job; '' = none */
-  finishCommand?: string;
-  wrapUpCommand?: string;
-}
-
-/**
- * `pm:editJob`: what the user changed on a job that runs (issue 2194), and
- * nothing else. What is left out stays as it is, so a choice that follows
- * Settings goes on following it, and a number that was changed on the board
- * meanwhile is not put back.
- */
-export interface JobEdit {
-  atOnce?: number;
-  /** '' = none */
-  startCommand?: string;
-  /** whether the start command makes its own branch and worktree */
-  ownBranch?: boolean;
-  finishCommand?: string;
-  wrapUpCommand?: string;
-  /** `null` = follow Settings again */
-  overrides?: { [K in keyof JobOverrides]?: JobOverrides[K] | null };
-}
-
-/** What became of telling the PM session. `nothing`: there was nothing to tell. */
-export type EditTold = 'now' | 'later' | 'nothing';
-
-/** `pm:create`: a job for a PM session that does not exist yet. */
-export interface NewPmRequest extends JobRequest {
-  folder: string;
-  /** the new session's name; absent = the job's first line */
-  title?: string;
-  /** the permission mode it starts in; absent = ask */
-  mode?: AutonomyMode;
-}
-
-/**
- * The start main is holding for the new PM session. The window adds a card in
- * `folder` called `title` with `startId`, and `sessions:create` does the rest:
- * the role, the job, the model and effort, and the first prompt.
- */
-export interface NewPmStart {
+/** `pm:firstMessage`: the start main is holding for a PM that has none yet. The window starts the card with it. */
+export interface FirstMessage {
   startId: string;
-  folder: string;
-  title: string;
 }
 
 // ── small readers ───────────────────────────────────────────────────────────

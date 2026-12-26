@@ -170,6 +170,14 @@ export function stubPm(): BusPm & { calls: { op: string; callerId: string; args:
   const item = { id: '12', title: 'A thing', stage: 'Working', history: [], sessions: [] };
   return {
     calls,
+    startJob: (callerId, args) => {
+      calls.push({ op: 'start_job', callerId, args });
+      return Promise.resolve({ ok: true, value: { text: 'Job 1 is on the board' } });
+    },
+    updateJob: (callerId, args) => {
+      calls.push({ op: 'update_job', callerId, args });
+      return Promise.resolve({ ok: true, value: { text: 'Job 1 is changed' } });
+    },
     addItems: (callerId, args) => {
       calls.push({ op: 'add_items', callerId, args });
       return { ok: true, value: { items: [{ id: '12', title: 'A thing' }], total: 1 } };

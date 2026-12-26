@@ -18,7 +18,6 @@ import {
   type Job,
   type JobPolicy,
   type JobSettings,
-  type EditTold,
   jobSettings,
   type PmSettings,
 } from '../../shared/pm';
@@ -117,6 +116,9 @@ export interface JobEditNewsDeps {
   waits(pmCard: string): boolean;
   log: Logger;
 }
+
+/** Whether the PM has heard of it: nothing to tell, told now, or once it can hear it. */
+export type EditTold = 'nothing' | 'now' | 'later';
 
 const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done', 'working']);
 

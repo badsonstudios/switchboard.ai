@@ -1,6 +1,9 @@
-// Pause, Resume and Stop, and the pause a job takes by itself when the user's
+// Pause, Resume and Stop, and the pause the work takes by itself when the user's
 // week is nearly used up (issue 2147).
 //
+//  * ALL OF IT IS THE PROJECT'S (issue 2254): one pause for every open job, and
+//    one message about it. `boardJob` is those jobs as one. A job that opens
+//    while the work is paused is paused too (`PmSessions`), so they never differ.
 //  * PAUSE is a state and nothing else: nobody is told. The PM session finds
 //    out when it next asks for a start, which costs no turn.
 //  * STOP is a pause that also asks the worker sessions to wrap up. It never
@@ -9,9 +12,9 @@
 //    pauses a job, and never resumes one either: only the reset passing, the
 //    setting changing, or the user does.
 import { type PlanLimitReport, weekOver } from '../../shared/plan-limit';
-import type { ItemSession, Job, JobControl, JobPause, PmAnswer, PmRefusal, SlowDown } from '../../shared/pm';
+import { currentJobs, openJobs, type ItemSession, type Job, type JobControl, type JobPause, type PmAnswer, type PmRefusal, type SlowDown } from '../../shared/pm';
 import type { Logger } from '../log/logger';
-import { endEmptyJob, pauseJob, resumeJob, setFlag } from './job-record';
+import { boardJob, endEmptyJob, pauseJob, resumeJob, setFlag } from './job-record';
 import type { JobBook } from './job-ends';
 
 export type PmOpened = 'open' | 'no-folder' | 'failed';
@@ -51,14 +54,14 @@ const WEEK_CHECK_MS = 10 * 60_000;
 const no = (reason: PmRefusal, message: string): { ok: false; reason: PmRefusal; message: string } => ({ ok: false, reason, message });
 
 const WRAP_UP =
-  '[switchboard: the user has stopped this job. Bring what you are doing to a safe point and save it (in a repository: ' +
+  '[switchboard: the user has stopped the work on this project. Bring what you are doing to a safe point and save it (in a repository: ' +
   "commit it to this item's own branch; if it has none yet, commit nothing and say which files you changed). Start nothing " +
   'new. Then call report_to_orchestrator once, with what is done and what is left: ' +
   'outcome "done" only if the item really is finished, "blocked" if it is not.]';
 
 const GO_ON =
-  'Nothing was started meanwhile. Read the job record with read_job, take in what the worker sessions reported, and carry on ' +
-  'from where the job stands.]';
+  'Nothing was started meanwhile. Read the board with read_job, take in what the worker sessions reported, and carry on ' +
+  'from where it stands.]';
 
 type ControlAnswer = PmAnswer<{ asked?: number }>;
 interface Opening {
@@ -78,9 +81,12 @@ export class JobPauses {
   constructor(private readonly deps: JobPausesDeps) {}
 
   control(cardId: string, what: JobControl): ControlAnswer | Promise<ControlAnswer> {
-    const job = this.deps.book.record(cardId).job;
-    if (!job) return no('no-job', 'This PM session has no job.');
-    if (job.state === 'finished') return no('job-finished', 'This job has finished.');
+    const job = this.board(cardId);
+    if (!job) {
+      return currentJobs(this.deps.book.record(cardId)).length > 0
+        ? no('job-finished', 'This job has finished.')
+        : no('no-job', 'This PM has no job.');
+    }
     if (what === 'resume') return this.resume(cardId, job);
     if (what === 'pause') {
       if (job.paused?.why !== 'stop') this.pause(cardId, job, { why: 'user', at: this.stamp() });
@@ -96,8 +102,9 @@ export class JobPauses {
 
   private stopJob(cardId: string, job: Job): PmAnswer<{ asked?: number }> {
     if (job.paused?.why === 'stop') return { ok: true, asked: 0 };
+    // one with no items has nothing to come back to: it is over, whatever else is open
+    this.each(cardId, (j) => (j.items.length === 0 ? endEmptyJob(j, this.stamp()) : undefined));
     if (job.items.length === 0) {
-      this.deps.book.change(cardId, job.id, (j) => endEmptyJob(j, this.stamp()));
       this.deps.tell(
         cardId,
         '[switchboard: the user has stopped this job before it had any items, so it is over. Start nothing and add nothing. ' +
@@ -111,15 +118,15 @@ export class JobPauses {
       .filter((i) => !i.ending)
       .flatMap((i) => i.sessions)
       .filter((s) => this.unreported(s));
-    const asked = running.filter((s) => this.askToWrapUp(cardId, job.id, at, s.cardId)).length;
+    const asked = running.filter((s) => this.askToWrapUp(cardId, at, s.cardId)).length;
     this.deps.tell(
       cardId,
-      `[switchboard: the user has stopped this job. Nothing new is started. ${
+      `[switchboard: the user has stopped the work on this project, all of its open jobs. Nothing new is started. ${
         asked === 0
           ? 'No worker session is running.'
           : `The ${asked} worker session${asked === 1 ? '' : 's'} still running ${asked === 1 ? 'was' : 'were'} asked to save ` +
             'the work, stop and report; wait for that, and send no more work.'
-      } Then tell the user in a few lines where every item stands. The open items stay open, so the user can resume the job. If ` +
+      } Then tell the user in a few lines where every item stands. The open items stay open, so the user can resume the work. If ` +
         'they say to drop what is left, end those items as cancelled.]'
     );
     this.deps.log.info('pm: a job was stopped', { cardId, jobId: job.id, asked });
@@ -128,22 +135,22 @@ export class JobPauses {
 
   /** A worker session that was already on its way when the user pressed Stop. */
   began(cardId: string, job: Job, workerCard: string): void {
-    if (job.paused?.why === 'stop') this.askToWrapUp(cardId, job.id, job.paused.at, workerCard);
+    if (job.paused?.why === 'stop') this.askToWrapUp(cardId, job.paused.at, workerCard);
   }
 
   /**
    * One that is waiting for the user cannot be told yet. When it can, the user
-   * may have resumed the job, and then it must not be told to stop.
+   * may have resumed the work, and then it must not be told to stop.
    */
-  private askToWrapUp(cardId: string, jobId: string, at: string, workerCard: string): boolean {
+  private askToWrapUp(cardId: string, at: string, workerCard: string): boolean {
     return this.deps.tell(
       workerCard,
       WRAP_UP,
-      () => void this.deps.book.change(cardId, jobId, (j) => setFlag(j, workerCard, 'wrapUp', true)),
+      () => this.each(cardId, (j) => setFlag(j, workerCard, 'wrapUp', true)),
       undefined,
       () => {
-        const job = this.deps.book.record(cardId).job;
-        return job?.id === jobId && job.paused?.why === 'stop' && job.paused.at === at;
+        const paused = this.board(cardId)?.paused;
+        return paused?.why === 'stop' && paused.at === at;
       }
     );
   }
@@ -169,33 +176,33 @@ export class JobPauses {
       return { ok: true };
     }
     if (!this.deps.open || !this.deps.pickUp) {
-      return no('not-running', 'This PM session is not running, so it could not carry on. Start the session again first.');
+      return no('not-running', 'This PM is not running, so it could not carry on. Start its session again first.');
     }
     // it was being picked up when it was paused: it goes on with that at once, and is told where everything stands
     const coming = this.deps.isAsleep?.(cardId) !== true && this.deps.isPickingUp?.(cardId) === true;
     if (coming) this.go(cardId, job);
     const opening: Opening = { pause: job.paused, coming, answer: Promise.resolve({ ok: true }) };
     this.opening.set(cardId, opening);
-    opening.answer = this.opened(cardId, job.id, opening).finally(() => this.opening.delete(cardId));
+    opening.answer = this.opened(cardId, opening).finally(() => this.opening.delete(cardId));
     return opening.answer;
   }
 
-  private async opened(cardId: string, jobId: string, opening: Opening): Promise<ControlAnswer> {
+  private async opened(cardId: string, opening: Opening): Promise<ControlAnswer> {
     const how = (await this.deps.open?.(cardId)) ?? 'failed';
-    const job = this.deps.book.record(cardId).job;
+    const job = this.board(cardId);
     const { pause, coming } = opening;
-    if (job?.id !== jobId || job.state === 'finished') return no('job-finished', 'This job has finished.');
+    if (!job) return no('job-finished', 'This job has finished.');
     if (how !== 'open') {
       // a quit answers "not opened" too, and the job then goes on when the app is back
       if (coming && !this.stopped && job.state === 'running' && pause) this.pause(cardId, job, pause);
       this.deps.log.warn('pm: a job stays paused, because its PM session could not be opened', { cardId, how });
       return how === 'no-folder'
-        ? no('folder-gone', 'The folder of this PM session is not there any more, so the job is still paused.')
-        : no('not-opened', 'This PM session could not be opened, so the job is still paused.');
+        ? no('folder-gone', 'The folder of this PM is not there any more, so the work is still paused.')
+        : no('not-opened', 'This PM could not be opened, so the work is still paused.');
     }
     if (job.state === 'running') return { ok: true };
     if (coming || (job.paused?.why !== 'week' && job.paused?.at !== pause?.at)) {
-      return no('paused-again', 'The job was paused again before its PM session was open.');
+      return no('paused-again', 'The work was paused again before its PM was open.');
     }
     this.goOn(cardId, job, true);
     return { ok: true };
@@ -213,8 +220,8 @@ export class JobPauses {
         ? ''
         : `${stopping.map((s) => `"${s.name}"`).join(', ')} had been asked to save the work, stop and report, and still will: ` +
           'when that report is in, send the session a message to go on with its item. ';
-    if (pickUp) this.deps.pickUp?.(cardId, `the user has resumed this job. ${still}`.trimEnd());
-    else this.deps.tell(cardId, `[switchboard: the user has resumed this job. ${still}${GO_ON}`);
+    if (pickUp) this.deps.pickUp?.(cardId, `the user has resumed the work on this project. ${still}`.trimEnd());
+    else this.deps.tell(cardId, `[switchboard: the user has resumed the work on this project. ${still}${GO_ON}`);
   }
 
   // ── the week ──────────────────────────────────────────────────────────────
@@ -224,18 +231,18 @@ export class JobPauses {
     if (this.stopped) return;
     const over = this.over();
     for (const cardId of only === undefined ? this.deps.book.cards() : [only]) {
-      const job = this.deps.book.record(cardId).job;
-      if (!job || job.state === 'finished') continue;
+      const job = this.board(cardId);
+      if (!job) continue;
       if (job.state === 'paused' && (job.paused?.why !== 'week' || !this.weekGone(job.paused))) continue;
       if (over && !(job.weekOk && over.resetsAt <= Date.parse(job.weekOk) + SAME_RESET_MS)) {
         this.pause(cardId, job, { why: 'week', at: this.stamp(), percent: over.percent, resetsAt: iso(over.resetsAt) });
       } else if (job.state === 'paused' && this.deps.isAsleep?.(cardId)) {
         this.set(cardId, job);
-        this.deps.pickUp?.(cardId, 'the weekly usage limit no longer holds this job up, so it goes on.');
+        this.deps.pickUp?.(cardId, 'the weekly usage limit no longer holds the work up, so it goes on.');
       } else if (job.state === 'paused' && this.deps.isRunning(cardId)) {
         // one that is not running goes on when it is: a job without its PM session is not running
         this.set(cardId, job);
-        this.deps.tell(cardId, `[switchboard: the weekly usage limit no longer holds this job up, so it goes on. ${GO_ON}`);
+        this.deps.tell(cardId, `[switchboard: the weekly usage limit no longer holds the work up, so it goes on. ${GO_ON}`);
       }
     }
     this.arm();
@@ -261,7 +268,7 @@ export class JobPauses {
     this.timer = undefined;
     const now = this.deps.now();
     const waits = this.deps.book.cards().flatMap((c) => {
-      const p = this.deps.book.record(c).job?.paused;
+      const p = this.board(c)?.paused;
       if (p?.why !== 'week') return [];
       const ahead = aheadOf(p.resetsAt, now);
       return [ahead === undefined ? WEEK_CHECK_MS : Math.min(ahead - now + 1_000, WEEK_CHECK_MS)];
@@ -278,8 +285,18 @@ export class JobPauses {
 
   // ── small things ──────────────────────────────────────────────────────────
 
+  /** The open jobs, as one. */
+  private board(cardId: string): Job | undefined {
+    return boardJob(this.deps.book.record(cardId));
+  }
+
+  /** Change every open job. */
+  private each(cardId: string, f: (job: Job) => Job | undefined): void {
+    for (const { id } of openJobs(this.deps.book.record(cardId))) this.deps.book.change(cardId, id, f);
+  }
+
   private pause(cardId: string, job: Job, pause: JobPause): void {
-    this.deps.book.change(cardId, job.id, (j) => pauseJob(j, pause));
+    this.each(cardId, (j) => pauseJob(j, pause));
     this.deps.log.info('pm: a job was paused', { cardId, jobId: job.id, why: pause.why, percent: pause.percent });
   }
 
@@ -289,7 +306,7 @@ export class JobPauses {
   }
 
   private set(cardId: string, job: Job, weekOk?: number): void {
-    this.deps.book.change(cardId, job.id, (j) => resumeJob(j, weekOk === undefined ? undefined : iso(weekOk)));
+    this.each(cardId, (j) => (j.state === 'paused' ? resumeJob(j, weekOk === undefined ? undefined : iso(weekOk)) : undefined));
     this.deps.log.info('pm: a job goes on', { cardId, jobId: job.id, was: job.paused?.why });
   }
 

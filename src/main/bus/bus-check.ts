@@ -338,7 +338,8 @@ async function main(): Promise<void> {
   };
   // the PM tools (issue 2143): no job here either, for the same reason
   const pmNo = () => ({ ok: false as const, reason: 'not available in this check' });
-  const pm = { addItems: pmNo, updateItem: pmNo, endItem: pmNo, readJob: pmNo, setItemStage: pmNo, commandResult: pmNo };
+  const pmLater = () => Promise.resolve(pmNo());
+  const pm = { startJob: pmLater, updateJob: pmLater, addItems: pmNo, updateItem: pmNo, endItem: pmNo, readJob: pmNo, setItemStage: pmNo, commandResult: pmNo };
   const host = new BusHost({ stateDir, log, queries, delivery, blackboard, notes, starts, pm });
   const sessionId = 'sb-caller';
   const endpoint = await host.registerSession(sessionId);
@@ -384,7 +385,7 @@ async function main(): Promise<void> {
   check('tools/list offers every bus tool, and nothing else',
     toolNames === 'add_items,blackboard_publish,blackboard_read,blackboard_remove,close_session,command_result,end_item,' +
       'get_session_context,get_session_diff,get_session_output,list_sessions,read_job,report_to_orchestrator,' +
-      'send_to_session,set_item_stage,set_session_note,set_waiting_note,start_session,update_item',
+      'send_to_session,set_item_stage,set_session_note,set_waiting_note,start_job,start_session,update_item,update_job',
     toolNames);
 
   // ── the round trip, over a real endpoint ─────────────────────────────────

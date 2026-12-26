@@ -802,15 +802,12 @@ export const CHANNEL_CAPABILITIES = {
   // how many sessions one session may start (#1800); 0 = off
   'settings:getStartedSessionsOn': 'settings.read',
   'settings:setStartedSessionsOn': 'settings.write',
-  // PM sessions (issue 2143). The role and the job are a session's, and a job
-  // puts a prompt into one, so they are `sessions.*`; how PM sessions behave,
+  // The PMs (issue 2143). The board is a session's, and a first message starts
+  // one, so they are `sessions.*`; how PMs behave,
   // the two Markdown files included, is `settings.*`.
   'pm:all': 'sessions.read',
-  'pm:setRole': 'sessions.write',
-  'pm:startJob': 'sessions.write',
-  'pm:create': 'sessions.write',
+  'pm:firstMessage': 'sessions.write',
   'pm:setAtOnce': 'sessions.write',
-  'pm:editJob': 'sessions.write',
   'pm:control': 'sessions.write',
   'pm:getSettings': 'settings.read',
   'pm:setSettings': 'settings.write',
@@ -821,7 +818,6 @@ export const CHANNEL_CAPABILITIES = {
   // starts the user's editor on one of our own two files, named by key
   'pm:openText': 'shell.openPath',
   'pm:getRules': 'fs.read',
-  'pm:rulesFor': 'fs.read',
   'pm:setRules': 'fs.write',
   'pm:openRules': 'shell.openPath',
   'settings:setPromptSuggestions': 'settings.write',
