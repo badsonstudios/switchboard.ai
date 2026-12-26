@@ -1,0 +1,19 @@
+   0.0s -> Please do ticket 12.
+   0.6s <- init claude-sonnet-5-6 cli=2.1.358 session=f54a0a3d
+   2.5s <- ToolSearch {"query":"select:mcp__switchboard__read_job,mcp__switchboard__start_job,mcp__switchboard__add_items,mcp__switchboard__update_item,mcp__switchboard__end_item,mcp__switchboard__update_job,mcp__switchboard__start_session"}
+   3.4s <- * read_job {"playbook":true}
+   3.6s <- Glob {"pattern":"tickets/*"}
+   5.1s <- Read {"file_path":"<work>\\tickets\\12.md"}
+   5.3s <- * start_job {"words":"Please do ticket 12."}
+   6.6s <- * read_job {"playbook":true}
+   7.0s <- * add_items {"job":1,"items":[{"id":"12","title":"Sort the list by name before it is drawn"}]}
+   8.6s <- Bash {"command":"git remote -v && git ls-files && cat src/list.js","description":"Show remotes, tracked files and the list script"}
+   9.7s <- TEXT Ticket 12 is a small one (sort the names before the list is shown), so I'm handing it to a worker on the lighter model now.
+  11.8s <- * start_session {"item":"12","branch":"ticket-12-sort-list","name":"12 sort list","model":"sonnet","effort":"medium","prompt":"Ticket 12: \"The list is not sorted. src/list.js: sort by name before it is drawn.\"\n\nThe file currently reads:\nexport const list = (names) => names.join(\", \");\n\nTask: make list() sort the names by name before joining them. Do not mutate the caller's array (copy before sorting). Change only src/list.j
+  13.3s <- TEXT > **Summary:** I've put ticket 12 (the list isn't sorted) on the board and started a worker to fix it. Nothing is finished yet, and there's nothing you need to do right now.
+
+- The worker is on the lighter model, on its own branch.
+- When it reports, I'll check the change and have a second worker review it before merging.
+- The project's remote is a local folder, so a normal pull request may not be possible. If so, I'll tell you how that affects the merge.
+  13.3s <- RESULT success steps=10
+  13.9s board at the end: { "cardId": "pm", "past": [], "job": { "no": 1, "text": "Please do ticket 12.", "folder": "<work>", "template": { "id": "code", "name": "Code", "stages": [ "Queued", "Working", "QA", "PR", "Done" ] }, "atOnce": 2, "overrides": {}, "startedAt": "2026-12-26T14:01:56.621Z", "id": "7aaaa4b2-dfcf-4c12-bee2-adcf9f180fa9", "state": "running", "items": [ { "id": "12", "title": "Sort the list by name before it is drawn", "stage": "Working", "history": [ { "stage": "Queued", "at": "2026-12-26T14:01:58.333Z" }, { "stage": "Working", "at": "2026-12-26T14:02:03.090Z" } ], "sessions": [ { "cardId": "12-work-1", "name": "12 sort list", "at": "2026-12-26T14:02:03.090Z", "purpose": "work" } ] } ] } }
