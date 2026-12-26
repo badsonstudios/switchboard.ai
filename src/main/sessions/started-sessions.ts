@@ -367,6 +367,8 @@ export interface StartedSessionsDeps {
   pm?: PmGate;
   /** has this card the PM mark, whichever AI it runs on? For a refusal: `pm.isPm` also asks for Claude */
   hasPmMark?(cardId: string): boolean;
+  /** was this card dispatched by another one? Such a one has no "Hand to the PM…" (issue 2259) */
+  dispatched?(cardId: string): boolean;
   /** the project this folder is in and what its PM is called, for a refusal (issue 2258); null = no project */
   projectPm?(folder: string): Promise<{ pm?: string } | null>;
   /** the repository's worktrees as git lists them, or null when it is not a repository */
@@ -785,6 +787,7 @@ export class StartedSessions {
     return notAPmWords({
       ...(project !== undefined ? { project } : {}),
       onOtherAi: this.deps.hasPmMark?.(byCard) === true,
+      handOver: caller.providerId === CLAUDE_PROVIDER_ID && this.deps.dispatched?.(byCard) !== true,
       started: cards.some((c) => c.cardId === byCard),
       earlier: mine.length,
       owing: mine.filter((c) => !c.startedBy.reported).length,

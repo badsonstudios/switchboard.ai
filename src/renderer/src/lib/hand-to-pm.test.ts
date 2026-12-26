@@ -226,6 +226,7 @@ describe('what it does', () => {
     const said: [HandOver | null, string][] = [
       [{ ok: false, reason: 'empty' }, 'empty'],
       [{ ok: false, reason: 'unreadable' }, 'unreadable'],
+      [{ ok: false, reason: 'notTyped' }, 'notTyped'],
       [{ ok: false, reason: 'gone' }, 'gone'],
       [{ ok: false, reason: 'other-ai', ai: 'Codex' }, 'otherAi'],
       [null, 'noAnswer'],

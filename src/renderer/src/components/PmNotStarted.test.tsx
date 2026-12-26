@@ -7,7 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { initI18nForTests } from '../i18n/test-i18n';
 import { clearDraft, loadDraft, saveDraft } from '../lib/composer-draft';
 import { firstStartOver, takeBackFirst } from '../lib/pm-first';
-import { PmNotStarted } from './PmNotStarted';
+import { sessionStore } from '../store/session-store';
+import { PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -51,6 +52,19 @@ afterEach(async () => {
   firstStartOver('pm', true);
   clearDraft('pm');
   delete (window as unknown as { switchboard?: unknown }).switchboard;
+});
+
+describe('a closed PM with an unsent message', () => {
+  it('says so, also when the projects come after the card, as at a relaunch (issue 2259)', async () => {
+    saveDraft('pm', 'a briefing');
+    sessionStore.setProjects([]);
+    await act(async () => root.render(<UnsentToClosedPm cardId="pm" />));
+    expect(host.textContent).toBe('');
+    const project = { id: 'p', name: 'shop', color: 'red', commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], pm: 'pm', worktrees: null };
+    await act(async () => sessionStore.setProjects([project] as never));
+    expect(host.textContent).toContain('There is an unsent message');
+    await act(async () => sessionStore.setProjects([]));
+  });
 });
 
 describe('a PM that has not started', () => {

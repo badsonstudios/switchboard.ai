@@ -24,6 +24,7 @@ import type {
   StartedByChange,
 } from '../../shared/started-sessions';
 import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf, startPrompt } from '../../shared/started-sessions';
+import en from '../../shared/i18n/locales/en.json';
 import type { PmGate } from '../pm/pm-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
@@ -2018,6 +2019,29 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
     );
     expect(w.pushed).toEqual([]);
     expect(w.starts.runningFor('card-plain')).toBe(0);
+  });
+
+  it('"Hand to the PM…" is named where its card has it: not when it was dispatched, runs on another AI or has no PM', async () => {
+    const item = `"${en.pm.hand.menu}" in this session's menu`;
+    const on = (providerId: string, over: Partial<StartedSessionsDeps> = {}): World => {
+      const w = plain(over);
+      w.sessions.set('sb-plain', { ...session('sb-plain', 'Notes'), providerId });
+      return w;
+    };
+    expect(await refusal(on('claude-code'))).toContain(
+      `The user can give it to the PM (${item} puts a briefing of this conversation in the PM's message box), start a session, or`
+    );
+    expect(await refusal(on('claude-code', { dispatched: (cardId) => cardId === 'card-plain' }))).not.toContain(item);
+    expect(await refusal(on('codex-acp'))).not.toContain(item);
+    for (const project of [null, {}]) {
+      const w = on('claude-code');
+      w.project = project;
+      expect(await refusal(w)).not.toContain(item);
+    }
+    // nor to one that another session started
+    const w = on('claude-code');
+    w.links.set('card-plain', { cardId: 'card-orch', name: 'PM: Repo', at: 'then' });
+    expect(await refusal(w)).not.toContain(item);
   });
 
   it('whatever it asks for, right or wrong: the first thing it hears is that it may not', async () => {

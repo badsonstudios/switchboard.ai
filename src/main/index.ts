@@ -2,6 +2,7 @@ import { parseClaudeVersion } from './providers/claude-detect';
 import { resolveCliPath } from './providers/claude-cli-path';
 import { runCapture } from './transport/run-capture';
 import { errorText } from '../shared/error-text';
+import { dispatchedIn } from '../shared/dispatch-lineage';
 import { savedEffortIn } from '../shared/effort';
 import { applyBadge, parseBadgeRequest } from './app-badge';
 import { customProgramOk, detectEditors, editorPrefOf, launchEditor, realEditorEnv, resolveEditor } from './editor/editor-launch';
@@ -4057,6 +4058,7 @@ app
       },
       projectFor: projectOfFolder,
       hasPmMark: (cardId) => workspace.pmCards().includes(cardId),
+      dispatched: (cardId) => dispatchedIn(workspace.getUi(), cardId),
       projectPm: async (folder) => {
         // git may be too slow to answer, or the folder gone: then by the folders the app knows
         const p = (await projectOfFolder(folder)) ?? projectHolding(workspace.listProjects(), folder);

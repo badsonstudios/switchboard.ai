@@ -63,6 +63,7 @@
 // formatted by hand. Timestamps that appear in the output come FROM THE
 // TRANSCRIPT, which is stable by construction.
 import { DerivationCaps, FeedBlock, TEXT_CAP, touchedPath } from '../feed/blocks';
+import { promptParts } from '../feed/last-prompt';
 import { isCommandPlumbing } from '../../shared/command-invocation';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { cleanSenderName } from '../../shared/sibling-message';
@@ -228,8 +229,8 @@ export interface ContextPackage {
    * conversation (issue 2259).
    */
   leftOut?: readonly string[];
-  /** Every later instruction, uncut, oldest first: for a document with its own room for them (`pm/hand-over.ts`). */
-  asked?: readonly string[];
+  /** The user's own words, uncut: for a document that is sent as theirs (`pm/hand-over.ts`). */
+  own?: OwnWords;
   /**
    * The sum of the section estimates — the CONTENT, not the document.
    *
@@ -258,6 +259,8 @@ export interface PackageSource {
    * would risk double-counting against an overlapping tail.
    */
   goalFromHead?: string;
+  /** the same, of the user's own words (`OwnWords.first`) */
+  ownFromHead?: string;
   /** The window began after the file's start — there is older history unread. */
   cut: boolean;
   /**
@@ -554,6 +557,59 @@ export function isCompactSummaryEntry(entry: Record<string, unknown>): boolean {
   return entry.isCompactSummary === true;
 }
 
+/** What the user themselves asked for (issue 2259), and what other sessions said there. */
+export interface OwnWords {
+  /** the first thing they asked; absent when there is none, or it is not in what was read */
+  first?: string;
+  /** everything after it, uncut, oldest first */
+  later: readonly string[];
+  /** did they type any of it? A picture alone is a prompt, but says no words */
+  typed: boolean;
+  /** messages of other sessions, oldest first */
+  messages: readonly { from: string; text: string }[];
+}
+
+/**
+ * The user's own words, block by block. Stricter than `promptText`, which the
+ * document's sections use and which takes a whole turn as it stands: for a
+ * reader that is told "this is what I asked for", a message of another session
+ * or its attached work must not pass for that.
+ */
+function ownWordsOf(blocks: readonly FeedBlock[]): Omit<OwnWords, 'first'> {
+  const later: string[] = [];
+  const messages: OwnWords['messages'][number][] = [];
+  let typed = false;
+  for (const b of blocks) {
+    const parts = promptParts(b);
+    if (!parts || isBriefingText(parts.typed)) continue;
+    messages.push(...parts.messages);
+    // `/clear` and the like steer the session, and ask for nothing
+    if (parts.bareCommand) continue;
+    if (parts.typed) {
+      typed = true;
+      later.push(parts.typed);
+    } else if (b.attachments && parts.messages.length === 0) {
+      const sent = promptText({ ...b, text: '' });
+      if (sent !== undefined) later.push(sent);
+    }
+  }
+  return { later, typed, messages };
+}
+
+/**
+ * The turns of the user with nothing cut off: what stands in front of their
+ * words can be longer than `PACKAGE_CAPS` keeps, and their words would be gone.
+ * The read itself bounds it.
+ */
+const WHOLE_TURNS: DerivationCaps = { text: Number.MAX_SAFE_INTEGER, detail: 0, summary: 0, edit: 0, todos: 0 };
+const wholeTurns = (entries: readonly Record<string, unknown>[]): FeedBlock[] =>
+  blocksFrom(entries.filter((e) => e.type === 'user' && !isCompactSummaryEntry(e)), WHOLE_TURNS);
+
+/** The first thing the user themselves asked for in these entries. */
+export function firstOwnWords(entries: readonly Record<string, unknown>[]): string | undefined {
+  return ownWordsOf(wholeTurns(entries)).later[0];
+}
+
 /** Prose the user actually typed, oldest first. */
 function userTexts(blocks: readonly FeedBlock[]): string[] {
   const out: string[] = [];
@@ -586,6 +642,7 @@ export function buildContextPackage(src: PackageSource): ContextPackage {
     session: src.session,
     material: materialFromEntries(src.entries),
     goalFromHead: src.goalFromHead,
+    ownFromHead: src.ownFromHead,
     cut: src.cut,
     unreadable: src.unreadable,
   });
@@ -606,6 +663,8 @@ export interface PackageMaterial {
   files: Map<string, FileTouch>;
   /** a compaction summary was dropped — evidence of older history (see below) */
   compacted: boolean;
+  /** the user's turns uncut, where the source has them (`ownWordsOf`) */
+  turns?: readonly FeedBlock[];
 }
 
 /** A Claude-shaped transcript's entries, normalised. */
@@ -645,7 +704,7 @@ export function materialFromEntries(all: readonly Record<string, unknown>[]): Pa
   // tool calls today, so this changes nothing; it is written this way so that a
   // list built from lines the rest of the document has dropped stays impossible
   // rather than merely unlikely.
-  return { blocks: blocksFrom(entries, PACKAGE_CAPS), files: filesTouched(entries), compacted };
+  return { blocks: blocksFrom(entries, PACKAGE_CAPS), files: filesTouched(entries), compacted, turns: wholeTurns(entries) };
 }
 
 /**
@@ -692,10 +751,20 @@ export interface MaterialSource {
   session: SessionSummary;
   material: PackageMaterial;
   goalFromHead?: string;
+  /** the same, of the user's own words (`OwnWords.first`) */
+  ownFromHead?: string;
   cut: boolean;
   unreadable?: boolean;
   /** whose prose the recent activity names; absent = `Claude`, as before (#1295) */
   assistantLabel?: string;
+}
+
+/** `OwnWords` of the whole conversation: the first of them is not in a read that was cut, as with the Goal below. */
+function ownWords(src: MaterialSource): OwnWords {
+  const said = ownWordsOf(src.material.turns ?? src.material.blocks);
+  const first = src.ownFromHead ?? (src.cut ? undefined : said.later[0]);
+  if (first === undefined) return said;
+  return { ...said, first, later: said.later[0] === first ? said.later.slice(1) : said.later };
 }
 
 /** Build a package from normalised material. Pure: same input, same output. */
@@ -913,7 +982,7 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     coverage: src.unreadable ? 'unreadable' : src.cut || compacted ? 'recent' : 'whole',
     sections,
     ...(later.length > keptInstructions.length ? { leftOut: [earlierInstructions(later.length - keptInstructions.length)] } : {}),
-    asked: later,
+    own: ownWords(src),
     tokens: sections.reduce((n, s) => n + s.tokens, 0),
   };
 }

@@ -58,6 +58,7 @@ import {
   buildContextPackage,
   isCompactSummaryEntry,
   PACKAGE_CAPS,
+  firstOwnWords,
   promptText,
   type ContextPackage,
 } from './context-package';
@@ -831,6 +832,9 @@ export class SessionQueries {
     // the first prompt is then in `entries` and `buildContextPackage` takes it
     // from there.
     const goalFromHead = tail.cut ? attempt(() => firstPrompt(file), undefined) : undefined;
+    const ownFromHead = tail.cut
+      ? attempt(() => firstOwnWords(readTranscriptHead(file, PACKAGE_HEAD_BYTES).entries), undefined)
+      : undefined;
 
     return {
       ok: true,
@@ -838,6 +842,7 @@ export class SessionQueries {
         session,
         entries: tail.entries,
         goalFromHead,
+        ownFromHead,
         // The BYTE window is one of two ways to miss history and the line
         // budget is the other, so both feed the package's coverage claim.
         cut: tail.cut || tail.entries.length >= HISTORY_MAX_LINES,

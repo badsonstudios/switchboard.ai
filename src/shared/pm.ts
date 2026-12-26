@@ -1180,6 +1180,8 @@ export type HandOver =
   | { ok: true; text: string }
   /** nothing was asked there yet, or the session is not running (any more) */
   | { ok: false; reason: 'empty' | 'unreadable' | 'gone' }
+  /** no words of the user's own there: only what other sessions sent, attached work, pictures or bare commands */
+  | { ok: false; reason: 'notTyped' }
   /** the app reads the conversations of Claude alone */
   | { ok: false; reason: 'other-ai'; ai: string };
 

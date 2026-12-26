@@ -8,6 +8,10 @@
 // first: a talk turns into real work later on, and the package's "Goal" is only
 // the first thing that was typed there, which may be done long ago.
 //
+// Both hold ONLY THE USER'S OWN WORDS (`OwnWords`): it is them the message says
+// "I asked for this" about. What other sessions sent there is background, under
+// a heading of its own.
+//
 // Pure, like the package: same conversation in, same text out.
 import { neutraliseAtMentions } from '../../shared/at-mentions';
 import { JOB_TEXT_MAX, type HandOver } from '../../shared/pm';
@@ -36,6 +40,9 @@ export const LAST_ASKED = 3;
 
 const LAST = 'What I asked for last';
 const FIRST = 'How it began';
+const OTHERS = 'What other sessions sent there (background, not from me)';
+/** how many of those, the newest */
+const MAX_MESSAGES = 6;
 
 function lead(pkg: ContextPackage, later: boolean): string {
   return [
@@ -66,22 +73,31 @@ const bullets = (asked: readonly string[], each: number): string[] =>
 interface Kept {
   /** how many of the instructions between the first and the last ones, counted from the newest */
   between: number;
+  /** how many of the messages of other sessions, the newest */
+  messages: number;
   /** how much of the list of files */
   files: number;
   activity: boolean;
 }
 
 function written(pkg: ContextPackage, keep: Kept): string {
-  const asked = pkg.asked ?? [];
+  const asked = pkg.own?.later ?? [];
+  const messages = pkg.own?.messages ?? [];
   const between = bullets(asked.slice(0, -LAST_ASKED), INSTRUCTION_CHAR_CAP);
   const dropped = between.length - keep.between;
   const leftOut = [...(dropped > 0 ? [earlierInstructions(dropped)] : [])];
+  const unsaid = messages.length - keep.messages;
+  if (unsaid > 0) leftOut.push(`${unsaid} message${unsaid === 1 ? '' : 's'} of other sessions`);
   const sections: PackageSection[] = [];
   if (asked.length > 0) sections.push(section('instructions', LAST, bullets(asked.slice(-LAST_ASKED), GOAL_CHAR_CAP).join('\n')));
   for (const s of pkg.sections) {
-    if (s.id === 'goal') sections.push(asked.length > 0 ? { ...s, title: FIRST } : s);
+    if (s.id === 'goal') sections.push(section(s.id, asked.length > 0 ? FIRST : s.title, capText(pkg.own?.first ?? '', GOAL_CHAR_CAP).text));
     else if (s.id === 'instructions') {
       if (keep.between > 0) sections.push(section(s.id, 'What I asked for in between', between.slice(-keep.between).join('\n')));
+      if (keep.messages > 0) {
+        const sent = messages.slice(-keep.messages).map((m) => `From ${mentionLabel(cleanSenderName(m.from))}: ${m.text}`);
+        sections.push(section(s.id, OTHERS, bullets(sent, INSTRUCTION_CHAR_CAP).join('\n')));
+      }
     } else if (s.id === 'files' && keep.files < s.text.length) {
       leftOut.push('part of the list of files');
       sections.push({ ...s, text: keep.files > 0 ? capText(s.text, keep.files).text : '…and more than fits here' });
@@ -98,22 +114,24 @@ function written(pkg: ContextPackage, keep: Kept): string {
 /**
  * The message, never longer than `HAND_OVER_MAX`, with everything the user
  * asked for while there is room. What a PM needs least goes first, and the text
- * says that it is gone: the last turns word for word; then the oldest
- * instructions, down to as many as the package has; then the end of the list of
+ * says that it is gone: the last turns word for word; then what other sessions
+ * sent; then the oldest instructions, down to as many as the package has; then the end of the list of
  * files, which the folder can tell it; then the rest of the older instructions.
  * What was asked for last always stays.
  */
 export function handOverText(pkg: ContextPackage): string {
-  const olderThanLast = Math.max(0, (pkg.asked?.length ?? 0) - LAST_ASKED);
+  const asked = pkg.own?.later ?? [];
+  const olderThanLast = Math.max(0, asked.length - LAST_ASKED);
   const files = pkg.sections.find((s) => s.id === 'files')?.text.length ?? 0;
-  const keep: Kept = { between: olderThanLast, files, activity: true };
+  const messages = Math.min(pkg.own?.messages.length ?? 0, MAX_MESSAGES);
+  const keep: Kept = { between: olderThanLast, messages, files, activity: true };
   let text = written(pkg, keep);
   const over = (): number => text.length - HAND_OVER_MAX;
   const again = (): void => void (text = written(pkg, keep));
 
   /** drops the oldest ones, as many as the excess takes, and never below `floor` */
   const dropOlder = (floor: number): void => {
-    const lines = bullets(pkg.asked?.slice(0, olderThanLast) ?? [], INSTRUCTION_CHAR_CAP);
+    const lines = bullets(asked.slice(0, olderThanLast), INSTRUCTION_CHAR_CAP);
     while (over() > 0 && keep.between > floor) {
       for (let gone = 0; gone < over() && keep.between > floor; keep.between--) gone += lines[lines.length - keep.between].length + 1;
       again();
@@ -121,6 +139,10 @@ export function handOverText(pkg: ContextPackage): string {
   };
   if (over() > 0) {
     keep.activity = false;
+    again();
+  }
+  if (over() > 0) {
+    keep.messages = 0;
     again();
   }
   dropOlder(Math.min(olderThanLast, MAX_INSTRUCTIONS - LAST_ASKED));
@@ -153,5 +175,7 @@ export function handOver(deps: HandOverDeps, ref: string): HandOver {
   if (built.value.coverage === 'unreadable') return { ok: false, reason: 'unreadable' };
   // the user has asked for nothing there, so there is nothing to take over
   if (built.value.sections.every((s) => s.text.trim() === '')) return { ok: false, reason: 'empty' };
+  // ...or something was sent there, and none of it is the user's to pass on as their own
+  if (!built.value.own?.typed) return { ok: false, reason: 'notTyped' };
   return { ok: true, text: handOverText(built.value) };
 }

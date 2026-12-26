@@ -1,6 +1,9 @@
 // The message a plain session's conversation makes for the PM (issue 2259).
 import { describe, expect, it } from 'vitest';
+import { wrapInjectedContext } from '../../shared/injected-context';
 import { JOB_TEXT_MAX } from '../../shared/pm';
+import { formatSiblingPrompt } from '../../shared/sibling-message';
+import { buildContextOffer } from '../sessions/context-drop';
 import { buildContextPackage, estimateTokens, type ContextPackage, type SectionId } from '../sessions/context-package';
 import type { SessionSummary } from '../sessions/queries';
 import { HAND_OVER_MAX, handOver, handOverText, type HandOverDeps } from './hand-over';
@@ -85,6 +88,78 @@ describe('the briefing for the PM', () => {
   });
 });
 
+describe('only the user’s own words are what they asked for', () => {
+  const INTERRUPT = '[Request interrupted by user]';
+  const LAST = 'What I asked for last';
+  const OTHERS = 'What other sessions sent there (background, not from me)';
+  const context = (size: number): string =>
+    wrapInjectedContext({ body: 'their report line\n'.repeat(size), name: 'Harbour', sessionId: 'live-9', ref: '0a1b2c3d' });
+  const theirs: ContextPackage = {
+    ...talk(['Paint the boat', 'Paint it green'], { reply: 'Two coats.\n\n\nDone.' }),
+    session: { ...session, id: 'live-9', name: 'Harbour' },
+  };
+
+  it('a message of another session is background with its sender’s name, not the job', () => {
+    const report = (n: number) => formatSiblingPrompt({ id: 'live-9', name: 'Harbour' }, `Review ${n} is in`, 'report', `aa${n}`);
+    const text = handOverText(talk(['Fix the login page', 'Now build a report screen', report(1), report(2), report(3)]));
+    expect(part(text, LAST).trim()).toBe('- Now build a report screen');
+    expect(part(text, 'How it began').trim()).toBe('Fix the login page');
+    expect(part(text, OTHERS).trim().split('\n')).toEqual([1, 2, 3].map((n) => `- From "Harbour" (session): Review ${n} is in`));
+    // sent on by the user with words of their own behind it: those are theirs
+    const mixed = handOverText(talk(['Fix the login page', `${formatSiblingPrompt({ id: 'live-9', name: 'Harbour' }, 'Use blue', 'user', 'bb1')}\n\nDo what it says`]));
+    expect(part(mixed, LAST).trim()).toBe('- Do what it says');
+    expect(part(mixed, OTHERS)).toContain('Use blue');
+  });
+
+  it('attached work of another session does not take the place of the user’s sentence, however long it is', () => {
+    for (const size of [100, 2_000]) {
+      const text = handOverText(talk(['Fix the login page', `${context(size)}\n\nBuild a report screen like that one`]));
+      expect(part(text, LAST).trim(), String(size)).toBe('- Build a report screen like that one');
+    }
+    const first = handOverText(talk([`${context(2_000)}\n\nBuild a report screen like that one`]));
+    expect(part(first, 'Goal').trim()).toBe('Build a report screen like that one');
+  });
+
+  it('nor does a context that was dropped on the session, whole or a part of it', () => {
+    for (const option of buildContextOffer(theirs).options) {
+      const text = handOverText(talk(['Fix the login page', `${option.text}\n\nPaint ours like that`]));
+      expect(part(text, LAST).trim(), option.id).toBe('- Paint ours like that');
+      // nothing typed behind it: none of it is the user's
+      expect(handOver(deps(talk([option.text])), 'live-1'), option.id).toEqual({ ok: false, reason: 'notTyped' });
+    }
+  });
+
+  it('Stop takes no place in it', () => {
+    const text = handOverText(talk(['Fix the login page', 'Now build a report screen', INTERRUPT, INTERRUPT, '[Request interrupted by user for tool use]']));
+    expect(part(text, LAST).trim()).toBe('- Now build a report screen');
+    const first = handOverText(talk([INTERRUPT, 'Fix the login page', 'Now build a report screen']));
+    expect(part(first, 'How it began').trim()).toBe('Fix the login page');
+  });
+
+  it('a command is asked for with its words, and one without any asks for nothing', () => {
+    const command = (name: string, args = ''): string => `<command-name>${name}</command-name><command-args>${args}</command-args>`;
+    const text = handOverText(talk(['Fix the login page', command('/plan', 'a report screen'), command('/clear')]));
+    expect(part(text, LAST).trim()).toBe('- /plan a report screen');
+  });
+
+  it('with nothing typed there is no briefing', () => {
+    const sent = formatSiblingPrompt({ id: 'live-9', name: 'Harbour' }, 'Build a report screen', 'report', 'cc1');
+    for (const asked of [[sent], [sent, INTERRUPT], [context(3)]])
+      expect(handOver(deps(talk(asked, { reply: 'On it.' })), 'live-1')).toEqual({ ok: false, reason: 'notTyped' });
+  });
+
+  it('out of room, the messages go before any of the user’s own words, and that is said', () => {
+    const sent = Array.from({ length: 8 }, (_, i) => formatSiblingPrompt({ id: 'live-9', name: 'Harbour' }, `News ${i}`, 'report', `dd${i}`));
+    const roomy = handOverText(talk(['Begin', 'Go on', ...sent]));
+    expect(part(roomy, OTHERS)).not.toContain('News 1');
+    expect(part(roomy, OTHERS)).toContain('News 2');
+    expect(covers(roomy)).toContain('Left out here: 2 messages of other sessions');
+    const full = handOverText(talk([...many(30, ' why'.repeat(140)), ...sent]));
+    expect(full).not.toContain(`## ${OTHERS}`);
+    expect(covers(full)).toContain('8 messages of other sessions, the recent activity');
+  });
+});
+
 describe('a long talk', () => {
   it('has every decision while there is room, more than a Doc Writer gets, and then covers all of it', () => {
     const text = handOverText(talk(many(12)));
@@ -136,7 +211,7 @@ describe('a long talk', () => {
 
 describe('when there is no briefing', () => {
   it('one is made from a conversation that has something in it', () => {
-    expect(handOver(deps(pkg({ goal: 'x' })), 'live-1')).toMatchObject({ ok: true });
+    expect(handOver(deps(talk(['x'])), 'live-1')).toMatchObject({ ok: true });
   });
 
   it('an empty session, an unreadable one, another AI and a session that is gone each say which', () => {

@@ -286,7 +286,8 @@ You are taken to the PM's card. Its message box holds a **briefing** of your
 conversation, written as a message from you: what you asked for last, how the talk began,
 what you decided in between, and the files touched. The PM is told that the job is what
 you asked for **last**, so something you finished earlier in the same talk is not done
-again.
+again. Only your own words count for that. What other sessions sent to this one is in the
+briefing too, under a heading that says it is not from you.
 
 **Nothing has been sent.** Read it, change it, add to it or delete it. When you send it,
 it is a message to the PM like any other, and the PM starts a job for it.
@@ -314,6 +315,8 @@ it is a message to the PM like any other, and the PM starts a job for it.
 **It can also say no**, and then nothing is put in the PM's box:
 
 - nothing has been asked in the session yet;
+- you have not said in your own words what the work is: the session holds only messages
+  from other sessions, attached context, pictures or commands;
 - the session is not running, so switchboard can't read its conversation. Start it again
   first;
 - the session runs another AI than Claude. Switchboard can't read those conversations, so

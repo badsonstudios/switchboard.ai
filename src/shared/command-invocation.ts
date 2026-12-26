@@ -104,11 +104,8 @@ export function isCommandPlumbing(text: string): boolean {
  * the join is trimmed so a command with no args does not answer `"/clear "`.
  */
 export function commandInvocation(text: string): string | null {
-  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
-  if (!name) return null;
-  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
-  const joined = `${name[1].trim()} ${args ? args[1].trim() : ''}`.trim();
-  if (!joined) return null;
+  const joined = commandWords(text);
+  if (joined === null) return null;
   // ONE LINE, AND BOUNDED — measured, and this is the whole reason the function
   // does not simply return `joined`. An argument is not always a word: in this
   // repo `/startup` and `/next-item` are run with a whole briefing pasted in,
@@ -120,6 +117,14 @@ export function commandInvocation(text: string): string | null {
   // The full text is still on the block; only this summary is clamped.
   const flat = joined.replace(/\s+/g, ' ').trim();
   return flat.length > COMMAND_LABEL_CHARS ? `${clipCodeUnits(flat, COMMAND_LABEL_CHARS - 1)}…` : flat;
+}
+
+/** The command and ALL of its arguments, unshortened: for a reader that wants what was asked, not a label. */
+export function commandWords(text: string): string | null {
+  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
+  if (!name) return null;
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
+  return `${name[1].trim()} ${args ? args[1].trim() : ''}`.trim() || null;
 }
 
 /**

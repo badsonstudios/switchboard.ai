@@ -307,6 +307,34 @@ describe('the card work is handed to is not started by being shown', () => {
     expect(waitingPanel()).not.toBeNull();
   });
 
+  it('its own start under way: it runs, so it is not left marked as closed', async () => {
+    const id = `card-${++seq}`;
+    let answer = (): void => {};
+    const { sessions } = (window as unknown as { switchboard: { sessions: { create: (o: { cardId: string }) => Promise<unknown> } } }).switchboard;
+    const create = sessions.create;
+    sessions.create = async (o) => {
+      await new Promise<void>((go) => (answer = go));
+      return create(o);
+    };
+    await mountCard(id, true);
+    act(() => {
+      lay(id, { status: 'not-started', conversation: true });
+      expect(kept(id)).toBe(true);
+    });
+    await act(async () => answer());
+    await flush();
+    expect(created).toEqual([id]);
+    expect(sessionStore.getPresentation(id)).toMatchObject({ suspended: false, keptClosed: false });
+    // the same start, for a card that is not on screen
+    const off = `card-${++seq}`;
+    const start = startOffScreen(off, 'acme', { folder: 'C:/acme' });
+    lay(off, { status: 'not-started', conversation: true });
+    expect(kept(off)).toBe(true);
+    await act(async () => answer());
+    await start;
+    expect(sessionStore.getPresentation(off)).toMatchObject({ suspended: false, keptClosed: false });
+  });
+
   it('at work, never asked anything, or gone: nothing to keep closed', () => {
     const id = `card-${++seq}`;
     lay(id, { status: 'working', liveId: 'live' });

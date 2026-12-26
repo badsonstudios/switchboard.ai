@@ -2408,7 +2408,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         if (props.params?.startMode) props.api.updateParameters({ startMode: undefined });
         // ...and so are this card's own options: main keeps them now (issue 1651)
         if (props.params?.claudeExtraArgs) props.api.updateParameters({ claudeExtraArgs: undefined });
-        if (cardId) sessionStore.mapLiveToCard(record.id, cardId);
+        if (cardId) {
+          sessionStore.mapLiveToCard(record.id, cardId);
+          keptClosedOver(cardId);
+        }
         setLive({
           id: record.id,
           accent: record.identity.accentColor,
@@ -5727,6 +5730,7 @@ async function startWithoutCard(request: StartRequest): Promise<boolean> {
     if (record && !isSessionNotStarted(record)) {
       sessionStore.clearCardNotStarted(cardId);
       sessionStore.mapLiveToCard(record.id, cardId);
+      keptClosedOver(cardId);
       return true;
     }
     console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`);
@@ -7151,6 +7155,11 @@ export function keepClosed(cardId: string): void {
   if (!sessionExited(row) && row.status !== 'crashed') return;
   if (row.status === 'not-started' && !row.conversation) return;
   sessionStore.setPresentation(cardId, { suspended: true, keptClosed: true });
+}
+
+/** It runs after all: its start was under way when `keepClosed` marked it. */
+function keptClosedOver(cardId: string): void {
+  if (sessionStore.getPresentation(cardId).keptClosed) sessionStore.setPresentation(cardId, { suspended: false });
 }
 
 /** How `focusCardIn` was asked. */

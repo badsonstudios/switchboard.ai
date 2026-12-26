@@ -135,7 +135,13 @@ function putInBox(pm: string, from: string, text: string): boolean {
   return true;
 }
 
+/** The draft, and which card is a PM: after a relaunch the cards are there before the projects are. */
+function subscribeUnsent(listener: () => void): () => void {
+  const offs = [subscribeClosedDrafts(listener), sessionStore.subscribe(listener)];
+  return () => offs.forEach((off) => off());
+}
+
 /** Is there an unsent message in the box of this PM? For its card while it is closed, which shows no box. */
 export function useUnsentToPm(cardId: string | undefined): boolean {
-  return React.useSyncExternalStore(subscribeClosedDrafts, () => !!cardId && sessionStore.isProjectPm(cardId) && hasDraft(cardId));
+  return React.useSyncExternalStore(subscribeUnsent, () => !!cardId && sessionStore.isProjectPm(cardId) && hasDraft(cardId));
 }
