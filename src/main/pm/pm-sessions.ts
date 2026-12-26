@@ -97,6 +97,7 @@ import { pmPhoneName, projectFor, projectNameFor, workerPhoneName, type NamedPro
 import { JobPauses } from './job-pause';
 import { JobResume, type ResumeSessions } from './job-resume';
 import {
+  STOPPED_EMPTY,
   addItems,
   boardJob,
   jobInNewFolder,
@@ -126,6 +127,7 @@ import {
   describeBoard,
   jobName,
   jobOnBoard,
+  lastFinished,
   pmCatchUp,
   pmStanding,
   settingsBlock,
@@ -522,7 +524,10 @@ export class PmSessions {
     const settings = this.deps.store.settings();
     const book = playbook ? { playbook: this.project(cardId).playbook } : {};
     const jobs = currentJobs(r);
-    if (jobs.length === 0) return [EMPTY_BOARD, ...(book.playbook ? [book.playbook] : [])].join('\n\n');
+    if (jobs.length === 0) {
+      const last = r.past.at(-1);
+      return [EMPTY_BOARD, ...(last ? [lastFinished(last, (c) => this.deps.stateOf(c))] : []), ...(book.playbook ? [book.playbook] : [])].join('\n\n');
+    }
     return describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ...book });
   }
 
@@ -637,7 +642,7 @@ export class PmSessions {
 
   /** A job goes on the board, beside whatever is open there. */
   private begin(cardId: string, made: Omit<Job, 'id' | 'state' | 'items' | 'no'>): Job {
-    this.makeRoom(cardId, true);
+    this.makeRoom(cardId);
     let r = this.recordOf(cardId);
     // the number of a job from before it was the project's stays the project's: its board showed it
     if (r.atOnce === undefined && openJobs(r).some((j) => j.no === undefined)) {
@@ -665,19 +670,15 @@ export class PmSessions {
   }
 
   /**
-   * Finished jobs leave the board for the past ones once nothing more is to come
-   * of them, as long as something else is on it. The last one stays, so that a
-   * board does not go empty the moment its work is done. `all`: a job is about to
-   * take its place.
+   * A job leaves the board for the finished ones, all its items together, once
+   * they have all ended and its report is written (issue 2255). The jobs beside
+   * it stay as they are.
    */
-  private makeRoom(cardId: string, all = false): void {
+  private makeRoom(cardId: string): void {
     const r = this.deps.store.record(cardId);
     const jobs = currentJobs(r);
-    const over = jobs.filter(isOver);
-    if (!r || over.length === 0) return;
-    const stays = !all && over.length === jobs.length ? over.at(-1) : undefined;
-    const go = over.filter((j) => j !== stays);
-    if (go.length === 0) return;
+    const go = jobs.filter(isOver);
+    if (!r || go.length === 0) return;
     this.save({ ...withJobs(r, jobs.filter((j) => !go.includes(j))), past: [...r.past, ...go].slice(-PAST_JOBS_MAX) }, undefined);
   }
 
@@ -765,7 +766,7 @@ export class PmSessions {
       if (to === 'crashed') return this.ended(liveId);
       if (to === 'working') this.resume?.turnBegan(cardId);
       else if (to === 'idle' || to === 'done') this.resume?.turnOver(cardId, liveId);
-      if (this.deps.store.record(cardId)?.job) {
+      if (allJobs(this.deps.store.record(cardId)).length > 0) {
         this.ends.moved(cardId, to);
         this.makeRoom(cardId);
         this.edits.moved(cardId, to);
@@ -884,6 +885,8 @@ export class PmSessions {
     this.quietly('taking up what was under way', () => {
       this.ends.recover();
       this.resume?.recover();
+      // a version before this kept the last finished job on the board
+      for (const cardId of this.deps.store.pmCards()) this.makeRoom(cardId);
       this.pauses.week();
     });
   }
@@ -906,7 +909,8 @@ export class PmSessions {
 
   /** Is this session's turn that just ended the one with its job's final report? */
   reportWritten(cardId: string): boolean {
-    return currentJobs(this.deps.store.record(cardId)).some((j) => j.report === 'asked' || j.report === 'written');
+    // written: it has left the board already
+    return allJobs(this.deps.store.record(cardId)).some((j) => j.report === 'asked' || j.report === 'written');
   }
 
   private quietly(what: string, run: () => void): void {
@@ -944,6 +948,8 @@ export class PmSessions {
     if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
     if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM.');
     const said = this.pauses.control(cardId, what);
+    // a job that was stopped before it had any items is over at once
+    this.makeRoom(cardId);
     // opened for a Resume that did not go through: nobody has told it of a change yet
     return said instanceof Promise ? said.finally(() => this.edits.due(cardId)) : said;
   }
@@ -1089,7 +1095,8 @@ export class PmSessions {
     const r = this.recordOf(cardId);
     if (!start.item) return;
     const jobId = start.item.jobId;
-    const job = currentJobs(r).find((j) => j.id === jobId);
+    // a job may have finished, and left the board, while this one was starting
+    const job = allJobs(r).find((j) => j.id === jobId);
     if (!job) {
       this.deps.log.warn('pm: a worker session began for a job that is over', { cardId, item: start.item.id });
       return;
@@ -1503,7 +1510,8 @@ export class PmSessions {
       if (!who.ok) return who;
       const r = this.recordOf(who.value);
       const jobs = currentJobs(r);
-      return jobs.length > 0 ? run(r, jobs) : refuse('the board is empty. Put the work on it first, with start_job');
+      if (jobs.length > 0) return run(r, jobs);
+      return refuse(r.past.at(-1)?.items.length === 0 ? STOPPED_EMPTY : 'the board is empty. Put the work on it first, with start_job');
     });
   }
 

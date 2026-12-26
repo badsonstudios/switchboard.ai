@@ -24,6 +24,8 @@ export type NeedsYou = { why: 'said'; reason: string } | { why: WorkerWait; card
 export type Tone = 'queued' | 'working' | 'review' | 'pr' | 'done' | 'needs' | 'failed' | 'cancelled';
 
 export interface BoardRow {
+  /** the job it came from; ids of items are used once per board, and can be in a finished job too */
+  job: Job;
   item: JobItem;
   needsYou?: NeedsYou;
   tone: Tone;
@@ -90,6 +92,7 @@ export function boardRow(job: Job, item: JobItem, waiting: WaitingOf): BoardRow 
   const worker = workerOf(item);
   const last = item.sessions.at(-1);
   return {
+    job,
     item,
     ...(needsYou ? { needsYou } : {}),
     tone: needsYou ? 'needs' : (item.ending?.kind ?? stageTone(stages, stageIndex)),
@@ -100,11 +103,22 @@ export function boardRow(job: Job, item: JobItem, waiting: WaitingOf): BoardRow 
   };
 }
 
-/** The rows as they are drawn: what needs the user, then what is open, then what has ended. */
-export function boardRows(job: Job, waiting: WaitingOf): BoardRow[] {
+/** One row, whatever other row has an item of the same id: for a React key. */
+export const rowKey = (row: BoardRow): string => `${row.job.id}/${row.item.id}`;
+
+/** The rows as they are drawn: what needs the user, then what is open, then what has ended, of whichever job. */
+export function boardRows(jobs: readonly Job[], waiting: WaitingOf): BoardRow[] {
   const rank = (r: BoardRow): number => (r.needsYou ? 0 : r.item.ending ? 2 : 1);
-  // the sort is stable, so within each the PM session's own order stands
-  return job.items.map((i) => boardRow(job, i, waiting)).sort((a, b) => rank(a) - rank(b));
+  // the sort is stable, so within each the jobs stand in their order, and a job's items in the PM's
+  return jobs.flatMap((j) => j.items.map((i) => boardRow(j, i, waiting))).sort((a, b) => rank(a) - rank(b));
+}
+
+/** What the Jobs strip says of a job: its items that have not ended, and those that need the user. */
+export function jobStands(job: Job, waiting: WaitingOf): { left: number; needs: number } {
+  return {
+    left: job.items.filter((i) => !i.ending).length,
+    needs: job.items.filter((i) => needsYouOf(i, waiting)).length,
+  };
 }
 
 export interface CountPart {
@@ -170,11 +184,13 @@ export function countsOf(jobs: readonly Job[], waiting: WaitingOf): JobCounts {
 
 /**
  * The item a session is on, and its job. An item that is still open before one
- * that has ended: a session can go from one to the next.
+ * that has ended: a session can go from one to the next. The jobs on the board
+ * first, then the finished ones, newest first: a session can stay open after its
+ * job has left the board. `onBoard`: not those.
  */
-export function workOfSession(record: PmRecord | undefined, cardId: string): { job: Job; item: JobItem } | undefined {
+export function workOfSession(record: PmRecord | undefined, cardId: string, onBoard = false): { job: Job; item: JobItem } | undefined {
   let found: { job: Job; item: JobItem } | undefined;
-  for (const job of currentJobs(record)) {
+  for (const job of [...currentJobs(record), ...(onBoard ? [] : [...(record?.past ?? [])].reverse())]) {
     for (const item of job.items) {
       if (!item.sessions.some((s) => s.cardId === cardId)) continue;
       if (!item.ending) return { job, item };
@@ -186,12 +202,53 @@ export function workOfSession(record: PmRecord | undefined, cardId: string): { j
 
 /** What a PM session has to show for itself. */
 export function pmState(record: PmRecord | undefined): 'no-job' | 'running' | 'finished' {
-  return !record?.job ? 'no-job' : jobRunning(record) ? 'running' : 'finished';
+  return jobRunning(record) ? 'running' : countedJobs(record).length > 0 ? 'finished' : 'no-job';
 }
 
-/** The items under each stage of the job, for the columns: every stage, also the empty ones. */
-export function boardColumns(job: Job, waiting: WaitingOf): { stage: string; tone: Tone; rows: BoardRow[] }[] {
-  const rows = boardRows(job, waiting);
-  const stages = job.template.stages;
-  return stages.map((stage, i) => ({ stage, tone: stageTone(stages, i), rows: rows.filter((r) => r.stageIndex === i) }));
+/**
+ * The jobs the PM's own row speaks for: those on the board. With none, the one
+ * that finished last, so that the row still says what came of the work.
+ */
+export function countedJobs(record: PmRecord | undefined): Job[] {
+  const on = currentJobs(record);
+  return on.length > 0 ? on : (record?.past ?? []).slice(-1);
+}
+
+export interface BoardColumn {
+  stage: string;
+  tone: Tone;
+  rows: BoardRow[];
+}
+
+const sameStage = (a: string) => (b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The items under each stage, for the columns: every stage, also the empty ones.
+ *
+ * Jobs can go by different lists of stages. A stage of the same name is one
+ * column. One that only a later job has stands right after the stage it follows
+ * in that job's own list; the last ones, where a done item stands, stay last.
+ */
+export function boardColumns(jobs: readonly Job[], waiting: WaitingOf): BoardColumn[] {
+  const cols: BoardColumn[] = [];
+  const lasts: BoardColumn[] = [];
+  for (const { template } of jobs) {
+    // before the first stage of a list nothing stands but what waits its turn
+    let at = cols.findIndex((c) => !isQueued(c.stage));
+    if (at < 0) at = cols.length;
+    template.stages.forEach((stage, i) => {
+      const had = cols.findIndex((c) => sameStage(stage)(c.stage));
+      if (had >= 0) return void (at = had + 1);
+      const col: BoardColumn = { stage, tone: stageTone(template.stages, i), rows: [] };
+      if (i < template.stages.length - 1) cols.splice(at++, 0, col);
+      else if (!lasts.some((c) => sameStage(stage)(c.stage))) lasts.push(col);
+    });
+  }
+  // the last stage of one job can be on the way in another
+  const all = [...cols, ...lasts.filter((l) => !cols.some((c) => sameStage(l.stage)(c.stage)))];
+  for (const row of boardRows(jobs, waiting)) {
+    const stage = row.job.template.stages[row.stageIndex] ?? '';
+    all.find((c) => sameStage(stage)(c.stage))?.rows.push(row);
+  }
+  return all;
 }

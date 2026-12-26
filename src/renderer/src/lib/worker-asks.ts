@@ -95,7 +95,7 @@ export function pmOfWorker(workerCard: string): { cardId: string; shows: boolean
   let found: { cardId: string; shows: boolean } | undefined;
   for (const record of allPmRecords()) {
     if (record.cardId === workerCard || !jobRunning(record)) continue;
-    if (!workOfSession(record, workerCard)) continue;
+    if (!workOfSession(record, workerCard, true)) continue;
     const pm = sessions.find((s) => s.id === record.cardId);
     const shows =
       pm !== undefined &&

@@ -51,12 +51,12 @@ export async function startJob(a: LaunchedApp, pm: { cardId: string; liveId: str
 /**
  * The turn in which the PM writes the final report of a job that has just ended.
  * The items were ended from outside a turn, so it has to have one. After it, the
- * next thing the PM is told makes that job a past one.
+ * job is among the finished ones (issue 2255).
  */
 export async function writeReport(a: LaunchedApp, pm: { cardId: string; liveId: string }): Promise<void> {
   const w = a.window;
   await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, 'The report, please'), pm.liveId);
   await expect
-    .poll(async () => (await w.evaluate(() => window.switchboard.pm.all())).find((r) => r.cardId === pm.cardId)?.job?.report, { timeout: 25_000 })
+    .poll(async () => (await w.evaluate(() => window.switchboard.pm.all())).find((r) => r.cardId === pm.cardId)?.past.at(-1)?.report, { timeout: 25_000 })
     .toBe('written');
 }

@@ -1,10 +1,10 @@
 // The PM's own item in the session menu, and main's refusals in the window's
 // words (issue 2143, part B).
 //
-// ONE ITEM: Resume, while the work is paused, whether the PM is running or
-// closed, because the board is only there while it runs (issue 2172). A job is
-// given in the chat and the role is the project's (issue 2254), so there is
-// nothing else to ask for here.
+// TWO ITEMS. The board, which is the project's and is there whether or not the PM
+// runs (issue 2255): opened here, a PM that is closed stays closed. And Resume,
+// while the work is paused (issue 2172). A job is given in the chat and the role
+// is the project's (issue 2254), so there is nothing else to ask for here.
 import i18next from 'i18next';
 import { openJobs, type PmRefusal } from '../../../shared/pm';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
@@ -12,7 +12,10 @@ import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
 import { announce } from './live-region';
 import { nativeAlert } from './native-dialog';
+import { sessionStore } from '../store/session-store';
+import { hasPanel } from './ladder';
 import { pmRecordFor } from './pm-records';
+import { openSessionLink, sessionExited } from './session-link';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -29,11 +32,25 @@ async function resume(cardId: string, view?: Window): Promise<void> {
   }
 }
 
+/** Bring up this PM's card on its board, and start nothing for it. */
+function showBoard(cardId: string): void {
+  const card = sessionStore.getState().sessions.find((s) => s.id === cardId);
+  const { ladder } = sessionStore.getPresentation(cardId);
+  // folded away and not running: its card would start it as soon as it is seen
+  const asleep = !hasPanel(ladder) && card !== undefined && card.status !== 'not-started' && sessionExited(card);
+  sessionStore.setPresentation(cardId, { view: 'pm-board', ...(asleep ? { suspended: true } : {}) });
+  openSessionLink(cardId, 'pm-board');
+}
+
 /** For the one menu builder. Nothing for a session that is not a PM, and nothing on another AI, where main could only refuse. */
 export function pmMenuItems(s: { id: string; providerId?: string }, t: Translate, view?: Window): RailGroupMenuItem[] {
   if (s.providerId !== CLAUDE_PROVIDER_ID) return [];
-  if (!openJobs(pmRecordFor(s.id)).some((j) => j.state === 'paused')) return [];
+  const record = pmRecordFor(s.id);
+  if (!record) return [];
+  const board = { id: 'board', label: t('pm.menu.board'), can: true, title: t('pm.menu.boardHint'), run: () => showBoard(s.id) };
+  if (!openJobs(record).some((j) => j.state === 'paused')) return [board];
   return [
+    board,
     {
       id: 'pm-resume',
       label: t('pm.menu.resume'),

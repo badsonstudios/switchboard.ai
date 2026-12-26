@@ -337,7 +337,7 @@ You don't have to use it. Your own sessions in the project work as they always d
 | **Item** | One piece of a job, such as one ticket |
 | **Worker session** | A session the PM started to work on one item |
 | **Stage** | Where an item is, such as *Working*, *QA* (being checked) or *PR* (pull request) |
-| **Board** | The page that shows every job, its items and their stages |
+| **Board** | The page with all the items of the project's jobs, and their stages. A project has one |
 | **Needs you** | The mark on an item that is stuck until you do something |
 | **To report** | What a worker session does when it has finished, or can't: it tells the PM |
 
@@ -389,7 +389,8 @@ If it takes one for the other, say so. It can put that right.
 
 You don't have to wait. A second job goes on the board beside the first, with a number of
 its own, and the PM works on both. The number of worker sessions at once is for the
-project, so two jobs share it. The board shows the jobs one under the other.
+project, so two jobs share it. Their items are on the same board, each with a label that says
+which job it is from.
 
 ### Something for one job only
 
@@ -459,7 +460,8 @@ the talk and reads its board again before it goes on: no job is lost.
 
 You can close its card like any other. That stops its session and puts the card away. The
 PM, its conversation and its board stay in the project: click it to go on. While it is
-closed it starts nothing new, and its worker sessions go on by themselves.
+closed it starts nothing new, and its worker sessions go on by themselves. To look at the
+board without starting the PM, see [The board](#the-board).
 
 **When a project has no card open**, the PM's card is shown there, alone. So a project you
 open for the first time starts with its PM, and one where you closed the last card comes
@@ -498,8 +500,23 @@ The setting **Let sessions start other sessions** is gone, whatever you had chos
 
 ### The board
 
-Click the **Board** tab beside the PM's conversation. Only a PM has one, and only while its
-session is running.
+Each project has one board, for all of its jobs. It never ends: when a job is finished, the
+board stays for the next one.
+
+**It is there whether or not the PM is running:**
+
+- **The PM is running:** click it in the Sessions list, then click the **Board** tab beside its
+  conversation.
+- **It has not started yet:** the same. Its card has the two tabs **Session** and **Board**.
+  Looking starts nothing.
+- **You closed it:** right-click it in the Sessions list and choose **Show the board**. It stays
+  closed. (A plain click on it starts it again.)
+- **It stopped or could not start:** click it, then click **Board**.
+
+While the PM is not running, a line at the top of the board says so. The button on it starts
+the PM again, or takes you to its message box.
+
+![The board of a PM that is not running](img/pm-board-not-running.png)
 
 At the top is what counts for the whole project:
 
@@ -509,8 +526,20 @@ At the top is what counts for the whole project:
 - **Week**: how much of your plan's weekly limit is used, once Claude has said.
 - **Pause**, **Stop** and **Resume**.
 
-Under it is each job, with its number, in your own words, and with what you said
-[for this job only](#something-for-one-job-only). Then:
+#### Jobs
+
+Under that is **Jobs**: the jobs that are not finished, one line each. A line has the job's
+number, your own words, who asked for it, and how many of its items are left. It also says
+when items of it need you, and shows what you said
+[for this job only](#something-for-one-job-only).
+
+**Click a job to see only its items.** A line then says **Showing only Job 2**. Press **Show
+all items** in that line, or click the job again, to see everything. If an item of another job
+needs you meanwhile, the line says so, so you don't miss it.
+
+![One job shown alone](img/pm-board-one-job.png)
+
+While one job is shown, or when there is only one, you also see what it goes by:
 
 - **Template**: the stages its items go through.
 - **Start command**: only there when the job has one. It is the one the next worker
@@ -520,16 +549,18 @@ Under it is each job, with its number, in your own words, and with what you said
 
 #### The items
 
-There is a row for each item, with:
+There is a row for each item, of every job, with:
 
-- its **title** and number. If the item has a ticket, click the number to open it.
+- its **title**, its number, and a small label with its job, such as **Job 2**. Point at the
+  label to read the job's words. If the item has a ticket, click the number to open it.
 - its **stage**, and how far along that is.
 - its **worker session**. **You're in this one** means that you were the last to
   type a message to it. The PM is told to leave it alone until it reports.
 - **Now**: what that session is doing this moment, such as the file it is editing.
 - its **pull request**, if there is one.
 
-Items that need you come first, in amber. Items that have ended come last.
+Items that need you come first, in amber. Items that have ended come last. They stay on the
+board until their whole job is finished and the PM has reported on it.
 
 **Click an item to open its worker session.** If none has started yet, or it has
 been closed, the board says so.
@@ -541,6 +572,9 @@ When a worker session asks you something, you can answer it on the board too. Se
 
 **List** and **Columns**, at the top right, show the same items. Columns has one
 column for each stage. Each project remembers which one you picked.
+
+Two jobs can have different stages. A stage with the same name is then one column, and the
+others stand between them in their own order. Click a job to see only its own stages.
 
 ![The same board as columns](img/pm-board-columns.png)
 
@@ -794,18 +828,23 @@ under **Not closed**, with the reason.
 
 A job is **finished** when every item of it has ended. The PM is then asked for its
 final report: what was done, and a numbered list of what to test. If you get a notice
-when a session is done, it shows the first line.
+when a session is done, it shows the first line. If the project has a
+[wrap-up command](33-project-rules.md), it runs once for that job, just before the report.
+
+Each job is reported when its own items have all ended. The others go on.
 
 The PM stays open and waits for you:
 
 - **Ask for more**, such as "also do the footer", or give it something else. That is a new
-  job, and the finished one moves to **Past jobs**.
+  job.
 - **Ask about it**, such as "why did ticket 13 fail?". It knows.
 
-#### Past jobs
+#### Finished jobs
 
-Past jobs are under the items on the board, the newest first, each with how its items
-ended. Click one to see its board as it was left. The last 20 are kept.
+When the report is there, the job and its items move to **Finished jobs**, under the items on
+the board. The newest is first, each with how its items ended. Click one to see its items as
+they were left. If a session or a worktree of it is still there, the line says **something was
+left open**, and you find it inside. The last 20 are kept.
 
 Switchboard also writes each job to a file that you can read or send to somebody: its items,
 their stages and how each one ended. The files are in the folder `jobs`, inside
@@ -813,7 +852,7 @@ their stages and how each one ended. The files are in the folder `jobs`, inside
 Windows that is `%APPDATA%\switchboard\pm-sessions\jobs`. It is a copy: changing the file
 changes nothing in the job.
 
-![Past jobs under the board](img/pm-past-jobs.png)
+![Finished jobs under the board](img/pm-past-jobs.png)
 
 ### After a restart
 

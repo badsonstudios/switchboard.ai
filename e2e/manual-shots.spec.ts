@@ -1322,6 +1322,9 @@ test.describe('manual screenshots (#1082)', () => {
       }
     }
     await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!rate-limit allowed 200000 seven_day 0.41', undefined, true), pm.liveId);
+    // a second job beside it: its items are on the same board
+    await startJob(a, pm, { words: 'Write the help texts for gift cards', instruction: 'wait for me before you merge', typed: true });
+    await call('addItems', { job: 2, items: [{ id: '#220', title: 'Help: paying with a gift card' }, { id: '#221', title: 'Help: a lost gift card' }] });
     const pmRow = w.locator('nav [data-pm="true"]');
     await pmRow.locator('[data-rail-title]').click();
     await w.locator('[data-vtab="pm-board"]').click();
@@ -1338,6 +1341,10 @@ test.describe('manual screenshots (#1082)', () => {
     const clipOf = async (l: Locator, pad: number): Promise<Clip> => around(w, [l], pad);
     await still();
     await shot(w, 'pm-board-list', [], await boardClip(w, board));
+    await w.locator('[data-pm-job-pick]').nth(1).click();
+    await still();
+    await shot(w, 'pm-board-one-job', [], await boardClip(w, board));
+    await w.locator('[data-pm-filter-all]').click();
     await shot(w, 'pm-row-open', [], await clipOf(block, 6));
     const reviewed = w.locator('[data-pm-row="#204"]');
     await reviewed.locator('[data-pm-chip]').hover();
@@ -1525,7 +1532,7 @@ test.describe('manual screenshots (#1082)', () => {
   // The same theme switch as `the PM board`. The other states of the header are
   // taken too when `SWITCHBOARD_MANUAL_SHOTS_DIR` points somewhere else; the
   // manual shows only two.
-  test('a PM job paused, and past jobs', async () => {
+  test('a PM job paused, finished jobs, and the board of a closed PM', async () => {
     test.setTimeout(180_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
     const shop = storefront(parent);
@@ -1552,7 +1559,7 @@ test.describe('manual screenshots (#1082)', () => {
     };
     const pm = await projectPm(a, w, shop, 'Fix the three bugs from the support inbox', async () => {
       await still();
-      await shot(w, 'pm-not-started', [], await around(w, [w.locator('[data-pm-first]')], 24));
+      await shot(w, 'pm-not-started', [], await around(w, [w.getByTestId('view-tabs'), w.locator('[data-pm-first]')], 12));
     });
     const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<Record<string, unknown>> => {
       const r = await a.app.evaluate(
@@ -1644,6 +1651,18 @@ test.describe('manual screenshots (#1082)', () => {
     );
     await expect(w.locator('[data-pm-paused="week"]')).toBeVisible({ timeout: 15_000 });
     await take('pm-job-paused-week');
+    await w.locator('[data-pm-control="resume"]').click();
+    await expect(w.locator('[data-pm-paused]')).toHaveCount(0);
+
+    w.once('dialog', (d) => void d.accept());
+    const pmRow = w.locator('nav [data-pm="true"]');
+    await pmRow.hover();
+    await pmRow.getByTitle('Close session').click();
+    await expect(board).toHaveCount(0);
+    await pmRow.click({ button: 'right' });
+    await w.locator('[data-rail-menu-item="board"]').click();
+    await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
+    await take('pm-board-not-running', true);
   });
 
   test('the AI colours', async () => {

@@ -53,6 +53,7 @@ describe('what a block says the session is doing', () => {
 });
 
 const row = (item: Partial<JobItem> = {}, over: Partial<BoardRow> = {}): BoardRow => ({
+  job: { id: 'j', text: 'x', folder: '/r', template: { id: 't', name: 'T', stages: ['Queued', 'Working', 'Done'] }, atOnce: 5, overrides: {}, state: 'running', startedAt: '2026-12-22T10:00:00.000Z', items: [] },
   item: { id: '1', title: 'One', stage: 'Working', history: [], sessions: [], ...item },
   tone: 'working',
   stageIndex: 1,

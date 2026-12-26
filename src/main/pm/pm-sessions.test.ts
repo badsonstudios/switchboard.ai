@@ -376,14 +376,19 @@ describe('a job is a message (issue 2254)', () => {
     expect(told(await begin(w))).toContain('jobs are open already');
   });
 
-  it('a finished job is kept as a past one when the next begins', async () => {
+  it('a job that is the only one leaves the board too once it is reported, and can still be asked about', async () => {
     const w = await running();
     const first = w.records.get('pm')?.job?.id;
     w.pm.endItem('s-pm', { item: '12', ending: 'done' });
     w.pm.endItem('s-pm', { item: '13', ending: 'done' });
+    // ended, and not reported yet
+    expect(w.records.get('pm')?.job).toMatchObject({ id: first, state: 'finished' });
     nextTurn(w);
-    // alone it stays, so that a board does not go empty the moment its work is done
-    expect(w.records.get('pm')?.job?.id).toBe(first);
+    expect(w.records.get('pm')?.job).toBeUndefined();
+    expect(w.records.get('pm')?.past.map((j) => j.id)).toEqual([first]);
+    // a conversation that was cleared knows of it only from here
+    expect(read(w)).toContain('The board is empty');
+    expect(read(w)).toMatch(/last job that finished[^]*\[12\][^]*ended done/);
     expect((await begin(w, { words: 'More' })).ok).toBe(true);
     expect(w.records.get('pm')?.job).toMatchObject({ text: 'More', no: 2 });
     expect(w.records.get('pm')?.past.map((j) => j.id)).toEqual([first]);

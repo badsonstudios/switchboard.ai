@@ -382,6 +382,11 @@ export function describeBoard(b: BoardWords): string {
 export const EMPTY_BOARD =
   'The board is empty: no job is open. New work from the user starts one, with start_job. If the user has asked for nothing, do nothing.';
 
+/** The job that left the board last, beside `EMPTY_BOARD`: the user may ask about it, and the conversation may have been cleared. */
+export function lastFinished(job: Job, stateOf: (cardId: string) => string): string {
+  return `The last job that finished, in case the user asks about it. It is over: more work is a new job.\n${describeJob(job, stateOf)}`;
+}
+
 /** What `start_job` answers. `beside`: the jobs that were open already. */
 export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number): string {
   const held = pausedWords(job);

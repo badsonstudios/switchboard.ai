@@ -235,10 +235,10 @@ describe('Stop', () => {
   it('ends a job that has no items, and a PM session still splitting it cannot bring it back', async () => {
     const { w } = await world([]);
     expect(w.pm.control('pm', 'stop')).toEqual({ ok: true, asked: 0 });
-    expect(job(w)).toMatchObject({ state: 'finished', items: [] });
+    // there is nothing to report on, so it has left the board already
+    expect(w.records.get('pm')).toMatchObject({ past: [{ state: 'finished', items: [] }] });
     expect(why(w.pm.addItems('s-pm', { items: [{ title: 'x' }] }))).toContain('it is over');
-    expect(job(w).state).toBe('finished');
-    // so the role can go off, and a new job can come
+    expect(w.records.get('pm')?.job).toBeUndefined();
     expect((await w.pm.startJob('s-pm', { words: 'Next' })).ok).toBe(true);
     expect(w.records.get('pm')?.past).toHaveLength(1);
   });

@@ -158,6 +158,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   in the session's menu. A briefing of the conversation (what you asked for last, what you
   decided, the files touched) is put in the message box of the project's PM, behind anything
   you had typed there. Nothing is sent and nothing starts until you send it. (Issue 2259)
+- **One board for all the jobs of a project.** Their items stand together, each with a label
+  that says which job it is from. **Jobs** at the top has your words, who asked and how many
+  items are left. Click a job to see only its items; the line that says so also tells you when
+  a hidden item needs you. (Issue 2255)
+- **The board is there without the PM.** You can look at it before the PM has started and
+  after its session ended. For a PM you closed, right-click it and choose **Show the board**: it
+  stays closed. (Issue 2255)
 
 ### Changed
 
@@ -170,6 +177,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   (Issue 2254)
 - **Pause, Stop and Resume are for the whole project**, and so is how many worker sessions
   run at once. (Issue 2254)
+- **Past jobs is now Finished jobs.** A job goes there by itself once the PM has reported on
+  it, and not only when the next one begins. The ones you have are still there. (Issue 2255)
 - **In the manual, the PM is part of the Projects page.** (Issue 2254)
 - **Only a project's PM starts worker sessions.** A session that tries is told so, with the
   name of its project's PM, and does the work itself or tells you. You still start sessions

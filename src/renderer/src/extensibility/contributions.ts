@@ -237,6 +237,14 @@ export interface EditorViewContribution {
 }
 
 /** What a session panel is given to render itself. */
+/** Why a PM's board stands there without its session, and the one press towards it (issue 2255). */
+export interface PmAway {
+  why: 'not-started' | 'not-running';
+  /** the button's words */
+  label: string;
+  run: () => void;
+}
+
 export interface PanelContext {
   /** the LIVE session id — churns on resume, so never persist it */
   sessionId: string;
@@ -277,6 +285,8 @@ export interface PanelContext {
   folder?: string;
   /** how many items the job of this PM session has; absent = not a PM session (issue 2144) */
   pmItems?: number;
+  /** a PM's card whose session is not running */
+  pmAway?: PmAway;
   /** the ACTIVE theme's id — an open set, so never switch on it */
   theme: ThemeId;
   /**

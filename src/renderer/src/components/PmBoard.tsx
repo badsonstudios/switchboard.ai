@@ -1,14 +1,18 @@
-// The board (issue 2144): what the items of a project's jobs are doing, one row
-// or one card each, under the job they belong to (issue 2254: several can be
-// open). Read-only for the items: the PM moves them, and the user talks to a
-// worker session by opening it, which is what a click does. What the user does
-// decide here is whether the work goes on, for the whole project (`PmBoardJob`).
+// The board of a project (issue 2144): what the items of its jobs are doing, one
+// row or one card each. ONE board for every job (issue 2255): the strip at the
+// top has the jobs, each item says which one it came from, and a click on a job
+// leaves only its items. A job goes to Finished jobs, under the items, when it
+// has been reported. Read-only for the items: the PM moves them, and the user
+// talks to a worker session by opening it, which is what a click does. What the
+// user does decide here is whether the work goes on, for the whole project.
+//
+// It is the PROJECT'S: it is drawn whether or not the PM is running.
 //
 // Two drawings of ONE record. `shared/pm-board` decides the order, what needs
 // the user and what each item counts as; the list and the columns only place
-// it. The columns are the JOB'S stages, never the template setting: "needs
-// you" is a flag on an item, not a stage, so there is no column for it and the
-// item stands first in its own.
+// it. The columns are the stages of the JOBS on it, never the template setting:
+// "needs you" is a flag on an item, not a stage, so there is no column for it
+// and the item stands first in its own.
 //
 // COST. The board reads one record and one "who is waiting" string. The live
 // part, "Now", is a cell with its own subscription: a stream frame redraws at
@@ -22,7 +26,6 @@ import {
   BOARD_LAYOUTS,
   atOnceOf,
   currentJobs,
-  effectivePolicy,
   projectAtOnce,
   roundOf,
   wentBack,
@@ -30,8 +33,9 @@ import {
   type Job,
   type PmRecord,
 } from '../../../shared/pm';
-import { boardColumns, boardRows, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
+import { boardColumns, boardRows, jobStands, rowKey, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
 import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
+import type { PmAway } from '../extensibility/contributions';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
 import { nowOf, sessionOnItem } from '../lib/pm-now';
@@ -44,7 +48,7 @@ import { uiGet, uiSet } from '../lib/ui-state';
 import { useShownStatus } from '../lib/use-shown-status';
 import { sessionStore } from '../store/session-store';
 import type { RailSession } from '../model/types';
-import { JobButtons, LeftOpen, PastJobs, PausedLine } from './PmBoardJob';
+import { Fact, FilterBar, FinishedJobs, JobButtons, JobFacts, JobsStrip, jobLabel, LeftOpen, PausedLine } from './PmBoardJob';
 import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
 import { WorkerAsks } from './WorkerAsks';
@@ -68,6 +72,8 @@ export function PmBoard(props: {
   visible?: boolean;
   /** for the diff in a worker session's request; absent = the plain panes */
   colorScheme?: 'light' | 'dark';
+  /** its PM is not running: the board says so, with the way to it */
+  away?: PmAway;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const record = usePmRecord(props.cardId);
@@ -82,8 +88,22 @@ export function PmBoard(props: {
   const layout = picked ?? settings.boardLayout;
   const jobs = currentJobs(record);
   const now = useMinuteNow(true);
+  /** the job whose items alone are shown. It ends with the job's time on the board */
+  const [only, setOnly] = React.useState<string | null>(null);
+  // one job is all there is to see: nothing to leave out
+  const one = jobs.length > 1 ? jobs.find((j) => j.id === only) : undefined;
+  const shown = one ? [one] : jobs;
+  const hidden = one ? jobs.filter((j) => j !== one) : [];
+  React.useEffect(() => {
+    if (only !== null && !one) setOnly(null);
+  }, [only, one]);
   /** the item in whose row the user is answering, whichever job it is of */
   const [inside, setInside] = React.useState<string | null>(null);
+  const pick = (jobId: string | null): void => {
+    setOnly(jobId);
+    // the row the user was in may be out of sight now, and must not hold the others back
+    setInside(null);
+  };
   const asks = { pmCardId: props.cardId, visible: props.visible ?? true, colorScheme: props.colorScheme };
 
   const open = (row: BoardRow): void => {
@@ -96,11 +116,15 @@ export function PmBoard(props: {
 
   return (
     <section className="pmb" data-pm-board={props.cardId} data-layout={layout} aria-label={t('pmBoard.label', { name: props.title ?? '' })}>
-      {!record || jobs.length === 0 ? (
-        <p className="pmb-empty" data-pm-empty="no-job">
-          {t('pmBoard.noJob')}
-        </p>
-      ) : (
+      {props.away && (
+        <div className="pmb-filter pmb-away" data-pm-away={props.away.why}>
+          <span>{t(`pmBoard.away.${props.away.why}`)}</span>
+          <button type="button" data-pm-away-go onClick={props.away.run}>
+            {props.away.label}
+          </button>
+        </div>
+      )}
+      {record && (
         <>
           <Head
             record={record}
@@ -114,28 +138,40 @@ export function PmBoard(props: {
           <p role="status" className="pmb-said" data-pm-said>
             {said}
           </p>
-          {/* a column can be too narrow to read a request in */}
-          {layout === 'columns' && jobs.some((j) => j.items.length > 0) && <WorkerAsks {...asks} place="columns" />}
-          {jobs.map((job) => (
-            <section key={job.id} className="pmb-one" data-pm-job={job.id} aria-label={job.text}>
-              <JobHead job={job} />
-              {job.items.length === 0 ? (
-                <p className="pmb-empty" data-pm-empty="no-items">
-                  {t(job.state === 'finished' ? 'pmBoard.past.empty' : 'pmBoard.noItems')}
-                </p>
-              ) : layout === 'columns' ? (
-                <Columns job={job} waiting={waiting} onOpen={open} />
-              ) : (
-                <List job={job} waiting={waiting} onOpen={open} asks={{ ...asks, inside, setInside }} />
-              )}
-              <LeftOpen job={job} />
-            </section>
-          ))}
+          <JobsStrip jobs={jobs} waiting={waiting} only={one?.id} onOnly={pick} />
         </>
       )}
-      <PastJobs past={record?.past ?? []} waiting={waiting} now={now}>
-        {(past) => <List job={past} waiting={waiting} onOpen={open} />}
-      </PastJobs>
+      {jobs.length === 0 ? (
+        <p className="pmb-empty" data-pm-empty="no-job">
+          {t(record?.past.length ? 'pmBoard.allFinished' : 'pmBoard.noJob')}
+        </p>
+      ) : (
+        <>
+          {one && (
+            <FilterBar
+              job={one}
+              needs={hidden.reduce((n, j) => n + jobStands(j, waiting).needs, 0)}
+              onAll={() => pick(null)}
+            />
+          )}
+          {shown.length === 1 && <JobFacts job={shown[0]} />}
+          {/* a column can be too narrow to read a request in. Of every job: a filter hides no request */}
+          {layout === 'columns' && jobs.some((j) => j.items.length > 0) && <WorkerAsks {...asks} place="columns" />}
+          {shown.every((j) => j.items.length === 0) ? (
+            <p className="pmb-empty" data-pm-empty="no-items">
+              {t(shown.every((j) => j.state === 'finished') ? 'pmBoard.finished.empty' : 'pmBoard.noItems')}
+            </p>
+          ) : layout === 'columns' ? (
+            <Columns jobs={shown} waiting={waiting} onOpen={open} labels />
+          ) : (
+            <List jobs={shown} waiting={waiting} onOpen={open} labels asks={{ ...asks, inside, setInside }} />
+          )}
+          <LeftOpen jobs={shown} />
+        </>
+      )}
+      <FinishedJobs past={record?.past ?? []} waiting={waiting} now={now}>
+        {(past) => <List jobs={[past]} waiting={waiting} onOpen={open} />}
+      </FinishedJobs>
     </section>
   );
 }
@@ -175,59 +211,6 @@ function Head(props: {
       </div>
       <PausedLine record={record} now={now} />
     </header>
-  );
-}
-
-/** One job: its number and its words, what was said about it alone, and what it goes by. */
-function JobHead(props: { job: Job }): React.JSX.Element {
-  const { t } = useTranslation();
-  const { job } = props;
-  const policy = effectivePolicy(usePmSettings(), job);
-  const now = useMinuteNow(true);
-  const merge = t(`pmBoard.merge.${policy.mergePolicy}`);
-  return (
-    <div className="pmb-job-head">
-      <h2 className="pmb-job" title={job.text}>
-        {job.no !== undefined && (
-          <span className="pmb-job-no" data-pm-job-no={job.no}>
-            {t('pmBoard.jobNo', { n: job.no })}
-          </span>
-        )}
-        {job.text}
-      </h2>
-      {job.instruction && (
-        <p className="pmb-instruction" data-pm-instruction>
-          {t('pmBoard.instruction', { text: job.instruction })}
-        </p>
-      )}
-      <dl className="pmb-facts">
-        <Fact name={t('pmBoard.template')} fact="template">
-          {job.template.name}
-        </Fact>
-        <Fact name={t('pmBoard.merge.label')} fact="merge" hint={policy.mergeFellBack ? t('pmBoard.merge.fellBackHint') : undefined}>
-          {policy.mergeFellBack ? t('pmBoard.merge.fellBack', { merge }) : merge}
-        </Fact>
-        {job.start && job.start.command !== '' && (
-          <Fact name={t('pmBoard.command')} fact="command">
-            <code>{job.start.command}</code>
-          </Fact>
-        )}
-        {job.state === 'finished' && job.finishedAt && (
-          <Fact name={t('pmBoard.state')} fact="state">
-            {t('pmBoard.finishedAt', { when: resetWhen(Date.parse(job.finishedAt), now) })}
-          </Fact>
-        )}
-      </dl>
-    </div>
-  );
-}
-
-function Fact(props: { name: string; fact: string; hint?: string; children: React.ReactNode }): React.JSX.Element {
-  return (
-    <div data-pm-fact={props.fact} title={props.hint}>
-      <dt>{props.name}</dt>
-      <dd>{props.children}</dd>
-    </div>
   );
 }
 
@@ -301,9 +284,11 @@ function usePlanReports(): PlanLimitReport[] {
 // ── the two layouts ─────────────────────────────────────────────────────────
 
 interface LayoutProps {
-  job: Job;
+  jobs: readonly Job[];
   waiting: WaitingOf;
   onOpen: (row: BoardRow) => void;
+  /** each item says which job it came from; not where they all stand under the job's own name */
+  labels?: boolean;
 }
 
 const LIST_HEADS = ['item', 'stage', 'worker', 'now', 'pr'] as const;
@@ -315,12 +300,12 @@ const LIST_HEADS = ['item', 'stage', 'worker', 'now', 'pr'] as const;
 function useHeldOrder(rows: BoardRow[], hold: boolean): BoardRow[] {
   const was = React.useRef<string[]>([]);
   const place = (r: BoardRow): number => {
-    const at = was.current.indexOf(r.item.id);
+    const at = was.current.indexOf(rowKey(r));
     return at < 0 ? was.current.length : at;
   };
   const out = hold ? [...rows].sort((a, b) => place(a) - place(b)) : rows;
   React.useEffect(() => {
-    was.current = out.map((r) => r.item.id);
+    was.current = out.map(rowKey);
   });
   return out;
 }
@@ -333,11 +318,11 @@ interface RowAsks {
   setInside: React.Dispatch<React.SetStateAction<string | null>>;
 }
 
-/** `asks`: a job on the board, whose worker sessions can be answered in their item's row. */
+/** `asks`: jobs on the board, whose worker sessions can be answered in their item's row. */
 function List(props: LayoutProps & { asks?: RowAsks }): React.JSX.Element {
   const { t } = useTranslation();
   const { inside, setInside, ...asks } = props.asks ?? { inside: null, setInside: () => undefined, pmCardId: '', visible: false };
-  const rows = useHeldOrder(boardRows(props.job, props.waiting), inside !== null);
+  const rows = useHeldOrder(boardRows(props.jobs, props.waiting), inside !== null);
   return (
     // roles, not a <table>: a narrow card stacks the cells, and a table drawn
     // as a grid stops being one to a screen reader
@@ -351,21 +336,22 @@ function List(props: LayoutProps & { asks?: RowAsks }): React.JSX.Element {
       </div>
       {rows.map((row) => (
         <div
-          key={row.item.id}
+          key={rowKey(row)}
           role="row"
           className="pmb-row pmb-item"
           data-pm-row={row.item.id}
+          data-pm-row-job={row.job.id}
           data-tone={row.tone}
           data-needs-you={row.needsYou ? 'true' : undefined}
           onClick={() => props.onOpen(row)}
         >
           <div role="cell" className="pmb-cell-item">
             <Title row={row} onOpen={props.onOpen} />
-            <Sub row={row} />
+            <Sub row={row} label={props.labels} />
           </div>
           <div role="cell" className="pmb-cell-stage">
             <StageChip row={row} />
-            <StageStrip row={row} stages={props.job.template.stages} />
+            <StageStrip row={row} stages={row.job.template.stages} />
           </div>
           <div role="cell" className="pmb-cell-worker">
             <Who row={row} />
@@ -394,7 +380,7 @@ function List(props: LayoutProps & { asks?: RowAsks }): React.JSX.Element {
 }
 
 function Columns(props: LayoutProps): React.JSX.Element {
-  const cols = boardColumns(props.job, props.waiting);
+  const cols = boardColumns(props.jobs, props.waiting);
   return (
     <div className="pmb-cols" data-pm-columns>
       {cols.map((c) => (
@@ -405,15 +391,16 @@ function Columns(props: LayoutProps): React.JSX.Element {
           </h3>
           {c.rows.map((row) => (
             <div
-              key={row.item.id}
+              key={rowKey(row)}
               className="pmb-card pmb-item"
               data-pm-row={row.item.id}
+              data-pm-row-job={row.job.id}
               data-tone={row.tone}
               data-needs-you={row.needsYou ? 'true' : undefined}
               onClick={() => props.onOpen(row)}
             >
               <Title row={row} onOpen={props.onOpen} />
-              <Sub row={row} withPr />
+              <Sub row={row} withPr label={props.labels} />
               {/* the column says the stage; only what it does not say needs a chip, and that it went back is such a thing */}
               {(!chipSaysStage(row) || wentBack(row.item)) && <StageChip row={row} />}
               {!chipSaysStage(row) && roundOf(row.item) > 1 && <StageAt row={row} />}
@@ -467,10 +454,18 @@ function WebLink(props: { url: string; className?: string; children: React.React
   );
 }
 
-function Sub(props: { row: BoardRow; withPr?: boolean }): React.JSX.Element {
+function Sub(props: { row: BoardRow; withPr?: boolean; label?: boolean }): React.JSX.Element {
+  const { t } = useTranslation();
   const { id, link, pr } = props.row.item;
+  // a job from before they had numbers has none, and was alone on its board
+  const label = props.label ? jobLabel(t, props.row.job) : undefined;
   return (
     <div className="pmb-sub">
+      {label && (
+        <span className="pmb-job-no" data-pm-item-job={props.row.job.id} title={props.row.job.text}>
+          {label}
+        </span>
+      )}
       {link ? <WebLink url={link}>{id}</WebLink> : <span>{id}</span>}
       {props.withPr && pr && <PrLink row={props.row} worded />}
     </div>

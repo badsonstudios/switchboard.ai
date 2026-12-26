@@ -5,9 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ItemClose } from './item-close';
 import type { HookResult, PmHooks } from './job-hooks';
+import { pmInTurn } from './job-ends';
 import { PmSessions, QUIT_SOON_MS } from './pm-sessions';
 import { pmDefaults, ranInOwnTree, roundOf, stageTrail, type AfterEnding, type Job, type JobItem, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
+import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
@@ -41,6 +43,8 @@ function world(hooks?: PmHooks) {
     pmRuns: true,
     /** the cards that are in a turn (`turn`) */
     busy: new Set<string>(),
+    /** what is said waits here until it is let through, as it does for a session that is not ready */
+    queued: undefined as (() => void)[] | undefined,
     pm: undefined as unknown as PmSessions,
   };
   const make = (): PmSessions =>
@@ -54,8 +58,17 @@ function world(hooks?: PmHooks) {
       },
       cardIdFor: (live) => live.replace(/^s-/, ''),
       runningFor: (id) => (id !== 'pm' || w.pmRuns ? `s-${id}` : null),
-      tell: (cardId, text, onSent) => {
+      tell: (cardId, text, onSent, onLost) => {
         if (cardId === 'pm' && !w.pmRuns) return false;
+        if (w.queued) {
+          w.queued.push(() => {
+            const words = typeof text === 'string' ? text : text();
+            if (words === undefined) return onLost?.();
+            w.told.push({ cardId, text: words });
+            onSent?.();
+          });
+          return true;
+        }
         w.told.push({ cardId, text: typeof text === 'string' ? text : (text() ?? '') });
         onSent?.();
         return true;
@@ -1297,8 +1310,11 @@ describe('the end of a job', () => {
     expect(end(w, 'a', 'cancelled')).toMatchObject({ value: { finished: true, report: 'now' } });
     expect(job(w)).toMatchObject({ state: 'finished', report: 'asked' });
     expect(w.pm.reportWritten('pm')).toBe(true);
+    // still on the board while the report is being written
+    expect(w.records.get('pm')!.past).toEqual([]);
     w.pm.statusChanged('s-pm', 'done');
-    expect(job(w).report).toBe('written');
+    expect(w.records.get('pm')).toMatchObject({ past: [{ text: 'Do it', report: 'written' }] });
+    expect(w.records.get('pm')!.job).toBeUndefined();
     expect(w.pm.reportWritten('pm')).toBe(true);
     w.pm.statusChanged('s-pm', 'working');
     expect(w.pm.reportWritten('pm')).toBe(false);
@@ -1367,12 +1383,111 @@ describe('the end of a job', () => {
       turn(w, 'done');
       expect(second()?.report).toBe('written');
       expect(w.pm.reportWritten('pm')).toBe(true);
-      expect(w.records.get('pm')!.past).toEqual([]);
+      expect(w.records.get('pm')!.past).toHaveLength(1);
       turn(w, 'working');
+      expect(w.pm.reportWritten('pm')).toBe(false);
       expect(w.records.get('pm')).toMatchObject({ job: { text: 'Do it', state: 'running' }, past: [{ text: 'The second' }] });
       expect(asks(w)).toHaveLength(1);
     });
   }
+
+  it('two jobs with a wrap-up command: it runs once for the one that ended, before its report, and the other job stays', async () => {
+    const ran: string[] = [];
+    const wrapUpJob: PmHooks['wrapUpJob'] = ({ job: j }) => (ran.push(j.text), Promise.resolve({ ok: true, note: 'It ran' }));
+    const { w } = await running({ items: ['a', 'b'], hooks: { wrapUpJob } });
+    await w.pm.startJob('s-pm', { words: 'The second' });
+    w.pm.addItems('s-pm', { job: 2, items: [{ id: 'x', title: 'X' }, { id: 'y', title: 'Y' }] });
+    end(w, 'a', 'cancelled');
+    end(w, 'x', 'cancelled');
+    // an item of each has ended, and neither job has
+    expect(ran).toEqual([]);
+    end(w, 'y', 'cancelled');
+    expect(ran).toEqual(['The second']);
+    expect(asks(w)).toEqual([]);
+    await settle();
+    expect(asks(w)).toHaveLength(1);
+    expect(asks(w)[0]).toContain('job 2');
+    expect(asks(w)[0]).toContain('It ran');
+    // its ended items are on the board until the report is there; then they go together
+    expect(w.records.get('pm')).toMatchObject({ also: [{ text: 'The second', items: [{ id: 'x' }, { id: 'y' }] }], past: [] });
+    turn(w, 'working', 'done');
+    expect(w.records.get('pm')).toMatchObject({
+      job: { text: 'Do it', items: [{ id: 'a', ending: { kind: 'cancelled' } }, { id: 'b' }] },
+      past: [{ text: 'The second', items: [{ id: 'x' }, { id: 'y' }] }],
+    });
+    expect(w.records.get('pm')!.also).toBeUndefined();
+    // the other one: its own run, its own report
+    turn(w, 'working');
+    end(w, 'b', 'cancelled');
+    await settle();
+    turn(w, 'done', 'working', 'done', 'working', 'done');
+    expect(ran).toEqual(['The second', 'Do it']);
+    expect(asks(w)).toHaveLength(2);
+    expect(w.records.get('pm')!.past.map((j) => j.text)).toEqual(['The second', 'Do it']);
+  });
+
+  it('a PM that is still starting is not asked: its first "ready" would pass for the end of the report', async () => {
+    expect((['starting', 'working', 'needs-permission', 'needs-input'] as const).map(pmInTurn)).toEqual([true, true, true, true]);
+    expect(([undefined, 'idle', 'done', 'crashed'] as const).map(pmInTurn)).toEqual([false, false, false, false]);
+    const { w } = await running({ items: ['a'] });
+    // the app has just opened, and the user closes the last worker session meanwhile
+    let status: SessionStatus = 'starting';
+    w.busy.has = () => pmInTurn(status);
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'working');
+    w.queued = [];
+    w.pm.cardClosing('w1', true);
+    expect(w.queued).toEqual([]);
+    expect(job(w).report).toBe('owed');
+    // `card-starts.ts`: what waits goes in first, then the PM side hears of the status
+    const to = (next: SessionStatus): void => {
+      status = next;
+      if (next === 'idle') w.queued!.splice(0).forEach((send) => send());
+      w.pm.statusChanged('s-pm', next);
+    };
+    to('idle');
+    expect(job(w).report).toBe('owed');
+    w.queued.splice(0).forEach((send) => send());
+    expect(asks(w)).toHaveLength(1);
+    expect(job(w).report).toBe('asked');
+    to('working');
+    to('done');
+    expect(w.records.get('pm')!.past).toMatchObject([{ report: 'written' }]);
+  });
+
+  it('a request that waited until the PM was in another turn is taken back, and made after that turn', async () => {
+    const { w, second, over } = await twoJobs('finishItem');
+    turn(w, 'done');
+    w.queued = [];
+    await over();
+    expect(w.queued).toHaveLength(1);
+    // the user's own words went in first
+    turn(w, 'working');
+    w.queued.splice(0).forEach((send) => send());
+    expect(asks(w)).toEqual([]);
+    expect(second()?.report).toBe('owed');
+    turn(w, 'done');
+    expect(w.queued).toHaveLength(1);
+    w.queued.splice(0).forEach((send) => send());
+    expect(asks(w)).toHaveLength(1);
+    expect(second()?.report).toBe('asked');
+  });
+
+  it('a job that was finished and reported in an earlier version leaves the board when the app opens; one with its report to come stays', async () => {
+    const { w, relaunch } = await running({ items: ['a'] });
+    end(w, 'a', 'cancelled');
+    const said = { ...job(w) };
+    delete said.report;
+    const before = { ...said, id: 'older', text: 'Older', no: undefined };
+    w.records.set('pm', { cardId: 'pm', job: said, past: [before] });
+    relaunch();
+    expect(w.records.get('pm')!.job).toBeUndefined();
+    // the ones that were there are left exactly as they were
+    expect(w.records.get('pm')!.past).toEqual([before, said]);
+    w.records.set('pm', { cardId: 'pm', job: { ...said, report: 'owed' }, past: [] });
+    relaunch();
+    expect(w.records.get('pm')).toMatchObject({ job: { report: 'owed' }, past: [] });
+  });
 
   it('a quit while it is held, and one during the report itself: it is asked for again', async () => {
     const { w, relaunch, second, over } = await twoJobs('finishItem');
@@ -1451,7 +1566,7 @@ describe('the end of a job', () => {
     expect(end(w, 'x', 'done')).toMatchObject({ value: { finished: true, report: 'now' } });
   });
 
-  it('a new job puts the finished one under past jobs, where its closing still goes on', async () => {
+  it('a job that has left the board still has its closing go on', async () => {
     const { w } = await running({ items: ['a'] });
     worker(w, 'w1', 'a');
     w.answers.set('w1', { closed: false, why: 'unreported' });

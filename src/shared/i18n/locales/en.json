@@ -512,6 +512,8 @@
     "resumed": "The work goes on.",
     "resumeNoAnswer": "Switchboard did not answer, so the work may still be paused. Try again.",
     "menu": {
+      "board": "Show the board",
+      "boardHint": "The board of this project. A PM that is not running stays that way.",
       "resume": "Resume the work",
       "resumeHint": "The paused work of this project goes on. If the PM is closed, it is opened."
     },
@@ -4449,8 +4451,6 @@
       "pr": "PR"
     },
     "template": "Template",
-    "state": "Job",
-    "finishedAt": "finished {when}",
     "atOnce": {
       "label": "At once",
       "hint": "Worker sessions running now, and how many this project may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
@@ -4525,10 +4525,39 @@
         "failed": "removing it did not work"
       }
     },
-    "past": {
-      "label": "Past jobs",
-      "empty": "Stopped before it had any items."
+    "jobs": {
+      "label": "Jobs",
+      "by": {
+        "user": "asked by you",
+        "operator": "asked by the Operator"
+      },
+      "left": "{n} of {total} left",
+      "state": {
+        "paused": "paused",
+        "splitting": "being split into items",
+        "wrap-up": "all ended, the wrap-up command is running",
+        "reporting": "all ended, the report is next"
+      },
+      "onlyHint": "{text}\n\nShow only the items of this job",
+      "allHint": "{text}\n\nShow the items of all jobs again"
     },
+    "filter": {
+      "only": "Showing only {job}.",
+      "needs": "{n, plural, one {# item of another job needs you.} other {# items of other jobs need you.}}",
+      "all": "Show all items"
+    },
+    "finished": {
+      "label": "Finished jobs",
+      "empty": "Stopped before it had any items.",
+      "left": "something was left open"
+    },
+    "away": {
+      "not-started": "The PM has not started. Your first message starts it.",
+      "not-running": "The PM is not running. This is the work as it stands.",
+      "write": "Write to it",
+      "look": "See why"
+    },
+    "allFinished": "No job is running. Tell the PM what to work on, and the items show here.",
     "noJob": "There is no job yet. Tell the PM what to work on, and the items show here.",
     "noItems": "No items yet. They show here as soon as the PM has work to split up.",
     "openHint": "{title}\n\nOpen its worker session",

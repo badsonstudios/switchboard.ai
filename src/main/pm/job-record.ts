@@ -382,6 +382,9 @@ export function jobInNewFolder(
   return changed ? next : undefined;
 }
 
+/** For a PM that was still splitting it up when the user pressed Stop. */
+export const STOPPED_EMPTY = 'the user stopped this job before it had any items, so it is over. Add nothing; wait for what the user asks next';
+
 /** `add_items`: all of them or none, so a refused call can simply be sent again. */
 export function addItems(
   job: Job,
@@ -393,7 +396,7 @@ export function addItems(
   if (!Array.isArray(raw) || raw.length === 0) return no('give "items": a list with at least one item, each with a title');
   // a PM session that was still splitting it up must not bring it back to life
   if (job.state === 'finished' && job.items.length === 0) {
-    return no('the user stopped this job before it had any items, so it is over. Add nothing; wait for what the user asks next');
+    return no(STOPPED_EMPTY);
   }
   if (job.items.length + raw.length > JOB_ITEMS_MAX) {
     return no(`a job holds at most ${JOB_ITEMS_MAX} items, and this one has ${job.items.length}`);

@@ -7563,8 +7563,8 @@ is step 10. What this left open was settled so:
   at once and a job's one-off instruction. Item ids are unique over the open jobs.
 - **How many at once, Pause, Stop and Resume are the project's**: they count and
   hold every job of its PM.
-- **A job leaves the board for Past jobs** when all its items have ended and the PM
-  has reported on it. A new job does not wait for that.
+- **A job leaves the open board** when all its items have ended and the PM has reported
+  on it. A new job does not wait for that.
 - **Editing a job in a form is gone with the form.** The user says what should
   change, and the PM changes the job's words or its one-off instruction, or lets it
   follow the settings as they are now (`update_job`).
@@ -7576,6 +7576,31 @@ is step 10. What this left open was settled so:
 - **Closing the PM's session** ends the process and keeps the card, the conversation
   and the jobs. A project taken off the list takes its PM along only while nobody
   has written to it.
+
+**As built (step 10, issue 2255).** The board above, on step 9's record: no new saved
+field. What this left open was settled so:
+
+- **A job leaves for Finished jobs when the turn that writes its report ends**, also when
+  it is the only one. Until then its ended items stay. One that a 0.8.167 record still has
+  as its last job, reported, moves when the app opens. `read_job` on an empty board names
+  the job that finished last, so a PM that was cleared can still answer about it.
+- **One list, sorted as one**: what needs the user, what is open, what has ended, of
+  whichever job. The label is **Job 3**, with the job's words on hover. A job from before
+  jobs had numbers has no label.
+- **Columns with different stage lists**: a stage of one name is one column, whatever its
+  capitals. One that only a later job has stands after the stage it follows in that job's
+  own list, and the stages where a done item stands are last.
+- **Clicking a job is a filter, not a setting**: it is not saved, and it ends when its job
+  leaves the board. A line says what is shown, has **Show all items**, and counts the
+  hidden items that need the user. With one job there is nothing to click.
+- **What a job goes by** (template, start command, merge) is said while one job is shown,
+  because it can differ from job to job.
+- **Without a running PM** its card has two tabs, Session and Board: not started,
+  suspended, and could not start. One whose session ended has all its tabs, and what the card
+  says about that no longer covers the board. A closed PM's row still starts it, so its menu
+  has **Show the board**, which does not.
+- **The PM's row in the Sessions list** speaks for the jobs on the board, and with none for
+  the one that finished last.
 
 #### D. The Sessions list
 

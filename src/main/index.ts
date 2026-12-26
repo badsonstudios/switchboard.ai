@@ -93,6 +93,7 @@ import { startOffersOf } from '../shared/models';
 import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import type { PmChange } from '../shared/pm';
+import { pmInTurn } from './pm/job-ends';
 import { PmSessions } from './pm/pm-sessions';
 import { ProjectPms } from './pm/project-pm';
 import { projectHolding } from './pm/phone-name';
@@ -3928,10 +3929,7 @@ app
         if (link && !live && !link.reported && cardWaker.isWaking(cardId)) return 'working';
         return link ? startedStateOf(link, live?.status, live !== null) : 'closed';
       },
-      inTurn: (cardId) => {
-        const status = liveNow(cardId)?.status;
-        return isMidTurn(status) || status === 'needs-input';
-      },
+      inTurn: (cardId) => pmInTurn(liveNow(cardId)?.status),
       tell: (cardId, text, onSent, onLost, wanted) => startedSessions.tell(cardId, text, onSent, onLost, wanted),
       closeWorker: (pmCard, workerCard, remove) => startedSessions.closeForItem(pmCard, workerCard, remove),
       limits: () => streamPlanLimit.all(),
