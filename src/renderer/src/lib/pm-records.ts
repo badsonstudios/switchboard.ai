@@ -77,6 +77,15 @@ export function allPmRecords(): Iterable<PmRecord> {
   return byCard.values();
 }
 
+/** Every record, for a list over all of them. It redraws with each move of any job: small things only. */
+export function useAllPmRecords(): ReadonlyMap<string, PmRecord> {
+  return React.useSyncExternalStore(
+    subscribe,
+    () => byCard,
+    () => byCard
+  );
+}
+
 /** This card's record; undefined when it is not a PM session. */
 export function usePmRecord(cardId: string | undefined): PmRecord | undefined {
   return React.useSyncExternalStore(

@@ -196,6 +196,12 @@ export interface PullRequestInfo {
 export interface ProjectPullRequests {
   projectId: string;
   branches: Record<string, PullRequestInfo | null>;
+  /**
+   * The repository's open pull requests, from the same list, whatever branch or
+   * fork they are from (issue 2250). For one whose worktree is gone: nothing in
+   * `branches` can say then whether it is still open.
+   */
+  open?: PullRequestInfo[];
 }
 
 /**

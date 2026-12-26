@@ -1,19 +1,30 @@
-/* The Needs you block at the top of the Sessions list (issue 2249). The same in
- * all three looks of the list: it stands over the list, not in its tree.
+/* The Needs you block at the top of the Sessions list (issue 2249), and Awaiting
+ * PRs under it (issue 2250). The same in all three looks of the list: they stand
+ * over the list, not in its tree.
  *
- * With nothing waiting the frame is there, empty and without a height. */
-.ny {
+ * THE ROOM IS SHARED, Needs you first: the limits are for the two together, and
+ * Awaiting PRs gives way until its heading and one line are left of it. While a
+ * request is open that is all it has: the extra room is for the request, and
+ * what the request does not need is for the sessions. */
+.rail-waits {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
   min-block-size: 0;
   /* the sessions keep their half of the list, however many wait */
   max-block-size: 45%;
-  font-size: 11px;
 }
-/* while a line is open it needs the room: the user asked for it */
-.ny:has([data-open]) {
+/* while a request is open it needs the room: the user asked for it */
+.rail-waits:has([data-open]) {
   max-block-size: 75%;
+}
+/* With nothing waiting the frame is there, empty and without a height. */
+.ny {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-block-size: 0;
+  font-size: 11px;
 }
 .ny:focus {
   outline: none;
@@ -168,6 +179,53 @@
   color: var(--muted);
   cursor: default;
 }
+/* ── Awaiting PRs: calm, it has no countdown ─────────────────────────────── */
+.apr {
+  display: flex;
+  flex-direction: column;
+  /* gives way long before Needs you does, down to the heading and one line */
+  flex: 0 1000 auto;
+  min-block-size: 48px;
+  border-block-end: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent-teal);
+  background: var(--rail-card);
+  font-size: 11px;
+}
+.rail-waits:has([data-open]) > .apr {
+  max-block-size: 48px;
+}
+.apr .ny-head {
+  color: var(--muted);
+}
+.apr-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  padding: 4px 10px;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.apr-line:hover {
+  background: var(--rail-row-hover);
+}
+.apr-line:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.apr-number {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 /* A change is read from top to bottom in here: before, then after. What fits in
    this room is short enough to be answered here; the rest has "Read all of it". */
 .ny-approval > [data-preview] {

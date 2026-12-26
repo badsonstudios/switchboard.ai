@@ -239,7 +239,7 @@ export class WorktreeFinisher {
   private readonly busy = new Set<string>();
   private readonly bases = new Map<string, { base: string | null; at: number; setting: string | undefined }>();
   /** each project's last PR read for the card's labels (issue 1667) */
-  private readonly prLabels = new Map<string, { at: number; answer: Promise<ProjectPullRequests['branches'] | null> }>();
+  private readonly prLabels = new Map<string, { at: number; answer: Promise<Omit<ProjectPullRequests, 'projectId'> | null> }>();
   private readonly gitQueue: RepoGitQueue;
 
   constructor(private readonly deps: WorktreeFinishDeps) {
@@ -308,11 +308,11 @@ export class WorktreeFinisher {
     const fresh = hit && Date.now() - hit.at < PR_LABEL_TTL_MS ? hit : null;
     const answer = fresh?.answer ?? this.readPrLabels(project).catch(() => null);
     if (!fresh) this.prLabels.set(project.id, { at: Date.now(), answer });
-    const branches = await answer;
-    return branches ? { projectId: project.id, branches } : null;
+    const said = await answer;
+    return said ? { projectId: project.id, ...said } : null;
   }
 
-  private async readPrLabels(project: ProjectRecord): Promise<ProjectPullRequests['branches'] | null> {
+  private async readPrLabels(project: ProjectRecord): Promise<Omit<ProjectPullRequests, 'projectId'> | null> {
     const deadline = Date.now() + PR_LABEL_BUDGET_MS;
     const left = (): number => Math.max(1, deadline - Date.now());
     const repo = await repoFolder(project);
@@ -329,7 +329,7 @@ export class WorktreeFinisher {
       if (w.bare || w.prunable || !isAbsoluteLocal(w.path) || !w.branch || w.branch === into) continue;
       tips.set(w.branch, w.head);
     }
-    if (tips.size === 0) return Object.create(null) as ProjectPullRequests['branches'];
+    if (tips.size === 0) return { branches: Object.create(null) as ProjectPullRequests['branches'] };
     const found = await prsForRepo(this.deps.gh, repo, left());
     if ('failure' in found) return null;
     // no prototype: a branch may legally be called `__proto__`
@@ -355,7 +355,7 @@ export class WorktreeFinisher {
         if (one && 'prs' in one) say(b, labelPr(one.prs.filter((p) => isPullRequestUrl(p.url)), tips.get(b) ?? null));
       })
     );
-    return out;
+    return { branches: out, open: found.open };
   }
 
   // ── update from main ───────────────────────────────────────────────────────

@@ -78,6 +78,7 @@ import {
 } from '../lib/rail-order';
 import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
+import { AwaitingPrs } from './AwaitingPrs';
 import { NeedsYou } from './NeedsYou';
 import {
   attentionPaint,
@@ -2776,7 +2777,10 @@ export function SessionsRail(props: {
       </div>
 
       {/* over the part that scrolls: what waits is in view wherever the list stands */}
-      <NeedsYou />
+      <div className="rail-waits">
+        <NeedsYou />
+        <AwaitingPrs known={props.projectPrs} onOpen={props.projectActions?.openPullRequest} />
+      </div>
 
       <div
         className="rail-scroll"
@@ -2788,7 +2792,10 @@ export function SessionsRail(props: {
           const clicked = placeClicked(e.target as Element);
           if (clicked !== undefined) props.onPlaceClicked?.(clicked);
         }}
-        style={{ flex: 1, overflowY: 'auto', padding: 10 }}
+        // The scrollbar's room is kept whether there is one or not (8px, `tokens.css`,
+        // and 2 more: 10 like the other side). Else every row jumps sideways when the
+        // list gets one line too long, or when a block above it takes some of its height.
+        style={{ flex: 1, overflowY: 'auto', paddingBlock: 10, paddingInline: '10px 2px', scrollbarGutter: 'stable' }}
       >
         {drawnProjects.length > 0 && (
           // The project cards' own heading (issue 1725): the block had none, so

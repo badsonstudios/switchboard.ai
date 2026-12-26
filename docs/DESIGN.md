@@ -7589,6 +7589,15 @@ project has a line without a project name (decided by Dan, 2026-12-25). In the b
 "Read all of it" is the way through; that is stricter than the session's own bar,
 because a narrow list has so little room.
 
+**As built (step 5, issue 2250, 2026-12-25):** Awaiting PRs lists every open pull request
+that belongs to an item of a job or to a plain session (confirmed by Dan, 2026-12-25). It
+reads the answer the app already gets from `gh` for the label on a worktree, and asks
+GitHub nothing of its own, so a line comes and goes when that label does. The price: the
+app asks nothing for a project with no worktree on a branch of its own, so an item's pull
+request that is still open after the last such worktree went has no line. The two blocks
+share one limit of the list's height; Needs you has its room first, and Awaiting PRs keeps
+at least its heading and one line, and only that while a request is open.
+
 Rejected: a full-screen queue that walks through one request at a time (it could
 come back as a "Go through them all" button on the Needs you heading), requests
 embedded in the PM's conversation, and for good, an AI passing on the user's

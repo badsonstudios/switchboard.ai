@@ -40,6 +40,27 @@ export function workFolderOf(s: { folder?: string; workFolder?: string }): strin
   return s.workFolder || s.folder;
 }
 
+/**
+ * The path of the worktree a session is in, of a project it is in. Undefined
+ * when git could not list them, or the session is in none.
+ *
+ * GIT'S answer first: `autoKey` is the folder's toplevel as git printed it,
+ * which is the worktree's own path in git's spelling. Comparing the session's
+ * folder string instead misses whenever the two spellings of one folder differ,
+ * which on Windows they do: a temp folder under an 8.3 short name (`RUNNER~1`)
+ * against git's long one (CI, #1637). The folder comparison stays as the
+ * fallback for a card with no key yet.
+ */
+export function worktreeOfSession(
+  s: Pick<AutoGroupable, 'autoKey' | 'folder' | 'workFolder'>,
+  worktrees: readonly WorktreeInfo[] | null
+): string | undefined {
+  const top = s.autoKey ? pathKey(s.autoKey) : null;
+  const byTop = top && worktrees?.find((w) => pathKey(w.path) === top)?.path;
+  const at = workFolderOf(s);
+  return byTop || (at && worktrees && worktreeFor(at, worktrees)) || undefined;
+}
+
 /** What `railOrder` needs to know about a project (E42, #1637). */
 export interface ProjectForOrder {
   id: string;
@@ -343,16 +364,7 @@ export function railOrder<T extends AutoGroupable>(
       else pmKids.set(above, [s]);
     }
     if (p) {
-      // GIT'S answer first: `autoKey` is the folder's toplevel as git printed
-      // it, which is the worktree's own path in git's spelling. Comparing the
-      // session's folder string instead misses whenever the two spellings of
-      // one folder differ, which on Windows they do: a temp folder under an
-      // 8.3 short name (`RUNNER~1`) against git's long one (CI, #1637). The
-      // folder comparison stays as the fallback for a card with no key yet.
-      const top = s.autoKey ? pathKey(s.autoKey) : null;
-      const byTop = top && p.worktrees?.find((w) => pathKey(w.path) === top)?.path;
-      const at = workFolderOf(s);
-      const wt = byTop || (at && p.worktrees && worktreeFor(at, p.worktrees)) || '';
+      const wt = worktreeOfSession(s, p.worktrees) ?? '';
       if (pm !== undefined) {
         const taken = takenFrom.get(p.id) ?? new Map<string, string[]>();
         taken.set(wt, [...(taken.get(wt) ?? []), s.id]);

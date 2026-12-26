@@ -93,6 +93,7 @@ describe('WorktreeFinisher.pullRequests (issue 1667)', () => {
         'feat/b': { number: 5, url: 'https://github.com/o/r/pull/5', state: 'MERGED', draft: false, headSha: TIP },
         'feat/c': null,
       },
+      open: [{ number: 7, url: 'https://github.com/o/r/pull/7', state: 'OPEN', draft: true, headSha: TIP }],
     });
     // the base branch (main on the primary) and a detached head get no label
     expect(r && 'main' in r.branches).toBe(false);
@@ -133,6 +134,29 @@ describe('WorktreeFinisher.pullRequests (issue 1667)', () => {
     });
     const r = await finisher().pullRequests('p1');
     expect(r?.branches).toEqual({ 'feat/a': null });
+  });
+
+  it('also answers the open ones no worktree is on, from the same one list (issue 2250)', async () => {
+    ghAnswer = () => ({
+      ok: true,
+      err: '',
+      out: JSON.stringify([
+        row(9, 'feat/gone', 'OPEN'),
+        row(8, 'feat/also-gone', 'MERGED'),
+        row(6, 'patch-1', 'OPEN', false, { isCrossRepository: true }),
+        row(4, 'feat/evil', 'OPEN', false, { url: 'https://evil.example/o/r/pull/4' }),
+      ]),
+    });
+    const r = await finisher().pullRequests('p1');
+    expect(r?.open?.map((p) => p.number)).toEqual([9, 6]);
+    expect(r?.branches).toEqual({ 'feat/a': null, 'feat/b': null, 'feat/c': null });
+    expect(ghCalls).toHaveLength(1);
+  });
+
+  it('asks nothing for a project with no worktree on a branch of its own', async () => {
+    list = [wt('/nowhere/r', 'main', true)];
+    expect(await finisher().pullRequests('p1')).toEqual({ projectId: 'p1', branches: {} });
+    expect(ghCalls).toHaveLength(0);
   });
 
   it('never asks gh for a repo with no remote, or an unknown project', async () => {
