@@ -19,7 +19,7 @@ import { isDocumentPanelId, renameDocumentPanel } from '../lib/document-panels';
 import { bufferOf } from '../lib/edit-buffer';
 import { pathAfter } from '../lib/file-changes';
 import { hasPanel } from '../lib/ladder';
-import { withArrangement } from '../lib/layout-mode';
+import { restorableRungs, withArrangement } from '../lib/layout-mode';
 import { createOffScreenStarts } from '../lib/off-screen-starts';
 import { restoredStarts } from '../lib/start-queue';
 import {
@@ -44,15 +44,17 @@ import {
 } from '../lib/workspace-arrangement';
 import { HOME, workspaceOfFolder, type WorkspaceId } from '../lib/workspaces';
 import type { Ladder } from '../lib/presentation';
+import { getPinnedCards } from '../lib/pinned-cards';
 import { sessionStore } from '../store/session-store';
+import { canGo, during, inMainWindow, isSwapping, resetSwapping, type Pane } from './dock-swap';
+import { areaWidthOnScreen, fillsTheDock, isPinnedArea, keepAreaWidth, settlePinnedArea } from './pinned-area';
 
-type Pane = DockviewApi['groups'][number];
+export { isSwapping };
 
 /** The arrangements that are not on screen. The one that is, is the dock. */
 const kept = new Map<WorkspaceId, Arrangement>();
 /** Session cards made here whose project was a guess: no list has named them yet. */
 const fresh = new Set<string>();
-let swapping = false;
 /** The projects the arrangements were last sorted by; null = not sorted yet this run. */
 let sortedBy: string | null = null;
 /** Has the one workspace been split by project: in the file that was read, or by now? */
@@ -90,7 +92,7 @@ export function startWorkspaces(next: WorkspaceHooks): void {
   hooks = next;
   kept.clear();
   fresh.clear();
-  swapping = false;
+  resetSwapping();
   sortedBy = null;
   split = false;
   lastDocked = null;
@@ -134,13 +136,15 @@ export function updateStarts(): void {
   if (!startsBegun || sessionStore.isTearingDown()) return;
   const inView = new Map<string, () => Promise<unknown>>();
   const all = new Set<string>();
+  // (a pinned card is on screen, whatever spot another project keeps for it)
+  const offCard = (id: string): string | undefined => (isPinnedPanel(id) ? undefined : cardOfPanel(id));
   for (const a of kept.values()) {
     for (const id of panelsIn(a)) {
-      const cardId = cardOfPanel(id);
+      const cardId = offCard(id);
       if (cardId) all.add(cardId);
     }
     for (const id of inViewIn(a, stillOpen)) {
-      const cardId = cardOfPanel(id);
+      const cardId = offCard(id);
       const wanted = (): boolean => !sessionStore.getPresentation(cardId).suspended && stillOpen(id);
       if (!cardId || !wanted()) continue;
       const made = panelOf(id, a.panels[id]);
@@ -153,6 +157,7 @@ export function updateStarts(): void {
 
 /** Other cards are on screen. */
 function didSwap(api: DockviewApi, trigger: 'switch' | 'react'): void {
+  settlePinnedArea(api);
   hooks.swapped(api, trigger);
   updateStarts();
 }
@@ -163,33 +168,20 @@ function didChange(): void {
   updateStarts();
 }
 
-/**
- * Is the dock being taken down and put up right now? A panel that goes while it
- * is was closed by nobody, and nothing read in between is an arrangement
- * anybody made.
- */
-export const isSwapping = (): boolean => swapping;
-
-function during<T>(fn: () => T): T {
-  const before = swapping;
-  swapping = true;
-  try {
-    return fn();
-  } finally {
-    swapping = before;
-  }
-}
-
-/**
- * `isConnected` too: a saved pop-out is a pane that says `grid` and stands in no
- * document at all until the dock's timer has opened its window. It is not in
- * the main window, and taking it for one that is would close the session's card.
- */
-const inMainWindow = (p: Pane): boolean => p.api.location.type === 'grid' && p.element.isConnected;
+/** In the main window, and part of the project's workspace: the pinned area is no project's. */
+const inWorkspace = (p: Pane): boolean => inMainWindow(p) && !isPinnedArea(p);
+const isPinnedPanel = (panelId: string): boolean => sessionStore.isPinned(cardOfPanel(panelId));
 /** Is a saved pop-out still waiting for its window? */
 const isOpening = (api: DockviewApi): boolean =>
   api.groups.some((g) => g.api.location.type === 'grid' && !g.element.isConnected);
 const placeOf = (cardId: string): WorkspaceId => sessionStore.workspaceOf(cardId) ?? sessionStore.getState().showing;
+/**
+ * The workspace a panel goes with, by the session that owns it. A PINNED session
+ * is in none (issue 2253): its card is on screen in all of them, and a file or
+ * Changes panel opened from it stays where it was opened.
+ */
+const workspaceOfOwner = (owner: string | undefined): WorkspaceId | undefined =>
+  owner === undefined || sessionStore.isPinned(owner) ? undefined : sessionStore.workspaceOf(owner);
 const recordFor = (ws: WorkspaceId): Arrangement => kept.get(ws) ?? emptyArrangement();
 
 /** Is this card in the main window's dock, whichever workspace it belongs in? */
@@ -200,7 +192,7 @@ export function isDocked(api: DockviewApi | null, cardId: string): boolean {
 
 /** The user is in this panel now. */
 export function noteInFront(panel: IDockviewPanel | undefined): void {
-  if (panel && inMainWindow(panel.group)) lastDocked = panel.id;
+  if (panel && inWorkspace(panel.group)) lastDocked = panel.id;
 }
 
 // ── taking it down ──────────────────────────────────────────────────────────
@@ -224,9 +216,9 @@ function clearPanels(api: DockviewApi, ids: Iterable<string>): void {
   });
 }
 
-/** Every panel docked in the main window. */
+/** Every panel docked in the workspace on screen. */
 const dockedIds = (api: DockviewApi): string[] =>
-  api.groups.filter(inMainWindow).flatMap((g) => g.panels.map((p) => p.id));
+  api.groups.filter(inWorkspace).flatMap((g) => g.panels.map((p) => p.id));
 
 /**
  * Sort out panels on screen whose session belongs to another workspace, into
@@ -266,8 +258,7 @@ function strangerTo(
   orphans: WorkspaceId = here
 ): (panelId: string) => WorkspaceId | null {
   return (panelId) => {
-    const owner = ownerOfPanel(panelId, api.getPanel(panelId)?.params);
-    const ws = (owner === undefined ? undefined : sessionStore.workspaceOf(owner)) ?? orphans;
+    const ws = workspaceOfOwner(ownerOfPanel(panelId, api.getPanel(panelId)?.params)) ?? orphans;
     return ws === here ? null : ws;
   };
 }
@@ -284,7 +275,7 @@ function waitingFor(json: unknown, api: DockviewApi, ws: WorkspaceId): Set<strin
   for (const [paneId, panels] of waitingPanes(json)) {
     const mine = panels.some((id) => {
       const owner = ownerOfPanel(id, api.getPanel(id)?.params);
-      return owner !== undefined && placeOf(owner) === ws;
+      return owner !== undefined && !sessionStore.isPinned(owner) && placeOf(owner) === ws;
     });
     if (mine) out.add(paneId);
   }
@@ -298,10 +289,12 @@ function record(api: DockviewApi, ws: WorkspaceId): Arrangement {
   const waiting = waitingFor(json, api, ws);
   // in a popped-out window by now? then the one here they were in before it
   const active = api.activePanel;
-  const front = active && inMainWindow(active.group) ? active : api.getPanel(lastDocked ?? '');
+  // (or in the pinned area, which is no part of what is recorded)
+  const front = active && inWorkspace(active.group) ? active : api.getPanel(lastDocked ?? '');
+  const inArea = (id: string): boolean => isPinnedArea(api.getPanel(id)?.group);
   return {
-    ...recordOf(readDock(json), () => true, (paneId) => waiting.has(paneId)),
-    lastIn: front && inMainWindow(front.group) ? front.id : null,
+    ...recordOf(readDock(json), (id) => !inArea(id), (paneId) => waiting.has(paneId)),
+    lastIn: front && inWorkspace(front.group) ? front.id : null,
     mode: layout.mode,
     maximized: layout.maximized,
     restore: { ...layout.restore },
@@ -314,6 +307,26 @@ function record(api: DockviewApi, ws: WorkspaceId): Arrangement {
 function stillOpen(panelId: string): boolean {
   const cardId = cardOfPanel(panelId);
   return cardId === undefined || hasPanel(sessionStore.getPresentation(cardId).ladder);
+}
+
+/**
+ * ...and is its place in the workspace? A pinned card's is in the pinned area,
+ * whatever a record from before says. And a card that has a window of its own is
+ * nowhere else.
+ */
+const placeable = (api: DockviewApi, panelId: string): boolean =>
+  stillOpen(panelId) && !api.getPanel(panelId) && !(getPinnedCards() === 'area' && isPinnedPanel(panelId));
+
+/**
+ * With pinned cards INSIDE each workspace: a record that has no spot for one yet
+ * takes it in, or it would not be on screen in every project.
+ */
+function withPinned(api: DockviewApi, a: Arrangement, from: Arrangement): Arrangement {
+  if (getPinnedCards() !== 'inside') return a;
+  return [...sessionStore.getPins()]
+    .map(sessionPanelId)
+    .filter((id) => placeable(api, id) && !panelsIn(a).includes(id))
+    .reduce((next, id) => withJoining(next, id, from.panels[id]), a);
 }
 
 /** Give a pane its share, along one axis. */
@@ -453,15 +466,19 @@ function homeSlot(cardId: string): SlotRef | null {
  * numbers again and again.
  */
 function put(api: DockviewApi, ws: WorkspaceId, a: Arrangement, into: Pane, goingTo?: string): void {
-  const joining = a.joining.filter(stillOpen);
-  const comesHomeTo = new Set(joining.map((id) => homeSlot(cardOfPanel(id) ?? '')?.groupId));
+  const mayCome = (id: string): boolean => placeable(api, id);
+  const joining = a.joining.filter(mayCome);
+  // a pinned card of another project: the slot it remembers is in that one's
+  const apart = (id: string): boolean => isPinnedPanel(id) && placeOf(cardOfPanel(id) ?? '') !== ws;
+  const slotFor = (id: string): SlotRef | null => (apart(id) ? null : homeSlot(cardOfPanel(id) ?? ''));
+  const comesHomeTo = new Set(joining.map((id) => slotFor(id)?.groupId));
   const mine = waitingFor(api.toJSON(), api, ws);
   const waiting = new Map(
     api.groups.filter((g) => mine.has(g.id) && inMainWindow(g) && g.panels.length === 0).map((g) => [g.id, g])
   );
   const out: Built = { panes: new Map(), waiting };
-  const tree = pruneTree(a.tree, stillOpen, (paneId) => comesHomeTo.has(paneId) || waiting.has(paneId));
-  if (tree) build(api, tree, into, { width: api.width, height: api.height }, out);
+  const tree = pruneTree(a.tree, mayCome, (paneId) => comesHomeTo.has(paneId) || waiting.has(paneId));
+  if (tree) build(api, tree, into, { width: api.width - areaWidthOnScreen(api), height: api.height }, out);
   for (const pane of panesOf(tree)) {
     const target = out.panes.get(pane.id);
     if (!target) continue;
@@ -474,15 +491,15 @@ function put(api: DockviewApi, ws: WorkspaceId, a: Arrangement, into: Pane, goin
   // that shared a pane that is gone get ONE new pane between them
   const instead = new Map<string, Pane>();
   for (const id of joining) {
-    const slot = homeSlot(cardOfPanel(id) ?? '');
+    const slot = slotFor(id);
     const known = slot ? out.panes.get(slot.groupId) : undefined;
     let target = known ?? (slot ? instead.get(slot.groupId) : undefined);
     if (!target) {
-      const visible = api.groups.filter((g) => inMainWindow(g) && g.api.isVisible);
+      const visible = api.groups.filter((g) => inWorkspace(g) && g.api.isVisible);
       const room = visible.find((g) => g.panels.length === 0);
       target =
         room ??
-        (slot ? api.addGroup({ referenceGroup: visible[visible.length - 1], direction: 'right', skipSetActive: true }) : visible[0]) ??
+        (slot || apart(id) ? api.addGroup({ referenceGroup: visible[visible.length - 1], direction: 'right', skipSetActive: true }) : visible[0]) ??
         into;
       if (slot) instead.set(slot.groupId, target);
     }
@@ -513,7 +530,7 @@ function put(api: DockviewApi, ws: WorkspaceId, a: Arrangement, into: Pane, goin
     return;
   }
   if (goingTo !== undefined && !inOwnWindow) return; // it is on its way: whoever asked brings it
-  const first = api.groups.find((g) => inMainWindow(g) && g.api.isVisible && g.panels.length > 0);
+  const first = api.groups.find((g) => inWorkspace(g) && g.api.isVisible && g.panels.length > 0);
   first?.activePanel?.api.setActive();
 }
 
@@ -524,7 +541,9 @@ function put(api: DockviewApi, ws: WorkspaceId, a: Arrangement, into: Pane, goin
  */
 export function showWorkspace(api: DockviewApi | null, to: WorkspaceId, goingTo?: string): boolean {
   const from = sessionStore.getState().showing;
-  if (!api || from === to || sessionStore.isTearingDown() || swapping) return false;
+  if (!api || from === to || sessionStore.isTearingDown() || isSwapping()) return false;
+  // a card pinned a moment ago is in the area before the rest is taken down
+  settlePinnedArea(api);
   console.log(`[workspace] showing ${to} (was ${from})`);
   let trigger: 'switch' | 'react' = 'react';
   during(() => {
@@ -538,11 +557,11 @@ export function showWorkspace(api: DockviewApi | null, to: WorkspaceId, goingTo?
     into.api.setActive();
     clearPanels(api, dockedIds(api));
     for (const g of [...api.groups]) {
-      if (g === into || !inMainWindow(g) || g.panels.length > 0 || !g.api.isVisible) continue;
+      if (g === into || !inWorkspace(g) || g.panels.length > 0 || !g.api.isVisible) continue;
       api.removeGroup(g);
     }
     if (isKnown(from)) kept.set(from, left);
-    const next = gather(to);
+    const next = withPinned(api, gather(to), left);
     kept.delete(to);
     // before its cards are up: each of them asks for its own start
     updateStarts();
@@ -553,25 +572,23 @@ export function showWorkspace(api: DockviewApi | null, to: WorkspaceId, goingTo?
     const changed = next.mode !== null && next.mode !== layout.mode;
     if (changed || (next.mode === null && layout.mode !== 'grid')) trigger = 'switch';
     sessionStore.setLayout(withArrangement(layout, changed ? null : next.maximized, next.restore));
+    keepAreaWidth(api);
     try {
       put(api, to, next, into, goingTo);
     } catch (err) {
       // fail-open: what did come up is on screen, and every session is in the list
       console.error('[workspace] could not put all of it back', to, err);
     }
-    if (into.panels.length === 0 && api.groups.includes(into) && canGo(api, into)) api.removeGroup(into);
+    // (beside the pinned area it stays: a project with nothing open still has its
+    // side, unless a pinned card is maximized there)
+    const alone = areaWidthOnScreen(api) > 0 && !fillsTheDock() && !api.groups.some((g) => g !== into && inWorkspace(g) && g.api.isVisible);
+    if (into.panels.length === 0 && !alone && api.groups.includes(into) && canGo(api, into)) api.removeGroup(into);
   });
   split = true;
   lastDocked = null;
   noteInFront(api.activePanel);
   didSwap(api, trigger);
   return true;
-}
-
-/** An empty pane can go, unless that would make the dock turn to a popped-out window. */
-function canGo(api: DockviewApi, pane: Pane): boolean {
-  const others = api.groups.filter((g) => g !== pane);
-  return api.activeGroup !== pane || others.every(inMainWindow);
 }
 
 /**
@@ -582,18 +599,14 @@ function gather(ws: WorkspaceId): Arrangement {
   let a = recordFor(ws);
   for (const [other, has] of [...kept]) {
     if (other === ws) continue;
-    const mine = panelsIn(has).filter((id) => {
-      const owner = ownerOfPanel(id, has.panels[id]?.params);
-      return owner !== undefined && sessionStore.workspaceOf(owner) === ws;
-    });
+    const mine = panelsIn(has).filter((id) => workspaceOfOwner(ownerOfPanel(id, has.panels[id]?.params)) === ws);
     if (mine.length === 0) continue;
     for (const id of mine) a = withJoining(a, id, has.panels[id]);
     kept.set(other, withoutPanels(has, (id) => mine.includes(id)));
   }
   // ...and leaves those that belong elsewhere by now to that workspace
   for (const id of panelsIn(a)) {
-    const owner = ownerOfPanel(id, a.panels[id]?.params);
-    const place = owner === undefined ? undefined : sessionStore.workspaceOf(owner);
+    const place = workspaceOfOwner(ownerOfPanel(id, a.panels[id]?.params));
     if (place === undefined || place === ws) continue;
     kept.set(place, withJoining(recordFor(place), id, a.panels[id]));
     a = withoutPanels(a, (x) => x === id);
@@ -603,9 +616,9 @@ function gather(ws: WorkspaceId): Arrangement {
 
 // ── going to a session, and what may not move the screen ────────────────────
 
-/** Show the workspace a session is in: every way of going to one on purpose. */
+/** Show the workspace a session is in: every way of going to one on purpose. A pinned one is here already. */
 export function goToWorkspaceOf(api: DockviewApi | null, cardId: string): boolean {
-  const ws = sessionStore.workspaceOf(cardId);
+  const ws = workspaceOfOwner(cardId);
   return ws !== undefined && showWorkspace(api, ws, cardId);
 }
 
@@ -638,7 +651,7 @@ export function noteNewCard(cardId: string): void {
  * False when it belongs to the workspace on screen, so the caller does it there.
  */
 export function joinElsewhere(api: DockviewApi | null, cardId: string): boolean {
-  const ws = sessionStore.workspaceOf(cardId);
+  const ws = workspaceOfOwner(cardId);
   if (!api || ws === undefined || ws === sessionStore.getState().showing) return false;
   const panelId = sessionPanelId(cardId);
   if (api.getPanel(panelId)) return true; // popped out, or still docked here: it has its place
@@ -655,14 +668,21 @@ export function joinElsewhere(api: DockviewApi | null, cardId: string): boolean 
 
 /**
  * A docked card whose project is not on screen goes to its own workspace: a
- * popped-out window was docked back while another project was showing.
+ * popped-out window was docked back while another project was showing, or a
+ * session was unpinned there.
  */
 export function sendToOwnWorkspace(api: DockviewApi, cardId: string, home: SlotRef | null): boolean {
   if (!sessionStore.isElsewhere(cardId) || !isDocked(api, cardId)) return false;
   const ws = placeOf(cardId);
   const panelId = sessionPanelId(cardId);
   const stored = readDock(api.toJSON()).panels[panelId];
-  kept.set(ws, withJoining(recordFor(ws), panelId, stored));
+  const there = recordFor(ws);
+  // pinned from here, it still has the spot it had there
+  if (!panelsIn(there).includes(panelId)) {
+    kept.set(ws, withJoining(there, panelId, stored));
+    // it was behind another tab here; there it has a place of its own
+    if (sessionStore.getPresentation(cardId).ladder === 'tabbed') sessionStore.setPresentation(cardId, { ladder: 'expanded' });
+  }
   sessionStore.setPresentation(cardId, { slot: home, poppedOut: false });
   during(() => {
     // it came home as the panel in front. Somebody else here has to be that
@@ -740,6 +760,35 @@ function patchPanels(patch: (id: string, p: StoredPanel) => StoredPanel): void {
   }
 }
 
+/**
+ * A session was unpinned: the spots it had in the other projects' workspaces go,
+ * and where it was maximized the cards that were folded for it come back first.
+ */
+export function forgetPinnedSpots(api: DockviewApi, cardId: string): void {
+  const own = placeOf(cardId);
+  let changed = false;
+  for (const [ws, a] of [...kept]) if (a.maximized === cardId) undoMaximizeIn(api, ws, a);
+  for (const [ws, a] of [...kept]) {
+    if (ws === own) continue;
+    const next = withoutPanels(a, (id) => id === sessionPanelId(cardId));
+    changed ||= next !== a;
+    kept.set(ws, next);
+  }
+  if (changed) didChange();
+}
+
+/** The undo of a maximize, for a project that is not on screen: done to its record. */
+function undoMaximizeIn(api: DockviewApi, ws: WorkspaceId, a: Arrangement): void {
+  const cards = [...sessionStore.getWorkspaces()]
+    .filter(([id, place]) => place === ws || id === a.maximized)
+    .map(([id]) => ({ cardId: id, ladder: sessionStore.getPresentation(id).ladder, needsAttention: false, poppedOut: false }));
+  const back = restorableRungs({ mode: 'grid', maximized: a.maximized, restore: a.restore }, cards);
+  kept.set(ws, { ...a, maximized: null, restore: {} });
+  for (const [id, rung] of Object.entries(back)) {
+    if (sessionStore.getPresentation(id).ladder !== rung) moveElsewhere(api, id, rung);
+  }
+}
+
 /** A card was closed: it is in no workspace any more. */
 export function forgetInWorkspaces(cardId: string): void {
   fresh.delete(cardId);
@@ -785,7 +834,7 @@ export function bringPanel(api: DockviewApi, panelId: string, into: () => Pane):
  */
 export function settleProjects(api: DockviewApi | null): void {
   const { projectsRead, projects, sessions, showing } = sessionStore.getState();
-  if (!api || !projectsRead || sessionStore.isTearingDown() || swapping) return;
+  if (!api || !projectsRead || sessionStore.isTearingDown() || isSwapping()) return;
   // no session list yet: every card on screen would look like it is in none
   if (sessions.length === 0 && dockedIds(api).some((id) => cardOfPanel(id))) return;
   const now = projects.map((p) => p.id).sort().join('|');
@@ -807,8 +856,8 @@ export function settleProjects(api: DockviewApi | null): void {
     if (isKnown(ws)) continue;
     kept.delete(ws);
     for (const id of panelsIn(a)) {
-      const owner = ownerOfPanel(id, a.panels[id]?.params);
-      const place = (owner === undefined ? undefined : sessionStore.workspaceOf(owner)) ?? HOME;
+      if (isPinnedPanel(id)) continue; // on screen, and only its spot here goes
+      const place = workspaceOfOwner(ownerOfPanel(id, a.panels[id]?.params)) ?? HOME;
       if (place !== showing) kept.set(place, withJoining(recordFor(place), id, a.panels[id]));
       else if (stillOpen(id)) addStored(api, id, a.panels[id], anyPane(api));
     }
@@ -831,10 +880,8 @@ export function settleProjects(api: DockviewApi | null): void {
  * of that one if it has a card here, or else what the first pane shows.
  */
 function whereTheUserIs(api: DockviewApi): WorkspaceId | undefined {
-  const placeOfPanel = (p: IDockviewPanel | undefined): WorkspaceId | undefined => {
-    const owner = p && ownerOfPanel(p.id, p.params);
-    return owner === undefined ? undefined : sessionStore.workspaceOf(owner);
-  };
+  const placeOfPanel = (p: IDockviewPanel | undefined): WorkspaceId | undefined =>
+    workspaceOfOwner(p && ownerOfPanel(p.id, p.params));
   const panes = api.groups.filter((g) => inMainWindow(g) && g.api.isVisible);
   const here = new Set(panes.flatMap((g) => g.panels).map(placeOfPanel));
   const last = api.getPanel(lastDocked ?? '');
@@ -844,8 +891,8 @@ function whereTheUserIs(api: DockviewApi): WorkspaceId | undefined {
 
 function anyPane(api: DockviewApi): Pane {
   return (
-    api.groups.find((g) => inMainWindow(g) && g.api.isVisible) ??
-    api.addGroup({ direction: 'right', skipSetActive: true })
+    api.groups.find((g) => inWorkspace(g) && g.api.isVisible) ??
+    api.addGroup({ direction: 'left', skipSetActive: true })
   );
 }
 
@@ -860,7 +907,7 @@ function splitMaximize(stays: WorkspaceId): void {
   const restore = { ...layout.restore };
   for (const [cardId, rung] of Object.entries(layout.restore)) {
     const ws = placeOf(cardId);
-    if (ws === stays) continue;
+    if (ws === stays || sessionStore.isPinned(cardId)) continue;
     delete restore[cardId];
     if (!hasPanel(rung) || hasPanel(sessionStore.getPresentation(cardId).ladder)) continue;
     sessionStore.setPresentation(cardId, { ladder: 'expanded' });
@@ -875,7 +922,7 @@ function splitMaximize(stays: WorkspaceId): void {
  * is the one they are in; they made it. Otherwise it goes by itself.
  */
 export function settleNew(api: DockviewApi | null): void {
-  if (!api || fresh.size === 0 || swapping || sessionStore.isTearingDown()) return;
+  if (!api || fresh.size === 0 || isSwapping() || sessionStore.isTearingDown()) return;
   for (const cardId of [...fresh]) {
     const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
     if (!row || (!row.liveId && !row.repoKey)) continue; // no answer from git yet
@@ -902,7 +949,10 @@ export function openWorkspaces(saved: SavedWorkspaces | null): void {
   split = true;
   for (const [ws, a] of Object.entries(saved.kept)) kept.set(ws, a);
   offScreen.restored(
-    [...kept.values()].flatMap(panelsIn).map(cardOfPanel).filter((id): id is string => id !== undefined)
+    [...kept.values()]
+      .flatMap(panelsIn)
+      .map(cardOfPanel)
+      .filter((id): id is string => id !== undefined && !sessionStore.isPinned(id))
   );
   sessionStore.setShowing(saved.showing);
 }

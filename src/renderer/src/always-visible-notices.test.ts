@@ -148,6 +148,15 @@ const NOTICES: readonly Notice[] = [
     why: 'the only hint that a wall of failing sessions might not be your fault',
   },
   {
+    component: 'PinsNotice',
+    file: 'components/PinsNotice.tsx',
+    from: 'const bar: React.CSSProperties = {',
+    to: '\n};',
+    guard: INLINE_GUARD,
+    // issue 2253: one time, after the update
+    why: 'the only word on why cards of other projects are on screen now',
+  },
+  {
     component: 'SessionsStrip',
     file: 'components/SessionsStrip.tsx',
     from: 'data-testid="sessions-strip"',

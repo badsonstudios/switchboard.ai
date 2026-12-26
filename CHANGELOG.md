@@ -154,6 +154,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   The first time you start this version, your workspace is split by project: each
   project gets the arrangement you had, without the other projects' cards. The file
   from before is kept as `workspace.before-projects.json`.
+- **Pin session now keeps the card on screen.** The card of a pinned session stays where
+  it is, at the same size, whichever project you go to. Pinned cards sit together in a
+  strip down the right side; with nothing pinned there is no strip. Clicking a pinned
+  session never switches project, and unpinning it sends its card back to its own
+  project. Prefer pinned cards among the project's own cards? Choose that under
+  **Settings ▸ Sessions ▸ Where pinned cards sit**. Sessions you had pinned are still
+  pinned, so their cards are on screen the first time you start this version, and a
+  notice says how many. (Issue 2253)
 
 - **A project can choose for itself.** Under **Project settings… ▸ Project rules** a project
   can now have its own stage template, its own answer to what happens when an item's work is
@@ -177,8 +185,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   project that is not on screen is marked in the Sessions list and in Events, and
   that is all, also when it is set to **Always jump to it**.
 - **`Ctrl+1` to `Ctrl+9`, and next and previous session, stay in the project on
-  screen.** They count only its sessions, in the order of the list. `Ctrl+Space`
-  still goes to whatever needs you, in any project.
+  screen.** They count the pinned sessions first, then only that project's sessions, in
+  the order of the list. `Ctrl+Space` still goes to whatever needs you, in any project.
+- **Grid, Focus and Queue leave pinned cards alone.** Before, Focus and Queue could fold a
+  pinned session away. (Issue 2253)
 - **Claude's own helpers are called helpers.** The count on a session's row and on a project's
   header reads "3 helpers: 2 working · 1 done", and a helper's row says **helper of** the session
   that started it. "Worker" now always means a worker session. One setting of a PM session's job
@@ -214,6 +224,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Fixed
 
+- **A divider between two cards no longer lies over an open window or menu.** Where one
+  crossed Settings, the command palette, a tab's menu, **Read all of it** or the Events
+  drawer, a click on that thin line took hold of the divider. (Issue 2253)
 - **The card that asks for several sessions at once says when a command is cut.** It
   showed the first part of a long command and a small "…", so you could allow the rest in
   every session without having seen it. It now names what is missing, settings too, and

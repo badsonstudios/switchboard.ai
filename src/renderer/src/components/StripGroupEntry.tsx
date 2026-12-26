@@ -39,7 +39,10 @@ export const LAST_CHORD = 9;
  *
  * Today's counting, unchanged: sessions inside the groups first, then the loose
  * ones, so a chord means the same session wherever the list is drawn. A group
- * that straddles the ninth session shows the part that is reachable.
+ * that straddles the ninth session shows the part that is reachable. Its pinned
+ * sessions are counted before everybody's (issue 2253), so they can have a
+ * number far from the rest: the range is the run its last sessions are in, and
+ * never one with somebody else's numbers in it.
  */
 export function chordRange(
   members: readonly RailSession[],
@@ -49,7 +52,10 @@ export function chordRange(
     .map((m) => ordinalOf.get(m.id))
     .filter((n): n is number => n !== undefined && n <= LAST_CHORD);
   if (reachable.length === 0) return null;
-  return { from: Math.min(...reachable), to: Math.max(...reachable) };
+  const to = Math.max(...reachable);
+  let from = to;
+  while (reachable.includes(from - 1)) from -= 1;
+  return { from, to };
 }
 
 export function StripGroupEntry(props: {

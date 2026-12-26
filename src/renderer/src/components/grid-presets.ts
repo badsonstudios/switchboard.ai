@@ -8,9 +8,11 @@
 // `setSize`, outermost first.
 import type { DockviewApi } from 'dockview-react';
 import { sessionStore } from '../store/session-store';
+import { areaWidthOnScreen, isPinnedArea, settlePinnedArea } from './pinned-area';
 import {
   assignSlots,
   evenSizes,
+  type GridNode,
   isEven,
   LayoutPreset,
   PresetPanel,
@@ -30,7 +32,11 @@ type Group = DockviewApi['groups'][number];
  * with or without this), so it costs nothing today and is right if the way
  * popouts are made ever changes.
  */
-const inGrid = (g: Group): boolean => g.api.location.type === 'grid' && g.api.isVisible;
+const inGrid = (g: Group): boolean =>
+  g.api.location.type === 'grid' &&
+  g.api.isVisible &&
+  // the pinned area keeps its place and size: the rest is what is arranged (issue 2253)
+  !isPinnedArea(g);
 
 /** How many panels are in the main workspace, on screen or behind a tab on
  *  screen: what the buttons ask before offering to arrange anything. */
@@ -42,7 +48,15 @@ const cardIdOf = (panelId: string): string | undefined => /^session-(.+)$/.exec(
 
 function serialized(api: DockviewApi): SerializedGrid {
   const grid: unknown = api.toJSON().grid;
-  return grid as SerializedGrid;
+  const all = grid as SerializedGrid;
+  const pinned = areaWidthOnScreen(api);
+  if (pinned === 0) return all;
+  // without the pinned area (issue 2253): it is the last piece of the row
+  const area = (n: GridNode): GridNode =>
+    n.type === 'branch'
+      ? { ...n, data: (n.data as GridNode[]).map(area) }
+      : { ...n, visible: n.visible !== false && !isPinnedArea(api.getGroup((n.data as { id: string }).id)) };
+  return { ...all, root: area(all.root), width: all.width - pinned };
 }
 
 /**
@@ -52,6 +66,8 @@ function serialized(api: DockviewApi): SerializedGrid {
  */
 export function equalizeGrid(api: DockviewApi | null): boolean {
   if (!api) return false;
+  // the room there is to share is what the pinned area leaves (issue 2253)
+  settlePinnedArea(api);
   const grid = serialized(api);
   const actual = (id: string): { width: number; height: number } | undefined => {
     const g = api.getGroup(id);
@@ -156,6 +172,8 @@ export function applyPreset(api: DockviewApi | null, preset: LayoutPreset): numb
     }
   }
 
+  // a row across the whole width was made under the pinned area too (issue 2253)
+  settlePinnedArea(api);
   equalizeGrid(api);
   // you are still in the session you were in
   if (front) api.getPanel(front)?.api.setActive();

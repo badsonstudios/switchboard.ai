@@ -5,8 +5,7 @@
 // nothing else does, that a pop-out is not touched, that a session off screen
 // keeps its feed, and that the workspace file from before the update is split
 // once, kept as it was, and comes back the same after a restart.
-import { test, expect, type Locator, type Page } from '@playwright/test';
-import { execFileSync } from 'child_process';
+import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -18,160 +17,23 @@ import {
   openSettingsTab,
   permissionHolder,
   persistedLayout,
-  type PersistedGridNode,
-  type PersistedWorkspaceFile,
-  readWorkspaceFile,
   skipPopoutOnLinux,
   streamPrompter,
-  tempProjectFolder,
-  workspaceJsonPath,
-  writeWorkspaceFile,
 } from './fixtures/app';
-
-const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
-
-const git = (cwd: string, ...args: string[]): void => {
-  execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
-};
-
-const rail = (w: Page): Locator => w.locator('nav');
-const row = (w: Page, title: string): Locator =>
-  w.locator('nav .rail-row').filter({ has: w.locator('[data-rail-title]').getByText(title, { exact: true }) });
-const focused = (w: Page): Locator => rail(w).locator('[data-rail-open][aria-current="true"]');
-const project = (w: Page, name: string): Locator =>
-  w.locator('[data-project-card]').filter({ has: w.locator('[data-project-name]').getByText(name, { exact: true }) });
-
-/** What the main window shows: each pane's tabs, the one in front starred, and its width, left to right. */
-const screen = (w: Page): Promise<{ tabs: string; width: number }[]> =>
-  w.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.dv-groupview')]
-      .map((g) => ({ g, box: g.getBoundingClientRect() }))
-      .filter(({ g, box }) => box.width > 1 && g.querySelector('.dv-tab'))
-      .sort((a, b) => a.box.left - b.box.left || a.box.top - b.box.top)
-      .map(({ g, box }) => ({
-        tabs: [...g.querySelectorAll('.dv-tab')]
-          // the name alone: a tab also says, out of sight, what its session is doing
-          .map((t) => {
-            const name = t.cloneNode(true) as HTMLElement;
-            for (const word of name.querySelectorAll('[data-tab-state]')) word.remove();
-            return (name.textContent ?? '').replace(/[·✕]/g, '').trim() + (t.classList.contains('dv-active-tab') ? '*' : '');
-          })
-          .join(' + '),
-        width: Math.round(box.width),
-      }))
-  );
-const tabsOn = async (w: Page): Promise<string[]> => (await screen(w)).map((p) => p.tabs);
-
-async function palette(w: Page, title: string): Promise<void> {
-  await w.keyboard.press(`${MOD}+Shift+P`);
-  await w.getByPlaceholder('Type a command or a session name…').fill(title);
-  await w.keyboard.press('Enter');
-}
-
-const pick = (a: LaunchedApp, dir: string): Promise<void> =>
-  a.app.evaluate(({ dialog }, d) => {
-    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-  }, dir);
-
-async function addSession(a: LaunchedApp, dir: string, sharesRepo = false): Promise<void> {
-  await pick(a, dir);
-  await a.window.getByRole('button', { name: '+ session' }).click();
-  if (sharesRepo) await a.window.getByTestId('busy-folder-dialog').locator('[data-busy-folder-share]').click();
-  await expect(row(a.window, path.basename(dir))).toBeVisible({ timeout: 25_000 });
-}
-
-async function openProject(a: LaunchedApp, repo: string): Promise<void> {
-  const w = a.window;
-  await pick(a, repo);
-  await w.locator('[data-rail-open-project]').click();
-  const dlg = w.getByTestId('open-project-dialog');
-  await dlg.locator('[data-open-project-browse]').click();
-  await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
-  await dlg.locator('[data-open-project-ok]').click();
-  await expect(dlg).toBeHidden();
-  await expect(project(w, path.basename(repo))).toBeVisible({ timeout: 15_000 });
-}
-
-/** a repository with a folder for each session, so each is its own folder and all are in the one project */
-function makeRepo(name: string, folders: string[]): { repo: string; dirs: string[] } {
-  const repo = path.join(fs.realpathSync.native(tempProjectFolder()), name);
-  const dirs = folders.map((f) => path.join(repo, f));
-  for (const d of dirs) {
-    fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(d, 'README.md'), `# ${name}\n`);
-    fs.writeFileSync(path.join(d, 'notes.txt'), 'first line\n');
-  }
-  git(repo, 'init', '-q', '-b', 'main');
-  git(repo, 'add', '.');
-  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
-  return { repo, dirs };
-}
-
-type Workspaces = { showing?: string; kept?: Record<string, unknown> } | null;
-const workspacesOf = (ws: PersistedWorkspaceFile): Workspaces =>
-  (ws as PersistedWorkspaceFile & { workspaces?: Workspaces }).workspaces ?? null;
-const projectId = (ws: PersistedWorkspaceFile, name: string): string | undefined =>
-  ws.projects?.find((p) => p.name === name)?.id;
-const beforePath = (home: string): string => workspaceJsonPath(home).replace(/\.json$/, '.before-projects.json');
-
-/**
- * Two projects, `alpha` with sessions one and two and `beta` with three and
- * four, and `loose` in no project, saved the way 0.8.166 saved them: ONE
- * workspace with all five cards in it,
- *
- *   [ one + loose + three* | two / four ]
- *
- * Returned closed, with the file as it was written.
- */
-async function savedBeforeTheUpdate(): Promise<{ home: string; file: string }> {
-  const alpha = makeRepo('alpha', ['one', 'two']);
-  const beta = makeRepo('beta', ['three', 'four']);
-  const loose = path.join(fs.realpathSync.native(tempProjectFolder()), 'loose');
-  fs.mkdirSync(loose);
-
-  const first = await launchApp({ seedFolder: alpha.dirs[0] });
-  await expect(row(first.window, 'one')).toBeVisible({ timeout: 25_000 });
-  await addSession(first, alpha.dirs[1], true);
-  await addSession(first, beta.dirs[0]);
-  await addSession(first, beta.dirs[1], true);
-  await addSession(first, loose);
-  const cards = await first.window.evaluate(() => window.switchboard.sessions.cards());
-  const id = (title: string): string => `session-${cards.find((c) => c.title === title)!.cardId}`;
-  // read with all five in one place, before there is a project to take any out
-  await expectSaved(first.home, (ws) => Object.keys(persistedLayout(ws).panels ?? {}).length === 5, 'five panels in the layout');
-  const layout = persistedLayout(readWorkspaceFile(first.home));
-  await openProject(first, alpha.repo);
-  await openProject(first, beta.repo);
-  await expectSaved(first.home, (ws) => (ws.projects ?? []).length === 2, 'two projects');
-  await first.close();
-
-  const ws = readWorkspaceFile(first.home) as PersistedWorkspaceFile & { workspaces?: unknown };
-  delete ws.workspaces;
-  const leaf = (gid: string, size: number, titles: string[], front: string): PersistedGridNode => ({
-    type: 'leaf',
-    size,
-    data: { id: gid, views: titles.map(id), activeView: id(front) },
-  });
-  const { width } = layout.grid;
-  const height = layout.grid.height ?? 600;
-  const left = Math.round(width * 0.6);
-  layout.grid.orientation = 'HORIZONTAL';
-  layout.grid.root = {
-    type: 'branch',
-    size: height,
-    data: [
-      leaf('1', left, ['one', 'loose', 'three'], 'three'),
-      { type: 'branch', size: width - left, data: [leaf('2', height / 2, ['two'], 'two'), leaf('3', height / 2, ['four'], 'four')] },
-    ],
-  };
-  (layout as unknown as { activeGroup: string }).activeGroup = '1';
-  ws.layout = layout;
-  // the card the user was last in, which the app keeps by itself
-  ws.ui = { ...ws.ui, focusedCardId: id('three').replace('session-', '') } as PersistedWorkspaceFile['ui'];
-  writeWorkspaceFile(first.home, ws);
-  fs.rmSync(beforePath(first.home), { force: true });
-  return { home: first.home, file: fs.readFileSync(workspaceJsonPath(first.home), 'utf8') };
-}
+import {
+  rail,
+  row,
+  focused,
+  project,
+  screen,
+  tabsOn,
+  palette,
+  workspacesOf,
+  projectId,
+  beforePath,
+  savedBeforeTheUpdate,
+  MOD,
+} from './fixtures/two-projects';
 
 test.describe('a workspace for each project (issue 2252)', () => {
   let a: LaunchedApp | undefined;

@@ -27,6 +27,12 @@
 // user does something WITH it. (The "auto-collapse sweeps" the quote names were
 // "collapse on submit", removed in #1485; nothing sweeps on submit now.)
 //
+// SINCE ISSUE 2253 A PIN ALSO KEEPS THE CARD ON SCREEN whichever project is
+// showing (DESIGN §5.40 part I). That is a fourth protection beside the three
+// above and changes none of them: folding a pinned card away by hand still
+// works. The store says it (`isElsewhere` is never true of a pinned card), and
+// `components/pinned-area` and `lib/pinned-cards` say where the card sits.
+//
 // ── WHERE THE EXEMPTIONS LIVE, AND WHY NOT HERE ─────────────────────────────
 //
 // This module owns the STATE and the two rules that are purely about pinning
@@ -41,14 +47,11 @@
 // (There was a fourth, "auto-collapse on submit". That setting is gone, #1485:
 // nothing folds a card away because a prompt was sent, pinned or not.)
 //
-// AND ONE DELIBERATE NON-EXEMPTION: lib/layout-mode's `plan`. A layout mode is
-// the user asking, in one gesture, for a whole arrangement — and it only ever
-// changes a card's RUNG, which is exactly the thing §5.8 says pinning does not
-// protect. Exempting pinned cards there would break focus mode outright ("one
-// large + slim strips" with two large cards is not focus mode) and would make
-// pinning mean always-expanded through the back door. The contract still holds
-// end to end: a pinned card that a mode collapses lands in the strip and keeps
-// its own row there, because the fold exemption is what protects position.
+//   layout modes        SessionGrid's `layoutCards` leaves a pinned card out,
+//                       so Grid, Focus and Queue never move one (issue 2253).
+//                       It used to be the one deliberate NON-exemption, when a
+//                       pin said nothing about being on screen. A maximize is
+//                       not a mode: blowing up a pinned card still works.
 //
 // ── "NEVER SCROLLS OUT OF VIEW UNDER OVERFLOW" — SHIPPED, WITH ONE LIMIT ────
 //
