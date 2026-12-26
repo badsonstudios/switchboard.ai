@@ -11,7 +11,7 @@
 // default. A setting that names nothing any more says so and uses the default.
 //
 // Opened with no `project` (Ctrl+Shift+N, when nothing says which of several is
-// meant, issue 2237) it asks for one first, as the form of the top + PM does.
+// meant, issue 2237) it asks for one first.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { suggestBranch, type ProjectBranches, type NewWorktreeRequest } from '../../../shared/projects';

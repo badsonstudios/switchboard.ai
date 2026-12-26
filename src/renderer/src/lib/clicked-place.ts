@@ -31,7 +31,7 @@ const SELECTS =
 
 /**
  * What a click in the Sessions list points at; `undefined` for one that points
- * at nothing, such as a row's close button or a project's own + PM.
+ * at nothing, such as a row's close button.
  *
  * Read off the DOM, so that no part of a project's card has to be wired by
  * itself. A row is its session and not the card it is drawn in: a worker

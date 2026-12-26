@@ -237,7 +237,7 @@ function moveLanded(p: PendingMove, now: readonly string[]): boolean {
    declarations moved to `./sr-only` when P2-E14-01 became the third copy, which
    is what #367 said would happen. */
 
-/** From this width of the list on, a project's + PM fits beside its name (issue 2193). */
+/** From this width of the list on, a PM's tag fits beside its name (issue 2193). */
 const PM_BESIDE_NAME = 270;
 
 export function SessionsRail(props: {
@@ -2672,7 +2672,7 @@ export function SessionsRail(props: {
             {t('rail.listMenuIcon')}
           </button>
         </div>
-        {/* Project, PM, session, group: Dan's order (issue 2193), and the
+        {/* Project, session, group: Dan's order (issue 2193), and the
             order in the page, so Tab and a screen reader follow it. The strip
             across the top has its own two in their own order. */}
         {/* Never squeezed: a button whose label has folded onto two lines is
