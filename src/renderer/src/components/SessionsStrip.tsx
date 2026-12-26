@@ -41,6 +41,7 @@ import { arrange, projectGroupFoldKey, type ProjectGroupRecord } from '../../../
 import { RailGroup, RailProject, RailSession } from '../model/types';
 import { autoGroupDrop, autoGroupName, isProjectMember, RailOrderResult } from '../lib/groups';
 import { dropGroup, stepGroup } from '../lib/group-order';
+import { sortPinnedFirst } from '../lib/pinning';
 import { LOOSE_BUCKET, planReorder } from '../lib/rail-order';
 import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
 import { DND_TYPE, GROUP_DND_TYPE } from '../lib/rail-dnd';
@@ -390,16 +391,14 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   const [open, setOpen] = React.useState<{ key: string; top: number; start: number } | null>(null);
 
   const waiting = useHeldCounts(order.flat.map((s) => s.id));
-  // the showing project's sessions only, as the keys count them (issue 2252)
+  // the number each session has for the keys: pinned first, then the showing
+  // project's, as `getNumbered` counts them (issues 2252 and 2253)
   const showing = React.useSyncExternalStore(subscribeStore, () => sessionStore.getState().showing);
   const workspaces = React.useSyncExternalStore(subscribeStore, () => sessionStore.getWorkspaces());
-  const ordinalOf = React.useMemo(
-    () =>
-      new Map(
-        order.flat.filter((s) => (workspaces.get(s.id) ?? showing) === showing).map((s, i) => [s.id, i + 1])
-      ),
-    [order.flat, showing, workspaces]
-  );
+  const ordinalOf = React.useMemo(() => {
+    const here = order.flat.filter((s) => props.pinned.has(s.id) || (workspaces.get(s.id) ?? showing) === showing);
+    return new Map(sortPinnedFirst(here, props.pinned).map((s, i) => [s.id, i + 1]));
+  }, [order.flat, props.pinned, showing, workspaces]);
 
   // Groups first — yours in the order you put them, then the automatic ones —
   // exactly the rail's order, which is the order `Ctrl+1..9` counts in.

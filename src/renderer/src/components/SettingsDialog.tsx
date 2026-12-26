@@ -95,6 +95,7 @@ import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
 import { StartedSessionsSection } from './settings/StartedSessionsSection';
 import { CacheCountdownSection } from './settings/CacheCountdownSection';
 import { NewSessionModeSection } from './settings/NewSessionModeSection';
+import { PinnedCardsSection } from './settings/PinnedCardsSection';
 import { PmSessionsSection } from './settings/PmSessionsSection';
 
 /** One setting to open scrolled to, and which ask this is (see `item`). */
@@ -640,6 +641,8 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             {/* the mode a brand-new session starts at (#1804). Self-contained:
                 its own store, no props here. */}
             <NewSessionModeSection />
+            {/* a strip of their own, or in each project's workspace (issue 2253) */}
+            <PinnedCardsSection />
             <DispatchRetireSection
               policy={props.dispatchRetire}
               onSet={props.onSetDispatchRetire}

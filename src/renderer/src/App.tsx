@@ -107,6 +107,7 @@ import { ledgerAdmits } from './lib/held-permissions';
 import type { EventsFilter } from './lib/events-v2';
 import type { SuppressedEvent } from '../../shared/suppressed';
 import { buildDigest } from './lib/digest';
+import { PinsNotice } from './components/PinsNotice';
 import { WorkspaceNoticeBanner } from './components/WorkspaceNoticeBanner';
 import { PreflightBanner } from './components/PreflightBanner';
 import { ServiceHealthBanner } from './components/ServiceHealthBanner';
@@ -160,6 +161,7 @@ import {
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
 import { initNewSessionMode } from './lib/new-session-mode';
+import { initPinnedCards } from './lib/pinned-cards';
 import { billsApiKey, initApiKeyBadge } from './lib/api-key-billing';
 import {
   CONTEXT_METER_KEY,
@@ -885,6 +887,7 @@ export function App(): React.JSX.Element {
       initNoteColours(); // the notes' picked colours (#1601)
       initQuickPhrases(); // the composer's one-click phrases (#1712)
       initNewSessionMode(); // the mode a brand-new session starts at (#1804)
+      initPinnedCards(); // where pinned cards sit, and how wide their area is (issue 2253)
       initApiKeyBadge(); // whether the footer shows "Billing an API key" (issue 1920)
       initAppBadge(); // the count on the app icon (#1605)
       void refreshEditor(); // is there an editor to open folders in (#1608)
@@ -2835,8 +2838,8 @@ export function App(): React.JSX.Element {
     const all = sessionStore.getRailOrder().flat;
     return {
       sessions: all,
-      // the keys that count sessions count the showing project's (issue 2252)
-      showing: all.filter((s) => !sessionStore.isElsewhere(s.id)),
+      // the keys that count sessions count the pinned ones, then the showing project's
+      showing: sessionStore.getNumbered(),
       activeCardId,
       popoutCardId,
       page: sourceWindow?.document,
@@ -4204,6 +4207,8 @@ export function App(): React.JSX.Element {
           exist before the push lands or the one sentence that says "this may
           not be you" is announced to nobody. */}
       <ServiceHealthBanner status={serviceHealth} />
+      {/* one time, after the update that gave a pin its new meaning (issue 2253) */}
+      <PinsNotice />
       {/* #1143: the sessions, listed across the top instead of down the left.
           Gated INSIDE like the banners above so the shell column stays a
           flat list.

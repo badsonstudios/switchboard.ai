@@ -163,6 +163,7 @@ import {
   isEnforced,
   LayoutCard,
   LayoutMode,
+  type LayoutState,
   LayoutTrigger,
   plan as layoutPlan,
   snapshotRungs,
@@ -235,6 +236,7 @@ import {
   forgetInWorkspaces,
   goToWorkspaceOf,
   addElsewhere,
+  forgetPinnedSpots,
   goToWorkspace,
   goToWorkspaceOfFolder,
   moveElsewhere,
@@ -255,6 +257,16 @@ import {
   stopWorkspaces,
   updateStarts,
 } from './grid-workspaces';
+import {
+  isPinnedArea,
+  missingPinned,
+  newAreaPane,
+  settlePinnedArea,
+  sitsInArea,
+  startPinnedArea,
+  stopPinnedArea,
+} from './pinned-area';
+import { subscribePinnedCards, takePinsOnScreen } from '../lib/pinned-cards';
 import { loadWorkspaces } from '../lib/workspace-arrangement';
 import { workspaceOfFolder, type WorkspaceId } from '../lib/workspaces';
 import { flashLanding } from '../lib/landing-flash';
@@ -5022,9 +5034,11 @@ function documentSideGroup(api: DockviewApi): DockviewGroupPanel {
  * belongs, and `null` lets dockview choose as it always did.
  */
 function activeSessionGroup(api: DockviewApi): DockviewGroupPanel | null {
+  // (the pinned area is not split for a document: it goes beside the project's)
   const active = api.activeGroup;
   if (
     active &&
+    !isPinnedArea(active) &&
     active.api.location.type === 'grid' &&
     active.api.isVisible &&
     active.panels.some((p) => /^session-/.test(p.id))
@@ -5042,6 +5056,7 @@ function activeSessionGroup(api: DockviewApi): DockviewGroupPanel | null {
   return (
     api.groups.find(
       (g) =>
+        !isPinnedArea(g) &&
         g.api.location.type === 'grid' &&
         g.api.isVisible &&
         g.panels.some((p) => /^session-/.test(p.id))
@@ -5140,7 +5155,49 @@ function sessionCardHome(
   const viewerIsOut = viewerIsPoppedOut(api);
   return gridRefGroup(
     api,
-    (g) => g !== exclude && !isDocumentArea(g) && !(viewerIsOut && g.panels.length === 0)
+    // nor the pinned area (issue 2253): only a pinned card sits there
+    (g) =>
+      g !== exclude && !isDocumentArea(g) && !isPinnedArea(g) && !(viewerIsOut && g.panels.length === 0)
+  );
+}
+
+/**
+ * Does the grid slot this card remembers say where it goes NOW? A slot is a
+ * place in its OWN project's workspace, and a pinned card (issue 2253) is on
+ * screen without being there: in the pinned area, or in another project's.
+ */
+const slotCounts = (cardId: string): boolean =>
+  !sessionStore.isPinned(cardId) ||
+  (!sitsInArea(cardId) &&
+    (sessionStore.workspaceOf(cardId) ?? sessionStore.getState().showing) === sessionStore.getState().showing);
+
+/** The slot to put a card back at: a window of its own always is one. */
+function slotNow(cardId: string): SlotRef | null {
+  const { slot } = sessionStore.getPresentation(cardId);
+  return slot?.location === 'popout' || slotCounts(cardId) ? slot : null;
+}
+
+/** What to remember of where a card is, before it leaves there. */
+function slotToKeep(cardId: string, panel: IDockviewPanel): SlotRef | null {
+  const cur = sessionStore.getPresentation(cardId);
+  // in the tab stack it is not at its home slot, so reading the dock would
+  // record the stack as home and strand it there
+  if (!slotIsLive(cur.ladder)) return cur.slot;
+  const slot = captureSlot(panel, popoutBoxOf(panel));
+  return slot?.location === 'grid' && !slotCounts(cardId) ? cur.slot : slot;
+}
+
+/** Where a pinned card goes whose slot does not count here: the pinned area, or a pane of its own. */
+function pinnedPane(api: DockviewApi, cardId: string): DockviewGroupPanel {
+  if (sitsInArea(cardId)) return newAreaPane(api);
+  const shown = api.groups.filter((g) => g.api.location.type === 'grid' && g.api.isVisible);
+  return (
+    shown.find((g) => g.panels.length === 0) ??
+    api.addGroup(
+      shown.length > 0
+        ? { referenceGroup: shown[shown.length - 1], direction: 'right', skipSetActive: true }
+        : { direction: 'right', skipSetActive: true }
+    )
   );
 }
 
@@ -5453,7 +5510,10 @@ export async function addSessionCardTo(
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
-  const { groupId, into, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs } = opts;
+  const { groupId, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs } = opts;
+  // asked for from a pinned card's tab: a new session is not pinned, so it opens
+  // in its project like any other
+  const into = isPinnedArea(opts.into) ? null : opts.into;
   const title = opts.title ?? folderTitle(folder);
   const cardId = crypto.randomUUID();
   // Settings ▸ Sessions ▸ New sessions start in (#1804), read once, here, for
@@ -5482,7 +5542,11 @@ export async function addSessionCardTo(
     // group-mate is a session's group whatever else was dragged into it, and
     // an explicit group membership is the stronger of the two user intents.
     sibling = api.panels.find(
-      (p) => siblings.has(p.id) && p.group.api.location.type === 'grid' && p.group.api.isVisible
+      (p) =>
+        siblings.has(p.id) &&
+        p.group.api.location.type === 'grid' &&
+        p.group.api.isVisible &&
+        !isPinnedArea(p.group)
     )?.group;
   }
   // A new session must land in the MAIN window, visibly, and not on top of the
@@ -5681,7 +5745,7 @@ export async function clusterCardWithGroup(
 ): Promise<void> {
   if (!api || !groupId) return;
   const panel = api.getPanel(`session-${cardId}`);
-  if (!panel) return;
+  if (!panel || isPinnedArea(panel.group)) return; // a pinned card stays put
   // #650: no card list means no siblings, so the panel stays where it sits —
   // which is what this whole function already does when it finds none.
   const cards = answered(await window.switchboard.sessions.cards()) ?? [];
@@ -5691,7 +5755,11 @@ export async function clusterCardWithGroup(
       .map((c) => `session-${c.cardId}`)
   );
   const sibling = api.panels.find(
-    (p) => siblings.has(p.id) && p.group.api.location.type === 'grid' && p.group.api.isVisible
+    (p) =>
+      siblings.has(p.id) &&
+      p.group.api.location.type === 'grid' &&
+      p.group.api.isVisible &&
+      !isPinnedArea(p.group)
   );
   if (!sibling || sibling.group === panel.group) return;
   // OUR move, not a user drag (see setMoving). The rail drop has ALREADY
@@ -6624,6 +6692,12 @@ function placeCardComingHome(api: DockviewApi, cardId: string, home: SlotRef | n
   if (!panel) return; // hidden, closed, or it went down with its window
   // its project is not on screen: it goes to that one's workspace (issue 2252)
   if (sendToOwnWorkspace(api, cardId, home)) return;
+  // a pinned card is not of this project: it stays where the window handed it
+  // back, or goes to the pinned area (issue 2253)
+  if (!slotCounts(cardId)) {
+    settlePinnedArea(api);
+    return;
+  }
   const landing = panel.group;
   // It is in ANOTHER window — dragged on somewhere while we waited a
   // microtask, or restored into a popout. Not ours to move.
@@ -6705,7 +6779,9 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
       });
     if (company) {
       const { home } = sessionStore.getPresentation(cardId);
-      const dest = dockBackTarget(api, home);
+      const dest = slotCounts(cardId)
+        ? dockBackTarget(api, home)
+        : { group: pinnedPane(api, cardId), index: -1, revived: false };
       // `setMoving`, which replaced E8-04's separate `markDockingBack` flag.
       // Both kept the session alive across the location change — the handler
       // bails before the suspend either way. (It was also said to stop E12-04
@@ -7112,6 +7188,9 @@ export function captureSlots(api: DockviewApi): void {
     // may write one.
     if (!slotIsLive(sessionStore.getPresentation(m[1]).ladder)) continue;
     const slot = captureSlot(panel, popoutBoxOf(panel));
+    // a pinned card in the pinned area, or in another project's workspace, is
+    // not at its place in its own: that one is what it goes back to (issue 2253)
+    if (slot?.location === 'grid' && !slotCounts(m[1])) continue;
     // A GRID slot is also this card's HOME — the thing ⤡ brings it back to
     // (#558). Written here rather than in `popOutCardPanel` because the button
     // is not the only way into a window: a tab dragged across, a reveal that
@@ -7150,6 +7229,8 @@ export function captureSlots(api: DockviewApi): void {
 function tabStackGroup(api: DockviewApi, exceptCardId: string): DockviewApi['groups'][number] | null {
   for (const [cardId, p] of sessionStore.getState().presentation) {
     if (cardId === exceptCardId || p.ladder !== 'tabbed') continue;
+    // the pinned area has a stack of its own (issue 2253)
+    if (sitsInArea(cardId) !== sitsInArea(exceptCardId)) continue;
     const panel = api.getPanel(`session-${cardId}`);
     if (panel && panel.group.api.location.type === 'grid') return panel.group;
   }
@@ -7245,11 +7326,7 @@ function removePanelKeepingSlot(api: DockviewApi, cardId: string, rung: Ladder):
   const panel = api.getPanel(`session-${cardId}`);
   sessionStore.setPresentation(cardId, {
     ladder: rung,
-    // a card already in the tab stack is NOT at its home slot, so re-reading
-    // dockview would record the stack as home and strand it there
-    ...(panel && slotIsLive(sessionStore.getPresentation(cardId).ladder)
-      ? { slot: captureSlot(panel, popoutBoxOf(panel)) }
-      : {}),
+    ...(panel ? { slot: slotToKeep(cardId, panel) } : {}),
     // a card with no panel is in no window; poppedOut reflects dockview's truth
     // and must not keep asserting one that no longer exists
     poppedOut: false,
@@ -7457,10 +7534,16 @@ export function stepCardLadder(
  * includes cards with NO PANEL, which is the whole point — a mode has to be
  * able to bring a hidden session back.
  */
-function layoutCards(api: DockviewApi | null): LayoutCard[] {
+function layoutCards(api: DockviewApi | null, also: readonly (string | null)[] = []): LayoutCard[] {
   // the workspace on screen, and no other: a mode never touches a session of a
-  // project that is not showing (issue 2252)
-  const rows = sessionStore.getRailOrder().flat.filter((s) => !sessionStore.isElsewhere(s.id) || isDocked(api, s.id));
+  // project that is not showing (issue 2252). Nor a pinned one, which stays on
+  // screen whatever the rest does (issue 2253). `also`: a pinned card counts in
+  // its own maximize, which is a thing done to that card and not a mode
+  const rows = sessionStore
+    .getRailOrder()
+    .flat.filter((s) =>
+      sessionStore.isPinned(s.id) ? also.includes(s.id) : !sessionStore.isElsewhere(s.id) || isDocked(api, s.id)
+    );
   // the same two rules as the attention reveal (issue 2200): a request holds up
   // the PM session and not the worker when the user can see it there, and a
   // session another one started is not held up by its own finished turn
@@ -7536,7 +7619,7 @@ export const layoutSweepPort: SweepPort<LayoutSweep> = {
   plan: (req) =>
     layoutPlan({
       state: sessionStore.getLayout(),
-      cards: layoutCards(req.api),
+      cards: layoutCards(req.api, req.trigger === 'switch' ? [sessionStore.getLayout().maximized] : []),
       activeCardId: sessionStore.getState().activeCard,
       trigger: req.trigger,
       ...(req.restore ? { restore: req.restore } : {}),
@@ -7657,18 +7740,14 @@ export function toggleMaximizeCard(api: DockviewApi | null, cardId: string): voi
   const cur = sessionStore.getLayout();
   // ONE read of the rungs for both questions below — asking twice could see two
   // different workspaces if anything landed between them.
-  const cards = layoutCards(api);
+  const cards = layoutCards(api, [cardId, cur.maximized]);
   const standing = isMaximizeStanding(cur, cards);
   // UNDO ONLY A MAXIMIZE THAT IS STILL STANDING (#818). A held maximize whose
   // card the user has since collapsed, tabbed or hidden is not something this
   // gesture can "put back" — they are asking to blow this card up, which is what
   // the fall-through does.
   if (cur.maximized === cardId && standing) {
-    // read BEFORE the edit forgets it, and filtered to the part of the
-    // arrangement the workspace has not moved on from
-    const restore = restorableRungs(cur, cards);
-    sessionStore.setLayout(withoutMaximized(cur));
-    applyLayout(api, 'switch', restore);
+    undoMaximize(api, cur, cards);
     return;
   }
   // LET GO OF A STALE MAXIMIZE BEFORE TAKING THE NEW ONE, and this line is the
@@ -7681,6 +7760,90 @@ export function toggleMaximizeCard(api: DockviewApi | null, cardId: string): voi
   const base = standing ? cur : withoutMaximized(cur);
   sessionStore.setLayout(withMaximized(base, cardId, snapshotRungs(cards)));
   applyLayout(api, 'switch');
+}
+
+function undoMaximize(api: DockviewApi, cur: LayoutState, cards: readonly LayoutCard[]): void {
+  // read BEFORE the edit forgets it, and filtered to the part of the
+  // arrangement the workspace has not moved on from
+  const restore = restorableRungs(cur, cards);
+  sessionStore.setLayout(withoutMaximized(cur));
+  applyLayout(api, 'switch', restore);
+}
+
+// ── a pin keeps a card on screen (issue 2253) ───────────────────────────────
+
+/** Pinned cards that are to be on screen and are not come back, one at a time and without the focus. */
+async function bringPinnedCards(api: DockviewApi, cardIds: readonly string[]): Promise<void> {
+  for (const cardId of cardIds) {
+    if (!sessionStore.isPinned(cardId) || api.getPanel(`session-${cardId}`)) continue;
+    sessionStore.setPresentation(cardId, { unopened: false });
+    try {
+      await revealCardPanel(api, cardId, false);
+    } catch (err) {
+      console.error('[pinned] could not bring a pinned card on screen', cardId, err);
+    }
+  }
+}
+
+/** The grid is up: the pinned cards are on screen, and the first time ever that includes the folded ones. */
+function showPinnedCards(api: DockviewApi): void {
+  const first = takePinsOnScreen(sessionStore.getPins().size);
+  void bringPinnedCards(api, missingPinned(api, first));
+}
+
+/** Somebody pinned or unpinned these sessions. */
+export function settlePins(api: DockviewApi, pinned: readonly string[], unpinned: readonly string[]): void {
+  for (const cardId of unpinned) {
+    if (sessionStore.isPinned(cardId)) continue; // and pinned again since
+    forgetPinnedSpots(api, cardId);
+    const panel = api.getPanel(`session-${cardId}`);
+    // folded away, or in a window of its own: there is nothing on screen to take back
+    if (!panel || !isDocked(api, cardId)) continue;
+    const layout = sessionStore.getLayout();
+    if (layout.maximized === cardId) undoMaximize(api, layout, layoutCards(api, [cardId]));
+    const { slot, home } = sessionStore.getPresentation(cardId);
+    // without a place it had there (it was pinned before there was one to
+    // remember), the place it gets is a pane, and not a tab behind another card
+    const place = (slot?.location === 'grid' ? slot : home) ?? { location: 'grid', groupId: `gone-pinned-${cardId}`, index: 0 };
+    if (sendToOwnWorkspace(api, cardId, place)) continue;
+    if (isPinnedArea(panel.group)) leaveArea(api, cardId, panel);
+  }
+  settlePinnedArea(api);
+  void bringPinnedCards(
+    api,
+    pinned.filter((id) => !api.getPanel(`session-${id}`))
+  );
+}
+
+/** An unpinned card of the project on screen: out of the pinned area, to the place it had or one of its own. */
+function leaveArea(api: DockviewApi, cardId: string, panel: IDockviewPanel): void {
+  const { slot, home } = sessionStore.getPresentation(cardId);
+  const back = slotGroup(api, slot?.location === 'grid' ? slot : home);
+  const beside = api.groups.filter((g) => g.api.location.type === 'grid' && g.api.isVisible && !isPinnedArea(g));
+  const target =
+    (back && !isPinnedArea(back) ? back : undefined) ??
+    beside.find((g) => g.panels.length === 0) ??
+    api.addGroup(
+      beside.length > 0
+        ? { referenceGroup: beside[beside.length - 1], direction: 'right', skipSetActive: true }
+        : { direction: 'left', skipSetActive: true }
+    );
+  if (!target.api.isVisible) target.api.setVisible(true);
+  sessionStore.setMoving(cardId, true);
+  try {
+    panel.api.moveTo({
+      group: target,
+      ...(target === back && slot && slot.index >= 0 ? { index: slot.index } : {}),
+      skipSetActive: api.activePanel !== panel,
+    });
+    // it was on screen, and it still is: not a tab behind the one it comes back beside
+    target.model.openPanel(panel, { skipSetGroupActive: true });
+  } catch (err) {
+    console.error('[pinned] could not take the card out of the pinned area', cardId, err);
+  } finally {
+    sessionStore.setMoving(cardId, false);
+  }
+  sessionStore.setPresentation(cardId, { ladder: 'expanded' });
 }
 
 /**
@@ -7755,8 +7918,7 @@ async function toTabbed(api: DockviewApi, cardId: string): Promise<void> {
       if (!panel) return; // record gone mid-flight — revealNow already bailed
     }
     // capture home BEFORE the move, and only while the card still is at home
-    const cur = sessionStore.getPresentation(cardId);
-    const slot = slotIsLive(cur.ladder) ? captureSlot(panel, popoutBoxOf(panel)) : cur.slot;
+    const slot = slotToKeep(cardId, panel);
     const stack = tabStackGroup(api, cardId);
     if (stack && stack !== panel.group) {
       // OUR move, not a user drag — see setMoving. Without the flag this would
@@ -7829,7 +7991,9 @@ function moveHome(
   focus: boolean
 ): void {
   const slot = sessionStore.getPresentation(cardId).slot;
-  const target = stackHome(api, cardId);
+  const counts = slotCounts(cardId);
+  // a pinned card that has its pane to itself is home (issue 2253)
+  const target = counts ? stackHome(api, cardId) : panel.group.panels.length === 1 ? panel.group : undefined;
   // OUR move, not a user drag — see setMoving. The fresh-group branch is the
   // one that MUST be flagged: a group with no siblings adopts `null`, which
   // would erase the session's persistent group outright.
@@ -7883,7 +8047,9 @@ function moveHome(
       try {
         // without focus the new pane must not become the active one either
         // (#1258): see `revealNow`'s note on `skipSetActive`
-        const fresh = focus
+        const fresh = !counts
+          ? pinnedPane(api, cardId)
+          : focus
           ? api.addGroup()
           : api.addGroup({ referenceGroup: panel.group, direction: 'right', skipSetActive: true });
         panel.api.moveTo({ group: fresh, skipSetActive: !focus });
@@ -7958,10 +8124,11 @@ export function cardWouldShow(api: DockviewApi | null, cardId: string, focus: bo
   if (panel) {
     // in the workspace already: without focus nothing moves at all
     if (sessionStore.getPresentation(cardId).ladder !== 'tabbed') return focus && groupInView(panel.group);
+    if (!slotCounts(cardId)) return true; // a pane of its own (issue 2253)
     const home = stackHome(api, cardId);
     return home ? inFrontOf(home) : true; // none: it gets a pane of its own
   }
-  const slot = sessionStore.getPresentation(cardId).slot;
+  const slot = slotNow(cardId);
   const place = placeAt(
     slot,
     api.groups.map((g) => g.id)
@@ -8007,17 +8174,20 @@ async function revealNow(api: DockviewApi, cardId: string, focus = true): Promis
     console.warn(`[layout] nothing to reveal for ${cardId} — no card record`);
     return;
   }
+  const slot = slotNow(cardId);
   const place = placeAt(
-    sessionStore.getPresentation(cardId).slot,
+    slot,
     api.groups.map((g) => g.id)
   );
   const target = place.groupId ? api.groups.find((g) => g.id === place.groupId) : undefined;
+  // a pinned card with no place of its own here (issue 2253) gets one, focus or not
+  const pinnedTo = !target && !place.popout && !slotCounts(cardId) ? pinnedPane(api, cardId) : undefined;
   // its old group may have died with it (removing a group's last panel destroys
   // the group) — land it in the grid rather than nowhere. The fallback is the
   // same one `addSessionCard` uses (#462): a card coming back from `hidden` has
   // exactly the same claim to a VISIBLE group that is not the document area,
   // and the old location-only `find` had the same husk blindness.
-  const fallback = target ? undefined : sessionCardHome(api);
+  const fallback = target || pinnedTo ? undefined : sessionCardHome(api);
   // A PANE OF ITS OWN, WHEN THE ONE IT LEFT IS GONE AND NOBODY IS TAKING IT TO
   // THE FRONT (#1258).
   //
@@ -8039,11 +8209,11 @@ async function revealNow(api: DockviewApi, cardId: string, focus = true): Promis
   // that were tabs in one pane, all hidden, all asking: the first gets the
   // pane back and the others rejoin it as tabs behind it, which is what they
   // were. `rehomed` remembers which new pane stands in for which old one.
-  const goneHome = sessionStore.getPresentation(cardId).slot?.groupId;
+  const goneHome = pinnedTo ? undefined : slot?.groupId;
   const standIn = goneHome ? api.groups.find((g) => g.id === rehomed.get(goneHome)) : undefined;
   const ownPane =
     !focus && !place.popout && !standIn && !!fallback && fallback.panels.length > 0;
-  let refGroup = target ?? fallback ?? api.addGroup();
+  let refGroup = target ?? pinnedTo ?? fallback ?? api.addGroup();
   if (!target && !focus && !place.popout && standIn) refGroup = standIn;
   else if (ownPane && fallback) {
     // `skipSetActive`, and it needs the reference to be honoured: a bare
@@ -8765,6 +8935,31 @@ export function SessionGrid(props: {
       });
     });
   }, []);
+  // A pin was set or taken off, or the setting for where pinned cards sit
+  // changed (issue 2253). A microtask later, for the reason above.
+  React.useEffect(() => {
+    let pins = sessionStore.getPins();
+    const later = (what: (api: DockviewApi) => void): void =>
+      queueMicrotask(() => {
+        // `onReady` puts the pinned cards up itself once it is done
+        if (gridReady && apiRef.current && !sessionStore.isTearingDown()) what(apiRef.current);
+      });
+    const offPins = sessionStore.subscribe(() => {
+      const now = sessionStore.getPins();
+      if (now === pins) return;
+      const was = pins;
+      pins = now;
+      const pinned = [...now].filter((id) => !was.has(id));
+      const unpinned = [...was].filter((id) => !now.has(id));
+      later((api) => settlePins(api, pinned, unpinned));
+    });
+    const offSetting = subscribePinnedCards(() => later((api) => settlePinnedArea(api)));
+    return () => {
+      offPins();
+      offSetting();
+      stopPinnedArea();
+    };
+  }, []);
   // What a card on screen hears for itself, heard for the ones that are not.
   React.useEffect(() => {
     const offMoved = subscribeFileChanges((c) => {
@@ -9396,8 +9591,10 @@ export function SessionGrid(props: {
         const active = api.activeGroup;
         const onScreen = (g: DockviewGroupPanel | undefined): g is DockviewGroupPanel =>
           !!g && g.api.location.type === 'grid' && g.api.isVisible;
-        const inSessionGrid = onScreen(active) && !isDocumentArea(active);
-        const own = api.getPanel(`session-${cardId}`)?.group;
+        // (nor in the pinned area, where the card may be: issue 2253)
+        const inSessionGrid = onScreen(active) && !isDocumentArea(active) && !isPinnedArea(active);
+        const card = api.getPanel(`session-${cardId}`)?.group;
+        const own = isPinnedArea(card) ? undefined : card;
         api.addPanel({
           id: `diff-${cardId}`,
           component: 'diffPane',
@@ -9487,6 +9684,7 @@ export function SessionGrid(props: {
           // geometry is nice-to-have, never a reason to throw in an IPC callback
         }
       };
+      startPinnedArea(api);
       startWorkspaces({
         swapped: (_api, trigger) => {
           report();
@@ -9525,6 +9723,8 @@ export function SessionGrid(props: {
         if (!allowed) e.preventDefault();
       });
       api.onDidLayoutChange(() => {
+        // before anything reads it: a pinned card is in its area (issue 2253)
+        if (gridReady) settlePinnedArea(api);
         report();
         saveLayout();
         // remember where each card sits WHILE it still has a panel to ask —
@@ -9919,8 +10119,10 @@ export function SessionGrid(props: {
         // everything the user collapsed before quitting is the opposite of
         // §5.25.
         gridReady = true;
+        settlePinnedArea(api);
         settleProjects(api);
         applyLayout(api, 'react');
+        showPinnedCards(api);
         startWaking();
         startOffScreenSessions();
       }

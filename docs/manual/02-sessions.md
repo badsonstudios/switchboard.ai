@@ -1045,24 +1045,37 @@ started.
 
 ## Pinning a session you always want to find
 
-Some sessions are the ones you keep coming back to all day. Pin one and
-switchboard stops letting anything shuffle it out from under you.
+Some sessions are the ones you keep coming back to all day. Pin one and its card
+stays on screen, whichever project you are looking at, and switchboard stops
+letting anything shuffle it out from under you.
 
 Right-click a session in the Sessions list and choose **Pin session** (or press
 **`Ctrl+Alt+P`** while you're in it, or find **Pin / unpin session** in the
-command palette). A 📌 appears on its row. The same gesture unpins it.
+command palette). A 📌 appears on its row. The same gesture unpins it. Any session
+can be pinned.
 
 A pinned session:
 
+- **stays on screen in every project.** Pinned cards sit together in a strip down
+  the right side of the main window, the **pinned area**. Going to
+  [another project](07-workspace.md#a-workspace-for-each-project) swaps everything
+  beside it; the strip keeps its place and its size. Drag its edge to make it
+  wider or narrower. With more than one pinned session, the cards sit one above
+  the other. With nothing pinned, there is no strip. If you would rather have
+  pinned cards among the project's own cards, there is
+  [a setting for that](10-settings.md#where-pinned-cards-sit).
+- **never switches project when you click it.** It is already on screen, so you
+  just go to it.
 - **sorts to the top** of the list, so it's always in the same place. If the
   session belongs to a group, it sorts to the top *of that group* — pinning
   promotes it, it never pulls it out of the group you filed it under, and it
   never reorders the sessions around it — including an order you arranged
   yourself, which it sits on top of rather than scrambling. On a workspace with
   no groups, which
-  is the usual one, that means the top of the list outright — and since the
-  list is what `Ctrl+1`…`Ctrl+9` counts against, your pinned session becomes
-  `Ctrl+1`.
+  is the usual one, that means the top of the list outright.
+- **comes first for `Ctrl+1`…`Ctrl+9`**, in a group or not: the pinned sessions
+  are counted first, then those of the project on screen. With one session pinned,
+  it is `Ctrl+1` in every project.
 - **doesn't scroll away.** Once you have more sessions than fit, the list
   scrolls — and a pinned session stays parked at the top of it while the others
   slide underneath. Pin two and they park as a pair, in the order they're in.
@@ -1075,10 +1088,27 @@ A pinned session:
   screen wherever you scroll to.
 - **survives Close all sessions.** See below.
 
-Pinning is *protection*, not a size. It doesn't force the session to stay big:
-you can still collapse it, tab it, hide it, or let a layout mode fold it
-away. What pinning promises is that it will still be there, and still where
-you left it in the list.
+[Grid, Focus and Queue](07-workspace.md#arranging-the-whole-workspace) leave pinned cards alone.
+You can still collapse a pinned card yourself, with the **▁** on its card. It then
+stays away in every project until you click its row, or until it comes back by
+itself because the session needs you. Pinning a session that is folded away brings
+its card on screen.
+
+**Unpin it and its card goes home**, to its own project's workspace. If that
+project is not the one on screen, the card leaves the screen, and you find it the
+next time you go there. The session keeps running.
+
+A pinned session you [popped out](07-workspace.md#pop-out-windows) stays in its own
+window. Dock it back and it goes to the strip.
+
+A file or a **Changes** panel you open from a pinned session is not pinned with it. It
+belongs to the project that was on screen when you opened it, until you unpin the
+session.
+
+> **Coming from an older version?** Pinning used to be about the list only. What you
+> had pinned is still pinned, so those cards are on screen in every project the first
+> time you start this version. A notice at the top says how many there are. Unpin the
+> ones you don't want there.
 
 ## Closing a session
 
