@@ -192,6 +192,8 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
               // (set on the buttons too: they do not inherit it)
               const spaced = [head, ...head.querySelectorAll('button')];
               for (const x of spaced) x.style.letterSpacing = wide ? '0.055em' : '';
+              // on screen first: the list is longer than a short window
+              head.scrollIntoView({ block: 'center' });
               const notes = el.querySelector<HTMLElement>('[data-worktree-notes]')!;
               const look = (b: Element) => {
                 const edge = el.getBoundingClientRect();

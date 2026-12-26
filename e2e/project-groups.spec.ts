@@ -98,6 +98,11 @@ test.describe('project groups (issue 1801)', () => {
     await expect(body.locator('[data-project-card]')).toHaveCount(2);
 
     // ── 3. ADD A THIRD by dragging its card onto the heading ──
+    // (the first is folded meanwhile: with a PM's row in every project the third
+    // is below the end of the list on Windows CI's 720 px window)
+    const fold = card(w, 'pg-native').locator('[data-project-toggle]');
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
     const from = (await card(w, 'pg-common').locator('[data-project-name]').boundingBox())!;
     await w.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await w.mouse.down();
@@ -109,6 +114,8 @@ test.describe('project groups (issue 1801)', () => {
     await w.mouse.move(at.x + 1, at.y);
     await w.mouse.up();
     await expect(body.locator('[data-project-card]')).toHaveCount(3);
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(() => drawn(w)).toEqual(['[Protection PLUS 5]', 'pg-native', 'pg-managed', 'pg-common', 'pg-other']);
     await expect(body.locator('[data-project-card]', { hasText: 'pg-other' })).toHaveCount(0);
 

@@ -169,7 +169,10 @@ test.describe('a workspace for each project (issue 2252)', () => {
     await expect.poll(() => tabsOn(w)).toEqual(['one*', 'two*']);
     const say = streamPrompter(a);
     await say('one', 'said while on screen');
-    await expect(w.locator('.dv-groupview').getByText('said while on screen').first()).toBeVisible({ timeout: 25_000 });
+    // in the conversation: the card's header has the same words as its label, and
+    // at Windows CI's 1008 px there is no room left for that
+    const said = w.getByRole('region', { name: 'Conversation — one' }).getByText('said while on screen');
+    await expect(said.first()).toBeVisible({ timeout: 25_000 });
     await row(w, 'two').click();
     await palette(w, 'Hide session (keeps it running)');
     await expect.poll(() => tabsOn(w)).toEqual(['one*']);
