@@ -77,6 +77,8 @@ describe('the tool surface', () => {
       // #1800: a session starting a real session in its own repository, and
       // that session's one report back (the token decides whose)
       'start_session',
+      'report_to_pm',
+      // issue 2258: its earlier name, for whoever was told that one
       'report_to_orchestrator',
       'close_session',
       // issue 2254: a project's PM putting a job on its board, in the user's words
@@ -783,6 +785,29 @@ describe('renderContext (#800)', () => {
   });
 });
 
+describe('the words of the app (issue 2258)', () => {
+  const old = TOOLS.find((t) => t.name === 'report_to_orchestrator')!;
+
+  it('no tool is described with the word "orchestrator", nor by a setting that is gone', () => {
+    for (const tool of TOOLS) {
+      const said = `${tool.description} ${JSON.stringify(tool.inputSchema)}`;
+      expect(said, tool.name).not.toMatch(/orchestrat/i);
+      // the tools' own NAMES keep the word: an agent matches on them
+      expect(said.replace(/blackboard_\w+/g, ''), tool.name).not.toMatch(/blackboard|in Settings/i);
+    }
+  });
+
+  it('the old report tool is the new one: same arguments, and it says so', () => {
+    const now = TOOLS.find((t) => t.name === 'report_to_pm')!;
+    expect(old.inputSchema).toEqual(now.inputSchema);
+    expect(old.description).toContain('report_to_pm');
+  });
+
+  it('start_session says whose it is before anything else', () => {
+    expect(TOOLS.find((t) => t.name === 'start_session')!.description).toMatch(/^Only for a project's PM/);
+  });
+});
+
 describe('renderPublish (#796)', () => {
   it('says the note is stored, and that NOBODY HAS BEEN TOLD', () => {
     // The failure this guards is `renderSend`'s, from the other side: an agent
@@ -802,12 +827,12 @@ describe('renderPublish (#796)', () => {
   });
 
   it('reports the room left, so a pipeline can pace itself', () => {
-    expect(renderPublish({ key: 'k', keys: 3, maxKeys: 100 })).toMatch(/holds 3 of 100 keys/);
+    expect(renderPublish({ key: 'k', keys: 3, maxKeys: 100 })).toMatch(/hold 3 of 100 keys/);
     // …and says nothing about room when the host did not report it, rather
     // than inventing a number. Asserted against the SPECIFIC phrasing: a bare
     // `not.toMatch(/keys\./)` also passes if the whole sentence is dropped,
     // which is not what this is checking.
-    expect(renderPublish({ key: 'k' })).not.toMatch(/holds \d+ of \d+ keys/);
+    expect(renderPublish({ key: 'k' })).not.toMatch(/holds? \d+ of \d+ keys/);
     expect(renderPublish({ key: 'k' })).toMatch(/NOBODY HAS BEEN TOLD/);
   });
 
@@ -864,11 +889,11 @@ describe('renderRemove (#861)', () => {
   });
 
   it('reports the room left, so an agent clearing a full board can see progress', () => {
-    expect(renderRemove(gone({ keys: 99, maxKeys: 100 }))).toMatch(/holds 99 of 100 keys/);
+    expect(renderRemove(gone({ keys: 99, maxKeys: 100 }))).toMatch(/hold 99 of 100 keys/);
     // ...and invents nothing when the host did not say. Asserted against the
     // specific phrasing, `renderPublish`'s lesson.
     expect(renderRemove(gone({ keys: undefined, maxKeys: undefined }))).not.toMatch(
-      /holds \d+ of \d+ keys/
+      /holds? \d+ of \d+ keys/
     );
   });
 
@@ -902,7 +927,7 @@ describe('renderRemove (#861)', () => {
       const out = renderRemove(payload);
       // no sentence may begin lower-case after a full stop
       expect(out, `mask ${mask}`).not.toMatch(/\.\s+[a-z]/);
-      expect(out, `mask ${mask}`).toMatch(/^Removed "k" from the switchboard blackboard\./);
+      expect(out, `mask ${mask}`).toMatch(/^Removed "k" from the shared notes\./);
       expect(out, `mask ${mask}`).toMatch(/THIS CANNOT BE UNDONE/);
     }
   });
@@ -1076,7 +1101,7 @@ describe('renderBlackboard (#796)', () => {
   it('a miss on an EMPTY board says the board is empty, not that the key is wrong', () => {
     // Two different facts. "That key is not here" over an empty board would
     // send the agent hunting for a better key when there is nothing at all.
-    expect(renderBlackboard({ kind: 'entry', entry: null, keys: [] })).toMatch(/blackboard is empty/);
+    expect(renderBlackboard({ kind: 'entry', entry: null, keys: [] })).toMatch(/There are no shared notes/);
   });
 
   it('lists the board WITHOUT the values, with sizes to choose by', () => {
@@ -1087,7 +1112,7 @@ describe('renderBlackboard (#796)', () => {
         { key: 'k2', publisherName: 'Beta', publisherGone: true, at: 'then', chars: 900 },
       ],
     });
-    expect(out).toMatch(/2 notes on the switchboard blackboard/);
+    expect(out).toMatch(/2 notes in the shared notes/);
     expect(out).toContain('- k1 — by Alpha, 5 chars');
     // The TERSE clause — a listing row stays one scannable line. The loud
     // "you cannot ask it a follow-up" belongs to the single-note read.
@@ -1098,13 +1123,13 @@ describe('renderBlackboard (#796)', () => {
 
   it('an empty board is a normal state, said in words', () => {
     const out = renderBlackboard({ kind: 'list', rows: [] });
-    expect(out).toMatch(/blackboard is empty/);
+    expect(out).toMatch(/There are no shared notes/);
     expect(out).toMatch(/normal state, not a failure/);
   });
 
   it('counts in the singular for one note', () => {
     const out = renderBlackboard({ kind: 'list', rows: [{ key: 'k', chars: 1 }] });
-    expect(out).toMatch(/1 note on/);
+    expect(out).toMatch(/1 note in/);
   });
 
   it('survives a payload of the wrong shape rather than throwing', () => {
@@ -1625,7 +1650,7 @@ describe('makeCallTool', () => {
     it('a host REFUSAL says nothing was removed, with the reason', async () => {
       const r = await remove(vi.fn().mockResolvedValue({ ok: false, reason: 'the key cannot be empty' }));
       expect(r.isError).toBe(true);
-      expect(text(r)).toBe('Nothing was removed from the blackboard: the key cannot be empty');
+      expect(text(r)).toBe('Nothing was removed from the shared notes: the key cannot be empty');
     });
 
     it('a TRANSPORT failure is HEDGED — it cannot know, and says do not publish over it', async () => {
@@ -1634,7 +1659,7 @@ describe('makeCallTool', () => {
       expect(text(r)).toMatch(/could not confirm whether that note was removed/);
       expect(text(r)).toMatch(/do not publish over it until you know/);
       // ...and never the flat claim, in either direction
-      expect(text(r)).not.toMatch(/Nothing was removed from the blackboard:/);
+      expect(text(r)).not.toMatch(/Nothing was removed from the shared notes:/);
       expect(text(r)).not.toMatch(/THIS CANNOT BE UNDONE/);
       expect(text(r)).not.toMatch(/information about other sessions/);
     });

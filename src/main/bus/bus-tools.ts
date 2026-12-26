@@ -30,9 +30,11 @@ import { SIBLING_MESSAGE_CHAR_CAP, cleanSenderName } from '../../shared/sibling-
 // an agent is told here are the caps `StartedSessions` enforces.
 import {
   CLOSE_REMOVE_ARG,
+  OLD_REPORT_TOOL,
   REPORT_OUTCOME_ARG,
   REPORT_SUMMARY_ARG,
   REPORT_SUMMARY_CAP,
+  REPORT_TOOL,
   START_BASE_ARG,
   START_BRANCH_ARG,
   START_FOLDER_ARG,
@@ -134,6 +136,28 @@ export const SLOW_TOOLS: ReadonlySet<string> = new Set([
   // waits up to `CLOSE_WAIT_MS` (8 s) for the window to close the card
   'close_session',
 ]);
+
+/** What a worker session's one report holds. */
+const REPORT_INPUT: ToolDescriptor['inputSchema'] = {
+  type: 'object',
+  properties: {
+    [REPORT_OUTCOME_ARG]: {
+      type: 'string',
+      enum: [...WORKER_OUTCOMES],
+      description:
+        '"done" when the task is finished, "failed" when you tried and it did not work, "blocked" when ' +
+        'you cannot go on without something you do not have.',
+    },
+    [REPORT_SUMMARY_ARG]: {
+      type: 'string',
+      description:
+        'What you did, what the result is (a branch, a pull request, a finding) and what is left, as ' +
+        `plain text. Up to ${REPORT_SUMMARY_CAP.toLocaleString('en-US')} characters.`,
+    },
+  },
+  required: [REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG],
+  additionalProperties: false,
+};
 
 export const TOOLS: readonly ToolDescriptor[] = [
   {
@@ -285,8 +309,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
     // an agent that picked this expecting delivery would leave a note nobody
     // reads and move on believing it had handed work over.
     description:
-      'Leave a note on the switchboard blackboard — a shared scratchpad every session in this ' +
-      'workspace can read — under a short key you choose. Use it to hand durable state to the ' +
+      'Leave a note in the shared notes of switchboard, which every session in this workspace can ' +
+      'read, under a short key you choose. Use it to hand durable state to the ' +
       'other sessions in a pipeline: a decision, a build result, a schema, the thing the next ' +
       'stage needs. NOTHING IS DELIVERED and nobody is notified: a note sits until another ' +
       'session deliberately reads it, so do not use this to ask someone for something. ' +
@@ -370,15 +394,15 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'start_session',
     // SPENDS THE USER'S SUBSCRIPTION AND PUTS A SESSION ON THEIR SCREEN, so the
-    // description leads with when it is right to use (#1800), then says the
-    // three things an orchestrator must know to use it well: where a session
-    // may run, that it comes back with a report rather than a reply, and that
-    // waiting is done by ending the turn.
+    // description leads with whose it is (issue 2258: only a PM's), then says
+    // the three things a PM must know to use it well: where a session may run,
+    // that it comes back with a report rather than a reply, and that waiting is
+    // done by ending the turn.
     description:
-      'Start a NEW switchboard session, a real AI coding session with its own tab the user can watch, ' +
-      'in a worktree of this repository, and hand it a task. Use it only when the user asked you to ' +
-      'orchestrate work or to run tasks in parallel sessions; every session you start uses their ' +
-      'subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
+      "Only for a project's PM in switchboard: start a WORKER SESSION, a real AI coding session with its own tab the " +
+      'user can watch, in a worktree of this repository, and hand it a task. In any other session it is refused, and ' +
+      "the answer names the project's PM: do the work yourself, or tell the user what needs a session of its own. " +
+      'Every session you start uses the user\'s subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
       '(switchboard builds a new worktree for that branch and starts the session when it is ready). ' +
       'The prompt is the whole task: the new session knows nothing else, so say what to do, where, ' +
       'and what "done" means. Give "model" and "effort" when the work calls for something other than ' +
@@ -387,8 +411,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'YOUR permission mode; give "mode" only to start it in a stricter one. The session reports back to you once, by itself, when it finishes, and ' +
       'switchboard tells you if it ends without reporting. Do not poll it: when you have nothing ' +
       'else to do, end your turn and the report will arrive as your next prompt. Its approvals and ' +
-      'questions go to the user, not to you. The user can turn starting sessions off in Settings; the ' +
-      'reply says how many of yours are running and have not reported.',
+      'questions go to the user, not to you. The reply says how many of yours are at work.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -447,8 +470,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
         [START_ITEM_ARG]: {
           type: 'string',
           description:
-            "Only for a project's PM, and required there: the id of the item on the board this session is for (see " +
-            'add_items). Any other session leaves it out.',
+            'The id of the item on the board this session is for (see add_items). Required while a job is open.',
         },
         [START_PURPOSE_ARG]: {
           type: 'string',
@@ -462,7 +484,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
     },
   },
   {
-    name: 'report_to_orchestrator',
+    name: REPORT_TOOL,
     // ONLY FOR A SESSION ANOTHER SESSION STARTED, and switchboard told it so in
     // its first prompt. The description still has to stop everyone else
     // reaching for it, and stop a worker treating it as a progress channel.
@@ -472,31 +494,20 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'the task is finished or you cannot finish it, with the outcome and a short summary of what you ' +
       'did and what is left. It is not for progress updates, a second call is refused, and a session ' +
       'the user started themselves has nobody to report to.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        [REPORT_OUTCOME_ARG]: {
-          type: 'string',
-          enum: [...WORKER_OUTCOMES],
-          description:
-            '"done" when the task is finished, "failed" when you tried and it did not work, "blocked" when ' +
-            'you cannot go on without something you do not have.',
-        },
-        [REPORT_SUMMARY_ARG]: {
-          type: 'string',
-          description:
-            'What you did, what the result is (a branch, a pull request, a finding) and what is left, as ' +
-            `plain text. Up to ${REPORT_SUMMARY_CAP.toLocaleString('en-US')} characters.`,
-        },
-      },
-      required: [REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG],
-      additionalProperties: false,
-    },
+    inputSchema: REPORT_INPUT,
+  },
+  {
+    // for as long as somebody may have been told this name: see the constant
+    name: OLD_REPORT_TOOL,
+    description:
+      `The earlier name of ${REPORT_TOOL} in switchboard, and the same tool. Use it only if your instructions call it by ` +
+      'this name; both count as your one report, so never call the two.',
+    inputSchema: REPORT_INPUT,
   },
   {
     name: 'close_session',
     // TAKES A SESSION OFF THE USER'S SCREEN, so the description says first
-    // whose it may be and when (#1844), and then the thing an orchestrator
+    // whose it may be and when (#1844), and then the thing a starter
     // gets wrong: closing a worker the moment it reports, before anyone has
     // read what it did.
     description:
@@ -723,9 +734,9 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'blackboard_read',
     description:
-      'Read what other switchboard sessions have left on the shared blackboard — the workspace ' +
-      'scratchpad sessions in a pipeline use to hand each other state. Give a key to read that ' +
-      'note; LEAVE THE KEY OUT to list everything on the board with who published it and how big ' +
+      'Read what other switchboard sessions have left in the shared notes, which sessions in a ' +
+      'pipeline use to hand each other state. Give a key to read that ' +
+      'note; LEAVE THE KEY OUT to list every note with who published it and how big ' +
       'it is, which is how you find out what is there if you joined the work late. A key nobody ' +
       'has published is an ordinary answer, not an error — it names the keys that do exist so you ' +
       'can try again.',
@@ -736,7 +747,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
           type: 'string',
           description:
             'The note to read, as blackboard_read with no key reported it. Leave it out entirely ' +
-            'to list the board instead.',
+            'to list the notes instead.',
         },
       },
       // NO `required`, and that is the feature: the keyless call is the
@@ -756,8 +767,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
     // here, and a tool an agent only finds by reading a refusal is a tool that
     // arrives one failure too late.
     description:
-      'Take a note off the switchboard blackboard, permanently. Use it to free room when the ' +
-      'board is full — publishing is refused once the key limit is reached, and removing a note ' +
+      'Take a note off the shared notes of switchboard, permanently. Use it to free room when the ' +
+      'shared notes are full — publishing is refused once the key limit is reached, and removing a note ' +
       'you or another session no longer needs is how that limit comes back down. ' +
       'THIS CANNOT BE UNDONE: the note is gone and switchboard cannot recover it. ' +
       'ANY session may remove ANY key, including one another session published, the same way any ' +
@@ -1072,7 +1083,7 @@ export function renderSend(payload: unknown): string {
  * What became of a `start_session` (#1800), for the session that asked.
  *
  * EVERY BRANCH SAYS WHETHER A SESSION IS RUNNING, for `renderSend`'s reason:
- * the failure to design against is an orchestrator that believes a worker is
+ * the failure to design against is a PM that believes a worker session is
  * on the job when a worktree is still being built, or the reverse. And every
  * branch ends by saying how to wait, because the wrong way (polling) costs the
  * user a turn each time.
@@ -1097,7 +1108,7 @@ export function renderStart(payload: unknown): string {
     'reporting. Do not poll it: when you have nothing else to do, end your turn.';
   // What it runs on (#1809). Said in every branch that asked for something,
   // and a setting the session would NOT take is said louder than one it did:
-  // an orchestrator that believes its worker is on the cheap model when it is
+  // a PM that believes its worker session is on the cheap model when it is
   // not is the failure the argument exists to prevent.
   const asked = describeStartSettings(asRecord(p.settings));
   const problems = Array.isArray(p.settingsProblems)
@@ -1110,7 +1121,7 @@ export function renderStart(payload: unknown): string {
       : ` It is running on ${asked}.`;
   const willRunOn = asked ? ` It will run on ${asked}.` : '';
   // The permission mode it starts in (issue 1824). Said every time it is
-  // known: an orchestrator that believes its worker can edit freely when it
+  // known: a PM that believes its worker session can edit freely when it
   // is asking the user about each change will wait on it for nothing.
   const mode = typeof p.mode === 'string' ? flat(p.mode) : '';
   const inMode = mode
@@ -1168,7 +1179,7 @@ export function renderStart(payload: unknown): string {
   }
 }
 
-/** What became of a `report_to_orchestrator` (#1800), for the worker. */
+/** What became of a `report_to_pm` (#1800), for the worker session. */
 export function renderReport(payload: unknown): string {
   const p = asRecord(payload);
   const who = flat(p.starterName);
@@ -1398,9 +1409,9 @@ export function renderPublish(payload: unknown): string {
   const replaced = p.replaced === true;
   const keys = typeof p.keys === 'number' ? p.keys : null;
   const maxKeys = typeof p.maxKeys === 'number' ? p.maxKeys : null;
-  const room = keys !== null && maxKeys !== null ? ` The board now holds ${keys} of ${maxKeys} keys.` : '';
+  const room = keys !== null && maxKeys !== null ? ` The shared notes now hold ${keys} of ${maxKeys} keys.` : '';
   return (
-    `Your note is on the switchboard blackboard under "${key}"` +
+    `Your note is in the shared notes under "${key}"` +
     (replaced ? ', replacing what was there before.' : '.') +
     ' NOBODY HAS BEEN TOLD: it will be read only if another session asks for it, and nothing comes ' +
     'back to you. If a person needs to see this, use send_to_session instead.' +
@@ -1474,7 +1485,7 @@ export function renderRemove(payload: unknown): string {
       : '';
   const room =
     keys !== null && maxKeys !== null
-      ? ` The board now holds ${keys} of ${maxKeys} keys${charRoom}.`
+      ? ` The shared notes now hold ${keys} of ${maxKeys} keys${charRoom}.`
       : '';
 
   // A MISS READS AS THE ORDINARY ANSWER IT IS, not as a near-failure: the agent
@@ -1488,7 +1499,7 @@ export function renderRemove(payload: unknown): string {
       // for — but `flat`'s rule is that a renderer is safe on a payload it did
       // not produce, and one branch of one function obeying it while the other
       // does not is how the next person learns the wrong rule.
-      `Nothing was on the switchboard blackboard under "${flat(key)}", so nothing was removed. ` +
+      `There was no shared note under "${flat(key)}", so nothing was removed. ` +
       'That is an ordinary answer, not a failure — the key may never have been published, or ' +
       'another session may already have taken it off.' +
       room +
@@ -1528,7 +1539,7 @@ export function renderRemove(payload: unknown): string {
   const detail = sentences.length > 0 ? ` ${sentences.join(' ')}` : '';
 
   return (
-    `Removed "${flat(key)}" from the switchboard blackboard.${detail}` +
+    `Removed "${flat(key)}" from the shared notes.${detail}` +
     ' THIS CANNOT BE UNDONE and the note is not recoverable from switchboard — if that was the ' +
     'wrong key, say so now and name it, because whoever needs it will have to publish it again.' +
     room
@@ -1559,7 +1570,7 @@ export function renderBlackboard(payload: unknown): string {
     const rows = Array.isArray(p.rows) ? p.rows : [];
     if (rows.length === 0) {
       return (
-        'The switchboard blackboard is empty — no session has published anything in this ' +
+        'There are no shared notes: no session has published anything in this ' +
         'workspace yet. This is a normal state, not a failure to read it.'
       );
     }
@@ -1570,7 +1581,7 @@ export function renderBlackboard(payload: unknown): string {
     });
     const n = rows.length;
     return (
-      `${n} note${n === 1 ? '' : 's'} on the switchboard blackboard. Values are not included — ` +
+      `${n} note${n === 1 ? '' : 's'} in the shared notes. Values are not included — ` +
       `read one by name with blackboard_read.\n${lines.join('\n')}`
     );
   }
@@ -1580,8 +1591,8 @@ export function renderBlackboard(payload: unknown): string {
   if (!entry) {
     const also =
       keys.length > 0
-        ? ` The board does hold: ${keys.map((k) => flat(k)).join(', ')}.`
-        : ' The blackboard is empty — nothing has been published in this workspace yet.';
+        ? ` There are notes under: ${keys.map((k) => flat(k)).join(', ')}.`
+        : ' There are no shared notes: nothing has been published in this workspace yet.';
 
     // ⚠️ A REMOVED KEY MUST NOT BE TOLD TO KEEP WAITING (#861). The sentence
     // below is true of a note that has not been written yet and FALSE of one
@@ -1617,7 +1628,7 @@ export function renderBlackboard(payload: unknown): string {
   // part of the warning. The list rows take the short clause instead, because
   // one row must stay one line.
   return (
-    `"${flat(entry.key)}" on the switchboard blackboard, published by ${flat(entry.publisherName)} ` +
+    `"${flat(entry.key)}" in the shared notes, published by ${flat(entry.publisherName)} ` +
     `at ${flat(entry.at)}.${standingSentence(entry)}\n\n${quoted(value)}`
   );
 }
@@ -1697,6 +1708,15 @@ interface Renderer {
   failed?: string;
 }
 
+const REPORTED: Renderer = {
+  field: 'report',
+  render: (r) => renderReport(r.report),
+  refused: 'Your report was NOT sent',
+  failed:
+    'switchboard could not confirm whether your report was sent. Do not send it again; tell the user ' +
+    'what happened instead',
+};
+
 // `Object.create(null)`, so `RENDERERS['toString']` is a miss rather than a
 // function off the prototype. Unreachable through `dispatch` today, and one
 // line to make unreachable by construction.
@@ -1716,7 +1736,7 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       refused: 'Your note was NOT published',
       failed:
         'switchboard could not confirm whether your note was published — it may or may not be on ' +
-        'the blackboard. Read the key back before publishing it again',
+        'the shared notes. Read the key back before publishing it again',
     },
     blackboard_read: { field: 'board', render: (r) => renderBlackboard(r.board) },
     set_waiting_note: {
@@ -1740,10 +1760,10 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       // it may not own still exists, and the wrong assumption in either
       // direction is bad — believing it is gone leaves a full board, believing
       // it survived leaves a pipeline reading a note that has vanished.
-      refused: 'Nothing was removed from the blackboard',
+      refused: 'Nothing was removed from the shared notes',
       failed:
         'switchboard could not confirm whether that note was removed — it may or may not still be ' +
-        'on the blackboard. Read the key back to find out before assuming either way, and do not ' +
+        'in the shared notes. Read the key back to find out before assuming either way, and do not ' +
         'publish over it until you know',
     },
     start_session: {
@@ -1755,14 +1775,8 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
         'switchboard could not confirm whether the session was started. It may be running. Check ' +
         'list_sessions before starting it again',
     },
-    report_to_orchestrator: {
-      field: 'report',
-      render: (r) => renderReport(r.report),
-      refused: 'Your report was NOT sent',
-      failed:
-        'switchboard could not confirm whether your report was sent. Do not send it again; tell the user ' +
-        'what happened instead',
-    },
+    [REPORT_TOOL]: REPORTED,
+    [OLD_REPORT_TOOL]: REPORTED,
     close_session: {
       field: 'close',
       render: (r) => renderClose(r.close),

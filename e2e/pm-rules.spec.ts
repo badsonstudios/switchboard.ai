@@ -150,7 +150,7 @@ test.describe('project rules (issue 2145)', () => {
       const said = says(page, 'T-12').getByText(/FAKE-SYSTEM:/).last();
       await expect(said).toContainText('This session works on one item', { timeout: 25_000 });
       const all = says(page, 'T-12');
-      for (const words of ['report_to_orchestrator', 'set_item_stage', 'Never touch the database.', 'Mind the tests']) {
+      for (const words of ['report_to_pm', 'set_item_stage', 'Never touch the database.', 'Mind the tests']) {
         await expect(all).toContainText(words);
       }
     };

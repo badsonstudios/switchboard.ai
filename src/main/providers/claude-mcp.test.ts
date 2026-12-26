@@ -163,6 +163,7 @@ describe('claudeAdapter.buildSpawn — --mcp-config (P2-E11-03)', () => {
     expect(allowed).toEqual([
       'set_session_note',
       'set_waiting_note',
+      'report_to_pm',
       'report_to_orchestrator',
       'set_item_stage',
       'start_job',

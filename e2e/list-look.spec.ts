@@ -120,12 +120,12 @@ interface Answer {
   reason?: string;
 }
 interface Seams {
-  __switchboardStartSession: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
+  __switchboardStartAsBefore: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
   __switchboardPm: { addItems: (caller: string, input: Record<string, unknown>) => Answer };
 }
 /** the production path of a session starting another, without an AI */
 async function start(a: LaunchedApp, from: string, args: Record<string, unknown>): Promise<void> {
-  const r = await a.app.evaluate((_e, [id, input]) => (globalThis as unknown as Seams).__switchboardStartSession(id, input), [from, args] as const);
+  const r = await a.app.evaluate((_e, [id, input]) => (globalThis as unknown as Seams).__switchboardStartAsBefore(id, input), [from, args] as const);
   expect(r.ok, r.reason).toBe(true);
 }
 const liveOf = (a: LaunchedApp, title: string): Promise<{ cardId: string; liveId: string }> =>

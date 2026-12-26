@@ -29,6 +29,19 @@ type Tool = 'addItems' | 'endItem' | 'readJob' | 'setItemStage';
 
 const ENV = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' };
 
+const makeRepo = (name: string): { repo: string; alpha: string } => {
+  const base = fs.realpathSync.native(tempProjectFolder());
+  const repo = path.join(base, name);
+  const alpha = path.join(base, `${name}-wt-alpha`);
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'add', '.');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feat/alpha', alpha);
+  return { repo, alpha };
+};
+
 test.describe('PM sessions (issue 2143)', () => {
   let a: LaunchedApp | undefined;
   test.afterEach(async () => {
@@ -67,17 +80,56 @@ test.describe('PM sessions (issue 2143)', () => {
       [name, from, args] as const
     );
 
+  // What the units cannot see: that main really finds the project and its PM's
+  // name for a refusal (issue 2258).
+  test('a plain session and a worker session are refused, told who the project’s PM is; a PM from 0.8.167 is not', async () => {
+    test.setTimeout(150_000);
+    const { repo, alpha } = makeRepo('who-repo');
+    const { app, window: w } = (a = await launchApp({ seedFolder: repo, env: ENV }));
+    await expect(w.getByText('who-repo').first()).toBeVisible({ timeout: 25_000 });
+    const plain = await cardOf('who-repo');
+    const ask = { folder: alpha, prompt: 'Do it', name: 'W-who' };
+
+    // ── in no project: there is nobody to name ───────────────────────────────
+    const alone = await start(plain.liveId, ask);
+    expect(alone.ok).toBe(false);
+    expect(alone.reason).toContain("only a project's PM starts worker sessions, and this session is not a PM. It is in no project");
+
+    // ── its folder's repository becomes a project, which has its PM ──────────
+    await app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, repo);
+    await w.locator('[data-rail-open-project]').click();
+    const dlg = w.getByTestId('open-project-dialog');
+    await dlg.locator('[data-open-project-browse]').click();
+    await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+    await dlg.locator('[data-open-project-ok]').click();
+    await expect(dlg).toBeHidden();
+    await expect(w.locator('.rail-row[data-pm]').filter({ hasText: 'PM: who-repo' })).toBeVisible({ timeout: 25_000 });
+    const named = await start(plain.liveId, ask);
+    expect(named.ok).toBe(false);
+    expect(named.reason).toContain('This project\'s PM is "PM: who-repo". Do the work here, or tell the user');
+    // nothing was opened for either
+    const titles = async (): Promise<string[]> =>
+      ((await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{ title: string }>).map((c) => c.title).sort();
+    expect(await titles()).toEqual(['PM: who-repo', 'who-repo']);
+
+    // ── a second PM in the project, as 0.8.167 could have: it starts one still ──
+    await makePm(a, plain.cardId);
+    const started = await start(plain.liveId, ask);
+    expect(started.ok, started.reason).toBe(true);
+    const worker = await cardOf('W-who');
+
+    // ── ...and what it started may not start another ─────────────────────────
+    const deeper = await start(worker.liveId, { ...ask, name: 'W-deeper' });
+    expect(deeper.ok).toBe(false);
+    expect(deeper.reason).toContain('this session was started by another one itself. This project\'s PM is "PM: who-repo".');
+    expect(await titles()).toEqual(['PM: who-repo', 'W-who', 'who-repo']);
+  });
+
   test('a job runs through a worker session, and a relaunch reads all of it back', async () => {
     test.setTimeout(150_000);
-    const base = tempProjectFolder();
-    const repo = path.join(base, 'pm-repo');
-    const alpha = path.join(base, 'pm-wt-alpha');
-    fs.mkdirSync(repo);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
-    git(repo, 'init', '-q', '-b', 'main');
-    git(repo, 'add', '.');
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
-    git(repo, 'worktree', 'add', '-q', '-b', 'feat/alpha', alpha);
+    const { repo, alpha } = makeRepo('pm-repo');
 
     const first = (a = await launchApp({ seedFolder: repo, env: ENV }));
     const w = first.window;
@@ -92,10 +144,6 @@ test.describe('PM sessions (issue 2143)', () => {
     await expect.poll(() => fs.existsSync(brief), { timeout: 10_000 }).toBe(true);
     fs.writeFileSync(brief, '# My own brief\n'); // edited outside the app
 
-    // ── the switch that lets ordinary sessions start others is OFF ───────────
-    await w.evaluate(() => window.switchboard.settings.setStartedSessionsOn(false));
-    expect((await start(pm.liveId, { folder: alpha, prompt: 'nope' })).ok).toBe(false);
-
     // ── a PM, and a job on its board ─────────────────────────────────────────
     const JOB = `job-${Date.now()}: do tickets 12 and 13`;
     await makePm(first, pm.cardId);
@@ -103,7 +151,7 @@ test.describe('PM sessions (issue 2143)', () => {
     await expect(w.getByText(JOB).first()).toBeVisible({ timeout: 20_000 });
     expect(await tool('addItems', pm.liveId, { items: [{ id: '12', title: 'First' }, { id: '13', title: 'Second' }] })).toMatchObject({ ok: true });
 
-    // ── its worker session starts though the switch is off, one at a time ────
+    // ── its worker sessions start, one at a time ─────────────────────────────
     const started = await start(pm.liveId, { folder: alpha, prompt: 'Do the first', name: 'T-12', item: '12' });
     expect(started.ok, started.reason).toBe(true);
     const second = await start(pm.liveId, { folder: alpha, prompt: 'Do the second', name: 'T-13', item: '13' });

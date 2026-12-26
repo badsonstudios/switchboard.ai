@@ -116,7 +116,7 @@ Any of these turns it off, and the phone disappears everywhere:
   typing, can turn it on: other sessions, and anything talking to switchboard
   from outside, cannot. The phone badge is shown wherever the session is, for
   exactly as long as it might be reachable.
-- **Sessions that an orchestrating session starts get it too**, so a big run
+- **The worker sessions a project's PM starts get it too**, so a big job
   can put a dozen entries in the list on your phone. The
   [names](#what-it-is-called-on-your-phone) say which is which.
 - **Prompts typed on your phone show up in the session's conversation** like

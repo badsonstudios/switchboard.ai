@@ -51,7 +51,7 @@ import type { BusDelivery } from '../sessions/delivery';
 import type { Blackboard } from '../sessions/blackboard';
 import type { BusStarts } from '../sessions/started-sessions';
 import type { BusPm } from '../pm/pm-sessions';
-import { REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG } from '../../shared/started-sessions';
+import { OLD_REPORT_TOOL, REPORT_OUTCOME_ARG, REPORT_SUMMARY_ARG, REPORT_TOOL } from '../../shared/started-sessions';
 
 /**
  * Just enough of `SessionQueries` to be callable with a test double.
@@ -1067,7 +1067,8 @@ export class BusHost {
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, start: result.value };
         }
-        case 'report_to_orchestrator': {
+        case REPORT_TOOL:
+        case OLD_REPORT_TOOL: {
           // `caller` from the TOKEN, and that is the whole permission model:
           // a session can only report for itself.
           const result = this.opts.starts.report(caller, args[REPORT_OUTCOME_ARG], args[REPORT_SUMMARY_ARG]);

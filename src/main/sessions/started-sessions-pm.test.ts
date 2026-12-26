@@ -1,5 +1,4 @@
-// `start_session` for a PM session (issue 2143): the switch it overrides, the
-// cap, the item, and what Settings fills in. The real `PmSessions` decides, so
+// `start_session` for a PM session (issue 2143): who may call it, the cap, the item, and what Settings fills in. The real `PmSessions` decides, so
 // what is held here is the two modules together.
 import { describe, expect, it, vi } from 'vitest';
 import type { StartOffer } from '../../shared/models';
@@ -23,7 +22,6 @@ const OFFERS: StartOffer[] = [
 
 function world(over: Partial<StartedSessionsDeps> = {}) {
   const w = {
-    on: true,
     mode: 'full-auto' as AutonomyMode | null,
     offers: OFFERS as StartOffer[] | null,
     settings: pmDefaults(),
@@ -90,7 +88,6 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
       startedCards: () => [...w.links].map(([cardId, startedBy]) => ({ cardId, startedBy })),
       keptNews: () => [],
       setKeptNews: () => true,
-      startingOn: () => w.on,
     },
     worktrees: () => Promise.resolve([{ path: '/repo' }, { path: '/wt' }]),
     projectFor: () => Promise.resolve({ id: 'p' }),
@@ -137,34 +134,44 @@ function open(w: World, name: string): void {
   w.starts.began(w.pushed.at(-1)!.startId, `c-${name}`, `s-${name}`, true);
 }
 
-describe('the switch', () => {
-  it('off: an ordinary session is refused, a PM session starts and owns its worker sessions', async () => {
+describe('who may start one (issue 2258)', () => {
+  it('a PM, and nobody else: not a plain session, not a worker session, not a PM whose role was taken away', async () => {
     const w = await withJob();
-    w.on = false;
-    expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' }))).toContain('turned off');
+    const refused = "only a project's PM starts worker sessions";
+    expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' }))).toContain(refused);
+    // in words, not with what is wrong with its arguments: it could not mend those
+    for (const args of [{ item: '1' }, { purpose: 'review' }]) {
+      expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', ...args }))).toContain(refused);
+    }
+    expect(w.pushed).toEqual([]);
     expect((await start(w, { item: '1' })).ok).toBe(true);
     open(w, 'w1');
     expect(w.starts.owns('s-pm', 'c-w1')).toBe(true);
-    // the role taken away, the switch decides again
+    expect(reason(await w.starts.start('s-w1', { folder: '/wt', prompt: 'x' }))).toContain(refused);
     w.roles.delete('pm');
-    expect(w.starts.owns('s-pm', 'c-w1')).toBe(false);
-    expect((await start(w, {})).ok).toBe(false);
+    expect(reason(await start(w, { item: '2' }))).toContain(refused);
+    // what it started stays its own
+    expect(w.starts.owns('s-pm', 'c-w1')).toBe(true);
   });
 
-  it('an ordinary session has no cap and no items', async () => {
+  // Until issue 2261 a role from 0.8.167 is a role: that of a second PM in one
+  // project, or of one outside every project. `isPm` goes by the mark alone.
+  it('a PM from 0.8.167 that is not its project’s PM goes on, a reviewer session included', async () => {
     const w = await withJob();
-    for (let i = 0; i < 8; i++) {
-      const r = await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' });
-      expect(r.ok).toBe(true);
-      expect(r.ok && r.value).not.toHaveProperty('atOnce');
-    }
-    expect(held(w)?.ai).toBeUndefined();
-    expect(held(w)?.prompt).not.toContain('THE BRIEF');
-    for (const args of [{ item: '1' }, { purpose: 'review' }]) {
-      expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', ...args }))).toContain("are for a project's PM");
-    }
-    // `null` and '' are how some callers spell "left out"
-    expect((await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', item: null, purpose: '' })).ok).toBe(true);
+    w.cards.set('s-old', 'old');
+    w.roles.add('old');
+    expect((await w.pm.startJob('s-old', { words: 'Its own tickets' })).ok).toBe(true);
+    w.pm.addItems('s-old', { items: [{ id: '7', title: 'Seven' }] });
+    expect((await w.starts.start('s-old', { folder: '/wt', prompt: 'Do it', item: '7' })).ok).toBe(true);
+    open(w, 'w7');
+    w.starts.report('s-w7', 'done', 'ok');
+    const review = await w.starts.start('s-old', { folder: '/wt', prompt: 'Review it', item: '7', purpose: 'review' });
+    expect(review).toMatchObject({ ok: true, value: { item: '7' } });
+    open(w, 'r7');
+    expect(w.records.get('old')?.job?.items[0].sessions).toMatchObject([
+      { cardId: 'c-w7', purpose: 'work' },
+      { cardId: 'c-r7', purpose: 'review' },
+    ]);
   });
 });
 
@@ -244,7 +251,7 @@ describe('sent back with more to do', () => {
     expect(w.starts.runningFor('pm')).toBe(0);
     const more = w.starts.moreWork('s-pm', 'c-w1');
     if (!more || 'refused' in more) throw new Error('it was not taken');
-    expect(more.note).toContain('call report_to_orchestrator exactly once more');
+    expect(more.note).toContain('call report_to_pm exactly once more');
     // nothing moves until the message has really gone in
     expect(w.links.get('c-w1')?.reported).toBe('done');
     more.sent();
@@ -261,8 +268,9 @@ describe('sent back with more to do', () => {
 
   it('only by the PM session that started it; for anyone else one report is one report', async () => {
     const w = await withJob();
-    await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' });
-    open(w, 'w1');
+    // started by an ordinary session, when it still could (0.8.167)
+    w.cards.set('s-w1', 'c-w1');
+    w.links.set('c-w1', { cardId: 'plain', name: 'plain', at: 'then' });
     w.starts.report('s-w1', 'done', 'did it');
     expect(w.starts.moreWork('s-plain', 'c-w1')).toBeNull();
     expect(w.starts.moreWork('s-pm', 'c-w1')).toBeNull();
@@ -362,14 +370,16 @@ describe('what Settings fills in', () => {
   });
 });
 
-it('a PM feature that breaks leaves an ordinary start behind', async () => {
+it('a PM feature that breaks leaves a start behind, once it is known that this is a PM', async () => {
   const bad = (): never => {
     throw new Error('x');
   };
+  let isPm: () => boolean = () => true;
+  const any = { model: '', effort: '' };
   const w = world({
     pm: {
-      isPm: bad,
-      admit: bad,
+      isPm: () => isPm(),
+      admit: () => ({ ok: true, value: { atOnce: 5, worker: any, light: any, mode: 'same' } }),
       workerPromptFor: bad,
       startUnderWay: bad,
       workerBegan: bad,
@@ -386,7 +396,10 @@ it('a PM feature that breaks leaves an ordinary start behind', async () => {
   });
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });
   expect(r.ok).toBe(true);
-  expect(held(w)?.prompt).toContain('report_to_orchestrator');
+  expect(held(w)?.prompt).toContain('report_to_pm');
+  // who is a PM cannot be read: refused in words, nothing thrown (issue 2258)
+  isPm = bad;
+  expect(reason(await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' }))).toContain("only a project's PM");
 });
 
 describe('a start command (issue 2145)', () => {
@@ -405,7 +418,7 @@ describe('a start command (issue 2145)', () => {
     expect((await start(w, { item: '1' })).ok).toBe(true);
     expect(held(w)).toMatchObject({ prompt: '/start-ticket 1', command: 'start-ticket' });
     expect(held(w)?.standing).toContain('Do it');
-    expect(held(w)?.standing).toContain('report_to_orchestrator');
+    expect(held(w)?.standing).toContain('report_to_pm');
     // a mode is still never looser than the PM session's
     w.mode = 'ask';
     expect(held(w)?.mode).toBe('ask');
@@ -739,10 +752,10 @@ describe('the name on the phone (issue 2251)', () => {
     expect(w.pm.phoneName('c-w1')).toBe('Repo · 1 · Item 1');
   });
 
-  it('a session an ordinary session started has none', async () => {
-    const w = await withJob();
+  it('one started without a job has none', async () => {
+    const w = world();
     const both = withPmStarts(w.starts, w.pm);
-    expect((await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' })).ok).toBe(true);
+    expect((await start(w, { prompt: 'x' })).ok).toBe(true);
     const held = both.peek(w.pushed.at(-1)?.startId, w.pushed.at(-1)?.folder, 'fresh');
     expect(held?.prompt).toContain('x');
     expect(held?.phoneName).toBeUndefined();

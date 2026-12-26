@@ -1040,8 +1040,8 @@ stands under the worker session whose work it reviews.
 
 The tree is about where a row is drawn. It does not change what a session may
 read, message or close. [**Close finished worker
-sessions**](28-orchestrating.md) still closes only the sessions that very session
-started.
+sessions**](26-projects.md#closing-finished-worker-sessions) still closes only the sessions
+that very session started.
 
 ## Pinning a session you always want to find
 
@@ -1150,8 +1150,8 @@ There are three things a session can find out:
 - **Everything another session would need to carry on** — the handoff described
   in [Handing one session's work to another](#handing-one-sessions-work-to-another)
   below. A session can ask for that itself, without you dragging anything.
-- **Notes other sessions have left** — see [The shared
-  board](#the-shared-board) below.
+- **Notes other sessions have left** — see [Shared
+  notes](#shared-notes) below.
 
 So you can say things like *"what has Homebrew been working on?"* or *"look at
 the changes PropaneMon made and tell me if they'd break my build"*, and the
@@ -1316,13 +1316,13 @@ that session, and that it has not been sent. It's told not to wait for a reply
 — nothing comes back automatically. If you want the answer, look at the other
 session, or ask the first one to read what the other has been doing.
 
-## The shared board
+## Shared notes
 
-Sessions can also leave each other **notes**, on a board they all share. (A
-session will usually call it the **blackboard** — that's the same thing.) A
-session pins a note under a short name it picks — *build-status*,
+Sessions can also leave **notes** that they all share. (The tools a session uses
+for it are called *blackboard*: that's the same thing.) A
+session leaves a note under a short name it picks — *build-status*,
 *schema-decision* — and any other session in the workspace can look that name up
-later, ask what's on the board if it doesn't know what to look for, or take a
+later, ask which notes there are if it doesn't know what to look for, or take a
 note off once it's no longer needed.
 
 This is for the case where you've deliberately set two or three sessions up to
@@ -1342,19 +1342,19 @@ session that's no longer there.
 
 **Good to know:**
 
-- **The board is cleared when you quit.** It's for work in flight, not a
+- **The shared notes are cleared when you quit.** They're for work in flight, not a
   filing cabinet. If something matters tomorrow, have the session write it into
   the project.
-- **Notes are capped**, and a session trying to pin something too big is told
+- **Notes are capped**, and a session trying to leave something too big is told
   so plainly rather than having it quietly cut in half. The same goes for
   leaving too many.
-- **Pinning the same name twice replaces it** — and *any* session can replace
-  *any* name, not just the one that pinned it first. That's deliberate: it's how
+- **Using the same name twice replaces the note** — and *any* session can replace
+  *any* name, not just the one that used it first. That's deliberate: it's how
   a session keeps a running status up to date. A session reading a note is
   always told who left the version it's holding, so it can tell.
-- **A session can also take a note off the board**, and that's permanent —
+- **A session can also take a note off**, and that's permanent —
   switchboard can't bring it back. Like replacing, *any* session can remove
-  *any* note, not only the one that pinned it. The session doing it is told
+  *any* note, not only the one that left it. The session doing it is told
   exactly what it removed and who had left it, so if it takes the wrong one it
   can say so and name what's been lost.
 - **A session that goes looking for a note that's been taken off is told so** —
@@ -1363,11 +1363,11 @@ session that's no longer there.
   it simply hadn't arrived yet, and would sit there waiting for something that
   was never coming. Switchboard remembers the last hundred notes that were
   removed, which is plenty for work in flight.
-- **The board is shared, so one session can fill it.** A session that pins a
+- **The room is shared, so one session can fill it.** A session that leaves a
   great many notes can use up the room, and then another session's attempt to
-  pin one is refused — with an explanation, not silently. When that happens the
+  leave one is refused — with an explanation, not silently. When that happens the
   refusal now says how to fix it: take a note off that nobody needs any more,
-  and there's room again. Before, a full board stayed full until you quit.
+  and there's room again. Before, it stayed full until you quit.
 
 ## Handing one session's work to another
 

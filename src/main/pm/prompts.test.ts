@@ -215,10 +215,18 @@ describe('a worker session', () => {
     expect(workerInstructions({ ...base, purpose: 'review', job: j, item: j.items[0] })).toContain('Change nothing.');
   });
 
+  it('a brief the user made their own is sent with the report tool’s name of now (issue 2258)', () => {
+    const rules = { ...NO_RULES, workerBrief: 'Then report_to_orchestrator again.' };
+    const out = workerPrompt({ ...base, brief: 'End with `report_to_orchestrator`.', rules, task: 'Look' });
+    expect(out).toContain('End with `report_to_pm`.');
+    expect(out).toContain('Then report_to_pm again.');
+    expect(out).not.toMatch(/orchestrator/i);
+  });
+
   it('with no item there is no item to talk about, and it still reports', () => {
     const out = workerPrompt({ ...base, task: 'Look around' });
     expect(out).not.toContain('## Your item');
-    expect(out).toContain('report_to_orchestrator');
+    expect(out).toContain('report_to_pm');
   });
 });
 

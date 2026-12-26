@@ -4004,67 +4004,33 @@ describe('extra Claude command-line options (issue 1651)', () => {
   });
 });
 
-describe('sessions may start sessions: a switch, no count (issue 1922)', () => {
-  const oldFile = (extra: Record<string, unknown>): void => {
+describe('the old setting "Let sessions start other sessions" (issue 2258)', () => {
+  // Nothing reads it any more. It stays in the file as it was: 0.8.167 opens the
+  // same file, and there an Off has to be an Off again.
+  it.each([
+    [{ startedSessionsOn: false }],
+    [{ startedSessionsOn: true }],
+    [{ maxStartedSessions: 0 }],
+    [{ maxStartedSessions: 10, startedSessionsOn: false }],
+    [{ startedSessionsOn: 'no', maxStartedSessions: 'four' }],
+  ])('%j: loads, and is written back as it was', (extra) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ version: CURRENT_VERSION, sessions: [sess('one')], ...extra }));
-  };
-
-  it('is on until somebody turns it off', () => {
     const st = makeStore(file);
     st.load();
-    expect(st.getStartedSessionsOn()).toBe(true);
-  });
-
-  it('turned off, it is still off after a relaunch; turned back on, likewise', () => {
-    const a = makeStore(file);
-    a.load();
-    a.setStartedSessionsOn(false);
-    a.save();
-    const b = makeStore(file);
-    b.load();
-    expect(b.getStartedSessionsOn()).toBe(false);
-    b.setStartedSessionsOn(true);
-    b.save();
-    const c = makeStore(file);
-    c.load();
-    expect(c.getStartedSessionsOn()).toBe(true);
-  });
-
-  it('a file from 0.8.155 or older loads without error: any count is on, the old Off is off', () => {
-    for (const [stored, on] of [
-      [4, true],
-      [10, true],
-      [12, true],
-      [0, false],
-    ] as const) {
-      oldFile({ maxStartedSessions: stored });
-      const st = makeStore(file);
-      st.load();
-      expect(st.getStartedSessionsOn(), `maxStartedSessions: ${stored}`).toBe(on);
-      expect(st.listSessions().map((s) => s.id)).toEqual(['one']);
-      expect(st.isReadOnly()).toBe(false);
-    }
-  });
-
-  it('a file with neither setting, or nonsense in it, reads as on', () => {
-    for (const extra of [{}, { maxStartedSessions: 'four' }, { startedSessionsOn: 'no' }]) {
-      oldFile(extra);
-      const st = makeStore(file);
-      st.load();
-      expect(st.getStartedSessionsOn(), JSON.stringify(extra)).toBe(true);
-    }
-  });
-
-  it('the switch wins over an old count left beside it, and the old count is not written again', () => {
-    oldFile({ maxStartedSessions: 10, startedSessionsOn: false });
-    const st = makeStore(file);
-    st.load();
-    expect(st.getStartedSessionsOn()).toBe(false);
+    expect(st.listSessions().map((s) => s.id)).toEqual(['one']);
+    expect(st.isReadOnly()).toBe(false);
     st.save();
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-    expect(saved.startedSessionsOn).toBe(false);
-    expect('maxStartedSessions' in saved).toBe(false);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject(extra);
+  });
+
+  it('is not written into a file that never had it', () => {
+    const st = makeStore(file);
+    st.load();
+    st.save();
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as object;
+    expect(saved).not.toHaveProperty('startedSessionsOn');
+    expect(saved).not.toHaveProperty('maxStartedSessions');
   });
 });
 

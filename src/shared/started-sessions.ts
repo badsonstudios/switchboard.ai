@@ -6,7 +6,19 @@
 
 /** The most a `start_session` prompt may hold. */
 export const START_PROMPT_CAP = 20_000;
-/** The most a `report_to_orchestrator` summary may hold. */
+/** The tool a worker session reports with, once. */
+export const REPORT_TOOL = 'report_to_pm';
+/**
+ * What it was called up to 0.8.167 (issue 2258). A worker session from before
+ * was told this name in its first prompt, and a brief the user made their own
+ * can still have it, so it goes on working. The user is shown `REPORT_TOOL`.
+ */
+export const OLD_REPORT_TOOL = 'report_to_orchestrator';
+/** The two as Claude Code spells an MCP tool: what a call in a conversation is named. */
+export const REPORT_TOOL_FULL = `mcp__switchboard__${REPORT_TOOL}`;
+export const OLD_REPORT_TOOL_FULL = `mcp__switchboard__${OLD_REPORT_TOOL}`;
+
+/** The most a report's summary may hold. */
 export const REPORT_SUMMARY_CAP = 4_000;
 /** A started session's name, at most. */
 export const START_NAME_MAX = 80;
@@ -186,23 +198,6 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
 }
 
 /**
- * "Sessions may start sessions", from a value read back from disk or off a
- * channel (issue 1922). There is no count any more, only the switch, and ON
- * when nobody has set it.
- *
- * READS THE OLD SETTING TOO: up to 0.8.155 this was a number, how many one
- * session could have running (default 4, highest 12, 0 = off), stored as
- * `maxStartedSessions`. It maps exactly as the old reader did: a number it
- * floored to 0 or below was the old Off; any other number was a count, so
- * "on"; anything else was the default 4, so "on".
- */
-export function startedSessionsOnOf(raw: unknown): boolean {
-  if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.floor(raw) > 0;
-  return true;
-}
-
-/**
  * What a started session is told after its task. It is the whole report-back
  * contract, so it says the three things a worker gets wrong without it: report
  * once, a finished turn is not a report, and questions go to the user.
@@ -210,7 +205,8 @@ export function startedSessionsOnOf(raw: unknown): boolean {
 export function workerPreamble(starterName: string): string {
   return (
     `[switchboard: this session was started by another session, "${starterName}", to do the task above. ` +
-    'When the task is finished, or you cannot finish it, call the switchboard tool report_to_orchestrator ' +
+    'When the task is finished, or you cannot finish it, call the switchboard tool ' +
+    `${REPORT_TOOL} ` +
     'EXACTLY ONCE with the outcome ("done", "failed" or "blocked") and a short summary of what you did ' +
     `and what is left. That report is how "${starterName}" learns you are finished: ending your turn ` +
     'without it tells it nothing. Do not report progress, and do not report twice. If you need a ' +
@@ -228,7 +224,8 @@ export function commandPreamble(starterName: string): string {
   return (
     `[switchboard: this session was started by another session, "${starterName}", to run the command in its first ` +
     'message. When the work that command does is finished, or you cannot finish it, call the switchboard tool ' +
-    'report_to_orchestrator EXACTLY ONCE with the outcome ("done", "failed" or "blocked") and a short summary of what ' +
+    `${REPORT_TOOL} ` +
+    'EXACTLY ONCE with the outcome ("done", "failed" or "blocked") and a short summary of what ' +
     `you did, with the address of the pull request if there is one, and what is left. That report is how "${starterName}" ` +
     'learns you are finished: ending your turn without it tells it nothing. Do not report progress. After your report, ' +
     'run any further command you are given, and report again only when a message says that your report is open again. If ' +

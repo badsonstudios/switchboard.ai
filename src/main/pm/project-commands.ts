@@ -339,7 +339,7 @@ export function howDidItGo(command: string, itemId: string): string {
     `${COMMAND_RESULT_TOOL_FULL}) now. Pass ${COMMAND_OUTCOME_ARG} "done" when everything the command asks for is done. Pass ` +
     `"needs_user" when any of it failed, was left out or waits for the user, or when you are not sure, and say why in ` +
     `${COMMAND_REASON_ARG}, in one plain sentence for the user. If something you started for it is still running, wait for that ` +
-    'first, in this same turn. This is not a report: do not call report_to_orchestrator again, do not run the command again, ' +
+    'first, in this same turn. This is not a report: do not call report_to_pm again, do not run the command again, ' +
     'and do nothing else.]'
   );
 }

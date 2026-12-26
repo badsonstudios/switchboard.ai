@@ -280,7 +280,7 @@ with a plain "no findings". Report \`failed\` only if you could not review it.
 
 ## Your one report
 
-Call \`report_to_orchestrator\` exactly once, when the item is finished or you
+Call \`report_to_pm\` exactly once, when the item is finished or you
 cannot finish it. Say:
 
 - what you did, and where it is (branch, pull request, file);

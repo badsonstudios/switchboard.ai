@@ -58,7 +58,7 @@ export function projectFor<P extends NamedProject>(projects: readonly P[], folde
  * made outside it; a job that began there wrote its project down. The deepest one
  * wins: a repository may sit inside another.
  */
-function projectHolding<P extends NamedProject>(projects: readonly P[], folder: string): P | undefined {
+export function projectHolding<P extends NamedProject>(projects: readonly P[], folder: string): P | undefined {
   let best: { project: P; depth: number } | undefined;
   for (const project of projects) {
     for (const root of [project.primaryPath, ...(project.made ?? [])]) {

@@ -1,19 +1,19 @@
-// Sessions started by sessions (#1800): `start_session`,
-// `report_to_orchestrator` and `close_session` (#1844), and what switchboard
-// tells an orchestrator itself.
+// Sessions started by sessions (#1800): `start_session`, `report_to_pm` and
+// `close_session` (#1844), and what switchboard tells a starter itself.
 //
-// An orchestrator session starts REAL sessions in its own repository's
-// worktrees. Each is an ordinary session (its own row, tab, approvals); the
-// only things that make it a worker are the link saved on its card and its
-// first prompt, which carries the report-back contract.
+// A PM starts REAL sessions in its own repository's worktrees. Each is a
+// session like any other (its own row, tab, approvals); the only things that
+// make it a worker session are the link saved on its card and its first prompt,
+// which carries the report-back contract.
 //
 // THE RULES THIS MODULE KEEPS
 //
 //  * A session can only be started inside the CALLER'S OWN REPOSITORY: an
 //    existing worktree of it, or a new one built by the worktree job. Never an
 //    arbitrary folder.
-//  * The user's switch (`startingOn`) can turn starting off. There is no
-//    count (issue 1922): the receipt says how many are running and unreported.
+//  * Only a PM starts one (issue 2258). A plain session that started some up to
+//    0.8.167 keeps everything ELSE below for those: it hears their reports,
+//    writes to them, and may close them. That goes by the link, not by a role.
 //  * A started session reports ONCE, and only for itself: the caller comes from
 //    its bus token, so there is no argument through which it could report for
 //    another.
@@ -55,6 +55,7 @@ import {
   CLOSE_REMOVE_ARG,
   MAX_KEPT_NEWS,
   REPORT_SUMMARY_CAP,
+  REPORT_TOOL,
   START_NAME_MAX,
   START_PROMPT_CAP,
   START_SETTING_MAX,
@@ -74,12 +75,12 @@ import {
   type WorkerOutcome,
 } from '../../shared/started-sessions';
 import type { QueryResult } from './queries';
-import { START_ITEM_ARG, START_PURPOSE_ARG } from '../../shared/pm-tools';
 import type { ModelChoice, SessionLeft } from '../../shared/pm';
 import type { ItemClose } from '../pm/item-close';
 import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import type { CardStart, PmGate, PmStart, WorkerWords } from '../pm/pm-sessions';
+import { notAPmWords } from './start-refusal';
 
 /** How long `start_session` waits for the window to start the session. */
 export const START_WAIT_MS = 8_000;
@@ -145,8 +146,8 @@ export interface PendingStart extends CardStart {
   allowAll?: boolean;
   /** a card has taken it and is setting it up; no second card may */
   claimed?: boolean;
-  /** the starter is a PM session (issue 2143): the item it is for, and the settings that fill what was left out */
-  pm?: PmStart;
+  /** what its PM was let start (issue 2143): the item it is for, and the settings that fill what was left out */
+  pm: PmStart;
   /** defaults from Settings that could not be used, one clause each; the starter is told */
   notes?: string[];
 }
@@ -361,11 +362,11 @@ export interface StartedSessionsDeps {
     keptNews(starterCard: string): KeptNews[];
     /** write it, an empty list removing it; FALSE when the starter's card is gone */
     setKeptNews(starterCard: string, list: readonly KeptNews[]): boolean;
-    /** "sessions may start sessions" (issue 1922: a switch, no count) */
-    startingOn(): boolean;
   };
-  /** PM sessions (issue 2143). Absent: every session is an ordinary one. */
+  /** the PMs (issue 2143). Absent: there is none, so nobody starts a session */
   pm?: PmGate;
+  /** the project this folder is in and what its PM is called, for a refusal (issue 2258); null = no project */
+  projectPm?(folder: string): Promise<{ cardId?: string; pm?: string } | null>;
   /** the repository's worktrees as git lists them, or null when it is not a repository */
   worktrees(folder: string): Promise<readonly { path: string }[] | null>;
   /** the project this folder's repository is open as, or null */
@@ -660,23 +661,14 @@ export class StartedSessions {
   }
 
   private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
-    // a PM session starts worker sessions whatever the switch says: it is the
-    // user who made it one (issue 2143)
-    const asPm = this.isPm(this.deps.cardIdFor(callerId));
-    if (!asPm && !this.deps.store.startingOn()) {
-      return {
-        ok: false,
-        reason:
-          'the user has turned off sessions starting other sessions (Settings, Sessions, "Sessions started by ' +
-          'sessions"). Do the work in this session, or ask the user to turn it back on',
-      };
-    }
     const me = this.deps.resolve(callerId);
     const byCard = this.deps.cardIdFor(callerId);
     if (!me.ok || me.value.id !== callerId || !byCard) {
       return { ok: false, reason: 'switchboard could not tell which session is asking' };
     }
     const caller = me.value;
+    const gate = this.deps.pm;
+    if (!gate || !this.isPm(byCard)) return { ok: false, reason: await this.notAPm(caller, byCard) };
 
     const rawPrompt = args.prompt;
     if (typeof rawPrompt !== 'string' || rawPrompt.trim() === '') {
@@ -696,14 +688,6 @@ export class StartedSessions {
     }
     const hasFolder = typeof args.folder === 'string' && args.folder.trim() !== '';
     const hasBranch = typeof args.branch === 'string' && args.branch.trim() !== '';
-    // a PM session is asked below: its start command may make its own worktree
-    const nowhere = {
-      ok: false as const,
-      reason:
-        'give exactly one of "folder" (an existing worktree of this repository) or "branch" (switchboard ' +
-        'builds a new worktree for it)',
-    };
-    if (!asPm && hasFolder === hasBranch) return nowhere;
     if (args.name !== undefined && typeof args.name !== 'string') {
       return { ok: false, reason: 'the name must be text' };
     }
@@ -725,28 +709,6 @@ export class StartedSessions {
       }
     }
 
-    // One level only. A started session that could start its own would turn
-    // the sessions the user sees started into sessions starting sessions
-    // without end, with nobody in the loop.
-    if (this.deps.store.cardStartedBy(byCard)) {
-      return {
-        ok: false,
-        reason:
-          'this session was itself started by another session, and a started session cannot start more. Do the ' +
-          'work here, or say in your report what else needs a session',
-      };
-    }
-
-    const says = (arg: string): boolean => args[arg] !== undefined && args[arg] !== null && args[arg] !== '';
-    if (!asPm && (says(START_ITEM_ARG) || says(START_PURPOSE_ARG))) {
-      return {
-        ok: false,
-        reason:
-          `"${START_ITEM_ARG}" and "${START_PURPOSE_ARG}" are for a project's PM, which runs jobs made of items, and this ` +
-          'session is not one. Leave them out',
-      };
-    }
-
     this.sweep();
     if (this.pending.size >= MAX_PENDING_STARTS) {
       return { ok: false, reason: 'too many sessions are being started at once; try again shortly' };
@@ -754,34 +716,31 @@ export class StartedSessions {
 
     // Before the slot is taken and with no await between, so each of ten starts
     // in one breath sees the ones before it.
-    let pm: PmStart | undefined;
-    if (asPm && this.deps.pm) {
-      const admitted = this.deps.pm.admit(byCard, args, this.runningFor(byCard), (card) => this.busy(card));
-      if (!admitted.ok) return admitted;
-      pm = admitted.value;
-      const item = pm.item;
-      const twin = [...this.pending.values()].find(
-        (p) => item && p.byCard === byCard && p.pm?.item?.id === item.id && p.pm.item.purpose === item.purpose
-      );
-      if (twin) {
-        return { ok: false, reason: `a worker session for item "${item?.id}" is already being started ("${twin.title}")` };
-      }
+    const admitted = gate.admit(byCard, args, this.runningFor(byCard), (card) => this.busy(card));
+    if (!admitted.ok) return admitted;
+    const pm = admitted.value;
+    const item = pm.item;
+    const twin = [...this.pending.values()].find(
+      (p) => item && p.byCard === byCard && p.pm.item?.id === item.id && p.pm.item.purpose === item.purpose
+    );
+    if (twin) {
+      return { ok: false, reason: `a worker session for item "${item?.id}" is already being started ("${twin.title}")` };
     }
-    if (pm?.inMain ? hasBranch : hasFolder === hasBranch) {
-      return pm?.inMain
-        ? {
-            ok: false,
-            reason:
-              'the start command of this job makes its own branch and worktree, so switchboard builds none. Leave out ' +
-              '"branch" and "folder": the worker session opens in the project\'s main folder',
-          }
-        : nowhere;
+    if (pm.inMain ? hasBranch : hasFolder === hasBranch) {
+      return {
+        ok: false,
+        reason: pm.inMain
+          ? 'the start command of this job makes its own branch and worktree, so switchboard builds none. Leave out ' +
+            '"branch" and "folder": the worker session opens in the project\'s main folder'
+          : 'give exactly one of "folder" (an existing worktree of this repository) or "branch" (switchboard ' +
+            'builds a new worktree for it)',
+      };
     }
 
     const byName = cleanSenderName(caller.name);
     const named = typeof args.name === 'string' ? cleanSenderName(args.name.trim()).slice(0, START_NAME_MAX) : '';
     const startId = crypto.randomUUID();
-    const words = pm ? this.workerWords(byCard, pm, byName, task) : { prompt: startPrompt(byName, task) };
+    const words = this.workerWords(byCard, pm, byName, task);
     if (!words) return { ok: false, reason: 'switchboard could not put the start command of this job together' };
 
     // The slot is taken HERE, before the first await. An AI starts its workers
@@ -796,8 +755,9 @@ export class StartedSessions {
       ...words,
       folder: '',
       at: this.now(),
-      // a PM session's workers run where the PM does, whatever the user's default AI is
-      ...(pm ? { pm, ai: CLAUDE_PROVIDER_ID } : {}),
+      pm,
+      // worker sessions run where the PM does, whatever the user's default AI is
+      ai: CLAUDE_PROVIDER_ID,
     };
     this.pending.set(startId, held);
     let placed: QueryResult<StartReceipt>;
@@ -811,9 +771,22 @@ export class StartedSessions {
       this.drop(held);
       return placed;
     }
-    return pm
-      ? { ok: true, value: { ...placed.value, atOnce: pm.atOnce, ...(pm.item ? { item: pm.item.id } : {}) } }
-      : placed;
+    return { ok: true, value: { ...placed.value, atOnce: pm.atOnce, ...(item ? { item: item.id } : {}) } };
+  }
+
+  /** Why this session may not start one (issue 2258). Never throws: with less known, it says less. */
+  private async notAPm(caller: SessionSummary, byCard: string): Promise<string> {
+    const project = await Promise.resolve(this.deps.projectPm?.(caller.folder)).catch(() => undefined);
+    const cards = this.deps.store.startedCards();
+    const mine = cards.filter((c) => c.startedBy.cardId === byCard);
+    this.deps.log.info('start_session was refused: the caller is not a PM', { sessionId: caller.id, cardId: byCard });
+    return notAPmWords({
+      ...(project !== undefined ? { project } : {}),
+      itself: !!project && project.cardId === byCard,
+      started: cards.some((c) => c.cardId === byCard),
+      earlier: mine.length,
+      owing: mine.filter((c) => !c.startedBy.reported).length,
+    });
   }
 
   /** Is this card a PM session? Never throws; unreadable is no. */
@@ -834,7 +807,6 @@ export class StartedSessions {
 
   /** The item says that a session is on its way, so that a quit in the middle of it is not lost (issue 2148). */
   private underWay(p: PendingStart, at?: { folder?: string; branch?: string }): void {
-    if (!p.pm) return;
     try {
       this.deps.pm?.startUnderWay(p.byCard, p.pm, at && { name: p.title, ...at });
     } catch (err) {
@@ -867,15 +839,13 @@ export class StartedSessions {
     const callerId = caller.id;
 
     // ── the model and effort, checked before anything is built (#1809) ──
-    const wanted = held.pm
-      ? await this.pmSettingsFor(callerId, args, held.pm, held)
-      : await this.settingsFor(callerId, args);
+    const wanted = await this.pmSettingsFor(callerId, args, held.pm, held);
     if (!wanted.ok) return wanted;
     const settings = wanted.value;
     if (settings) held.settings = settings;
 
     // ── the permission mode: the starter's, or a stricter one it asked for (issue 1824) ──
-    const moded = this.modeFor(callerId, held.pm ? this.withPmMode(callerId, args, held.pm) : args);
+    const moded = this.modeFor(callerId, this.withPmMode(callerId, args, held.pm));
     if (!moded.ok) return moded;
     const mode = moded.value.mode;
     if (mode) held.mode = mode;
@@ -892,10 +862,10 @@ export class StartedSessions {
 
     // Asked right before something is opened or built: Pause may have been pressed
     // while this start was being checked. From there on it is under way (issue 2147).
-    const onHold = (): string | undefined => (held.pm?.item ? this.deps.pm?.onHold(byCard) : undefined);
+    const onHold = (): string | undefined => (held.pm.item ? this.deps.pm?.onHold(byCard) : undefined);
 
     // ── an existing worktree ──
-    const inMain = held.pm?.inMain === true;
+    const inMain = held.pm.inMain === true;
     if (hasFolder || inMain) {
       const trees = await this.deps.worktrees(caller.folder).catch(() => null);
       if (!trees) {
@@ -932,7 +902,7 @@ export class StartedSessions {
       // to begin in the main folder, and the PM session was told so.
       const sharing = inMain ? [] : this.sharing(hit.path, callerId, trees, held);
       const shared = sharing.length > 0 ? { sharing } : {};
-      const title = named || (inMain && held.pm?.item?.id) || path.basename(hit.path) || 'worker session';
+      const title = named || (inMain && held.pm.item?.id) || path.basename(hit.path) || 'worker session';
       held.title = title;
       held.folder = hit.path;
       const wait = onHold();
@@ -1043,7 +1013,7 @@ export class StartedSessions {
    * The permission mode a started session begins in (issue 1824).
    *
    * THE STARTER'S OWN MODE, unless it asked for a stricter one. A worker that
-   * always began in ask, started by an orchestrator the user had put in
+   * always began in ask, started by a session the user had put in
    * full-auto and then left alone, waited five minutes on every prompt for
    * somebody who was not there. So the worker inherits what the user already
    * gave the session that started it.
@@ -1159,7 +1129,7 @@ export class StartedSessions {
    * The model and effort a start asked for, checked against what the caller's
    * own AI offers (#1809). Nothing asked for is `undefined` and reads nothing.
    *
-   * CHECKED HERE, NOT LEFT TO THE NEW SESSION. An orchestrator that asked for
+   * CHECKED HERE, NOT LEFT TO THE NEW SESSION. A starter that asked for
    * the cheap model and got the default is the failure these arguments exist
    * to prevent, and by the time the new session could refuse a name a worktree
    * may have been built for it. So a name the install does not offer is
@@ -1387,12 +1357,10 @@ export class StartedSessions {
     } catch (err) {
       this.deps.log.error('could not save who started a session', { cardId, error: errorText(err) });
     }
-    if (p.pm) {
-      try {
-        this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title, noCommand, p.jobId !== undefined);
-      } catch (err) {
-        this.deps.log.error('could not tie a worker session to its item', { cardId, error: errorText(err) });
-      }
+    try {
+      this.deps.pm?.workerBegan(p.byCard, p.pm, cardId, p.title, noCommand, p.jobId !== undefined);
+    } catch (err) {
+      this.deps.log.error('could not tie a worker session to its item', { cardId, error: errorText(err) });
     }
     this.deps.log.info('session started by a session', {
       cardId,
@@ -1507,7 +1475,7 @@ export class StartedSessions {
     }
   }
 
-  // ── report_to_orchestrator ────────────────────────────────────────────────
+  // ── report_to_pm ──────────────────────────────────────────────────────────
 
   report(callerId: string, outcome: unknown, summary: unknown): QueryResult<ReportReceipt> {
     try {
@@ -1517,8 +1485,8 @@ export class StartedSessions {
         return {
           ok: false,
           reason:
-            'this session was not started by another session, so there is nobody to report to. Tell the user ' +
-            'directly instead',
+            'no other session is waiting for a report from this one, so there is nobody to send it to. Write it here ' +
+            'as your answer instead: the user reads this conversation',
         };
       }
       if (link.reported) {
@@ -1581,7 +1549,7 @@ export class StartedSessions {
       this.deps.log.info('worker report', { sessionId: callerId, outcome, to: link.cardId, told });
       return { ok: true, value: { outcome, starterName: link.name, told } };
     } catch (err) {
-      this.deps.log.error('report_to_orchestrator threw', { sessionId: callerId, error: errorText(err) });
+      this.deps.log.error('report_to_pm threw', { sessionId: callerId, error: errorText(err) });
       return { ok: false, reason: 'switchboard could not record the report' };
     }
   }
@@ -1600,9 +1568,8 @@ export class StartedSessions {
    * reads the rule again before it acts, and adds the one fact it alone has:
    * a card the user pinned is kept.
    *
-   * NOT GATED ON THE SETTING, unlike `owns`: with "sessions started by
-   * sessions" at 0 nothing new can be started, but tidying up what already
-   * exists starts nothing, and refusing it would leave the cards for the user.
+   * NOT ONLY FOR A PM (issue 2258): a plain session that started some before
+   * only a PM could tidies up after itself, which starts nothing.
    */
   async close(callerId: string, ref: unknown, args: Record<string, unknown> = {}): Promise<QueryResult<CloseReceipt>> {
     try {
@@ -1955,13 +1922,10 @@ export class StartedSessions {
 
   // ── what the sessions themselves do ───────────────────────────────────────
 
-  /** Does `callerId` (a live session) own the session on `targetCardId`? */
+  /** Did `callerId` (a live session) start the session on `targetCardId`? Then its messages go straight in. */
   owns(callerId: string, targetCardId: string): boolean {
     try {
       const mine = this.deps.cardIdFor(callerId);
-      // off means off: with the switch off a starter's messages are held like
-      // anyone's, unless it is a PM session (issue 2143)
-      if (!this.deps.store.startingOn() && !this.isPm(mine)) return false;
       return !!mine && this.deps.store.cardStartedBy(targetCardId)?.cardId === mine;
     } catch {
       return false;
@@ -1991,7 +1955,7 @@ export class StartedSessions {
       return {
         note:
           '[switchboard: that is more work on the item you already reported. Your report is open again: when this is ' +
-          'done, or you cannot finish it, call report_to_orchestrator exactly once more.]',
+          `done, or you cannot finish it, call ${REPORT_TOOL} exactly once more.]`,
         sent: () => {
           try {
             this.toldEnded.delete(workerCard);
@@ -2705,7 +2669,7 @@ export class StartedSessions {
    * names a receipt lists; the caller reads as "you". A session belongs to
    * the DEEPEST worktree that holds its folder, so one in a worktree nested
    * inside this one is not counted. Starts still under way in the same folder
-   * count too: an orchestrator that starts two in one breath is sharing it.
+   * count too: a PM that starts two in one breath is sharing it.
    * Never throws: an unreadable list is "nobody".
    */
   private sharing(

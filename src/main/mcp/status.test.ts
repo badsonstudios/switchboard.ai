@@ -59,6 +59,12 @@ describe('the measured cold/warm difference', () => {
     expect(s.tools).toEqual(['ask_question', 'read_wiki_contents', 'read_wiki_structure']);
   });
 
+  it('shows a tool that has two names once, by its name of now (issue 2258)', () => {
+    const tools = ['report_to_pm', 'report_to_orchestrator', 'read_job'].map((name) => ({ name }));
+    const [s] = readMcpStatus({ mcpServers: [{ name: 'switchboard', status: 'connected', tools }] });
+    expect(s.tools).toEqual(['report_to_pm', 'read_job']);
+  });
+
   it('carries `pending` through as itself rather than folding it into unknown', () => {
     // It is a real five-second state, not an absence of information, and the
     // pane draws a different word for it.

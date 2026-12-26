@@ -98,8 +98,8 @@ and a user who can connect any of them.
 > model). It is the part of the app that owns the sessions, never a session
 > itself. A session that runs a job by handing its items to worker sessions is a
 > **PM session** (§5.38, §5.39, and `GLOSSARY.md`, which is the authority on the
-> words a user sees). The user manual also says "orchestrator" on a few pages, for an
-> ordinary session that was asked to start others.
+> words a user sees). No text a user reads says "orchestrator" any more: only a PM
+> starts worker sessions (issue 2258).
 
 ### 5.1 Session lifecycle
 
@@ -7035,7 +7035,8 @@ levels deep goes back to 8 px, and a third level of rows has its state below the
 name already at the usual width. **It is drawing only:** who may message, read or close whom, and what
 "Close finished worker sessions" closes, go by who started whom. Today only a
 review can be on a second level, because `start_session` refuses a session that was
-itself started (issue 1800); the list does not depend on that rule. Dispatched
+itself started (issue 1800; since issue 2258 every session that is not a PM); the
+list does not depend on that rule. Dispatched
 sessions (§5.15's `↳`) keep their own rules for when the indent goes away.
 
 **Where a dragged row lands** (issue 2188). `lib/rail-order.ts`'s `planDrop` answers
@@ -7384,6 +7385,25 @@ Tickets: "Does the CTO sit above the PMs, or do PMs talk as peers?" (2212) and
 This is the new model's answer to the ticket "Tell an orchestrator when you
 closed its worker session yourself, so it doesn't restart work you stopped"
 (2223), whose fix for today's app stands on its own.
+
+**As built (step 13, issue 2258).** Only a card with the PM role starts sessions, and
+the first thing `start_session` asks is that. What this left open was settled so:
+
+- **The refusal is one text**, `main/sessions/start-refusal.ts`: who may, that this
+  session is not one, the name of the project's PM, and what to do instead. In no
+  project it names nobody and says how there could be a PM.
+- **Role, not place.** A second PM in a project and one outside every project, as
+  0.8.167 could have, still start worker sessions until the migration (step 15).
+- **A session that started some before** keeps the link to them. A link alone decides
+  who hears a report, whose messages go straight in and who may close: none of that
+  asks about the role. The migration drops the link (section J).
+- **The setting is not read.** `startedSessionsOn` and the older `maxStartedSessions`
+  are carried through a save as they were, because 0.8.167 opens the same file.
+- **The report tool is `report_to_pm`.** `report_to_orchestrator` stays a second name for
+  the same tool: a worker session from before the update was told that name, and so may
+  a worker brief the user made their own. A brief is corrected in what is sent, never in
+  its file. The window shows the new name for both. `blackboard_*` keep their names; what
+  they say to a session is "shared notes".
 
 #### B. The Operator
 

@@ -163,7 +163,7 @@ describe('Stop', () => {
     expect(w.pm.control('pm', 'stop')).toEqual({ ok: true, asked: 2 });
     expect(job(w)).toMatchObject({ state: 'paused', paused: { why: 'stop' } });
     expect(w.told.map((m) => m.cardId)).toEqual(['w1', 'w3', 'pm']);
-    expect(w.told[0].text).toContain('report_to_orchestrator');
+    expect(w.told[0].text).toContain('report_to_pm');
     expect(w.told[2].text).toContain('2 worker sessions still running');
     expect(why(start(w))).toContain('STOPPED');
     // a second press, or Pause on top, changes nothing

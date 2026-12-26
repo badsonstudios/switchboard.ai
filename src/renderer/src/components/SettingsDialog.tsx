@@ -92,7 +92,6 @@ import { ComposerListsSection } from './settings/ComposerListsSection';
 import { PromptSuggestionsSection } from './settings/PromptSuggestionsSection';
 import { RemoteControlAutoSection } from './settings/RemoteControlAutoSection';
 import { ApiKeyBadgeSection } from './settings/ApiKeyBadgeSection';
-import { StartedSessionsSection } from './settings/StartedSessionsSection';
 import { CacheCountdownSection } from './settings/CacheCountdownSection';
 import { NewSessionModeSection } from './settings/NewSessionModeSection';
 import { PinnedCardsSection } from './settings/PinnedCardsSection';
@@ -663,8 +662,6 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             {/* the footer's "Billing an API key" badge (issue 1920). Self-contained:
                 its own store, no props here. */}
             <ApiKeyBadgeSection />
-            {/* how many sessions a session may start (#1800); 0 = off */}
-            <StartedSessionsSection />
             <CacheCountdownSection />
           </div>
         )}
