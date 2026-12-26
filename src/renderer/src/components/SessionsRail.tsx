@@ -78,6 +78,7 @@ import {
 } from '../lib/rail-order';
 import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
+import { AwaitingPrs } from './AwaitingPrs';
 import { NeedsYou } from './NeedsYou';
 import {
   attentionPaint,
@@ -2776,7 +2777,10 @@ export function SessionsRail(props: {
       </div>
 
       {/* over the part that scrolls: what waits is in view wherever the list stands */}
-      <NeedsYou />
+      <div className="rail-waits">
+        <NeedsYou />
+        <AwaitingPrs known={props.projectPrs} onOpen={props.projectActions?.openPullRequest} />
+      </div>
 
       <div
         className="rail-scroll"

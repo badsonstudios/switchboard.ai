@@ -156,14 +156,17 @@ export const REPO_PR_LIMIT = 200;
  * this repo's `patch-1`; `forked` names those branches, so the card can say
  * nothing rather than a wrong "no PR"), and so is any whose URL is not a
  * GitHub PR page. `full` says the list hit the limit, so a branch missing from
- * it may still have an older PR. Read-only, and on the caller's (short) budget.
+ * it may still have an older PR. `open` is every open one, forks included: it is
+ * looked up by address, which names one PR and no other (issue 2250).
+ * Read-only, and on the caller's (short) budget.
  */
 export async function prsForRepo(
   gh: GhRunner,
   cwd: string,
   budgetMs: number
 ): Promise<
-  { byBranch: Map<string, PullRequestInfo[]>; forked: Set<string>; full: boolean } | { failure: GhFailure; detail: string }
+  | { byBranch: Map<string, PullRequestInfo[]>; forked: Set<string>; open: PullRequestInfo[]; full: boolean }
+  | { failure: GhFailure; detail: string }
 > {
   const r = await gh(
     [
@@ -189,21 +192,24 @@ export async function prsForRepo(
   if (!Array.isArray(parsed)) return { failure: 'failed', detail: 'gh answered something that is not a list of pull requests' };
   const byBranch = new Map<string, PullRequestInfo[]>();
   const forked = new Set<string>();
+  const open: PullRequestInfo[] = [];
   for (const x of parsed) {
     const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+    const info = toInfo(x);
+    const page = info !== null && isPullRequestUrl(info.url);
+    if (page && info.state === 'OPEN') open.push(info);
     if (typeof o.headRefName !== 'string' || o.headRefName === '') continue;
     if (o.isCrossRepository === true) {
       forked.add(o.headRefName);
       continue;
     }
-    const info = toInfo(x);
-    if (!info || !isPullRequestUrl(info.url)) continue;
+    if (!page) continue;
     const list = byBranch.get(o.headRefName) ?? [];
     list.push(info);
     byBranch.set(o.headRefName, list);
   }
   for (const list of byBranch.values()) list.sort((a, b) => b.number - a.number);
-  return { byBranch, forked, full: parsed.length >= REPO_PR_LIMIT };
+  return { byBranch, forked, open, full: parsed.length >= REPO_PR_LIMIT };
 }
 
 /**

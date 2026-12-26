@@ -4495,6 +4495,14 @@
     "openLabel": "Open session: {who}",
     "closed": "{session} is no longer open."
   },
+  "awaitingPrs": {
+    "title": "Awaiting PRs",
+    "heading": "Awaiting PRs · {count}",
+    "number": "#{number}",
+    "draft": "#{number} draft",
+    "line": "{project}, {name}: open pull request {number}. Click to open it in your browser.",
+    "lineDraft": "{project}, {name}: draft pull request {number}. Click to open it in your browser."
+  },
   "workerAsks": {
     "tag": "Worker session",
     "label": "From a worker session: {who}",

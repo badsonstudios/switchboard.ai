@@ -258,6 +258,44 @@ Good to know:
   [across the top](07-workspace.md#listing-sessions-across-the-top-instead), or with the
   list put away, use the Events drawer.
 
+## Awaiting PRs: the pull requests that wait on you
+
+When there are open pull requests from your work, a second block called **Awaiting PRs**
+stands at the top of the Sessions list, under **Needs you**. A pull request has no
+countdown and can wait, so this block is quiet: it isn't yellow and it makes no sound.
+
+It has one line for every open pull request that belongs to:
+
+- **an item of a [PM session](31-pm-sessions.md)'s job**, shown with the item's title. It
+  stays after the item is done and its worker session is closed, for as long as the pull
+  request is open; or
+- **any other session** in a project, working on the branch the pull request is for, shown
+  with the session's name.
+
+Each line starts with the project's colour and name, and ends with the pull request's number,
+and **draft** if it is one. **Click a line** to open the pull request in your browser. When a
+pull request is merged or closed, its line goes. When none is open, the block is not there.
+
+Good to know:
+
+- **It is as fresh as [the pull request label](26-projects.md#the-pull-request-label)** in the
+  project, because it is the same information. Switchboard asks GitHub when it starts, when
+  you come back to its window and after you finish a worktree, and at most about once a
+  minute. If you merge within a minute of the last time it asked, the line can still be there
+  when you come back; it goes the next time you do.
+- **It needs the GitHub CLI**, signed in, like the label. Without it there is no block.
+- **A session in a folder that is in no project** has no line, because Switchboard doesn't
+  look up pull requests there.
+- **When you close a session**, its line goes as well, open or not: the pull request then
+  belongs to nobody in Switchboard. The label on the worktree still says **PR open**. Closing a
+  PM session does the same for the items of its jobs.
+- **When a project has no worktree left** on a branch of its own, Switchboard doesn't ask GitHub
+  about it, so an item's open pull request has no line then. The same goes for one that is
+  older than the repository's newest 200 pull requests.
+- **When there is a lot in both blocks**, the sessions keep about half of the list. Needs you
+  gets its room first, and Awaiting PRs always keeps at least one line. While you have a
+  request open in Needs you, one line is all it takes. Scroll in the block for the rest.
+
 ## Who needs you, in the Sessions list
 
 The [Sessions list](07-workspace.md#the-sessions-list) is where you see every

@@ -13,9 +13,8 @@
 // list has so little room: Allow takes no press while ANY of the request is out
 // of sight. "Read all of it" is the way to an Allow with the whole text over it.
 //
-// `NeedsLine`, the frame of a line, knows nothing about requests or sessions: a
-// line for something else that waits (a pull request, issue 2250) is another one
-// of those, with its own words, its own button and its own body.
+// `NeedsLine`, the frame of a line, knows nothing about requests or sessions.
+// Pull requests that wait have a block of their own (`AwaitingPrs`).
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -150,10 +149,33 @@ export function NeedsYou(): React.JSX.Element {
   );
 }
 
+interface LineProject {
+  name: string;
+  color: string;
+}
+
+/** Whose it is: the project's colour and name, if it is in one, and which of the project's. */
+export function LineWho({ project, name }: { project?: LineProject; name: string }): React.JSX.Element {
+  const colour = drawnGroupColour('group', project?.color ?? 'transparent', useGroupColours());
+  return (
+    <>
+      {project && <span aria-hidden className="ny-dot" data-needs-colour={project.color} style={{ background: colour }} />}
+      {project && (
+        <span className="ny-project" data-needs-project>
+          {project.name}
+        </span>
+      )}
+      <span className="ny-session" data-needs-session>
+        {name}
+      </span>
+    </>
+  );
+}
+
 /** One thing that waits, whatever kind it is: whose, what, the way there, and a body that opens under it. */
 function NeedsLine(props: {
   id: string;
-  project?: { name: string; color: string };
+  project?: LineProject;
   /** which of the project's, or whose if it is in none */
   name: string;
   /** both, in words */
@@ -169,7 +191,6 @@ function NeedsLine(props: {
   const { project, open } = props;
   const bodyId = React.useId();
   const item = React.useRef<HTMLLIElement | null>(null);
-  const colour = drawnGroupColour('group', project?.color ?? 'transparent', useGroupColours());
   const all = t('needsYouBlock.line', { who: props.who, want: props.want });
   const says = all.length > LABEL_MAX ? clipCodeUnits(all, LABEL_MAX) + '…' : all;
   // what the user opened is in view, buttons and all, if it fits
@@ -189,15 +210,7 @@ function NeedsLine(props: {
           aria-controls={open ? bodyId : undefined}
           aria-label={says}
         >
-          {project && <span aria-hidden className="ny-dot" data-needs-colour={project.color} style={{ background: colour }} />}
-          {project && (
-            <span className="ny-project" data-needs-project>
-              {project.name}
-            </span>
-          )}
-          <span className="ny-session" data-needs-session>
-            {props.name}
-          </span>
+          <LineWho project={project} name={props.name} />
         </button>
         <button
           type="button"

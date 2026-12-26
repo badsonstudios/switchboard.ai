@@ -148,6 +148,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   without leaving what you were doing. **Open session** takes you to the session for the full
   diff or a reply in words. Answer in one place and it is gone from the others. When nothing
   waits, the block isn't there. (Issue 2249)
+- **Awaiting PRs: the pull requests that wait on you.** Under Needs you, a quiet block lists
+  every open pull request of a PM session's items and of the sessions you started in a
+  project, with its project and number. Click a line to open it in your browser. A line goes
+  when the pull request is merged or closed. (Issue 2250)
 - **Read all of it.** When an approval doesn't show the whole request, press **Read all
   of it** to open every line of the command and every setting in a window, with nothing
   cut. From a session's own card you can answer right there. (Issues 2203 and 2216)

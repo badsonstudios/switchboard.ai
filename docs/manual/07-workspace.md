@@ -21,7 +21,9 @@ this session in*, and *which sessions are waiting on me*.
 
 When a session asks for permission or asks you a question, a yellow **Needs you** block
 stands above the list, with what waits in every project. You can answer right there: see
-[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place).
+[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place). Under it,
+**Awaiting PRs** lists the open pull requests of your sessions and jobs: see
+[Awaiting PRs](09-notifications.md#awaiting-prs-the-pull-requests-that-wait-on-you).
 
 Each session is one row: a colored bar down its left edge (that stripe is the
 session's identity — the same color follows it onto its card), its name, and

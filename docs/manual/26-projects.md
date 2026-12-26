@@ -519,7 +519,9 @@ review or done without opening GitHub:
 A dot after the word (**PR open •**) means the branch has commits you haven't
 pushed yet, so the pull request doesn't have them. Hover the label for the pull
 request's number and how many commits aren't pushed. **Click the label** to open
-the pull request in your browser.
+the pull request in your browser. The open ones of your sessions and jobs are also listed at
+the top of the Sessions list, in
+[Awaiting PRs](09-notifications.md#awaiting-prs-the-pull-requests-that-wait-on-you).
 
 Some things to know:
 
