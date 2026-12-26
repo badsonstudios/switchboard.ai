@@ -14,6 +14,7 @@ import {
   type LaunchedApp,
   openSettingsTab,
   permissionHolder,
+  permissionHolderBash,
   readWorkspaceFile,
   skipPopoutOnLinux,
   writeWorkspaceFile,
@@ -55,6 +56,31 @@ async function togglePin(w: Page, title: string, item: 'Pin session' | 'Unpin se
   await w.getByRole('menu').getByRole('menuitem', { name: item, exact: true }).click();
   await expect(row(w, title)).toHaveAttribute('data-pinned', String(item === 'Pin session'));
 }
+
+/**
+ * The dividers between the cards, looked at every few pixels along their length:
+ * how many of those points are under `box` (anywhere, without one), and at how
+ * many of them the divider is what a click would land on.
+ */
+const dividers = (w: Page, box?: string): Promise<{ under: number; onTop: number }> =>
+  w.evaluate((sel) => {
+    const over = sel ? document.querySelector(sel)?.getBoundingClientRect() : new DOMRect(0, 0, innerWidth, innerHeight);
+    const out = { under: 0, onTop: 0 };
+    if (!over) return out;
+    for (const sash of document.querySelectorAll('.dv-sash.dv-enabled')) {
+      const r = sash.getBoundingClientRect();
+      const upright = r.height > r.width;
+      const long = upright ? r.height : r.width;
+      for (let at = 3; at < long; at += 6) {
+        const x = upright ? r.x + r.width / 2 : r.x + at;
+        const y = upright ? r.y + at : r.y + r.height / 2;
+        if (x <= over.left + 1 || x >= over.right - 1 || y <= over.top + 1 || y >= over.bottom - 1) continue;
+        out.under += 1;
+        if (document.elementFromPoint(x, y)?.closest('.dv-sash')) out.onTop += 1;
+      }
+    }
+    return out;
+  }, box);
 
 const showing = (w: Page, name: string) => expect(project(w, name).locator('[data-showing-mark]')).toHaveCount(1);
 
@@ -229,6 +255,62 @@ test.describe('pinned cards stay on screen (issue 2253)', () => {
     await closeSettings(w);
     await row(w, 'four').click();
     await expect.poll(() => tabsOn(w)).toEqual(['four*', 'three*']);
+  });
+
+  test('no divider lies over a window, a menu or the drawer that is open', async () => {
+    test.setTimeout(150_000);
+    const home = await pinnedBeforeTheUpdate('four', 'one');
+    a = await launchApp({ home });
+    const w = a.window;
+    await expect.poll(() => tabsOn(w), { timeout: 25_000 }).toHaveLength(3);
+    // low enough for a menu of the upper pinned card to reach the divider under it
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1024, 560);
+    });
+    // one beside the pinned area, one between its two cards: both can be taken hold of
+    await expect.poll(() => w.locator('.dv-sash.dv-enabled').count()).toBe(2);
+    await expect.poll(async () => (await dividers(w)).onTop).toBeGreaterThan(0);
+
+    const covered = async (what: string, box?: string): Promise<void> => {
+      await expect.poll(async () => (await dividers(w, box)).under, { message: `${what} is over a divider` }).toBeGreaterThan(0);
+      await expect.poll(async () => (await dividers(w, box)).onTop, { message: `a divider is over ${what}` }).toBe(0);
+    };
+
+    // the notice at the top takes room of its own: no divider reaches it
+    await expect(w.getByTestId('pins-notice')).toContainText('2 sessions');
+    expect((await dividers(w, '[data-testid="pins-notice"]')).under).toBe(0);
+
+    await openSettingsTab(w, 'sessions');
+    await covered('Settings');
+    await closeSettings(w);
+
+    await w.keyboard.press(`${MOD}+Shift+P`);
+    await expect(w.getByPlaceholder('Type a command or a session name…')).toBeVisible();
+    await covered('the command palette');
+    await w.keyboard.press('Escape');
+
+    const upper = w.locator('.dv-groupview').filter({ has: w.locator('.dv-tab', { hasText: 'four' }) });
+    await upper.locator('.dv-tab').click({ button: 'right' });
+    await covered('the menu of a tab', '[data-testid="tab-menu"]');
+    await w.keyboard.press('Escape');
+
+    await upper.getByTestId('card-menu-button').click();
+    await covered('the menu of a card', '[data-testid="card-menu"]');
+    await w.keyboard.press('Escape');
+
+    await palette(w, 'Show or hide the events drawer');
+    await covered('the Events drawer', '[data-testid="events-drawer"]');
+    await palette(w, 'Show or hide the events drawer');
+    await expect(w.getByTestId('events-drawer')).toHaveCount(0);
+
+    // the window with all of a command (issues 2203 and 2216)
+    await expect(upper.getByPlaceholder(/^Message .+…$/)).toBeVisible({ timeout: 25_000 });
+    await permissionHolderBash(a)('four', Array.from({ length: 120 }, (_, i) => `node step-${i}.js --input part-${i}.json`).join(' && '));
+    await w.locator('[data-approval-read-all]').click({ timeout: 25_000 });
+    await expect(w.getByTestId('approval-reader')).toBeVisible();
+    await covered('the window with all of a command');
   });
 
   test('a pinned card in a window of its own comes back to the pinned area, whichever project shows', async () => {

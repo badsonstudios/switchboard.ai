@@ -208,6 +208,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Fixed
 
+- **A divider between two cards no longer lies over an open window or menu.** Where one
+  crossed Settings, the command palette, a tab's menu, **Read all of it** or the Events
+  drawer, a click on that thin line took hold of the divider. (Issue 2253)
 - **The card that asks for several sessions at once says when a command is cut.** It
   showed the first part of a long command and a small "…", so you could allow the rest in
   every session without having seen it. It now names what is missing, settings too, and

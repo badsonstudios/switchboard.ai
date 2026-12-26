@@ -815,8 +815,8 @@ export function overlaySaid(card: {
   return null;
 }
 
-/** the card's "⋯" menu: over the dock's splitter bars (99), under its drag
- *  overlays (999). See the note at the menu's click-away layer. */
+/** the card's "⋯" menu: over the dock's splitter bars, under its drag overlays
+ *  (999). See the note at the menu's click-away layer. */
 const CARD_MENU_Z = 101;
 
 /**
@@ -3972,9 +3972,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                   {/* click-away closes; sits under the menu itself.
 
                       ABOVE THE DOCK'S SPLITTERS, both of them (#695). The bars
-                      between cards are `z-index: 99` in the docking library, and
-                      nothing between here and them makes a layer of its own, so
-                      at 30 and 31 a splitter was drawn OVER the menu: an entry
+                      between cards have a `z-index` (theme/dockview-tokens.css),
+                      and nothing between here and them makes a layer of its own,
+                      so at 30 and 31 a splitter was drawn OVER the menu: an entry
                       lying on the line between two rows could not be clicked
                       (found by e2e/card-menu-fit.spec.ts). It went unnoticed
                       while the menu could only hang inside its own card. */}
