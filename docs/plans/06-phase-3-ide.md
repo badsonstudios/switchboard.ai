@@ -423,6 +423,12 @@ workspace, and a pinned session stays on screen through every switch.
 
 **Group 1: works in today's app, ships in any release.**
 
+> **All eight merged, 2026-12-25 and 26** (the `/orchestrate` run of those days,
+> on green CI; none released yet). What each worker decided where the ticket was
+> silent is in `PROGRESS.md`, under "To flip if Dan wants". Follow-ups filed:
+> issue 2285 (a maximize that may be dropped), issue 2291 (Awaiting PRs and a
+> project with no worktree left).
+
 1. **#2247** words in the app: "helpers", and "the user" where the app says operator. S
 2. **#2223** closing a worker session yourself settles it: the PM is told, the item ends Cancelled. S
 3. **#2248** Project settings…: one window, a project's own choices, the default template. M
@@ -482,6 +488,10 @@ designed from the `/orchestrate` history instead (#1638).
 owner's go** (owner, 2026-12-25: *"Before we start development, though, I need
 to update Switchboard."*). Take its steps in the epic's order. Cut 0.8.167
 before step 9, and cut no release between step 9 and step 15.
+
+**E45 group 1 is merged (2026-12-26), and so are the fixes queued for 0.8.167.**
+Next for E45: cut 0.8.167, then group 2 from step 9 (#2254), with no release
+until step 15 is in.
 
 **E43 (Files & editor) is approved and queued** (owner, 2026-12-21). Its steps
 are ordinary tickets — no `needs-discussion` — so a run may pick them up; take
