@@ -18,7 +18,10 @@ let root: Root;
 const first = vi.fn<(card: string, text: string) => Promise<unknown>>();
 const started = vi.fn<(startId: string) => void>();
 
-const show = (): Promise<void> => act(async () => root.render(<PmNotStarted cardId="pm" name="PM: shop" onStart={started} />));
+const unseen = vi.fn<(startId: string) => void>();
+
+const show = (): Promise<void> =>
+  act(async () => root.render(<PmNotStarted cardId="pm" name="PM: shop" onStart={started} onStartUnseen={unseen} />));
 const box = (): HTMLTextAreaElement => host.querySelector('textarea')!;
 const button = (): HTMLButtonElement => host.querySelector('[data-pm-first-send]')!;
 const type = (v: string): Promise<void> =>
@@ -37,6 +40,7 @@ beforeEach(() => {
   first.mockReset();
   first.mockResolvedValue({ ok: true, startId: 's1' });
   started.mockClear();
+  unseen.mockClear();
   (window as unknown as { switchboard: unknown }).switchboard = { pm: { firstMessage: first } };
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -83,6 +87,46 @@ describe('a PM that has not started', () => {
     await enter();
     expect(host.querySelector('[role="alert"]')!.textContent).toContain('did not answer');
     expect(button().disabled).toBe(false);
+  });
+
+  it('taken off the screen before main has answered: the PM starts all the same, once', async () => {
+    let answer: (v: unknown) => void = () => {};
+    const send = async (): Promise<void> => {
+      first.mockReturnValueOnce(new Promise((r) => (answer = r)));
+      await show();
+      await type('do it');
+      await enter();
+      await act(async () => root.render(null));
+    };
+    await send();
+    await act(async () => answer({ ok: true, startId: 's7' }));
+    expect([started.mock.calls, unseen.mock.calls]).toEqual([[], [['s7']]]);
+    // that start did not come up: the words are in the box again
+    firstStartOver('pm', false);
+    expect(loadDraft('pm')).toBe('do it');
+    // back on the screen by then: the card that is there now starts it
+    clearDraft('pm');
+    await send();
+    await show();
+    await act(async () => answer({ ok: true, startId: 's8' }));
+    expect([started.mock.calls, unseen.mock.calls]).toEqual([[['s8']], [['s7']]]);
+    // refused with nobody looking: the words are kept as a draft
+    await act(async () => root.render(null));
+    clearDraft('pm');
+    firstStartOver('pm', true);
+    await send();
+    await act(async () => answer({ ok: false, reason: 'starting', message: 'x' }));
+    expect(loadDraft('pm')).toBe('do it');
+    expect(unseen).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second one while the first is on its way: said in words, and kept', async () => {
+    first.mockResolvedValueOnce({ ok: false, reason: 'starting', message: 'not for the user' });
+    await show();
+    await type('and this');
+    await enter();
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain('is starting with the message you sent before');
+    expect(box().value).toBe('and this');
   });
 
   it('what was typed is a draft: it is there the next time the card is shown', async () => {

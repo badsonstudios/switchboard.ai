@@ -57,6 +57,7 @@ const REFUSED: Record<PmRefusal, string> = {
   'not-running': 'pm.refused.notRunning',
   'no-text': 'pm.refused.noText',
   'already-started': 'pm.refused.alreadyStarted',
+  starting: 'pm.refused.starting',
   'folder-gone': 'pm.refused.folderGone',
   'not-opened': 'pm.refused.notOpened',
   'paused-again': 'pm.refused.pausedAgain',

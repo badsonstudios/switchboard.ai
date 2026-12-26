@@ -31,6 +31,25 @@ export async function sendFirstMessage(cardId: string, text: string): Promise<Fi
   }
 }
 
+/** card -> the box for its first message that is on screen now, and how that begins the start */
+const boxes = new Map<string, (startId: string) => void>();
+
+/** The box of this card is on screen. Returns the "it is gone" call. */
+export function registerFirstBox(cardId: string, begin: (startId: string) => void): () => void {
+  boxes.set(cardId, begin);
+  return () => {
+    if (boxes.get(cardId) === begin) boxes.delete(cardId);
+  };
+}
+
+/**
+ * Main has taken the words, so the PM starts, whatever became of the box they
+ * were typed in: the one that is there now does it, or `gone` when there is none.
+ */
+export function beginFirst(cardId: string, startId: string, gone: (startId: string) => void): void {
+  (boxes.get(cardId) ?? gone)(startId);
+}
+
 /** The PM's start is over. When it did not come up, what was written is in its box again. */
 export function firstStartOver(cardId: string, started: boolean): void {
   const words = onTheWay.get(cardId);

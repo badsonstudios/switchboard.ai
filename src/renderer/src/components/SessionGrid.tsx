@@ -4630,6 +4630,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                   props.api.updateParameters(firstStart.current);
                   setEnded(null);
                 }}
+                onStartUnseen={(startId) => void startFirstUnseen({ cardId, folder: folder ?? '', title: headerTitle, startId })}
               />
             </div>
           ) : (
@@ -5695,7 +5696,7 @@ export async function startCardElsewhere(
 }
 
 /** A session's start, made here because no card is up to make it. */
-async function startWithoutCard(request: StartRequest): Promise<void> {
+async function startWithoutCard(request: StartRequest): Promise<boolean> {
   const { cardId, folder, title, groupId } = request;
   try {
     const answer = await window.switchboard.sessions.create(request);
@@ -5703,7 +5704,7 @@ async function startWithoutCard(request: StartRequest): Promise<void> {
     if (record && !isSessionNotStarted(record)) {
       sessionStore.clearCardNotStarted(cardId);
       sessionStore.mapLiveToCard(record.id, cardId);
-      return;
+      return true;
     }
     console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`);
   } catch (err) {
@@ -5713,6 +5714,16 @@ async function startWithoutCard(request: StartRequest): Promise<void> {
   // failed); the row is what tells the user, as it does for any card that never
   // started (#687), and a click on it builds the card to try again.
   sessionStore.markCardNotStarted({ id: cardId, title, folder, ...(groupId ? { groupId } : {}) });
+  return false;
+}
+
+/**
+ * Start a PM with its first message, when its card went off the screen between
+ * the sending and main's answer (issue 2254). What was sent is not taken back:
+ * the PM runs, and its card is there when the user goes to it.
+ */
+export async function startFirstUnseen(p: { cardId: string; folder: string; title: string; startId: string }): Promise<void> {
+  firstStartOver(p.cardId, await startWithoutCard({ ...p, autonomy: newSessionModeOf(getNewSessionMode()) }));
 }
 
 /**

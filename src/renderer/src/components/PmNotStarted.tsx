@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { JOB_TEXT_MAX } from '../../../shared/pm';
 import { loadDraft, saveDraft } from '../lib/composer-draft';
 import { registerDraftBox } from '../lib/draft-port';
-import { sendFirstMessage } from '../lib/pm-first';
+import { beginFirst, registerFirstBox, sendFirstMessage } from '../lib/pm-first';
 import { pmRefusalWords } from '../lib/pm-role';
 import '../theme/pm-board.css';
 
@@ -16,6 +16,8 @@ export function PmNotStarted(props: {
   name: string;
   /** main holds a start for it: begin it */
   onStart: (startId: string) => void;
+  /** the same, when the card was taken off the screen before main had answered */
+  onStartUnseen: (startId: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const { cardId } = props;
@@ -32,13 +34,20 @@ export function PmNotStarted(props: {
     return registerDraftBox(cardId, (f) => change(f(now.current)));
   }, [cardId]);
 
+  const { onStart } = props;
+  const begin = React.useRef(onStart);
+  begin.current = onStart;
+  React.useEffect(() => {
+    return registerFirstBox(cardId, (startId) => begin.current(startId));
+  }, [cardId]);
+
   const send = async (): Promise<void> => {
     if (busy || text.trim() === '') return;
     setBusy(true);
     setError('');
     const said = await sendFirstMessage(cardId, text);
     // busy to the end: the card starts now and this view goes
-    if (said.ok) return props.onStart(said.startId);
+    if (said.ok) return beginFirst(cardId, said.startId, props.onStartUnseen);
     setBusy(false);
     setError(pmRefusalWords(t, said.refusal));
   };
