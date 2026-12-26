@@ -200,7 +200,7 @@ Commit it like the first one. Then open **Project settings… ▸ Project rules*
 
 The **wrap-up command** is for the end of a whole job, such as writing the release notes. The
 PM runs it once for each job, after the last finish command, and then writes its report. It can't have
-`{item}` in it. If you add items to a finished job, it runs again when those have ended.
+`{item}` in it.
 If you quit Switchboard while it runs, it is not run again, and the report says so.
 
 ### If the finish command does not get through

@@ -7528,16 +7528,19 @@ is step 10. What this left open was settled so:
   **PM: (project)**. The other old PM sessions keep their role and their records
   until the migration (step 15). `main/pm/project-pm.ts` has the rule.
 - **Not started** is a card without a process. Showing it, a restart and a restored
-  layout start nothing. Its first message does, whether the user types it or it is
-  sent, and is the first thing in the conversation.
+  layout start nothing. What the user types into its card does, and is the
+  first thing in the conversation. A message from another session waits, as it does for
+  any card that is not running, so the Operator (step 16) has to start a PM it sends a
+  job to.
 - **The PM decides what is new work**, by the playbook, and calls `start_job` with
   the user's own words and, when there is one, the one-off instruction. That costs
   no extra turn. Switchboard, never the PM, notes who asked. A real conversation
   told new work from steering in every turn that was tried
   (`spike/findings/2254-standing-pm.md`).
 - **One record per card, now with several jobs**: `job` is the first open one, `also`
-  the others, each with a number. An older build reads the first and leaves the
-  rest alone. Item ids are unique over the open jobs.
+  the others, each with a number. An older build opens the file and reads the
+  first open job only: what it saves next has lost the others, the project's own number
+  at once and a job's one-off instruction. Item ids are unique over the open jobs.
 - **How many at once, Pause, Stop and Resume are the project's**: they count and
   hold every job of its PM.
 - **A job leaves the board for Past jobs** when all its items have ended and the PM
