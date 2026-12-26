@@ -48,15 +48,15 @@ function mergeLine(p: JobPolicy): string {
     case 'start-command':
       return (
         "Merge policy: the start command decides. Its own workflow makes the item's pull request and merges it, or leaves " +
-        'that to the user. The PM session records both and never opens, merges or closes one itself.'
+        'that to the user. The PM records both and never opens, merges or closes one itself.'
       );
     case 'merge-on-green':
-      return 'Merge policy: open a pull request, and the PM session merges it once its CI checks are green.';
+      return 'Merge policy: open a pull request, and the PM merges it once its CI checks are green.';
     case 'open-pr':
       return p.mergeFellBack
         ? 'Merge policy: open a pull request and wait for the user to merge it. (The setting is to merge on green ' +
             'CI, but this repository has no CI switchboard could find, so nothing is merged without the user.)'
-        : 'Merge policy: open a pull request and wait for the user to merge it. The PM session merges nothing.';
+        : 'Merge policy: open a pull request and wait for the user to merge it. The PM merges nothing.';
     case 'leave-branch':
       return 'Merge policy: leave the finished work on its branch. No pull request, and nothing is merged.';
   }
@@ -65,7 +65,7 @@ function mergeLine(p: JobPolicy): string {
 function reviewLine(p: JobPolicy, forPm = false): string {
   if (p.qaByStartCommand) {
     return (
-      "Review: the start command's own workflow checks the work. The PM session starts no reviewer, unless the user asked " +
+      "Review: the start command's own workflow checks the work. The PM starts no reviewer, unless the user asked " +
       'for one in the job.'
     );
   }
@@ -404,16 +404,16 @@ function stagesLine(job: Job, item: JobItem, purpose: WorkerPurpose, reviewer: b
   // two sessions moving one item would write rounds that never happened
   return purpose === 'review'
     ? `${where} If one of them is the stage for checking the work, call ${tool} with that name as you start. ` +
-        'Do not move the item after that. If you find nothing, the PM session moves it on; if you do, the session ' +
+        'Do not move the item after that. If you find nothing, the PM moves it on; if you do, the session ' +
         'that fixes it moves it back.'
     : `${where} Call ${tool} with one of these names each time the work moves to another stage. Call it also when ` +
         'the item goes back to an earlier one, as when a review or a failed check sends you back to fix something: ' +
         'the board counts the rounds from that. ' +
         (reviewer
           ? 'A separate worker session reviews this item once you have reported: leave the stage for that review, and ' +
-            'every stage after it, to that session and the PM session, also if you have opened the pull request already. '
+            'every stage after it, to that session and the PM, also if you have opened the pull request already. '
           : '') +
-        `Leave "${stages[stages.length - 1]}" to the PM session, which ends the item once its work has landed.`;
+        `Leave "${stages[stages.length - 1]}" to the PM, which ends the item once its work has landed.`;
 }
 
 export interface WorkerPromptInput {

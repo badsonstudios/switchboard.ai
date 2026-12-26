@@ -3925,6 +3925,10 @@ app
         if (link && !live && !link.reported && cardWaker.isWaking(cardId)) return 'working';
         return link ? startedStateOf(link, live?.status, live !== null) : 'closed';
       },
+      inTurn: (cardId) => {
+        const status = liveNow(cardId)?.status;
+        return isMidTurn(status) || status === 'needs-input';
+      },
       tell: (cardId, text, onSent, onLost, wanted) => startedSessions.tell(cardId, text, onSent, onLost, wanted),
       closeWorker: (pmCard, workerCard, remove) => startedSessions.closeForItem(pmCard, workerCard, remove),
       limits: () => streamPlanLimit.all(),
@@ -4131,6 +4135,10 @@ app
     });
     streamPermissions.onPermissionWithdrawn((sessionId) => pmSessions.questionAnswered(sessionId));
     streamBackground.onChange((sessionId) => pmSessions.backgroundChanged(sessionId));
+    manager.onNativeSessionId((sessionId, _nativeId, cause) => {
+      const cardId = cause === 'clear' ? cardIdForLive(sessionId) : null;
+      if (cardId) pmSessions.cleared(cardId);
+    });
     if (!workspace.isReadOnly()) pmSessions.recover();
     void projectPms.ensureAll();
     // "sessions may start sessions" (issue 1922: a switch; the count is gone)

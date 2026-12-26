@@ -133,8 +133,11 @@ import {
   workerPrompt,
 } from './prompts';
 
-/** A first message whose session nobody started is forgotten after this. The window has the words. */
-export const FIRST_MESSAGE_TTL_MS = 15 * 60_000;
+/**
+ * A first message whose session nobody started is forgotten after this. The window
+ * starts it at once and has the words; until then no other first message is taken.
+ */
+export const FIRST_MESSAGE_TTL_MS = 60_000;
 /** The most jobs open at once on one board. More than that is a PM that opens one for every message. */
 export const OPEN_JOBS_MAX = 30;
 
@@ -248,6 +251,8 @@ export interface PmSessionsDeps {
   treeMadeAt(folder: string): number | undefined;
   /** what a worker session is doing, in a word (`startedStateOf`), or 'closed' */
   stateOf(cardId: string): string;
+  /** is this card's session in a turn now, or holding a question of one? What is said to it then is no turn of its own */
+  inTurn(cardId: string): boolean;
   copy(job: Job, pmName: string): void;
   push(change: PmChange): void;
   /** one spelling for a folder (Windows short names); identity when absent */
@@ -261,7 +266,8 @@ export interface PmSessionsDeps {
 interface PendingFirst extends CardStart {
   cardId: string;
   at: number;
-  claimed?: boolean;
+  /** its session runs, and the words go in once its model and effort are set */
+  claimed: boolean;
 }
 
 const no = (reason: PmRefusal, message: string): { ok: false; reason: PmRefusal; message: string } => ({ ok: false, reason, message });
@@ -345,6 +351,7 @@ export class PmSessions {
       ...(deps.hooks ? { hooks: deps.hooks } : {}),
       policy: (job) => effectivePolicy(this.deps.store.settings(), job),
       tell: (cardId, text, onSent, onLost) => this.deps.tell(cardId, text, onSent, onLost),
+      inTurn: (cardId) => this.deps.inTurn(cardId),
       closed: (cardId) => this.deps.resume?.closedForReport(cardId),
       stamp: () => this.stamp(),
       log,
@@ -486,6 +493,14 @@ export class PmSessions {
     }
   }
 
+  /**
+   * The user has cleared this conversation, and with it what the PM read about
+   * how work reaches it. One from before the standing PM is told again.
+   */
+  cleared(cardId: string): void {
+    this.caughtUp.delete(cardId);
+  }
+
   /** A PM's session has begun. `resumed`: in the conversation it had, which knows only what it was told then. */
   private hasStanding(cardId: string, resumed: boolean): void {
     if (resumed || !this.isPm(cardId)) return;
@@ -546,13 +561,16 @@ export class PmSessions {
     }
     if (hasUnsafeControl(words)) return no('bad-request', 'The message contains control characters. Paste it as plain text.');
     if (!this.isIdle(cardId)) return no('already-started', 'This PM has started already. Type in its own message box.');
+    this.sweep();
+    // one conversation has one first message, whatever the window sends
+    if ([...this.pending.values()].some((p) => p.cardId === cardId)) return no('starting', 'This PM is being started with another message.');
     const { model, effort } = this.deps.store.settings().pm;
     const startId = crypto.randomUUID();
-    this.sweep();
     this.pending.set(startId, {
       startId,
       cardId,
       at: this.now(),
+      claimed: false,
       prompt: words,
       ai: CLAUDE_PROVIDER_ID,
       ...(model || effort ? { settings: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) } } : {}),
@@ -572,6 +590,11 @@ export class PmSessions {
     const p = this.pending.get(startId);
     if (p) p.claimed = true;
     return !!p;
+  }
+
+  /** The window's start is answered. One that did not come about holds nothing up: the user can send again. */
+  startAnswered(startId: string): void {
+    if (this.pending.get(startId)?.claimed === false) this.pending.delete(startId);
   }
 
   began(startId: string, cardId: string, sent: boolean, problems: readonly string[]): boolean {
@@ -616,6 +639,10 @@ export class PmSessions {
   private begin(cardId: string, made: Omit<Job, 'id' | 'state' | 'items' | 'no'>): Job {
     this.makeRoom(cardId, true);
     let r = this.recordOf(cardId);
+    // the number of a job from before it was the project's stays the project's: its board showed it
+    if (r.atOnce === undefined && openJobs(r).some((j) => j.no === undefined)) {
+      r = { ...r, atOnce: projectAtOnce(r, this.deps.store.settings()) };
+    }
     // one from before jobs had a number gets one now: from here on there are two to tell apart
     for (const old of currentJobs(r)) {
       if (old.no === undefined) r = this.with(r, { ...old, no: nextJobNo(r) });
@@ -1431,7 +1458,7 @@ export class PmSessions {
         return refuse('another session has taken over from this one on the item, so this one no longer moves it. Carry on without this tool');
       }
       if (isWorkerOutcome(this.deps.stateOf(cardId))) {
-        return refuse('you have reported, so the PM session moves the item; if it sends you more work you can again');
+        return refuse('you have reported, so the PM moves the item; if it sends you more work you can again');
       }
       const v = moveStage(job, item.id, args[ITEM_STAGE_ARG], this.stamp());
       if (!v.ok) return v;
@@ -1439,7 +1466,7 @@ export class PmSessions {
       const last = job.template.stages.at(-1);
       if (moved && v.item.stage === last) {
         return refuse(
-          `"${last}" is the last stage, and an item gets there when the PM session ends it. Carry on, and say in your report that ` +
+          `"${last}" is the last stage, and an item gets there when the PM ends it. Carry on, and say in your report that ` +
             'your work is finished'
         );
       }
@@ -1460,9 +1487,13 @@ export class PmSessions {
   /** The caller's own card, when it is a PM. */
   private pmOf(callerId: string, tool: string): QueryResult<string> {
     const cardId = this.deps.cardIdFor(callerId);
-    return cardId && this.isPm(cardId)
-      ? { ok: true, value: cardId }
-      : refuse(`this session is not its project's PM, and only a PM can use ${tool}. Carry on without it`);
+    if (cardId && this.isPm(cardId)) return { ok: true, value: cardId };
+    // the caller reads one sentence for both; which of the two it was is only here (issue 2302)
+    this.deps.log.warn(`pm: ${tool} was refused, because ${cardId ? 'the card of that session is not a PM' : 'no card has that session'}`, {
+      sessionId: callerId,
+      ...(cardId ? { cardId } : {}),
+    });
+    return refuse(`this session is not its project's PM, and only a PM can use ${tool}. Carry on without it`);
   }
 
   /** Run a PM tool on the caller's own board, or say in a sentence why it cannot. */

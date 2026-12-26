@@ -135,7 +135,7 @@ export class ProjectCommands implements PmHooks {
       pmCard,
       job.id,
       command,
-      'this PM session',
+      "the PM's session",
       () =>
         Promise.resolve({
           ok: true,

@@ -62,6 +62,7 @@ async function world(items = ['a', 'b']) {
       isFolder: () => true,
       treeMadeAt: () => 0,
       stateOf: (id) => w.states.get(id) ?? 'done',
+      inTurn: () => false,
       copy: () => {},
       push: () => {},
       log,

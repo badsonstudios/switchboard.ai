@@ -685,10 +685,10 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'set_item_stage',
     description:
-      'Only for a worker session that a switchboard PM session started: say which stage your item is at now. Your first prompt ' +
+      "Only for a worker session that a project's PM in switchboard started: say which stage your item is at now. Your first prompt " +
       'names the stages. Call it on every change, including when the item goes back to an earlier stage. A name ' +
       'that is not one of them is refused, and the refusal lists them. It moves your own item and no other. A ' +
-      "session at work on the item can move it, until it reports, and never to the last stage: that is the PM session's.",
+      "session at work on the item can move it, until it reports, and never to the last stage: that is the PM's.",
     inputSchema: {
       type: 'object',
       properties: { [ITEM_STAGE_ARG]: { type: 'string', description: 'The stage, by its name.' } },

@@ -131,6 +131,7 @@ class World {
       rules: () => this.rules && { rules: this.rules },
       isFolder: (f) => this.folders.has(f),
       treeMadeAt: (f) => (this.folders.has(f) ? 0 : undefined),
+      inTurn: () => false,
       stateOf: (id) => {
         const link = this.cards.get(id)?.startedBy;
         const live = this.liveOf(id);

@@ -19,7 +19,9 @@ import {
   type JobPolicy,
   type JobSettings,
   jobSettings,
+  type PmRecord,
   type PmSettings,
+  projectAtOnce,
 } from '../../shared/pm';
 import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
@@ -73,15 +75,20 @@ function facts(settings: PmSettings, s: JobSettings, noCi: Pick<Job, 'noCi'>): [
 }
 
 /** "Start command: was /a, now /b". Settings that moved meanwhile are on both sides, so they are no change of the user's. */
-export function changedLines(settings: PmSettings, was: JobSettings, job: Job): string[] {
+export function changedLines(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce): string[] {
   const noCi = job.noCi ? { noCi: true as const } : {};
-  const now = facts(settings, job, noCi);
-  return facts(settings, was, noCi).flatMap(([name, before], i) => (before === now[i][1] ? [] : [`${name}: was ${before}. NOW: ${now[i][1]}.`]));
+  // the number is the project's by now; one the user did not change on the job is no news
+  const now = facts(settings, { ...job, atOnce }, noCi);
+  const before = was.atOnce === job.atOnce ? { ...was, atOnce } : was;
+  return facts(settings, before, noCi).flatMap(([name, old], i) => (old === now[i][1] ? [] : [`${name}: was ${old}. NOW: ${now[i][1]}.`]));
 }
 
-/** What the PM session is told, without the brackets around it; undefined when nothing it goes by is different. */
-export function editWords(settings: PmSettings, was: JobSettings, job: Job): string | undefined {
-  const changed = changedLines(settings, was, job);
+/**
+ * What the PM is told, without the brackets around it; undefined when nothing it
+ * goes by is different. `atOnce`: the project's number of worker sessions.
+ */
+export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce): string | undefined {
+  const changed = changedLines(settings, was, job, atOnce);
   if (changed.length === 0) return undefined;
   const again = job.start?.command === was.start?.command ? [] : job.items.filter((i) => !i.ending && saysNoCommand(i));
   const held = pausedWords(job);
@@ -95,7 +102,7 @@ export function editWords(settings: PmSettings, was: JobSettings, job: Job): str
       ? ''
       : `Nobody works on ${again.map((i) => `"${i.id}"`).join(', ')}, because Claude did not have the start command. That has ` +
         'changed now, so start a worker session for each again.\n\n') +
-    `All settings of the job as they are now:\n${settingsBlock(settings, job)}\n\n` +
+    `All settings of the job as they are now:\n${settingsBlock(settings, job, atOnce)}\n\n` +
     (held
       ? `Take this in, and start nothing yet: ${held}.`
       : job.items.length === 0
@@ -142,9 +149,10 @@ export class JobEditNews {
 
   /** Tell this PM session what has changed, if anything has: now, or when it can hear it. */
   due(pmCard: string): EditTold {
-    const job = this.deps.book.record(pmCard).job;
+    const r = this.deps.book.record(pmCard);
+    const { job } = r;
     if (this.stopped || !job?.editedFrom || job.state === 'finished') return 'nothing';
-    if (editWords(this.deps.settings(), job.editedFrom, job) === undefined) {
+    if (this.wordsOf(r) === undefined) {
       this.deps.note(pmCard, job.id, (j) => settingsTold(j));
       return 'nothing';
     }
@@ -189,14 +197,19 @@ export class JobEditNews {
     return this.news(pmCard, job.id);
   }
 
+  private wordsOf(r: PmRecord): string | undefined {
+    const settings = this.deps.settings();
+    return r.job?.editedFrom && editWords(settings, r.job.editedFrom, r.job, projectAtOnce(r, settings));
+  }
+
   private news(pmCard: string, jobId: string): OwedEdit {
     let told: JobSettings | undefined;
     return {
       words: () => {
-        const job = this.deps.book.record(pmCard).job;
-        if (job?.id !== jobId) return undefined;
-        told = jobSettings(job);
-        return job.editedFrom && editWords(this.deps.settings(), job.editedFrom, job);
+        const r = this.deps.book.record(pmCard);
+        if (r.job?.id !== jobId) return undefined;
+        told = jobSettings(r.job);
+        return this.wordsOf(r);
       },
       said: () => {
         const what = told;

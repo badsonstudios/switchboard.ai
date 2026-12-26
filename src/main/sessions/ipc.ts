@@ -4247,7 +4247,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * for: a dead network share holds one for up to 21 seconds (issue 2190). On
    * the system's own disk one stat is as good, and the start stays one step.
    */
-  broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
+  const startCard = (e: Parameters<typeof createCard>[0], opts: Parameters<typeof createCard>[1]): ReturnType<typeof createCard> | Promise<ReturnType<typeof createCard>> => {
     const folder: unknown = opts?.folder;
     if (typeof folder !== 'string' || typeof opts.cardId !== 'string' || opts.cardId === '') return createCard(e, opts);
     const own = onSystemDisk(folder) ? stateOnSystemDisk(folder) : undefined;
@@ -4261,6 +4261,21 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       const state = own ?? (await folderState(folder));
       return go(state, state !== 'there' && other !== undefined && (await isDirectory(other)));
     })();
+  };
+  broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
+    // a start that did not come about must not keep the next message from being sent (issue 2254)
+    const answered = (): void => {
+      if (typeof opts?.startId === 'string') deps.startedSessions?.startAnswered?.(opts.startId);
+    };
+    let later = false;
+    try {
+      const answer = startCard(e, opts);
+      if (!(answer instanceof Promise)) return answer;
+      later = true;
+      return answer.finally(answered);
+    } finally {
+      if (!later) answered();
+    }
   });
 
   broker.handle('sessions:list', () => manager.list());

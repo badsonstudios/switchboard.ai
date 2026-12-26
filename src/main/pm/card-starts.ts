@@ -14,6 +14,8 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   /** `why`: the app ended it (a close, a restart). Absent: it ended by itself */
   ended(liveId: string, why?: TearDownWhy): void;
   peek(startId: unknown, folder?: unknown, cardId?: unknown): CardStart | undefined;
+  /** `sessions:create` with this start has been answered, whether or not a session came of it */
+  startAnswered?(startId: string): void;
   /** a PM nobody has written to: only a message starts it (issue 2254) */
   isIdlePm?(cardId: string): boolean;
   /** what a PM is told in its system prompt, at every start of it */
@@ -24,7 +26,7 @@ type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClos
 
 export function withPmStarts(
   started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor'>,
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor'>,
   waker?: Pick<CardWaker, 'started'>
 ): Started {
   return {
@@ -33,6 +35,7 @@ export function withPmStarts(
       started.opened(cardId, liveId);
       pm.cardOpened(cardId, resumed);
     },
+    startAnswered: (startId) => pm.startAnswered(startId),
     isIdlePm: (cardId) => pm.isIdle(cardId),
     pmStanding: (cardId) => pm.standingFor(cardId),
     peek: (startId, folder, cardId) => {

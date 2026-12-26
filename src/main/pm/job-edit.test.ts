@@ -110,6 +110,15 @@ describe('the words', () => {
     expect(changedLines({ ...settings, mergePolicy: 'leave-branch' }, j, next)).toEqual(['Worker sessions at once: was 5. NOW: 2.']);
   });
 
+  it('the number at once is the project’s, also where it is not what the job began with', () => {
+    const j = job();
+    const next = after(j, { startCommand: '/start {item}' });
+    expect(changedLines(settings, j, next, 2).join('\n')).not.toContain('at once');
+    const words = editWords(settings, j, next, 2)!;
+    expect(words).toMatch(/Worker sessions at once[^\n]*2/);
+    expect(words).not.toMatch(/Worker sessions at once[^\n]*5/);
+  });
+
   it('says what running sessions keep, that a retry gets the change, and gives every setting as it is now', () => {
     const j = commanded();
     const words = editWords(settings, j, after(j, { startCommand: '/other {item}' }))!;

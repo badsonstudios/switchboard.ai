@@ -97,6 +97,6 @@ export function reportAsk(name: string, others: boolean): string {
     'to try and what they should see; then what failed or was cancelled and what waits for them. ' +
     (others
       ? 'Say which job it is about, and say nothing of the others: they get their own. Then go on with those.'
-      : 'Then stop and wait. Your session stays open, and add_items opens this job again when the user asks for more on it.')
+      : 'Then stop and wait. Your session stays open. More work from the user is a new job (start_job).')
   );
 }

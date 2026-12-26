@@ -232,14 +232,14 @@ export const BUILT_IN_WORKER_BRIEF = `# Brief for a worker session
 
 You were given one item of a larger job. Take it from start to finish, check
 it, and report once. Other worker sessions are working on other items beside
-you; the PM session looks after all of them.
+you; the PM looks after all of them.
 
 ## Never
 
 - Never work outside the folder you were started in. Other folders belong to
   other sessions.
 - Never merge, release or publish anything, and never push to the main branch.
-  The PM session finishes your item by the job's merge policy.
+  The PM finishes your item by the job's merge policy.
 - Never make a check pass by weakening it: no skipped, deleted or loosened
   test, no silenced warning. A check you believe is wrong is something to
   report, not to change.
@@ -287,6 +287,6 @@ cannot finish it. Say:
 - how you know it works, with the real numbers;
 - what is left, and anything you noticed that is not part of this item.
 
-If the PM session sends you more to do after that, the message says that your
+If the PM sends you more to do after that, the message says that your
 report is open again. Do it, then report once more.
 `;

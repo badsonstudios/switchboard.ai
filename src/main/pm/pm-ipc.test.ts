@@ -157,6 +157,7 @@ describe('two kinds of held start, asked as one', () => {
       itemClosedWith: (id: string) => `item of ${id}`,
       itemMovedOn: (id: string) => id === 'over',
       statusChanged: say('pm.status'),
+      startAnswered: say('pm.answered'),
       ended: say('pm.ended'),
       cardOpened: say('pm.opened'),
       isIdle: (id: string) => id === 'idle',
@@ -176,6 +177,12 @@ describe('two kinds of held start, asked as one', () => {
     const { both } = pair();
     expect([both.isIdlePm?.('idle'), both.isIdlePm?.('c')]).toEqual([true, false]);
     expect([both.pmStanding?.('c'), both.pmStanding?.('x')]).toEqual(['You are the PM', undefined]);
+  });
+
+  it('a start that is answered is said to the PM side, which may take the next first message', () => {
+    const { calls, both } = pair();
+    both.startAnswered?.('mine');
+    expect(calls).toEqual(['pm.answered mine']);
   });
 
   it('each start goes to the one that made it', () => {

@@ -1159,6 +1159,7 @@ export type PmRefusal =
   | 'no-text'
   /** a first message to a PM that has had one */
   | 'already-started'
+  | 'starting'
   /** Resume: the PM was closed and could not be opened, so the work is still paused */
   | 'folder-gone'
   | 'not-opened'

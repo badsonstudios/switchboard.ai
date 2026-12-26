@@ -1,8 +1,8 @@
 // The PM role, the job, its tools and its cap (issue 2143), with the store, the
 // session manager, git and the window as plain objects.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FIRST_MESSAGE_TTL_MS, OPEN_JOBS_MAX, PmSessions, type PmSessionsDeps } from './pm-sessions';
-import { effectivePolicy, openJobs, pmDefaults, type Job, type PmChange, type PmRecord } from '../../shared/pm';
+import { effectivePolicy, openJobs, pmDefaults, projectAtOnce, type Job, type PmChange, type PmRecord } from '../../shared/pm';
 import { NO_RULES, UNREAD_RULES, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
 import type { NamedProject } from './phone-name';
@@ -53,6 +53,7 @@ function world(over: Partial<PmSessionsDeps> = {}) {
     isFolder: (f) => f === '/repo',
     treeMadeAt: (f) => (f === '/repo' ? 0 : undefined),
     stateOf: () => 'working',
+    inTurn: () => false,
     tell: (cardId, text, onSent) => {
       w.told.push({ cardId, text: typeof text === 'string' ? text : (text() ?? '') });
       onSent?.();
@@ -153,6 +154,28 @@ describe('the role', () => {
     expect(fresh.pm.context('pm')).toBeUndefined();
     expect(fresh.pm.context('nobody')).toBeUndefined();
   });
+
+  it('...and again once the user has cleared it: what it had read is gone with the rest', () => {
+    const w = world();
+    read(w, { playbook: true });
+    expect(w.pm.context('pm')).toBeUndefined();
+    w.pm.cleared('pm');
+    expect(w.pm.context('pm')).toContain('read_job');
+  });
+
+  it('a tool that is refused says in the log which of its two checks failed, and whose session it was (issue 2302)', async () => {
+    const warn = vi.fn();
+    const w = world({ log: { ...log, warn } as unknown as Logger });
+    expect(reason(await begin(w, JOB, 's-gone'))).toContain("not its project's PM");
+    expect(warn).toHaveBeenLastCalledWith('pm: start_job was refused, because no card has that session', { sessionId: 's-gone' });
+    w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
+    w.live.set('s-plain', 'plain');
+    expect(reason(await begin(w, JOB, 's-plain'))).toContain("not its project's PM");
+    expect(warn).toHaveBeenLastCalledWith('pm: start_job was refused, because the card of that session is not a PM', { sessionId: 's-plain', cardId: 'plain' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect((await begin(w)).ok).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('a job is a message (issue 2254)', () => {
@@ -229,6 +252,34 @@ describe('a job is a message (issue 2254)', () => {
     expect(w.records.get('pm')?.past.map((j) => j.no)).toEqual([2]);
     expect(w.records.get('pm')?.job?.no).toBe(1);
     expect(reported).toBeUndefined();
+  });
+
+  it('the number of a job from 0.8.167 is still the project’s after a second job has begun', async () => {
+    const old = async (state: 'running' | 'finished', atOnce = 2) => {
+      const w = await running({}, atOnce);
+      const r = w.records.get('pm')!;
+      delete r.atOnce;
+      delete r.job!.no;
+      r.job!.atOnce = atOnce;
+      r.job!.state = state;
+      w.settings.atOnce = 5;
+      return w;
+    };
+    const atOnce = (w: World): number => projectAtOnce(w.records.get('pm'), w.settings);
+    const w = await old('running');
+    expect(atOnce(w)).toBe(2);
+    expect((await begin(w, { words: 'The second' })).ok).toBe(true);
+    expect(openJobs(w.records.get('pm')).map((j) => j.no)).toEqual([1, 2]);
+    expect(atOnce(w)).toBe(2);
+    expect(read(w)).toMatch(/Worker sessions at once[^\n]*2/);
+    // over again and one more: it is on the record, and stays
+    expect((await begin(w, { words: 'The third' })).ok).toBe(true);
+    expect(atOnce(w)).toBe(2);
+    // one that is over says nothing about the project: Settings does
+    const over = await old('finished');
+    expect((await begin(over, { words: 'The next' })).ok).toBe(true);
+    expect(over.records.get('pm')).not.toHaveProperty('atOnce');
+    expect(atOnce(over)).toBe(5);
   });
 
   it('two that are asked for at the same moment are two jobs', async () => {
@@ -398,6 +449,30 @@ describe('a PM that nobody has written to', () => {
     expect(w.pm.peek(again.startId, '/repo', 'pm')).toBeUndefined();
     expect(w.pm.claim('nope')).toBe(false);
   });
+
+  it('takes one first message: a second is refused while a start is pending, and free again once that came to nothing', () => {
+    const w = idle();
+    const send = () => w.pm.firstMessage('pm', 'Do it');
+    const made = send();
+    if (!made.ok) throw new Error(made.message);
+    expect(send()).toMatchObject({ ok: false, reason: 'starting' });
+    expect(w.pm.peek(made.startId, '/repo', 'pm')?.prompt).toBe('Do it');
+    // its session could not be started
+    w.pm.startAnswered(made.startId);
+    expect(w.pm.peek(made.startId, '/repo', 'pm')).toBeUndefined();
+    const next = send();
+    if (!next.ok) throw new Error(next.message);
+    // it runs, and the words follow once its model is set: the answer to the window takes nothing away
+    w.pm.claim(next.startId);
+    w.pm.startAnswered(next.startId);
+    expect(send()).toMatchObject({ ok: false, reason: 'starting' });
+    expect(w.pm.began(next.startId, 'pm', true, [])).toBe(true);
+    // one that the window never started does not hold the PM up for long
+    const lost = idle();
+    expect(lost.pm.firstMessage('pm', 'x').ok).toBe(true);
+    lost.now += FIRST_MESSAGE_TTL_MS + 1;
+    expect(lost.pm.firstMessage('pm', 'x').ok).toBe(true);
+  });
 });
 
 describe('what a PM session may start', () => {
@@ -499,7 +574,7 @@ describe('the tools', () => {
     const states = new Map<string, string>();
     const w = await running({ stateOf: (id) => states.get(id) ?? 'working' });
     worker(w, 'w1', '12');
-    expect(reason(w.pm.setItemStage('s-w1', { stage: 'Done' }))).toContain('the PM session ends it');
+    expect(reason(w.pm.setItemStage('s-w1', { stage: 'Done' }))).toContain('the PM ends it');
     expect(item(w, '12')).toMatchObject({ stage: 'Working' });
     // it has reported, and a reviewer is on the item
     states.set('c-w1', 'done');
@@ -509,7 +584,7 @@ describe('the tools', () => {
     w.live.set('s-r1', 'r1');
     w.pm.workerBegan('pm', a.value, 'r1', 'r1');
     expect(reason(w.pm.setItemStage('s-w1', { stage: 'PR' }))).toBe(
-      'you have reported, so the PM session moves the item; if it sends you more work you can again'
+      'you have reported, so the PM moves the item; if it sends you more work you can again'
     );
     expect(item(w, '12')).toMatchObject({ stage: 'Working' });
     expect(w.pm.setItemStage('s-r1', { stage: 'QA' })).toMatchObject({ value: { stage: 'QA', moved: true } });

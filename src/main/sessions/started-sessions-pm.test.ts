@@ -62,6 +62,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     isFolder: () => true,
     treeMadeAt: () => 0,
     stateOf: () => 'working',
+    inTurn: () => false,
     tell: () => true,
     closeWorker: (pmCard, cardId, remove) => w.starts.closeForItem(pmCard, cardId, remove),
     limits: () => [],
@@ -160,7 +161,7 @@ describe('the switch', () => {
     expect(held(w)?.ai).toBeUndefined();
     expect(held(w)?.prompt).not.toContain('THE BRIEF');
     for (const args of [{ item: '1' }, { purpose: 'review' }]) {
-      expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', ...args }))).toContain('are for a PM session');
+      expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', ...args }))).toContain("are for a project's PM");
     }
     // `null` and '' are how some callers spell "left out"
     expect((await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', item: null, purpose: '' })).ok).toBe(true);

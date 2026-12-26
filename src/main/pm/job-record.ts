@@ -317,12 +317,16 @@ export function setStarting(job: Job, itemId: string, starting: ItemStart | unde
 }
 
 /** What the user reads on an item whose worktree is gone. */
-export function folderGoneReason(folder: string): string {
+export function folderGoneReason(folder: string, who = 'the PM'): string {
   return lineOf(
-    `The folder it needs is gone: ${folder}. Nothing was started for it. Put the folder back, or tell the PM session what to do with this item`,
+    `The folder it needs is gone: ${folder}. Nothing was started for it. Put the folder back, or tell ${who} what to do with this item`,
     ITEM_REASON_MAX
   );
 }
+
+/** Is it that sentence? A version before the standing PM wrote it into the record in its own words. */
+const saysFolderGone = (reason: string | undefined, folder: string): boolean =>
+  reason === folderGoneReason(folder) || reason === folderGoneReason(folder, 'the PM session');
 
 /**
  * The folder an item's session works in is not there. `gone` undefined: it is
@@ -332,7 +336,7 @@ export function folderGoneReason(folder: string): string {
 export function setFolderGone(job: Job, itemId: string, folders: readonly string[], gone: string | undefined, now: string): Job | undefined {
   const had = itemIn(job, itemId);
   if (!had || had.ending) return undefined;
-  const ours = had.needsYou !== undefined && folders.some((f) => had.needsYou?.reason === folderGoneReason(f));
+  const ours = had.needsYou !== undefined && folders.some((f) => saysFolderGone(had.needsYou?.reason, f));
   if (gone === undefined ? !ours : had.needsYou !== undefined) return undefined;
   const next = copy(job);
   const item = itemIn(next, itemId)!;

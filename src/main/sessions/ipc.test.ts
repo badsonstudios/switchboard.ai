@@ -1481,6 +1481,37 @@ describe('session history (P2-E20-01, §5.33)', () => {
   });
 
   // Issue 2148: sessions that are opened again with nobody looking
+  it('sessions:create says when a held start has been answered, whatever came of it (issue 2254)', async () => {
+    const answered: string[] = [];
+    const startedSessions = {
+      peek: () => undefined,
+      claim: () => undefined,
+      began: () => undefined,
+      statusChanged: () => undefined,
+      ended: () => undefined,
+      startAnswered: (id: string) => void answered.push(id),
+    };
+    const h = harness(caps(), folder, { startedSessions });
+    const ask = (startId: unknown, over: object = {}): unknown => h.call('sessions:create', { cardId: 'card-1', folder, title: 't', startId, ...over });
+    await ask('a');
+    expect(answered).toEqual(['a']);
+    // refused
+    await ask('b', { cardId: 'card-2', onlyResume: true });
+    expect(answered).toEqual(['a', 'b']);
+    // no folder at all, or one that is not there: whatever it answers or throws
+    for (const [id, over] of [['c', { cardId: 'card-3', folder: undefined }], ['d', { cardId: 'card-4', folder: path.join(folder, 'gone') }]] as const) {
+      try {
+        await ask(id, over);
+      } catch {
+        // said to the window; what counts here is the line below
+      }
+    }
+    expect(answered).toEqual(['a', 'b', 'c', 'd']);
+    await ask(undefined, { cardId: 'card-5' });
+    await ask(7, { cardId: 'card-6' });
+    expect(answered).toHaveLength(4);
+  });
+
   describe('sessions:create for a card main wants back', () => {
     const opened: unknown[][] = [];
     const startedSessions = {

@@ -397,7 +397,7 @@ describe('the wrap-up command', () => {
     given(w);
     void w.wrapUp();
     await tick();
-    expect(w.why()).toContain('The wrap-up command /wrap-up was not run in this PM session');
+    expect(w.why()).toContain('The wrap-up command /wrap-up was not run in the PM\'s session');
     expect(w.why()).toContain(said);
   });
 

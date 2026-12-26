@@ -106,7 +106,7 @@ describe('the settings, as a PM session reads them', () => {
     expect(out).toContain('reviews its own work; at most 1 fix-and-review round.');
     expect(out).toContain('Permission mode of worker sessions: ask, or yours if that is stricter.');
     expect(out).toContain('no slow-down');
-    expect(out).toContain('The PM session merges nothing.');
+    expect(out).toContain('The PM merges nothing.');
     expect(settingsBlock(settings({ mergePolicy: 'leave-branch' }), job())).toContain('No pull request, and nothing is merged');
     expect(settingsBlock(settings(), job({ noCi: true }))).toContain('no CI switchboard could find');
   });
@@ -180,7 +180,7 @@ describe('a worker session', () => {
     expect(out).toContain('Stages of this job: Ingest > Implement > QA > Shipped.');
     expect(out).toContain('set_item_stage (its full name is mcp__switchboard__set_item_stage)');
     expect(out).toContain('goes back to an earlier one');
-    expect(out).toContain('Leave "Shipped" to the PM session');
+    expect(out).toContain('Leave "Shipped" to the PM');
   });
 
   it('the checking stage is the reviewer’s when there is one, or the first review would read as round 2', () => {

@@ -536,6 +536,7 @@
       "notRunning": "This session is not running. Resume it first.",
       "noText": "Type a message first.",
       "alreadyStarted": "This PM has started already. Close this card and open it again, then type in its own message box.",
+      "starting": "This PM is starting with the message you sent before this one. If it does not come up, send this again in a minute.",
       "folderGone": "The work is still paused. The folder of the PM is not there any more, so it could not be opened. Put the folder back, then resume the work.",
       "notOpened": "The work is still paused, because the PM could not be opened. Click it to see why, then resume the work.",
       "pausedAgain": "The work is still paused. It was paused again before the PM was open.",

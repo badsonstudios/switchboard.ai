@@ -39,6 +39,8 @@ function world(hooks?: PmHooks) {
     told: [] as { cardId: string; text: string }[],
     /** false: the PM session is not running */
     pmRuns: true,
+    /** the cards that are in a turn (`turn`) */
+    busy: new Set<string>(),
     pm: undefined as unknown as PmSessions,
   };
   const make = (): PmSessions =>
@@ -77,6 +79,7 @@ function world(hooks?: PmHooks) {
       isFolder: (f) => w.folders.has(f),
       treeMadeAt: (f) => (w.folders.has(f) && !w.plain.has(f) ? (w.madeAt.get(f) ?? T0 - 1) : undefined),
       stateOf: (id) => (w.cards.has(id) ? (w.states.get(id) ?? 'done') : 'closed'),
+      inTurn: (id) => w.busy.has(id),
       copy: () => {},
       push: () => {},
       log,
@@ -117,6 +120,13 @@ const read = (w: World): string => {
   const r = w.pm.readJob('s-pm', {});
   return r.ok ? r.value.text : '';
 };
+/** The PM's status moves, as the app sees it move. */
+const turn = (w: World, ...to: ('working' | 'needs-input' | 'done' | 'idle')[]): void =>
+  to.forEach((s) => {
+    if (s === 'done' || s === 'idle') w.busy.delete('pm');
+    else w.busy.add('pm');
+    w.pm.statusChanged('s-pm', s);
+  });
 /** The PM writes the report it was asked for, and its next turn begins. */
 const nextTurn = (w: World): void => (['working', 'done', 'working'] as const).forEach((s) => w.pm.statusChanged('s-pm', s));
 /** Everything that was promised has happened; no timer has moved. */
@@ -1320,6 +1330,95 @@ describe('the end of a job', () => {
     w.pm.statusChanged('s-pm', 'idle');
     expect(w.told.filter((t) => t.text.includes('final report'))).toHaveLength(1);
     expect(job(w).report).toBe('asked');
+  });
+
+  /** Two jobs, and the second one's report waits for a command of the project, while the PM is in a turn about the first. */
+  const twoJobs = async (which: 'finishItem' | 'wrapUpJob') => {
+    let over: (r: HookResult) => void = () => {};
+    const { w, relaunch } = await running({ items: ['a'], hooks: { [which]: () => new Promise<HookResult>((r) => (over = r)) } });
+    expect((await w.pm.startJob('s-pm', { words: 'The second' })).ok).toBe(true);
+    expect(w.pm.addItems('s-pm', { job: 2, items: [{ id: 'x', title: 'X' }] }).ok).toBe(true);
+    turn(w, 'working');
+    worker(w, 'w9', 'x', '/wt/b');
+    expect(end(w, 'x', 'done')).toMatchObject({ value: { report: 'later' } });
+    const second = (): Job | undefined => [...(w.records.get('pm')!.also ?? []), ...w.records.get('pm')!.past].find((j) => j.text === 'The second');
+    return { w, relaunch, second, over: async () => (over({ ok: true }), await settle()) };
+  };
+  const asks = (w: World): string[] => w.told.map((t) => t.text).filter((t) => t.includes('rite its final report'));
+
+  for (const which of ['finishItem', 'wrapUpJob'] as const) {
+    it(`two jobs, and the ${which} command of one ends in a turn about the other: that turn is not its report`, async () => {
+      const { w, second, over } = await twoJobs(which);
+      await over();
+      // held, and kept with the job: nothing is said into the turn that is running
+      expect(asks(w)).toEqual([]);
+      expect(second()?.report).toBe('owed');
+      expect(w.pm.reportWritten('pm')).toBe(false);
+      // a question to the user does not end the turn
+      turn(w, 'needs-input', 'working');
+      expect(asks(w)).toEqual([]);
+      turn(w, 'done');
+      expect(asks(w)).toHaveLength(1);
+      expect(asks(w)[0]).toContain('job 2');
+      expect(second()?.report).toBe('asked');
+      // the report's own turn
+      turn(w, 'working');
+      expect(second()?.report).toBe('asked');
+      turn(w, 'done');
+      expect(second()?.report).toBe('written');
+      expect(w.pm.reportWritten('pm')).toBe(true);
+      expect(w.records.get('pm')!.past).toEqual([]);
+      turn(w, 'working');
+      expect(w.records.get('pm')).toMatchObject({ job: { text: 'Do it', state: 'running' }, past: [{ text: 'The second' }] });
+      expect(asks(w)).toHaveLength(1);
+    });
+  }
+
+  it('a quit while it is held, and one during the report itself: it is asked for again', async () => {
+    const { w, relaunch, second, over } = await twoJobs('finishItem');
+    const back = (): void => {
+      w.busy.clear();
+      w.told.length = 0;
+      relaunch();
+      expect(second()?.report).toBe('owed');
+      expect(asks(w)).toEqual([]);
+      turn(w, 'idle');
+      expect(asks(w)).toHaveLength(1);
+      expect(second()?.report).toBe('asked');
+    };
+    await over();
+    w.pmRuns = false;
+    relaunch();
+    w.pmRuns = true;
+    back();
+    turn(w, 'working');
+    // the app goes down in the middle of it
+    w.pmRuns = false;
+    relaunch();
+    w.pmRuns = true;
+    back();
+    turn(w, 'working', 'done', 'working');
+    expect(w.records.get('pm')!.past.map((j) => j.text)).toEqual(['The second']);
+  });
+
+  it('two reports that are due at once are two turns, one after the other', async () => {
+    const { w, second, over } = await twoJobs('wrapUpJob');
+    // a prompt that goes in makes the PM work, before `tell` has returned
+    const told = w.told.push.bind(w.told);
+    w.told.push = (...t) => (told(...t), turn(w, 'working'), w.told.length);
+    end(w, 'a', 'cancelled');
+    await over(); // the command of the job that ended last; the other's is still to come
+    turn(w, 'done');
+    expect(asks(w).length).toBe(1);
+    expect([job(w)?.report, second()?.report].filter((r) => r === 'asked')).toHaveLength(1);
+  });
+
+  it('what is said to the PM after a finished job: more work is a new job', async () => {
+    const { w } = await running({ items: ['a'] });
+    const last = end(w, 'a', 'cancelled');
+    const ask = last.ok ? (last.value.ask ?? '') : '';
+    expect(ask).toContain('More work from the user is a new job (start_job)');
+    expect(ask).not.toContain('add_items');
   });
 
   it('a wrap-up command of a job that was opened again says nothing about the next finish', async () => {
