@@ -742,7 +742,7 @@ export class StartedSessions {
       return {
         ok: false,
         reason:
-          `"${START_ITEM_ARG}" and "${START_PURPOSE_ARG}" are for a PM session, which runs a job made of items, and this ` +
+          `"${START_ITEM_ARG}" and "${START_PURPOSE_ARG}" are for a project's PM, which runs jobs made of items, and this ` +
           'session is not one. Leave them out',
       };
     }

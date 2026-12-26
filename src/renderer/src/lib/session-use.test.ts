@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '../store/session-store';
 import { addPopoutWindow, resetPopoutWindows } from './popout-windows';
-import type { Clicked } from './pm-project';
+import type { Clicked } from './clicked-place';
 import { watchSessionUse } from './session-use';
 
 const group = (card: string): string => `
@@ -15,7 +15,7 @@ const group = (card: string): string => `
     <div class="dv-content-container"><textarea></textarea><button class="send"></button></div>
   </div>`;
 const PAGE = `
-  <nav><div data-project-card="web"><button data-project-toggle="web"></button></div><button data-rail-add-pm></button></nav>
+  <nav><div data-project-card="web"><button data-project-toggle="web"></button></div><button data-rail-add-session></button></nav>
   ${group('a')}
   <div class="dv-groupview" id="file"><div class="dv-tab dv-active-tab"></div><div class="dv-content-container"><i></i></div></div>
   <div role="dialog"><textarea></textarea></div><div role="menu"><button role="menuitem"></button></div>`;
@@ -80,7 +80,7 @@ describe('what leaves the click alone', () => {
       at('#g-a textarea').focus();
     }],
     ['focus put back when the form is closed with Escape', () => (key(at('[role="dialog"] textarea'), 'Escape'), at('#g-a textarea').focus())],
-    ['the + PM button', () => press(at('[data-rail-add-pm]'))],
+    ['the + session button', () => press(at('[data-rail-add-session]'))],
     ['typing in the form', () => (press(at('[role="dialog"] textarea')), key(at('[role="dialog"] textarea'), 'x'))],
     ['a menu', () => press(at('[role="menuitem"]'))],
     ['a file', () => press(at('#file i'))],

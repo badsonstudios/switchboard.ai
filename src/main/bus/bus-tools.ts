@@ -65,9 +65,14 @@ import {
   ITEM_TITLE_ARG,
   JOB_ITEMS_MAX,
   JOB_PLAYBOOK_ARG,
+  JOB_ARG,
+  JOB_FOLLOW_ARG,
+  JOB_INSTRUCTION_ARG,
+  JOB_WORDS_ARG,
+  START_JOB_TOOL,
+  UPDATE_JOB_TOOL,
   START_ITEM_ARG,
   START_PURPOSE_ARG,
-  REPORT_ASK,
   WORKER_PURPOSES,
 } from '../../shared/pm-tools';
 import { askHost } from './pipe-client';
@@ -442,8 +447,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
         [START_ITEM_ARG]: {
           type: 'string',
           description:
-            'Only for a PM session running a job, and required there: the id of the job\'s item this session is ' +
-            'for (see add_items). Any other session leaves it out.',
+            "Only for a project's PM, and required there: the id of the item on the board this session is for (see " +
+            'add_items). Any other session leaves it out.',
         },
         [START_PURPOSE_ARG]: {
           type: 'string',
@@ -524,17 +529,68 @@ export const TOOLS: readonly ToolDescriptor[] = [
     },
   },
   {
-    name: 'add_items',
-    // The four tools of a PM SESSION come first, then the one its workers have
-    // (issue 2143). Every session is offered all five and the role decides, so
+    name: START_JOB_TOOL,
+    // The tools of a project's PM come first, then the one its workers have
+    // (issue 2143). Every session is offered all of them and the role decides, so
     // each says whose it is in its first words.
     description:
-      'Only for a PM session: a switchboard session the user gave a job to run with worker sessions. Add items to your ' +
-      "job, in the order you mean to work through them. Each is one piece of work for one worker session. The " +
-      'user watches them move on a board. Every item gets an id, which start_session, update_item and end_item take.',
+      "Only for a project's PM in switchboard: put a new job on the project's board. Call it whenever the user gives you " +
+      'work that is not on the board yet, also while other jobs are running: several can be open at once. Not for a ' +
+      'message that only steers work that is there already ("do 14 first"), and not for a question. The answer gives the ' +
+      "job's number and the settings that apply to it; add its items with add_items next.",
     inputSchema: {
       type: 'object',
       properties: {
+        [JOB_WORDS_ARG]: {
+          type: 'string',
+          description: "What the user asked for, in the words they typed. The board shows it as the job, so do not reword it.",
+        },
+        [JOB_INSTRUCTION_ARG]: {
+          type: 'string',
+          description:
+            'Only if they said something about how THIS job is to be done, such as "wait for me before you merge": that, in one ' +
+            'line. It counts for this job only, and the board shows it beside the job.',
+        },
+      },
+      required: [JOB_WORDS_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: UPDATE_JOB_TOOL,
+    description:
+      "Only for a project's PM in switchboard: change what one job on the board goes by. Set, change or clear its one-off " +
+      'instruction, when the user says something about how that job is to be done after it has started. Or let it follow ' +
+      "Settings and the project's rules as they are now: a job keeps the ones it began with.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [JOB_ARG]: { type: 'number', description: "The job's number, as start_job and read_job give it." },
+        [JOB_INSTRUCTION_ARG]: { type: 'string', description: 'The instruction, in one line. Empty clears it.' },
+        [JOB_FOLLOW_ARG]: {
+          type: 'boolean',
+          description:
+            "Only when the user changed Settings or the project's rules and says this job is to follow them: true. The answer " +
+            'gives the settings that apply to it from then on.',
+        },
+      },
+      required: [JOB_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_items',
+    description:
+      "Only for a project's PM in switchboard: add items to a job, in the order you mean to work through them. Each is one " +
+      'piece of work for one worker session. The user watches them move on a board. Every item gets an id, which ' +
+      'start_session, update_item and end_item take.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [JOB_ARG]: {
+          type: 'number',
+          description: 'The number of the job they belong to. May be left out while only one job is open.',
+        },
         [ITEMS_ARG]: {
           type: 'array',
           description: `The items to add, all or none. A job holds at most ${JOB_ITEMS_MAX}.`,
@@ -544,7 +600,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
               [ITEM_TITLE_ARG]: { type: 'string', description: 'What the item is, in one line.' },
               [ITEM_ID_ARG]: {
                 type: 'string',
-                description: 'A short id used once in the job, such as the ticket number. Leave out for the next free number.',
+                description: 'A short id used once among the open jobs, such as the ticket number. Leave out for the next free number.',
               },
               [ITEM_LINK_ARG]: { type: 'string', description: 'The http or https address of its ticket, if it has one.' },
             },
@@ -560,7 +616,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'update_item',
     description:
-      'Only for a switchboard PM session: change one item of your job. Set its stage, its pull request, its title or its ' +
+      "Only for a project's PM in switchboard: change one item on the board. Set its stage, its pull request, its title or its " +
       'link, or mark that it needs the user. Give only what changes. Ending an item is end_item.',
     inputSchema: {
       type: 'object',
@@ -589,11 +645,11 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'end_item',
     description:
-      'Only for a switchboard PM session: end one item of your job, for good. "done" when its work is finished the way the ' +
+      "Only for a project's PM in switchboard: end one item, for good. \"done\" when its work is finished the way the " +
       'job asks, "failed" when a second worker session could not finish it either (an item gets one retry, and switchboard ' +
       'refuses the ending before that), "cancelled" when the user no longer wants it. An ended item does not move again. ' +
-      'Switchboard then closes its worker sessions and removes its worktree as the settings say. The job is finished when ' +
-      'every item has ended.',
+      'Switchboard then closes its worker sessions and removes its worktree as the settings say. A job is finished when ' +
+      'every item of it has ended.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -611,15 +667,16 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'read_job',
     description:
-      'Only for a PM session: read your job back from switchboard. What the user asked for, the settings that ' +
-      'apply, and every item with its stage, its worker session, its pull request and how it ended. Use it when ' +
-      'your conversation was shortened or resumed, instead of trusting your memory.',
+      "Only for a project's PM in switchboard: read the board back. Every open job in the words the user gave it, its " +
+      'one-off instruction and the settings that apply, and every item with its stage, its worker session, its pull request ' +
+      'and how it ended. Use it before anything else when your conversation is new or was cleared, shortened or resumed, ' +
+      'instead of trusting your memory.',
     inputSchema: {
       type: 'object',
       properties: {
         [JOB_PLAYBOOK_ARG]: {
           type: 'boolean',
-          description: 'Also give the playbook, the instructions for running a job. It is long; leave out if you still have it.',
+          description: 'Also give the playbook, the instructions for running jobs. It is long; leave out if you still have it.',
         },
       },
       additionalProperties: false,
@@ -628,10 +685,10 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'set_item_stage',
     description:
-      'Only for a worker session that a switchboard PM session started: say which stage your item is at now. Your first prompt ' +
+      "Only for a worker session that a project's PM in switchboard started: say which stage your item is at now. Your first prompt " +
       'names the stages. Call it on every change, including when the item goes back to an earlier stage. A name ' +
       'that is not one of them is refused, and the refusal lists them. It moves your own item and no other. A ' +
-      "session at work on the item can move it, until it reports, and never to the last stage: that is the PM session's.",
+      "session at work on the item can move it, until it reports, and never to the last stage: that is the PM's.",
     inputSchema: {
       type: 'object',
       properties: { [ITEM_STAGE_ARG]: { type: 'string', description: 'The stage, by its name.' } },
@@ -1150,7 +1207,8 @@ export function renderAdded(payload: unknown): string {
   const p = asRecord(payload);
   const items = (Array.isArray(p.items) ? p.items : []).map(asRecord);
   if (items.length === 0) return 'switchboard could not tell what was added. Check with read_job.';
-  const total = typeof p.total === 'number' ? ` The job now has ${p.total}.` : '';
+  const job = typeof p.job === 'string' ? flat(p.job) : 'the job';
+  const total = typeof p.total === 'number' ? ` ${job[0].toUpperCase()}${job.slice(1)} now has ${p.total}.` : '';
   return (
     `Added ${items.length} item${items.length === 1 ? '' : 's'}.${total}\n` +
     items.map((i) => `- [${flat(i.id)}] ${flat(i.title)}`).join('\n')
@@ -1182,7 +1240,7 @@ export function renderEnded(payload: unknown): string {
       ? p.report === 'later'
         ? " Every item has ended. The project's own last step is still to run, so do not write the final report yet: end " +
           'your turn, and switchboard asks you for it when that is over.'
-        : ` ${REPORT_ASK}`
+        : ` ${asText(p.ask, 'Every item of this job has ended. Write its final report now.')}`
       : open !== null
         ? ` ${open} item${open === 1 ? ' is' : 's are'} still open.`
         : '';
@@ -1193,6 +1251,11 @@ export function renderEnded(payload: unknown): string {
         ? ' Switchboard closes its worker sessions by itself; read_job says what had to stay, and why.'
         : '';
   return `Item ${flat(item.id)} has ended: ${flat(kind)}.${closing}${rest}`;
+}
+
+/** What `start_job` and `update_job` answer, laid out by main. */
+export function renderJobTold(payload: unknown): string {
+  return asText(asRecord(payload).text, 'switchboard could not tell what was changed. Check with read_job.');
 }
 
 /** The record is laid out by main; the worker sessions' names in it are cleaned there. */
@@ -1706,6 +1769,18 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       refused: 'Nothing was closed',
       failed:
         'switchboard could not confirm whether the session was closed. Check list_sessions before asking again',
+    },
+    start_job: {
+      field: 'told',
+      render: (r) => renderJobTold(r.told),
+      refused: 'No job was started',
+      failed: 'switchboard could not confirm whether the job is on the board. Check with read_job before starting it again',
+    },
+    update_job: {
+      field: 'told',
+      render: (r) => renderJobTold(r.told),
+      refused: 'The job was NOT changed',
+      failed: 'switchboard could not confirm whether the job was changed. Check with read_job',
     },
     add_items: {
       field: 'added',

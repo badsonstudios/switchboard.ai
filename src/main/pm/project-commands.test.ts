@@ -397,7 +397,7 @@ describe('the wrap-up command', () => {
     given(w);
     void w.wrapUp();
     await tick();
-    expect(w.why()).toContain('The wrap-up command /wrap-up was not run in this PM session');
+    expect(w.why()).toContain('The wrap-up command /wrap-up was not run in the PM\'s session');
     expect(w.why()).toContain(said);
   });
 
@@ -435,6 +435,20 @@ describe('the wrap-up command', () => {
     expect(await first).toMatchObject({ ok: false });
     w.status('pm', 'done');
     await tick();
+    await w.over('pm');
+    expect(await second).toMatchObject({ ok: true });
+  });
+
+  it('two jobs of one PM that finish together: one after the other, and both run to their end (issue 2254)', async () => {
+    const w = world();
+    const first = w.wrapUp(jobWith({ id: 'one', wrapUp: '/wrap-one' }));
+    const second = w.wrapUp(jobWith({ id: 'two', wrapUp: '/wrap-two' }));
+    await tick();
+    expect(w.sent.map((s) => s.text)).toEqual(['/wrap-one']);
+    await w.over('pm');
+    expect(await first).toMatchObject({ ok: true });
+    await tick();
+    expect(w.sent.map((s) => s.text)).toEqual(['/wrap-one', '/wrap-two']);
     await w.over('pm');
     expect(await second).toMatchObject({ ok: true });
   });

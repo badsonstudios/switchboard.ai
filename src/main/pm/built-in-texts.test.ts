@@ -15,6 +15,15 @@ it('the playbook starts nothing in place of a worker session the user closed or 
   expect(sweep.indexOf('The user closed it')).toBeLessThan(sweep.indexOf('start a fresh worker session'));
 });
 
+it('the playbook tells new work from steering and from a question, before it says how to split a job (issue 2254)', () => {
+  const first = BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.'));
+  const at = ['**New work**', '**Steering**', '**A question', 'one-off instruction', '### Split the job into items'].map((s) => first.indexOf(s));
+  expect(at.every((n) => n > 0)).toBe(true);
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+  expect(first).toContain('It never starts a job.');
+  expect(first).toContain('add one item that says so');
+});
+
 describe.each(Object.entries(TEXTS))('the shipped %s', (_name, text) => {
   it('names no project, person, package manager, code host or operating system', () => {
     const only = [

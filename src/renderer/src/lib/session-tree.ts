@@ -15,7 +15,7 @@
 // IT IS FOR DRAWING. Who may message, read or close whom, and what "Close
 // finished worker sessions" closes, go by who STARTED whom (`StartedBy.cardId`,
 // main and `lib/started-sessions`), never by this.
-import type { PmRecord } from '../../../shared/pm';
+import { allJobs, type PmRecord } from '../../../shared/pm';
 
 /** child card id -> the open card it is drawn under */
 export type Parents = ReadonlyMap<string, string>;
@@ -95,7 +95,7 @@ export function rootOf(id: string, parents: Parents): string {
 export function reviewTargets(records: Iterable<PmRecord>): Parents {
   const out = new Map<string, string>();
   for (const r of records) {
-    for (const job of [...r.past, ...(r.job ? [r.job] : [])]) {
+    for (const job of allJobs(r)) {
       for (const item of job.items) {
         // oldest first, as the record keeps them
         let worker: string | undefined;

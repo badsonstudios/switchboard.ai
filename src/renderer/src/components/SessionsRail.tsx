@@ -113,7 +113,7 @@ import { MenuPlacement, placeMenu } from '../lib/menu-placement';
 import { applyGroupMove, dropGroup, GroupMove, stepGroup } from '../lib/group-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
-import { placeClicked, type Clicked } from '../lib/pm-project';
+import { placeClicked, type Clicked } from '../lib/clicked-place';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { DropLine, SessionRow, type WorktreeMenuOpener } from './SessionRow';
@@ -237,7 +237,7 @@ function moveLanded(p: PendingMove, now: readonly string[]): boolean {
    declarations moved to `./sr-only` when P2-E14-01 became the third copy, which
    is what #367 said would happen. */
 
-/** From this width of the list on, a project's + PM fits beside its name (issue 2193). */
+/** From this width of the list on, a PM's tag fits beside its name (issue 2193). */
 const PM_BESIDE_NAME = 270;
 
 export function SessionsRail(props: {
@@ -305,9 +305,7 @@ export function SessionsRail(props: {
    * opening sessions has no reason to supply it.
    */
   onNewSession?: () => void;
-  /** "+ PM" (issue 2143): the job form for a new PM session. Absent draws no button. */
-  onNewPm?: () => void;
-  /** a project, a worktree box, a session or a group was clicked: where + PM starts (issue 2193) */
+  /** a project, a worktree box, a session or a group was clicked: where Ctrl+Shift+N makes a worktree (issue 2237) */
   onPlaceClicked?: (what: Clicked) => void;
   onRenameGroup: (id: string, name: string) => void;
   onRecolorGroup: (id: string, color: string) => void;
@@ -361,8 +359,6 @@ export function SessionsRail(props: {
     removeGroup?: (id: string) => void;
     // step 2 (#1506)
     newWorktree?: (id: string) => void;
-    /** + PM on a project (issue 2193) */
-    newPm?: (id: string) => void;
     /** Clean up finished worktrees… on a project (#1666) */
     cleanupWorktrees?: (id: string) => void;
     /** Project settings… on a project: its worktrees and its rules (issue 2248) */
@@ -2676,7 +2672,7 @@ export function SessionsRail(props: {
             {t('rail.listMenuIcon')}
           </button>
         </div>
-        {/* Project, PM, session, group: Dan's order (issue 2193), and the
+        {/* Project, session, group: Dan's order (issue 2193), and the
             order in the page, so Tab and a screen reader follow it. The strip
             across the top has its own two in their own order. */}
         {/* Never squeezed: a button whose label has folded onto two lines is
@@ -2708,30 +2704,6 @@ export function SessionsRail(props: {
               }}
             >
               {t('projects.open')}
-            </button>
-          )}
-          {props.onNewPm && (
-            <button
-              className="rail-add-group"
-              data-rail-add-pm
-              aria-haspopup="dialog"
-              onClick={props.onNewPm}
-              title={t('pmJob.addHint')}
-              style={{
-                fontFamily: 'var(--font-ui)',
-                fontSize: 10.5,
-                // the PM's violet (the approved mockup) is on the EDGE only: words
-                // never take an accent (tokens.drift.test.ts)
-                color: 'var(--text)',
-                background: 'transparent',
-                border: '1px solid color-mix(in srgb, var(--accent-violet) 55%, var(--control-edge))',
-                borderRadius: 5,
-                padding: '2px 8px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {t('pmJob.add')}
             </button>
           )}
           {props.onNewSession && (
@@ -2928,8 +2900,6 @@ export function SessionsRail(props: {
                 groupItems={projectGroupItems(op.id)}
                 {...(canMoveProjects ? { reorder: projectReorder(op.id) } : {})}
                 {...(actions.newWorktree ? { onNewWorktree: () => actions.newWorktree?.(op.id) } : {})}
-                {...(actions.newPm ? { onNewPm: () => actions.newPm?.(op.id) } : {})}
-                narrow={narrow}
                 {...(actions.cleanupWorktrees ? { onCleanupWorktrees: () => actions.cleanupWorktrees?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
                 {...(actions.openInEditor

@@ -14,7 +14,7 @@ import {
   type StartedByChange,
   type StartedState,
 } from '../../../shared/started-sessions';
-import { itemThatEndsWith, type Job } from '../../../shared/pm';
+import { currentJobs, itemThatEndsWith, type Job } from '../../../shared/pm';
 import { pmRecordFor } from './pm-records';
 import { sessionStore } from '../store/session-store';
 
@@ -106,7 +106,7 @@ function liveCard(s: { status?: string; liveId?: string }): boolean {
  * still running, or with a question or an approval waiting, is not among
  * them (`closeBlockOf`, the rule `close_session` reads too).
  *
- * Nor is one of a PM session's `job` that ended without a report while its item
+ * Nor is one of a PM's `jobs` that ended without a report while its item
  * is still open (issue 2223): closing that one cancels the item, and tidying up
  * is not deciding that. It can be closed by itself.
  */
@@ -114,13 +114,13 @@ export function finishedWorkersOf(
   starterCard: string,
   links: ReadonlyMap<string, StartedBy>,
   sessions: ReadonlyArray<{ id: string; status?: string; liveId?: string }>,
-  job?: Job
+  jobs: readonly Job[] = []
 ): string[] {
   const out: string[] = [];
   for (const s of sessions) {
     const link = links.get(s.id);
     if (!link || link.cardId !== starterCard) continue;
-    if (!link.reported && itemThatEndsWith(job, s.id)) continue;
+    if (!link.reported && jobs.some((j) => itemThatEndsWith(j, s.id))) continue;
     if (closeBlockOf(link, s.status, liveCard(s)) === null) out.push(s.id);
   }
   return out;
@@ -132,7 +132,7 @@ export function finishedWorkersOf(
  */
 export function finishedWorkerIds(starterCard: string, closable = false): string[] {
   if (byCard.size === 0) return [];
-  const ids = finishedWorkersOf(starterCard, byCard, sessionStore.getRailOrder().flat, pmRecordFor(starterCard)?.job);
+  const ids = finishedWorkersOf(starterCard, byCard, sessionStore.getRailOrder().flat, currentJobs(pmRecordFor(starterCard)));
   return closable ? ids.filter((id) => !sessionStore.isPinned(id)) : ids;
 }
 

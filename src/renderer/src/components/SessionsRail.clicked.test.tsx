@@ -1,17 +1,15 @@
 // @vitest-environment jsdom
-// + PM on each project, and what a click in the list says about the project the
-// user means (issue 2193). The rules themselves are `lib/pm-project.test.ts`;
-// this is the mounted list: which press reaches which handler, and that the new
-// button is a button and nothing else. Its room at each width is
-// `e2e/pm-project.spec.ts`'s, which has a layout.
+// What a click in the list says about the project the user means, for
+// Ctrl+Shift+N (issue 2237). The rules themselves are `lib/clicked-place.test.ts`;
+// this is the mounted list: which press reaches the handler.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
-import type { Clicked } from '../lib/pm-project';
+import type { Clicked } from '../lib/clicked-place';
 import { NO_ORDER } from '../lib/rail-order';
-import { uiDelete, uiSet } from '../lib/ui-state';
+import { uiDelete } from '../lib/ui-state';
 import type { RailProject, RailSession } from '../model/types';
 import { SessionsRail } from './SessionsRail';
 
@@ -38,10 +36,9 @@ const SESSIONS: RailSession[] = [
 let host: HTMLDivElement;
 let root: Root;
 const clicked = vi.fn<(what: Clicked) => void>();
-const newPm = vi.fn<(id: string) => void>();
 const noop = (): void => {};
 
-async function mount(withPm = true): Promise<void> {
+async function mount(): Promise<void> {
   await act(async () => {
     root.render(
       <SessionsRail
@@ -74,14 +71,12 @@ async function mount(withPm = true): Promise<void> {
           remove: noop,
           move: noop,
           newWorktree: noop,
-          ...(withPm ? { newPm } : {}),
         }}
       />
     );
   });
 }
 const card = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-project-card="${id}"]`)!;
-const button = (id: string): HTMLButtonElement => card(id).querySelector<HTMLButtonElement>('[data-project-new-pm]')!;
 const press = (el: Element): Promise<void> => act(async () => (el as HTMLElement).click());
 
 beforeAll(async () => initI18nForTests());
@@ -99,60 +94,12 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-describe('+ PM on a project', () => {
-  it('is a button that says which project, and asks for that one', async () => {
+describe('a job is given in the chat (issue 2254)', () => {
+  it('there is no + PM at the top, on a project or in its ⋯ menu', async () => {
     await mount();
-    expect(button('ash').tagName).toBe('BUTTON');
-    expect(button('ash').getAttribute('aria-label')).toBe('Start a PM session in Ashenfall');
-    expect(button('sb').getAttribute('aria-label')).toBe('Start a PM session in Switchboard.ai');
-    await press(button('ash'));
-    expect(newPm.mock.calls).toEqual([['ash']]);
-  });
-
-  it('pressing it does not fold the project, and it cannot be dragged by', async () => {
-    await mount();
-    const fold = (): string | null => card('ash').querySelector('[data-project-toggle]')!.getAttribute('aria-expanded');
-    await press(button('ash'));
-    expect(fold()).toBe('true');
-    const drag = new Event('dragstart', { bubbles: true, cancelable: true });
-    const header = vi.fn();
-    card('ash').querySelector('[data-project-header]')!.parentElement!.addEventListener('dragstart', header);
-    await act(async () => void button('ash').dispatchEvent(drag));
-    expect(drag.defaultPrevented).toBe(true);
-    // the header beside it does fold, so the check above means something
-    await press(card('ash').querySelector('[data-project-header]')!);
-    expect(fold()).toBe('false');
-    // folded, the button is still there
-    expect(button('ash')).not.toBeNull();
-  });
-
-  it('is in the project’s ⋯ menu too', async () => {
-    await mount();
+    expect(host.querySelectorAll('[data-rail-add-pm], [data-project-new-pm]')).toHaveLength(0);
     await press(card('sb').querySelector('[data-project-menu]')!);
-    const items = [...document.querySelectorAll<HTMLElement>('[data-testid="project-menu"] [role="menuitem"]')];
-    const item = items.find((i) => i.textContent?.includes('New PM session…'))!;
-    expect(items.indexOf(item)).toBe(1);
-    await press(item);
-    expect(newPm.mock.calls).toEqual([['sb']]);
-  });
-
-  it.each([
-    [286, 'beside the name'],
-    [240, 'under it'],
-    [200, 'under it'],
-  ])('at %i px it is %s', async (width, where) => {
-    uiSet('railWidth', width);
-    await mount();
-    const counts = card('ash').querySelector('[data-project-header]')!.lastElementChild!;
-    expect(counts.contains(button('ash'))).toBe(where === 'under it');
-    expect(card('ash').querySelectorAll('[data-project-new-pm]')).toHaveLength(1);
-  });
-
-  it('is not there without PM sessions', async () => {
-    await mount(false);
-    expect(host.querySelector('[data-project-new-pm]')).toBeNull();
-    await press(card('sb').querySelector('[data-project-menu]')!);
-    expect(document.querySelector('[data-testid="project-menu"]')!.textContent).not.toContain('New PM session');
+    expect(document.querySelector('[data-testid="project-menu"]')!.textContent).not.toMatch(/PM/);
   });
 });
 
@@ -174,7 +121,6 @@ describe('the project clicked in the list', () => {
 
   it.each<[string, () => Element]>([
     ['a row’s ✕', () => host.querySelector('[data-rail-open="two"]')!.closest('.rail-row')!.querySelector('[aria-label="Close session"]')!],
-    ['a project’s + PM', () => button('ash')],
     ['a project’s ⋯', () => card('ash').querySelector('[data-project-menu]')!],
   ])('is not what a press on %s says', async (_what, el) => {
     await mount();

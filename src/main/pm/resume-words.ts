@@ -1,9 +1,9 @@
 // What sessions are told after a relaunch (issue 2148). A worker session whose
 // turn was cut off is told to go on; the PM session gets ONE message with
 // everything switchboard could find out.
-import type { Job, PmSettings } from '../../shared/pm';
+import type { Job } from '../../shared/pm';
 import type { FolderLook } from './folder-look';
-import { STILL_WAITING, pmBriefing } from './prompts';
+import { STILL_WAITING } from './prompts';
 import type { SessionPlan } from './resume-plan';
 
 /** To a worker session whose turn was cut off. */
@@ -42,6 +42,7 @@ export interface SessionNow extends Pick<SessionPlan, 'found' | 'reported'> {
 export interface PickUp {
   /** what happened, as one or two sentences */
   head: string;
+  /** the open jobs, as one (`boardJob`) */
   job: Job;
   items: readonly ItemNow[];
   /** reports it was never given, each in its own frame */
@@ -55,8 +56,8 @@ export interface PickUp {
   strays: readonly string[];
   /** worker sessions the user closed before they had reported (issue 2223); `item`: the one that was cancelled with it */
   closed?: readonly { name: string; item?: string }[];
-  /** its own conversation is gone too: it is given the job from the start */
-  briefing?: { settings: PmSettings; playbook: string };
+  /** its own conversation is gone too: the board in words, for one that knows nothing of it */
+  briefing?: string;
 }
 
 const OUTCOME = { done: 'DONE', failed: 'FAILED', blocked: 'BLOCKED' } as const;
@@ -136,18 +137,18 @@ const WHAT_TO_DO =
   'one worked.\n' +
   '3. Before you merge, comment or do anything else that cannot be taken back, check whether it already went through before the ' +
   'app closed.\n' +
-  '4. Then go on with the job: start what is waiting, up to the number at once. read_job has the whole record, and with ' +
+  '4. Then go on with the work: start what is waiting, up to the number at once. read_job has the whole board, and with ' +
   '"playbook": true the playbook too.';
 
 export function pickUpText(p: PickUp): string {
   const parts: string[] = [];
-  if (p.briefing) parts.push(pmBriefing(p.job, p.briefing.settings, p.briefing.playbook));
+  if (p.briefing) parts.push(p.briefing);
   const noItems = p.job.items.length === 0;
   const lost = p.briefing
-    ? ' The conversation this job was run in could not be opened again, so the job is above once more. ' +
+    ? ' The conversation you ran this in could not be opened again, so everything on the board is above. ' +
       (noItems
-        ? 'Anything the user told you in it is gone. Say so, and if the job above names no work, ask them for it again.'
-        : 'Do not start over: its items are in the job record already.')
+        ? 'Anything else the user told you in it is gone. Say so, and if the board above names no work, ask them for it again.'
+        : 'Do not start over: go on from there.')
     : '';
   const reports =
     p.reports.length === 0
@@ -158,7 +159,7 @@ export function pickUpText(p: PickUp): string {
     p.items.length === 0
       ? 'No item had anybody working on it.' +
         // a turn cut off before the user had said what to do (issue 2193)
-        (noItems ? ` The job has no items yet.${p.briefing ? '' : ` ${STILL_WAITING}`}` : '')
+        (noItems ? ` There are no items on the board yet.${p.briefing ? '' : ` ${STILL_WAITING}`}` : '')
       : `The items that were under way:\n${p.items.map(itemWords).join('\n')}`;
   const strays =
     p.strays.length === 0
@@ -187,7 +188,7 @@ export function pickUpText(p: PickUp): string {
 export function pausedReportsText(reports: readonly string[]): string {
   return [
     `[switchboard: ${reports.length === 1 ? 'a worker session' : `${reports.length} worker sessions`} reported while you were not running. ` +
-      'The job is still held up, so take this in, bring the job record in line with it, and start nothing.]',
+      'The work is still held up, so take this in, bring the board in line with it, and start nothing.]',
     ...reports,
   ].join('\n\n');
 }

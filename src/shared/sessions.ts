@@ -408,6 +408,8 @@ export interface SessionCardWire {
    * 'suspended' when the card has no session (`cardStatusOf`)
    */
   status: CardStatus;
+  /** a PM nobody has written to yet (issue 2254); its `status` is 'suspended', as that of every card with no session */
+  notStarted?: true;
   /** the live session under this card, if any */
   liveId?: string;
   groupId?: string;
@@ -513,7 +515,15 @@ export interface ConversationHandle {
  * log has why", and every other refusal keeps answering exactly that.
  */
 export interface SessionNotStarted {
-  notStarted: NotStartedAiMissing | NotStartedBriefingExpired | NotStartedFolderMissing;
+  notStarted: NotStartedAiMissing | NotStartedBriefingExpired | NotStartedFolderMissing | NotStartedPmIdle;
+}
+
+/**
+ * A project's PM that nobody has written to (issue 2254). Not a failure: showing
+ * its card starts nothing, and its first message does (`pm:firstMessage`).
+ */
+export interface NotStartedPmIdle {
+  reason: 'pm-idle';
 }
 
 export interface NotStartedAiMissing {
@@ -596,6 +606,7 @@ export function isSessionNotStarted(v: unknown): v is SessionNotStarted {
   const n = (v as Record<string, unknown>).notStarted;
   if (typeof n !== 'object' || n === null) return false;
   const r = n as Record<string, unknown>;
+  if (r.reason === 'pm-idle') return true;
   if (r.reason === 'ai-missing') return typeof r.aiName === 'string';
   if (r.reason === 'folder-missing') {
     const flag = (v: unknown): boolean => v === undefined || v === true;

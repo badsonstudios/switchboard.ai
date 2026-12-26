@@ -1,9 +1,9 @@
-// PM sessions in the real app (issue 2143, part A): the main-process core has
-// no buttons yet, so the spec asks through the window's own API and plays the
-// tool calls through the production handlers, as `start-session.spec.ts` does.
+// A PM at work in the real app (issue 2143, part A): the spec asks through the
+// window's own API and plays the tool calls through the production handlers, as
+// `start-session.spec.ts` does. How a project gets its PM is `pm-first.spec.ts`.
 //
 // What only the real app can show: the channels are really there and allowed;
-// a worker session a PM session starts really gets the brief and moves its own
+// a worker session a PM starts really gets the brief and moves its own
 // item; the cap holds; and a relaunch reads the role, the job, the settings and
 // the edited text back.
 import { test, expect } from '@playwright/test';
@@ -11,6 +11,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, workspaceJsonPath } from './fixtures/app';
+import { makePm, startJob } from './fixtures/pm-job';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -95,13 +96,10 @@ test.describe('PM sessions (issue 2143)', () => {
     await w.evaluate(() => window.switchboard.settings.setStartedSessionsOn(false));
     expect((await start(pm.liveId, { folder: alpha, prompt: 'nope' })).ok).toBe(false);
 
-    // ── a job makes the session a PM session ─────────────────────────────────
+    // ── a PM, and a job on its board ─────────────────────────────────────────
     const JOB = `job-${Date.now()}: do tickets 12 and 13`;
-    const began = await w.evaluate(
-      ([cardId, text]) => window.switchboard.pm.startJob(cardId, { text, templateId: 'code', atOnce: 1 }),
-      [pm.cardId, JOB] as const
-    );
-    expect(began).toMatchObject({ ok: true });
+    await makePm(first, pm.cardId);
+    await startJob(first, pm, { words: JOB, atOnce: 1, typed: true });
     await expect(w.getByText(JOB).first()).toBeVisible({ timeout: 20_000 });
     expect(await tool('addItems', pm.liveId, { items: [{ id: '12', title: 'First' }, { id: '13', title: 'Second' }] })).toMatchObject({ ok: true });
 
@@ -121,13 +119,9 @@ test.describe('PM sessions (issue 2143)', () => {
     const wrong = await tool('setItemStage', worker.liveId, { stage: 'Testing' });
     expect(wrong.reason).toContain('Queued, Working, QA, PR, Done');
     expect(await tool('setItemStage', worker.liveId, { stage: 'qa' })).toMatchObject({ value: { id: '12', stage: 'QA' } });
-    expect((await tool('addItems', worker.liveId, { items: [{ title: 'x' }] })).reason).toContain('not a PM session');
+    expect((await tool('addItems', worker.liveId, { items: [{ title: 'x' }] })).reason).toContain('only a PM can use add_items');
 
-    // ── the role stays while the job runs ────────────────────────────────────
-    expect(await w.evaluate((id) => window.switchboard.pm.setRole(id, false), pm.cardId)).toMatchObject({
-      ok: false,
-      reason: 'job-running',
-    });
+    // ── the board as a file, for reading outside the app ─────────────────────
     const jobs = path.join(pmDir, 'jobs');
     await expect
       .poll(() => (fs.existsSync(jobs) ? fs.readdirSync(jobs).map((f) => fs.readFileSync(path.join(jobs, f), 'utf8')).join() : ''))
@@ -142,7 +136,7 @@ test.describe('PM sessions (issue 2143)', () => {
     await expect(w2.getByText('pm-repo').first()).toBeVisible({ timeout: 25_000 });
     const back = await w2.evaluate(() => window.switchboard.pm.all());
     expect(back).toHaveLength(1);
-    expect(back[0]).toMatchObject({ cardId: pm.cardId, job: { text: JOB, atOnce: 1, state: 'running' } });
+    expect(back[0]).toMatchObject({ cardId: pm.cardId, atOnce: 1, job: { text: JOB, state: 'running', no: 1 } });
     expect(back[0].job?.items).toMatchObject([
       { id: '12', stage: 'QA', sessions: [{ cardId: worker.cardId, name: 'T-12' }] },
       { id: '13', stage: 'Queued', sessions: [] },
@@ -154,29 +148,5 @@ test.describe('PM sessions (issue 2143)', () => {
     // ...and back to the defaults
     expect(await w2.evaluate(() => window.switchboard.pm.resetSettings())).toMatchObject({ mergePolicy: 'merge-on-green', atOnce: 5 });
     expect(await w2.evaluate(() => window.switchboard.pm.resetText('workerBrief'))).toMatchObject({ saved: true, text: { builtIn: true } });
-  });
-
-  test('a new PM session: main holds the job, and the card that takes it is one', async () => {
-    const repo = tempProjectFolder();
-    a = await launchApp({ seedFolder: repo, env: ENV });
-    const w = a.window;
-    await cardOf(path.basename(repo));
-    const JOB = `new-${Date.now()}: a job for a new session`;
-    const made = await w.evaluate(
-      ([folder, text]) => window.switchboard.pm.create({ folder, text, templateId: 'simple', title: 'My run' }),
-      [repo, JOB] as const
-    );
-    expect(made).toMatchObject({ ok: true, title: 'My run' });
-    // the card itself is part B's; this is the call its card will make
-    await w.evaluate(
-      ([folder, startId]) =>
-        window.switchboard.sessions.create({ cardId: 'pm-new-card', folder, title: 'My run', startId }),
-      [repo, made.ok ? made.startId : ''] as const
-    );
-    await expect
-      .poll(async () => (await w.evaluate(() => window.switchboard.pm.all())).find((r) => r.cardId === 'pm-new-card')?.job?.text, {
-        timeout: 25_000,
-      })
-      .toBe(JOB);
   });
 });

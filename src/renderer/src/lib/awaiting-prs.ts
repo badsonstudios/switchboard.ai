@@ -14,7 +14,7 @@
 //
 // Pure but for the hook at the end.
 import * as React from 'react';
-import type { PmRecord } from '../../../shared/pm';
+import { allJobs, type PmRecord } from '../../../shared/pm';
 import { isPullRequestUrl, pathKey, worktreeFor, type ProjectPullRequests, type PullRequestInfo } from '../../../shared/projects';
 import type { RailProject, RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
@@ -99,7 +99,7 @@ export function awaitingPrs(
   // again, by another item or session, and what an old item left there is not its
   const items = [...records.values()].flatMap((r) =>
     // newest job first
-    [...(r.job ? [r.job] : []), ...[...r.past].reverse()].flatMap((job) => {
+    [...allJobs(r)].reverse().flatMap((job) => {
       // the project whose board the item is on
       const board = byId(workspaces.get(r.cardId)) ?? byId(job.project?.id);
       return job.items.map((item) => ({ item, board }));

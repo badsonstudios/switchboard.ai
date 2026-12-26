@@ -248,6 +248,8 @@ export interface SessionIpcDeps {
     // a card closing for good (issue 1865): news its starter is owed moves off it first;
     // a start_session build's maker claim (issue 1901)
     Partial<Pick<StartedSessions, 'cardClosing' | 'onBuildClaim'>>;
+  /** is this card the PM of a project that is in the list (issue 2254)? */
+  isProjectPm?(cardId: string): boolean;
   /** the AI's suggested next prompt per live session (#1635): the composer's
    *  ghost text */
   streamSuggestions?: StreamSuggestions;
@@ -3147,6 +3149,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         });
         started = undefined;
       }
+      // A PM nobody has written to stays as it is: showing its card costs the user
+      // nothing (issue 2254). `PmSessions.isIdle` never throws.
+      if (!started && deps.startedSessions?.isIdlePm?.(opts.cardId)) return { notStarted: { reason: 'pm-idle' as const } };
       const startedOn = started?.ai;
       // ASK the provider what this session start involves; do not assume Claude
       // (P2-E15-01, §5.3). Everything Claude-shaped that used to be inline —
@@ -3416,7 +3421,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // What a worker session with a start command is told (issue 2145): from
       // the start main is holding, or kept on the card from an earlier one. The
       // same words go in at every launch, a resume included.
-      const standing = started?.standing ?? (typeof prior?.standing === 'string' ? prior.standing : undefined);
+      const kept = started?.standing ?? (typeof prior?.standing === 'string' ? prior.standing : undefined);
+      // ...and what a PM is told (issue 2254), made anew at every start: the CLI
+      // uses it for a new conversation, and an old one keeps what it began with.
+      const standing = deps.startedSessions?.pmStanding?.(opts.cardId) ?? kept;
 
       // WHICH TRANSPORT THIS SPAWN ASKS FOR, most specific first:
       //
@@ -3860,7 +3868,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // the card's OWN options (issue 1651): kept, or the ones this new card
         // was made with; absent keeps following the setting
         ...(ownExtra !== undefined ? { claudeExtraArgs: checkExtraArgs(ownExtra).usable } : {}),
-        ...(standing ? { standing } : {}),
+        ...(kept ? { standing: kept } : {}),
         // an existing card keeps its membership; a new card takes the caller's
         groupId: prior?.groupId ?? (typeof opts.groupId === 'string' ? opts.groupId : undefined),
         // the switch this start was waiting for has now arrived (#1294) — so a
@@ -4239,7 +4247,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * for: a dead network share holds one for up to 21 seconds (issue 2190). On
    * the system's own disk one stat is as good, and the start stays one step.
    */
-  broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
+  const startCard = (e: Parameters<typeof createCard>[0], opts: Parameters<typeof createCard>[1]): ReturnType<typeof createCard> | Promise<ReturnType<typeof createCard>> => {
     const folder: unknown = opts?.folder;
     if (typeof folder !== 'string' || typeof opts.cardId !== 'string' || opts.cardId === '') return createCard(e, opts);
     const own = onSystemDisk(folder) ? stateOnSystemDisk(folder) : undefined;
@@ -4253,6 +4261,21 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       const state = own ?? (await folderState(folder));
       return go(state, state !== 'there' && other !== undefined && (await isDirectory(other)));
     })();
+  };
+  broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
+    // a start that did not come about must not keep the next message from being sent (issue 2254)
+    const answered = (): void => {
+      if (typeof opts?.startId === 'string') deps.startedSessions?.startAnswered?.(opts.startId);
+    };
+    let later = false;
+    try {
+      const answer = startCard(e, opts);
+      if (!(answer instanceof Promise)) return answer;
+      later = true;
+      return answer.finally(answered);
+    } finally {
+      if (!later) answered();
+    }
   });
 
   broker.handle('sessions:list', () => manager.list());
@@ -4896,6 +4919,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // exited cleanly (#1362) — never the leftover `done`, which every
           // surface reads as "waiting for you"
           status: cardStatusOf(rec),
+          ...(!rec && deps.startedSessions?.isIdlePm?.(card.id) ? { notStarted: true as const } : {}),
           liveId,
           groupId: card.groupId,
           // The transport this card's next session will be ASKED for, by the SAME
@@ -4966,6 +4990,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
 
   // close a card: kill its live session AND forget it (won't come back)
   broker.handle('sessions:closeCard', (_e, cardId: string) => {
+    // A project always has its PM (issue 2254): closing the card ends the process
+    // and leaves the rest, and opening it again goes on in the same conversation.
+    if (deps.isProjectPm?.(cardId)) {
+      dropLiveForCard(cardId, 'closed');
+      cardsChanged();
+      return;
+    }
     dropLiveForCard(cardId, 'closed');
     // AFTER the teardown (a starter told live that its worker ended is not
     // owed it again) and BEFORE the record goes: a report or an "it stopped"

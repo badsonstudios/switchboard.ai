@@ -22,6 +22,7 @@ import {
   tempProjectFolder,
   uiValue,
 } from './fixtures/app';
+import { makePm, startJob } from './fixtures/pm-job';
 
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
@@ -310,14 +311,15 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await main.locator('[data-worktree-toggle]').click();
       await expect(main.locator('[data-worktree-rows]')).toBeHidden();
       await expect(main.locator('[data-worktree-line] [data-worktree-branch]')).toContainText('main');
-      await expect(main.locator('[data-worktree-folded-line]')).toContainText('looks');
+      // the session, and the project's PM
+      await expect(main.locator('[data-worktree-folded-line]')).toContainText('2 sessions');
       await main.locator('[data-worktree-toggle]').click();
       await expect(row(w, 'looks')).toBeVisible();
       await group.locator('[data-rail-group-chevron]').click();
       await expect(row(w, one)).toBeHidden();
       await group.locator('[data-rail-group-chevron]').click();
       await expect(row(w, one)).toBeVisible();
-      expect(await titles(w)).toEqual(['looks', 'renamed', one]);
+      expect(await titles(w)).toEqual(['PM: looks', 'looks', 'renamed', one]);
 
       // ── nothing runs over an edge, at any width, with wider text too ────────
       const wider = await w.addStyleTag({ content: 'nav * { letter-spacing: 0.55px !important }' });
@@ -545,6 +547,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       });
       const w = a.window;
       await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      await makePm(a, (await liveOf(a, 'looks')).cardId);
       await openProject(a, repo);
       await w.evaluate(async () => {
         const [p] = await window.switchboard.projects.list();
@@ -552,7 +555,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       });
       await choose(w, look);
       const boss = await liveOf(a, 'looks');
-      await w.evaluate((id) => window.switchboard.pm.startJob(id, { text: 'Two tickets', templateId: 'code', atOnce: 3 }), boss.cardId);
+      await startJob(a, boss, { words: 'Two tickets', atOnce: 3 });
       const items = [{ id: '#2198', title: 'One' }, { id: '#2199', title: 'Two' }];
       const added = await a.app.evaluate(
         (_e, [id, list]) => (globalThis as unknown as Seams).__switchboardPm.addItems(id, { items: list }),
@@ -622,19 +625,16 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       });
       const w = a.window;
       await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
+      await makePm(a, (await liveOf(a, 'looks')).cardId);
       await openProject(a, repo);
       await choose(w, look);
       const boss = await liveOf(a, 'looks');
       const stage = 'Waiting for review by two';
-      const started = await w.evaluate(
-        async ([id, long]) => {
-          const { stageTemplates } = await window.switchboard.pm.getSettings();
-          await window.switchboard.pm.setSettings({ stageTemplates: [...stageTemplates, { id: 'long', name: 'Long', stages: ['Queued', long, 'Done'] }] });
-          return window.switchboard.pm.startJob(id, { text: 'One ticket', templateId: 'long', atOnce: 1 });
-        },
-        [boss.cardId, stage] as const
-      );
-      expect(started.ok).toBe(true);
+      await w.evaluate(async (long) => {
+        const { stageTemplates } = await window.switchboard.pm.getSettings();
+        await window.switchboard.pm.setSettings({ stageTemplates: [...stageTemplates, { id: 'long', name: 'Long', stages: ['Queued', long, 'Done'] }] });
+      }, stage);
+      await startJob(a, boss, { words: 'One ticket', templateId: 'long', atOnce: 1 });
       const added = await a.app.evaluate(
         (_e, id) => (globalThis as unknown as Seams).__switchboardPm.addItems(id, { items: [{ id: '#2198', title: 'One' }] }),
         boss.liveId

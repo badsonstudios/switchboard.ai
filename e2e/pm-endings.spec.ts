@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob, writeReport } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -114,8 +115,10 @@ test.describe('how a job’s items end (issue 2147)', () => {
     await expect(w.locator('[data-project-card]')).toBeVisible({ timeout: 20_000 });
   };
 
-  const job = (w: Page, pm: Live, text: string): Promise<unknown> =>
-    w.evaluate(([cardId, t]) => window.switchboard.pm.startJob(cardId, { text: t, templateId: 'code' }), [pm.cardId, text] as const);
+  const job = async (pm: Live, words: string): Promise<void> => {
+    await makePm(a!, pm.cardId);
+    await startJob(a!, pm, { words });
+  };
 
   test('an ended item’s session is closed and its worktree removed by the setting, and nothing that would lose work is', async () => {
     test.setTimeout(180_000);
@@ -125,9 +128,12 @@ test.describe('how a job’s items end (issue 2147)', () => {
     const w = a.window;
     await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
 
-    await openProject(w, repo);
     const pm = await cardOf('end-repo');
-    expect(await job(w, pm, 'Close the five tickets')).toMatchObject({ ok: true });
+
+    await makePm(a, pm.cardId);
+
+    await openProject(w, repo);
+    await job(pm, 'Close the five tickets');
     const names = ['clean', 'dirty', 'mine', 'typed', 'failed'];
     const built = new Map<string, string>();
     const at = (n: string): string => built.get(n) ?? own(n);
@@ -190,7 +196,8 @@ test.describe('how a job’s items end (issue 2147)', () => {
     await expect(w.locator('[data-pm-control]')).toHaveCount(0);
 
     // ── a new job: the finished one is kept under Past jobs, board and all ───
-    expect(await job(w, pm, 'The next job')).toMatchObject({ ok: true });
+    await writeReport(a, pm);
+    await startJob(a, pm, { words: 'The next job', typed: true });
     const past = w.locator('[data-pm-past-job]');
     await expect(past).toHaveCount(1);
     await expect(past).toContainText('Close the five tickets');
@@ -214,9 +221,10 @@ test.describe('how a job’s items end (issue 2147)', () => {
     a = await launchApp({ seedFolder: repo, env: ENV });
     const w = a.window;
     await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
-    await openProject(w, repo);
     const pm = await cardOf('end-repo');
-    expect(await job(w, pm, 'Two tickets')).toMatchObject({ ok: true });
+    await makePm(a, pm.cardId);
+    await openProject(w, repo);
+    await job(pm, 'Two tickets');
     await must('addItems', pm.liveId, { items: [{ id: '7', title: 'Seven' }, { id: '8', title: 'Eight' }] });
     for (const id of ['7', '8']) {
       await must('start', pm.liveId, { prompt: 'Go', name: `W-${id}`, item: id });
@@ -247,23 +255,22 @@ test.describe('how a job’s items end (issue 2147)', () => {
     a = await launchApp({ seedFolder: repo, env: ENV });
     const w = a.window;
     await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
-    await openProject(w, repo);
     const pm = await cardOf('end-repo');
-    expect(await job(w, pm, 'Two tickets')).toMatchObject({ ok: true });
+    await makePm(a, pm.cardId);
+    await openProject(w, repo);
+    await job(pm, 'Two tickets');
     await must('addItems', pm.liveId, { items: [{ id: '7', title: 'Seven' }, { id: '8', title: 'Eight' }] });
-    const change = (edit: object): Promise<unknown> =>
-      w.evaluate(
-        async ([cardId, e]) => {
-          const all = (await window.switchboard.pm.all()) as Array<{ cardId: string; job?: { id: string } }>;
-          return window.switchboard.pm.editJob(cardId, all.find((r) => r.cardId === cardId)!.job!.id, e);
-        },
-        [pm.cardId, edit] as const
-      );
+    // the user changes the project's rules and tells the PM that this job goes by them
+    const change = async (rules: string): Promise<void> => {
+      fs.mkdirSync(path.join(repo, '.switchboard'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.switchboard', 'pm-rules.md'), rules);
+      await must('updateJob', pm.liveId, { follow_settings: true });
+    };
 
     const seven = String((await must('start', pm.liveId, { branch: 'feat/7', prompt: 'Go', name: 'W-7', item: '7' })).folder);
     await must('report', (await workerOf('W-7')).liveId, { outcome: 'done', summary: 'did it' });
     expect(fs.existsSync(seven)).toBe(true);
-    expect(await change({ startCommand: '/start-ticket {item}', ownBranch: true })).toMatchObject({ ok: true });
+    await change('- Start command: /start-ticket {item}\n- The start command makes its own branch and worktree: yes\n');
     await must('start', pm.liveId, { prompt: 'Go', name: 'W-8', item: '8' });
     await must('report', (await workerOf('W-8')).liveId, { outcome: 'done', summary: 'did it' });
 
@@ -274,7 +281,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
     expect(git(repo, 'branch', '--list', 'feat/7')).toContain('feat/7');
     await expect(w.locator('[data-pm-left]')).toHaveCount(0);
 
-    expect(await change({ startCommand: '' })).toMatchObject({ ok: true });
+    await change('- Merge: open the PR and wait\n');
     await must('endItem', pm.liveId, { item: '8', ending: 'done' });
     await expect(w.locator('[data-pm-left-own]')).toContainText('own worktrees for 8, so', { timeout: 40_000 });
     expect(fs.existsSync(path.join(repo, 'README.md'))).toBe(true);
@@ -288,7 +295,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
     const w = a.window;
     await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
     const pm = await cardOf('end-repo');
-    expect(await job(w, pm, 'Two tickets')).toMatchObject({ ok: true });
+    await job(pm, 'Two tickets');
     await must('addItems', pm.liveId, { items: [{ id: 'shut', title: 'Shut' }, { id: 'again', title: 'Again' }] });
     for (const id of ['shut', 'again']) {
       await must('start', pm.liveId, { folder: at(id), prompt: 'Do it', name: `W-${id}`, item: id });
@@ -334,7 +341,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
     let w = first.window;
     await expect(w.getByText('end-repo').first()).toBeVisible({ timeout: 25_000 });
     let pm = await cardOf('end-repo');
-    expect(await job(w, pm, 'Two tickets')).toMatchObject({ ok: true });
+    await job(pm, 'Two tickets');
     await must('addItems', pm.liveId, { items: [{ id: '1', title: 'One' }, { id: '2', title: 'Two' }] });
     await openBoard(w);
     await w.locator('[data-pm-control="pause"]').click();
@@ -374,6 +381,6 @@ test.describe('how a job’s items end (issue 2147)', () => {
     expect((await call('start', pm.liveId, { ...work, folder: at('two'), item: '2', name: 'W-two' })).reason).toContain('STOPPED');
     // it really went in: the fake AI repeats what it is told
     await w.locator('.rail-row').filter({ hasText: 'W-one' }).locator('[data-rail-title]').click();
-    await expect(w.getByText('the user has stopped this job').first()).toBeVisible({ timeout: 25_000 });
+    await expect(w.getByText('the user has stopped the work on this project').first()).toBeVisible({ timeout: 25_000 });
   });
 });

@@ -1,12 +1,9 @@
 // The window's side of PM sessions (issue 2143).
 //
-//   pm:all              IN   every PM session's record (role, job, past jobs)
-//   pm:setRole          IN   the switch on a session: (cardId, on)
-//   pm:startJob         IN   hand a job to a running session: (cardId, JobRequest)
-//   pm:create           IN   a job for a session that does not exist yet: (NewPmRequest)
-//   pm:setAtOnce        IN   worker sessions at once, for the job that is running
-//   pm:editJob          IN   what the user changed on the job that is running: (cardId, jobId, JobEdit)
-//   pm:control          IN   Pause, Resume or Stop the job: (cardId, JobControl)
+//   pm:all              IN   every PM's record (its jobs, open and past)
+//   pm:firstMessage     IN   what the user typed to a PM that has not started: (cardId, text)
+//   pm:setAtOnce        IN   worker sessions at once, for the project
+//   pm:control          IN   Pause, Resume or Stop the project's work: (cardId, JobControl)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
 //
 //   pm:getSettings / pm:setSettings / pm:resetSettings   IN   Settings > PM sessions
@@ -15,7 +12,6 @@
 //   pm:openText         IN   one of them in the user's editor, or in its folder: (key, where)
 //
 //   pm:getRules / pm:setRules / pm:openRules   IN   a project's rules file, by project id (issue 2145)
-//   pm:rulesFor         IN   the rules a job in this folder would follow; null when it has no project
 //
 // Asks answer `PmAnswer`: a code the window has words for, and a sentence.
 // Settings answer the truth: what is held now, and what of the change was not
@@ -27,7 +23,7 @@ import {
   changePmSettings,
   isPmTextKey,
   resetPmSettings,
-  type NewPmStart,
+  type FirstMessage,
   type PmAnswer,
   type PmRecord,
   type PmSettings,
@@ -49,8 +45,6 @@ export interface PmIpcDeps {
   pm: PmSessions;
   texts: PmTexts;
   rules: PmRulesFiles;
-  /** the project a folder belongs to */
-  projectIdOf(folder: string): Promise<string | null>;
   store: { getPmSettings(): PmSettings; setPmSettings(next: PmSettings): PmSettings };
   /** tell the window the settings moved */
   pushSettings(settings: PmSettings): void;
@@ -63,13 +57,8 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   const { broker, pm, texts, rules, store, log } = deps;
 
   broker.handle('pm:all', (): PmRecord[] => pm.all());
-  broker.handle('pm:setRole', (_e, cardId: unknown, on: unknown): PmAnswer => pm.setRole(cardId, on));
-  broker.handle('pm:startJob', (_e, cardId: unknown, request: unknown): Promise<PmAnswer<{ jobId: string }>> =>
-    pm.startJob(cardId, request)
-  );
-  broker.handle('pm:create', (_e, request: unknown): Promise<PmAnswer<NewPmStart>> => pm.create(request));
+  broker.handle('pm:firstMessage', (_e, cardId: unknown, text: unknown): PmAnswer<FirstMessage> => pm.firstMessage(cardId, text));
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
-  broker.handle('pm:editJob', (_e, cardId: unknown, jobId: unknown, edit: unknown) => pm.editJob(cardId, jobId, edit));
   broker.handle('pm:control', (_e, cardId: unknown, what: unknown) => pm.control(cardId, what));
 
   const save = (next: PmSettings): PmSettings => {
@@ -107,10 +96,6 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   );
   // by PROJECT, never by path: only a project the user has open has a file here
   broker.handle('pm:getRules', (_e, projectId: unknown): PmRulesFile | null => rules.read(projectId));
-  broker.handle('pm:rulesFor', async (_e, folder: unknown): Promise<PmRulesFile | null> => {
-    if (typeof folder !== 'string' || folder === '') return null;
-    return rules.read(await deps.projectIdOf(folder).catch(() => null));
-  });
   broker.handle('pm:setRules', (_e, projectId: unknown, next: unknown, seen: unknown): PmRulesSave | null =>
     rules.change(projectId, next, seen)
   );

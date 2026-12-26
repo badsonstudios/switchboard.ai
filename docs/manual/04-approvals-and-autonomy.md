@@ -113,7 +113,7 @@ from the others.
 |---|---|
 | **The session itself**, in the bar just above its prompt box | Everything: the full diff, all five buttons, and a reply in words |
 | **[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place)**, at the top of the Sessions list | **Allow**, **Deny**, and a question's choices, for every project, without leaving where you are |
-| **The PM session**, above its message box and on its board | What its worker sessions ask. See [When a worker session asks](#when-a-worker-session-asks) |
+| **The project's PM**, above its message box and on its board | What its worker sessions ask. See [When a worker session asks](#when-a-worker-session-asks) |
 | **The Events drawer** | **Allow**, **Allow all** and **Deny**. See [Answering a permission without leaving the drawer](09-notifications.md#answering-a-permission-without-leaving-the-drawer) |
 | **The card above the workspace** | One answer for several sessions that ask the same thing. See [When several sessions ask the same thing](#when-several-sessions-ask-the-same-thing) |
 | **A notification** | **Allow** and **Deny**, if you turned them on. See [Answering a permission from the pop-up itself](09-notifications.md#answering-a-permission-from-the-pop-up-itself) |
@@ -517,13 +517,13 @@ runs on the card next.
 
 ## When a worker session asks
 
-The sessions a [PM session](31-pm-sessions.md) started for its job ask you like any other
-session. You can answer them in the PM session as well: the same question or review bar
+The sessions a project's [PM](26-projects.md#the-projects-pm) started for a job ask you like any other
+session. You can answer them in the PM as well: the same question or review bar
 stands above its message box, and on its board, in a violet box that says which item asks.
 It is also in [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place),
 at the top of the Sessions list. It is one request in all of these places: answer it in
 one, and it is gone from the others. See
-[Answering from the PM session](31-pm-sessions.md#answering-from-the-pm-session).
+[Answering from the PM](26-projects.md#answering-from-the-pm).
 
 ## Autonomy modes
 

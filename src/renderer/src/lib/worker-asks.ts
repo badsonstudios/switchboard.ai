@@ -10,7 +10,8 @@
 import * as React from 'react';
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
 import { ASK_USER_QUESTION_TOOL } from '../../../shared/ask-user-question';
-import { jobRunning, type ItemSession, type JobItem, type PmRecord } from '../../../shared/pm';
+import { currentJobs, jobRunning, type ItemSession, type JobItem, type PmRecord } from '../../../shared/pm';
+import { workOfSession } from '../../../shared/pm-board';
 import { sessionStore } from '../store/session-store';
 import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
 import { allPmRecords, pmRecordFor, usePmRecord } from './pm-records';
@@ -29,21 +30,21 @@ export const askKind = (r: Pick<PermissionRequestDto, 'tool'>): 'question' | 'ap
   r.tool === ASK_USER_QUESTION_TOOL ? 'question' : 'approval';
 
 /**
- * Every open request of the sessions in this PM session's running job, oldest
+ * Every open request of the sessions in this PM's jobs on the board, oldest
  * first (the ledger's own order), or only those of one item.
  *
  * The sessions come from the RECORD, workers and reviewers alike, whatever
  * became of the item: a session of an ended item that still asks is still
- * blocked. A job that has finished has none.
+ * blocked. With no job open there are none.
  */
 export function workerAsks(
   record: PmRecord | undefined,
   ledger: readonly PermissionRequestDto[],
   itemId?: string
 ): WorkerAsk[] {
-  if (ledger.length === 0 || !record?.job || !jobRunning(record)) return [];
+  if (ledger.length === 0 || !record || !jobRunning(record)) return [];
   const by = new Map<string, { item: JobItem; session: ItemSession }>();
-  for (const item of record.job.items) {
+  for (const item of currentJobs(record).flatMap((j) => j.items)) {
     for (const session of item.sessions) {
       const had = by.get(session.cardId);
       // a session that went from an item that ended to another one is with that one
@@ -94,7 +95,7 @@ export function pmOfWorker(workerCard: string): { cardId: string; shows: boolean
   let found: { cardId: string; shows: boolean } | undefined;
   for (const record of allPmRecords()) {
     if (record.cardId === workerCard || !jobRunning(record)) continue;
-    if (!record.job?.items.some((i) => i.sessions.some((s) => s.cardId === workerCard))) continue;
+    if (!workOfSession(record, workerCard)) continue;
     const pm = sessions.find((s) => s.id === record.cardId);
     const shows =
       pm !== undefined &&
@@ -115,7 +116,7 @@ export function pmOfWorker(workerCard: string): { cardId: string; shows: boolean
 export function startedByAnother(cardId: string): boolean {
   if (startedByFor(cardId)) return true;
   for (const record of allPmRecords()) {
-    if (record.cardId !== cardId && record.job?.items.some((i) => i.sessions.some((s) => s.cardId === cardId))) return true;
+    if (record.cardId !== cardId && workOfSession(record, cardId)) return true;
   }
   return false;
 }

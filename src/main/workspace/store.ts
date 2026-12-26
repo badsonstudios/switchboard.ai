@@ -2546,14 +2546,6 @@ export class WorkspaceStore {
     return this.state.sessions.filter((s) => s.pm === true).map((s) => s.id);
   }
 
-  setCardPm(cardId: string, on: boolean): void {
-    const s = this.state.sessions.find((x) => x.id === cardId);
-    if (!s || (s.pm === true) === on) return;
-    if (on) s.pm = true;
-    else delete s.pm;
-    this.saveSoon();
-  }
-
   pmRecord(cardId: string): PmRecord | undefined {
     const r = this.state.pmRecords.find((x) => x.cardId === cardId);
     return r ? (JSON.parse(JSON.stringify(r)) as PmRecord) : undefined;

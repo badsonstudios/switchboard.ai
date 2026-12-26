@@ -12,7 +12,6 @@ import type { Job, JobItem, PmRecord } from '../../../shared/pm';
 import { pmDefaults, WORKTREE_STAYED } from '../../../shared/pm';
 import type { RailSession } from '../model/types';
 import { boardLayoutKey, resetPmRecordsForTest, setPmRecord, setPmSettings } from '../lib/pm-records';
-import { resetPmRolesForTest, setPmActions } from '../lib/pm-role';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
@@ -454,7 +453,7 @@ describe('the header', () => {
     expect(fact('merge')).toBe('the start command decides');
   });
 
-  it('the number at once is changed for this PM session only, and only to one it can be', async () => {
+  it('the number at once is changed for this project only, and only to one it can be', async () => {
     await show(job());
     const input = $<HTMLInputElement>('[data-pm-at-once]');
     const type = (v: string): Promise<void> =>
@@ -492,12 +491,13 @@ describe('a record with less in it', () => {
     expect($('[data-pm-empty="no-items"]')).not.toBeNull();
   });
 
-  it('a finished job keeps its items, says when, and its number at once is not a control', async () => {
+  it('a finished job keeps its items and says when; the number at once is the project’s, so it can still be changed', async () => {
     const ended = (id: string, kind: 'done' | 'failed' | 'cancelled') =>
       item(id, kind === 'done' ? 'Done' : 'QA', { ending: { kind, at: AT, ...(kind === 'done' ? {} : { reason: `because ${id}` }) } });
     await show(job({ state: 'finished', finishedAt: AT, items: [ended('a', 'done'), ended('b', 'failed'), ended('c', 'cancelled')] }));
     expect($('[data-pm-fact="state"]').textContent).toContain('finished');
-    expect($('[data-pm-at-once]')).toBeNull();
+    expect($('[data-pm-at-once]')).not.toBeNull();
+    expect(all('[data-pm-control]')).toEqual([]);
     expect(all('[data-pm-chip]').map((c) => c.textContent)).toEqual(['Done', 'Failed', 'Cancelled']);
     expect(rowOf('b').textContent).toContain('Failed: because b');
     expect(rowOf('c').textContent).toContain('Cancelled: because c');
@@ -554,7 +554,7 @@ describe('Pause, Resume and Stop (issue 2147)', () => {
     expect($('[data-pm-said]').textContent).toContain('2 worker sessions were asked');
     control.mockResolvedValue({ ok: false, reason: 'not-running', message: 'x' });
     await click($('[data-pm-control="pause"]'));
-    expect($('[data-pm-said]').textContent).toContain('The PM session is not running');
+    expect($('[data-pm-said]').textContent).toContain('The PM is not running');
     control.mockRejectedValue(new Error('gone'));
     await click($('[data-pm-control="pause"]'));
     expect($('[data-pm-said]').textContent).toContain('did not answer');
@@ -642,26 +642,76 @@ describe('under the items (issue 2147)', () => {
   });
 });
 
-describe('a job that runs can be changed (issue 2194)', () => {
-  it('Edit the job is there until the job has finished, and opens the form in this window', async () => {
-    const asked: unknown[][] = [];
-    const no = (): void => {};
-    setPmActions({ openForm: no, turnOff: no, resume: no, editJob: (...a) => asked.push(a) });
-    await show(job());
-    expect($('[data-pm-edit-job]').textContent).toBe('Edit the job…');
-    await click($('[data-pm-edit-job]'));
-    await show(job({ state: 'paused', paused: { why: 'stop', at: AT } }));
-    await click($('[data-pm-edit-job]'));
-    expect(asked).toEqual([[PM, window], [PM, window]]);
-    await show(job({ state: 'finished', finishedAt: AT }));
-    expect($('[data-pm-edit-job]')).toBeNull();
-    resetPmRolesForTest();
-  });
-
+describe('what a job goes by (issue 2194)', () => {
   it('the head says the start command of the job, as it is now', async () => {
     await show(job());
     expect($('[data-pm-fact="command"]')).toBeNull();
     await show(job({ start: { command: '/start {item}' } }));
     expect($('[data-pm-fact="command"] dd').textContent).toBe('/start {item}');
+  });
+});
+
+describe('several jobs on one board (issue 2254)', () => {
+  const control = vi.fn(async () => ({ ok: true }));
+  const two = async (over: Partial<Job> = {}, other: Partial<Job> = {}): Promise<void> => {
+    await put({
+      cardId: PM,
+      job: job({ no: 1, items: [item('A-1', 'Working'), item('A-2', 'QA')], ...over }),
+      also: [job({ id: 'k', no: 2, text: 'The import tickets', instruction: 'wait for me before merging', items: [item('B-1', 'Working')], ...other })],
+      past: [],
+    });
+    await act(async () => root.render(<PmBoard cardId={PM} title="Export work" />));
+  };
+  const blocks = (): string[] => all('[data-pm-job]').map((b) => b.dataset.pmJob!);
+  beforeEach(() => {
+    control.mockClear();
+    (window as unknown as { switchboard: { pm: object } }).switchboard.pm = { setAtOnce, control };
+  });
+
+  it('each with its number, its words and its items, in both layouts', async () => {
+    await two();
+    for (const layout of ['list', 'columns']) {
+      await click($(`[data-board-layout="${layout}"]`));
+      expect(blocks(), layout).toEqual(['j', 'k']);
+      expect(all('h2').map((h) => h.textContent)).toEqual(['Job 1Close the export tickets', 'Job 2The import tickets']);
+      expect(all('[data-pm-job="k"] [data-pm-row]').map((r) => r.dataset.pmRow)).toEqual(['B-1']);
+      expect(all('[data-pm-job="j"] [data-pm-row]')).toHaveLength(2);
+    }
+  });
+
+  it('what was said about one job only is on that job', async () => {
+    await two();
+    expect(all('[data-pm-instruction]').map((p) => [p.closest<HTMLElement>('[data-pm-job]')!.dataset.pmJob, p.textContent])).toEqual([
+      ['k', 'For this job only: wait for me before merging'],
+    ]);
+  });
+
+  it('Pause and the number at once are there once, for the project', async () => {
+    await two();
+    expect(all('[data-pm-control]').map((b) => b.dataset.pmControl)).toEqual(['pause', 'stop']);
+    expect(all('[data-pm-at-once]')).toHaveLength(1);
+    await click($('[data-pm-control="pause"]'));
+    expect(control.mock.calls).toEqual([[PM, 'pause']]);
+    const paused = { state: 'paused' as const, paused: { why: 'user' as const, at: AT } };
+    await two(paused, paused);
+    expect(all('[data-pm-paused]')).toHaveLength(1);
+    expect(all('[data-pm-control]').map((b) => b.dataset.pmControl)).toEqual(['resume', 'stop']);
+  });
+
+  it('the project’s own number wins over what an old job was started with, and Settings’ over none', async () => {
+    const shown = (): string => $<HTMLInputElement>('[data-pm-at-once]').value;
+    await show(job({ atOnce: 2 }));
+    expect(shown()).toBe('2');
+    await two({ atOnce: 2 }, { atOnce: 2 });
+    expect(shown()).toBe('5');
+    await put({ cardId: PM, job: job({ no: 1, atOnce: 2 }), past: [], atOnce: 7 });
+    expect(shown()).toBe('7');
+  });
+
+  it('a job from 0.8.167 has no number to show', async () => {
+    await show(job());
+    expect(blocks()).toEqual(['j']);
+    expect($('[data-pm-job-no]')).toBeNull();
+    expect($('h2').textContent).toBe('Close the export tickets');
   });
 });

@@ -77,6 +77,12 @@ export interface ProjectIpcExtras {
   };
   /** "Open folder in editor" on a worktree, after main checked it is one */
   openInEditor?: (folder: string) => 'opened' | 'no-editor';
+  /** every project's one PM (issue 2254) */
+  pms?: {
+    ensure(projectId: string): Promise<string | undefined>;
+    renamed(before: ProjectRecord, after: ProjectRecord): void;
+    removed(project: ProjectRecord): void;
+  };
   /** step 3 (#1638): finishing a worktree */
   finisher?: WorktreeFinisher;
 }
@@ -202,7 +208,9 @@ export function registerProjectIpc(
       return winner ?? refuse('projects:open', 'that repo is already a project', null);
     }
     log.info('project opened', { projectId: project.id, worktrees: found.worktrees.length });
-    return project;
+    // it has its PM before the window draws it (issue 2254)
+    await extras?.pms?.ensure(project.id);
+    return store.listProjects().find((p) => p.id === project.id) ?? project;
   });
 
   broker.handle(
@@ -270,6 +278,7 @@ export function registerProjectIpc(
         else delete next.worktreeOrder;
       }
       store.upsertProject(next);
+      extras?.pms?.renamed(prior, next);
       return next;
     }
   );
@@ -363,8 +372,10 @@ export function registerProjectIpc(
 
   broker.handle('projects:remove', (_e, id: unknown) => {
     if (typeof id !== 'string') return refuse('projects:remove', 'id must be a string', false);
+    const project = store.listProjects().find((p) => p.id === id);
     const removed = store.removeProject(id);
     if (removed) log.info('project removed from the sessions list', { projectId: id });
+    if (removed && project) extras?.pms?.removed(project);
     return removed;
   });
 

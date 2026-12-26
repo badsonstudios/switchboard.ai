@@ -90,7 +90,7 @@ test.describe('a session whose folder was renamed (issue 2190)', () => {
       timeout: 15_000,
     });
     await dlg.locator('[data-open-project-ok]').click();
-    await expect(w.locator('[data-project-card]').locator('.rail-row')).toHaveCount(2, { timeout: 15_000 });
+    await expect(w.locator('[data-project-card]').locator('.rail-row:not([data-pm])')).toHaveCount(2, { timeout: 15_000 });
     await w.waitForTimeout(900); // debounced store save
     await first.close();
 
@@ -110,17 +110,18 @@ test.describe('a session whose folder was renamed (issue 2190)', () => {
     await overlay.getByTestId('card-choose-folder').click();
     const question = overlay.getByTestId('moved-folder');
     await expect(question).toHaveAttribute('data-moved-folder', 'others', { timeout: 15_000 });
-    await expect(question).toContainText('1 other session used this folder. Move it too?');
-    await expect(question).toContainText('moved-old-2');
+    // the other session, and the project's PM
+    await expect(question).toContainText('2 other sessions used this folder. Move them too?');
+    await expect(question).toContainText('moved-old-2, PM: moved-old');
     expect(
       pathKey((await second.app.evaluate(() => (globalThis as { pickedNear?: string }).pickedNear)) ?? '')
     ).toBe(pathKey(base));
-    await question.getByRole('button', { name: 'Move it too' }).click();
+    await question.getByRole('button', { name: 'Move them too' }).click();
 
     // ── the same card, there, in its conversation ──
     await expect(w.getByText('FAKE-REPLY: said in the first')).toBeVisible({ timeout: 30_000 });
     await expect(overlay).toHaveCount(0);
-    expect((await foldersOf(second)).map(pathKey)).toEqual([now, now].map(pathKey));
+    expect((await foldersOf(second)).map(pathKey)).toEqual([now, now, now].map(pathKey));
     await streamPrompter(second)('moved-old', 'still the same one?');
     await expect(w.getByText(/RESUMED-FROM:/)).toBeVisible({ timeout: 30_000 });
     // ── and the other one, which was only taken along ──
@@ -128,18 +129,18 @@ test.describe('a session whose folder was renamed (issue 2190)', () => {
     await expect(w.getByText('FAKE-REPLY: said in the second')).toBeVisible({ timeout: 30_000 });
     // ── still one project, and it holds both ──
     await expect(w.locator('[data-project-card]')).toHaveCount(1);
-    await expect(w.locator('[data-project-card]').locator('.rail-row')).toHaveCount(2, { timeout: 15_000 });
+    await expect(w.locator('[data-project-card]').locator('.rail-row:not([data-pm])')).toHaveCount(2, { timeout: 15_000 });
 
     // ── all of it was written down ──
     await w.waitForTimeout(900); // debounced store save
     await second.close();
     a = await launchApp({ home: first.home, env: DIRECT });
     w = a.window;
-    await expect(w.locator('[data-project-card]').locator('.rail-row')).toHaveCount(2, { timeout: 25_000 });
+    await expect(w.locator('[data-project-card]').locator('.rail-row:not([data-pm])')).toHaveCount(2, { timeout: 25_000 });
     await row(w, 'moved-old').click();
     await expect(w.getByText('FAKE-REPLY: said in the first')).toBeVisible({ timeout: 30_000 });
     await expect(w.getByTestId('card-overlay')).toHaveCount(0);
-    expect((await foldersOf(a)).map(pathKey)).toEqual([now, now].map(pathKey));
+    expect((await foldersOf(a)).map(pathKey)).toEqual([now, now, now].map(pathKey));
   });
 
   test('[direct] a folder that is another repository is asked about, and Cancel leaves the card as it was', async () => {

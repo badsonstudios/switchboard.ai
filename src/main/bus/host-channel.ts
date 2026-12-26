@@ -262,6 +262,7 @@ type HostReply =
   | { ok: true; callerId: string; start: unknown }
   | { ok: true; callerId: string; report: unknown }
   | { ok: true; callerId: string; close: unknown }
+  | { ok: true; callerId: string; told: unknown }
   | { ok: true; callerId: string; added: unknown }
   | { ok: true; callerId: string; item: unknown }
   | { ok: true; callerId: string; ended: unknown }
@@ -1080,9 +1081,19 @@ export class BusHost {
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, close: result.value };
         }
-        // The five PM tools (issue 2143). `caller` from the TOKEN decides whose
+        // The PM's tools (issue 2143). `caller` from the TOKEN decides whose
         // job and whose item: `PmSessions` refuses a caller with the wrong role,
         // and there is no argument through which one could name another's.
+        case 'start_job': {
+          const result = await this.opts.pm.startJob(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, told: result.value };
+        }
+        case 'update_job': {
+          const result = await this.opts.pm.updateJob(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, told: result.value };
+        }
         case 'add_items': {
           const result = this.opts.pm.addItems(caller, args);
           if (!result.ok) return { ok: false, reason: result.reason };

@@ -110,10 +110,9 @@ list is the complete inventory. That includes a card whose session
 [didn't start](11-troubleshooting.md#sessions): it shows as *not started*, and
 **Rename** and **Move to group** are the only two things it can't do.
 
-At the top of the list are four buttons, in this order:
+At the top of the list are three buttons, in this order:
 
 - **+ project** opens a [project](26-projects.md);
-- **+ PM** starts a [PM session](31-pm-sessions.md);
 - **+ session** opens a new session: you pick a folder and its card appears in the
   workspace. `Ctrl+N` does the same whenever you are not typing in a prompt box;
 - **+ group** makes a new group.
@@ -747,21 +746,21 @@ stays away.
   That work is not finished. The session comes back when it is, or when it asks you
   something.
 - **A session that another session started.** The worker sessions of a
-  [PM session](31-pm-sessions.md) or of an [orchestrator](28-orchestrating.md) don't
-  come forward when they finish. Their row, or the PM session's board, says so.
+  project's [PM](26-projects.md#the-projects-pm) or of an [orchestrator](28-orchestrating.md) don't
+  come forward when they finish. Their row, or the PM's board, says so.
 
-**When a worker session of a PM session asks you something, the PM session comes
+**When a worker session of a PM asks you something, the PM comes
 forward, not the worker session**, because you can
-[answer it there](31-pm-sessions.md#answering-from-the-pm-session). It never takes your
+[answer it there](26-projects.md#answering-from-the-pm). It never takes your
 cursor out of a text box, and never changes the tab you are typing in.
 
-The PM session comes forward only when you would then see the question in it. When you
+The PM comes forward only when you would then see the question in it. When you
 wouldn't, **the worker session comes back itself**, the way any session does: for example
-when the PM session is behind another tab, in a window of its own that you are not in, or
+when the PM is behind another tab, in a window of its own that you are not in, or
 not running. Set to [Always jump to it](#when-a-session-interrupts-you), the worker
 session then takes your cursor, also while you type.
 
-A worker session you have **never opened** is not opened for you. When its PM session can't
+A worker session you have **never opened** is not opened for you. When its PM can't
 show the question, it is only marked in the Sessions list and in Events.
 
 *Its old spot* depends on where it was. If it shared a pane with other
@@ -811,7 +810,8 @@ down the same four-rung ladder described above, so everything is still in the
 Sessions list, still running, and still one click from coming back.
 
 **Grid is the default, and it's the only one that leaves you alone.** Switch to
-Grid and every session gets a card back — but after that it stops interfering,
+Grid and every session gets a card back (a [PM](26-projects.md#the-projects-pm) you have
+never opened doesn't) — but after that it stops interfering,
 so a session you collapse by hand stays collapsed. Focus and Queue are the two
 that keep arranging as things change.
 
@@ -961,9 +961,9 @@ already in the workspace, and flipping the tab you're working in would be the
 very interruption this setting exists to avoid. Either way it is highlighted in
 the Sessions list.
 
-When a worker session asks something, its PM session comes forward by the quieter of their
+When a worker session asks something, its PM comes forward by the quieter of their
 two settings. A worker session on **Never jump** brings nothing forward. When only the PM
-session is on **Never jump**, the worker session comes back itself.
+is on **Never jump**, the worker session comes back itself.
 
 **Never jump** is the setting for a long build you want to hear about but never
 be dragged to — and it stops the card reappearing as well, so the workspace

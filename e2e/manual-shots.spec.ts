@@ -32,6 +32,7 @@ import {
   setTheme,
   streamPrompter,
 } from './fixtures/app';
+import { startJob, writeReport } from './fixtures/pm-job';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -468,6 +469,35 @@ async function staged(a: LaunchedApp, title: string): Promise<Page> {
 }
 
 /** Run a command by its name, the way a user would: the palette, a few words, Enter. */
+/**
+ * Open the folder as a project and write to its PM, which starts it (issue
+ * 2254). `before`: a look at the PM's card while it has not started.
+ */
+async function projectPm(a: LaunchedApp, w: Page, folder: string, words: string, before?: () => Promise<void>): Promise<{ cardId: string; liveId: string }> {
+  await a.app.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+  }, folder);
+  await w.locator('[data-rail-open-project]').click();
+  const opening = w.getByTestId('open-project-dialog');
+  await opening.locator('[data-open-project-browse]').click();
+  await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
+  await opening.locator('[data-open-project-ok]').click();
+  await expect(opening).toBeHidden();
+  const title = `PM: ${path.basename(folder)}`;
+  await w.locator('nav .rail-row').filter({ hasText: title }).locator('[data-rail-title]').click();
+  const box = w.locator('[data-pm-first] textarea');
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  await box.fill(words);
+  await before?.();
+  await box.press('Enter');
+  type Card = { cardId: string; title: string; liveId?: string };
+  let c: Card | undefined;
+  await expect
+    .poll(async () => (c = ((await w.evaluate(() => window.switchboard.sessions.cards())) as Card[]).find((x) => x.title === title))?.liveId, { timeout: 25_000 })
+    .toBeTruthy();
+  return { cardId: c!.cardId, liveId: c!.liveId! };
+}
+
 async function runCommand(w: Page, title: string): Promise<void> {
   await w.keyboard.press(`${MOD}+Shift+P`);
   await expect(w.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
@@ -1240,11 +1270,9 @@ test.describe('manual screenshots (#1082)', () => {
         .toBeTruthy();
       return { cardId: c!.cardId, liveId: c!.liveId! };
     };
-    const pm = await live('acme-storefront');
-    await w.evaluate(
-      ([cardId, text]) => window.switchboard.pm.startJob(cardId, { text, templateId: 'code', atOnce: 8 }),
-      [pm.cardId, 'Close the eight tickets for the autumn release'] as const
-    );
+    const words = 'Close the eight tickets for the autumn release';
+    const pm = await projectPm(a, w, shop, words);
+    await startJob(a, pm, { words, templateId: 'code', atOnce: 8 });
     const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<void> => {
       const r = await a.app.evaluate(
         (_e, [t, from, input]) => {
@@ -1352,21 +1380,9 @@ test.describe('manual screenshots (#1082)', () => {
         .toBeTruthy();
       return { cardId: c!.cardId, liveId: c!.liveId! };
     };
-    await a.app.evaluate(({ dialog }, d) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-    }, shop);
-    await w.locator('[data-rail-open-project]').click();
-    const opening = w.getByTestId('open-project-dialog');
-    await opening.locator('[data-open-project-browse]').click();
-    await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
-    await opening.locator('[data-open-project-ok]').click();
-    await expect(opening).toBeHidden();
-
-    const pm = await live('acme-storefront');
-    await w.evaluate(
-      (cardId) => window.switchboard.pm.startJob(cardId, { text: 'Close the tickets for the autumn release', templateId: 'code', atOnce: 8 }),
-      pm.cardId
-    );
+    const words = 'Close the tickets for the autumn release';
+    const pm = await projectPm(a, w, shop, words);
+    await startJob(a, pm, { words, templateId: 'code', atOnce: 8 });
     const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<void> => {
       const r = await a.app.evaluate(
         (_e, [t, from, input]) => {
@@ -1457,7 +1473,7 @@ test.describe('manual screenshots (#1082)', () => {
     }
   });
 
-  // A project's rules, and the form that takes its start command from them (issue 2145).
+  // A project's rules (issue 2145).
   test('the project rules', async () => {
     test.setTimeout(120_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
@@ -1529,17 +1545,15 @@ test.describe('manual screenshots (#1082)', () => {
         .toBeTruthy();
       return { cardId: c!.cardId, liveId: c!.liveId! };
     };
-    // a worktree is removed through its project
-    await a.app.evaluate(({ dialog }, d) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-    }, shop);
-    await w.locator('[data-rail-open-project]').click();
-    const opening = w.getByTestId('open-project-dialog');
-    await opening.locator('[data-open-project-browse]').click();
-    await expect(opening.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
-    await opening.locator('[data-open-project-ok]').click();
-    await expect(w.locator('[data-project-card]')).toBeVisible({ timeout: 20_000 });
-    const pm = await live('acme-storefront');
+    const still = async (): Promise<void> => {
+      await w.mouse.move(2, 2);
+      await w.waitForTimeout(500);
+      await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
+    };
+    const pm = await projectPm(a, w, shop, 'Fix the three bugs from the support inbox', async () => {
+      await still();
+      await shot(w, 'pm-not-started', [], await around(w, [w.locator('[data-pm-first]')], 24));
+    });
     const call = async (name: string, args: Record<string, unknown>, caller = pm.liveId): Promise<Record<string, unknown>> => {
       const r = await a.app.evaluate(
         (_e, [t, from, input]) => {
@@ -1554,8 +1568,6 @@ test.describe('manual screenshots (#1082)', () => {
       expect(r.ok, r.reason).toBe(true);
       return r.value ?? {};
     };
-    const job = (text: string): Promise<unknown> =>
-      w.evaluate(([cardId, t]) => window.switchboard.pm.startJob(cardId, { text: t, templateId: 'code' }), [pm.cardId, text] as const);
     const dirs = new Map<string, string>();
     const work = async (items: Array<[string, string, string]>): Promise<void> => {
       await call('addItems', { items: items.map(([id, title]) => ({ id, title })) });
@@ -1572,25 +1584,13 @@ test.describe('manual screenshots (#1082)', () => {
     };
     const board = w.locator('[data-pm-board]');
     const others = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR;
-    const still = async (): Promise<void> => {
-      await w.mouse.move(2, 2);
-      await w.waitForTimeout(500);
-      await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
-    };
     const take = async (name: string, manual = false): Promise<void> => {
       if (!manual && !others) return;
       await still();
       await shot(w, name, [], await boardClip(w, board));
     };
 
-    // the form that starts a job, and the settings it follows
-    await w.locator('nav [data-project-new-pm]').first().click();
-    const form = w.getByTestId('pm-job-dialog');
-    await form.locator('textarea').first().fill('Tickets 12, 13 and 14. Leave the payment code alone.');
-    await still();
-    await shot(w, 'pm-job-form', [], await around(w, [form], 0));
-    await form.getByRole('button', { name: 'Cancel' }).click();
-    await expect(form).toHaveCount(0);
+    // the settings every job follows
     const settings = await openSettingsTab(w, 'pm');
     await expect(settings.locator('[data-pm-settings="ready"]')).toBeVisible();
     const finishing = settings.getByRole('group', { name: 'Checking and finishing an item' });
@@ -1602,7 +1602,7 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(w, 'pm-settings', [], { ...top, height: third.y + third.height - top.y });
     await closeSettings(w);
 
-    await job('Fix the three bugs from the support inbox');
+    await startJob(a, pm, { words: 'Fix the three bugs from the support inbox', templateId: 'code' });
     await work([
       ['#171', 'Prices round the wrong way', 'price-rounding'],
       ['#174', 'The cart forgets the size', 'cart-size'],
@@ -1619,18 +1619,14 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(w.locator('[data-pm-left-item="#176"]')).toHaveAttribute('data-why', 'yours', { timeout: 60_000 });
     await take('pm-job-finished');
 
-    await job('Close the autumn tickets');
+    await writeReport(a, pm);
+    await startJob(a, pm, { words: 'Close the autumn tickets', typed: true });
     await work([
       ['#212', 'Gift cards in the cart', 'gift-cards'],
       ['#215', 'Stock on the product page', 'stock'],
     ]);
     await call('addItems', { items: [{ id: '#219', title: 'Faster search box' }] });
     await take('pm-job-running');
-    await w.locator('[data-pm-edit-job]').click();
-    await still();
-    await shot(w, 'pm-job-edit', [], await around(w, [form], 0));
-    await form.getByRole('button', { name: 'Cancel' }).click();
-    await expect(form).toHaveCount(0);
     await w.locator('[data-pm-past-job] button').first().click();
     await take('pm-past-jobs', true);
     await w.locator('[data-pm-past-job] button').first().click();

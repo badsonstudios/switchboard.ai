@@ -4,7 +4,7 @@
 
 > Status: current
 
-These settings say how every [PM session](31-pm-sessions.md) runs its jobs. They
+These settings say how the [PM of every project](26-projects.md#the-projects-pm) runs its jobs. They
 work as they are, so you can leave this page until something bothers you.
 
 Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
@@ -17,32 +17,33 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 - **For one project**, you can choose another stage template, who checks the work and what
   happens to it. That wins over this page. See
   [What this project does differently](33-project-rules.md#what-this-project-does-differently).
-- For one job, you can choose differently in the form that starts it. See
-  [The other boxes on the form](31-pm-sessions.md#the-other-boxes-on-the-form).
+- **For one job**, say it to the PM. See
+  [Something for one job only](26-projects.md#something-for-one-job-only).
 
 ## Running a job
 
 | Setting | What it does | To begin with |
 |---|---|---|
-| **Worker sessions at once** | How many worker sessions one PM session may have running, 1 to 20 | 5 |
-| **PM session model and effort** | What a new PM session runs on | Opus, high |
+| **Worker sessions at once** | How many worker sessions one project may have running, for all its jobs together, 1 to 20 | 5 |
+| **The PM's model and effort** | What a project's PM runs on when it starts for the first time | Opus, high |
 | **Worker session model and effort** | What a worker session runs on | Opus, high |
-| **Light option for easy items** | A cheaper choice, which the PM session may use for a routine item | Sonnet, medium |
-| **Worker session permission mode** | How much a worker session asks you before it acts | Same as the PM session |
+| **Light option for easy items** | A cheaper choice, which the PM may use for a routine item | Sonnet, medium |
+| **Worker session permission mode** | How much a worker session asks you before it acts | Same as the PM |
 | **Slow down near the weekly limit** | Pauses every job once this much of your plan's weekly limit is used, 50 to 99% | On, from 90% |
 
-- **Most changes on this page reach a running job too**, in every box of its form that
-  was left on **Settings:**. These don't: the number of **Worker sessions at once**, which
-  you change on the job's board, the stages, and the PM session's own model.
-- **A session you turn into a PM session** keeps the model it has.
+- **Most changes on this page reach a running job too.** These don't: its stages, what the
+  project's own rules decided when it began, and the model of a PM that has started. You
+  change that one under the PM's message box.
+- **A project with a number of its own** for the worker sessions at once, typed on its board,
+  keeps that number.
 - **The lists of models** come from a Claude session that is running. If none is, the
   page says so: start one, then press **Look again**.
-- **The permission mode** never gets looser than the PM session's own, whatever you
-  pick here. With **Same as the PM session** the two are alike.
-- **Slowing down** is the same as pressing **Pause**. The job goes on when the limit
-  resets, when you press **Resume** on its board or in its menu, when you raise the
+- **The permission mode** never gets looser than the PM's own, whatever you
+  pick here. With **Same as the PM** the two are alike.
+- **Slowing down** is the same as pressing **Pause**. The work goes on when the limit
+  resets, when you press **Resume** on the board or **Resume the work** in the PM's menu, when you raise the
   number here above what is used, or when you turn this off. See
-  [Near your weekly limit](31-pm-sessions.md#near-your-weekly-limit).
+  [Near your weekly limit](26-projects.md#near-your-weekly-limit).
 
 ## Checking and finishing an item
 
@@ -64,7 +65,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 - With a [start command](33-project-rules.md), the command decides about the pull request,
   the merge and the checking.
 - Some things are never closed or removed, whatever you choose. See
-  [Your work is not thrown away](31-pm-sessions.md#your-work-is-not-thrown-away).
+  [Your work is not thrown away](26-projects.md#your-work-is-not-thrown-away).
 
 ## Stages and the board
 
@@ -104,7 +105,6 @@ changed that. Pick another one here.
   own and pick it here. Every project then has those stages.
 - **One project needs something else?** Pick another template in its
   [project rules](33-project-rules.md#the-projects-stages).
-- **For one job**, the form still lets you pick any template.
 - If you delete the default template, the first one in the list takes its place.
 
 A change counts for new jobs. Items that are on a board already finish on the stages they
@@ -118,7 +118,7 @@ a line to paste into it, so that the board stays up to date meanwhile. See
 
 ### Board layout
 
-How the board of a PM session is first drawn: **List**, with a row for each item, or
+How the board of a PM is first drawn: **List**, with a row for each item, or
 **Columns**, with one for each stage. A board where you picked one yourself keeps that.
 
 ## The playbook and the worker brief
@@ -126,7 +126,7 @@ How the board of a PM session is first drawn: **List**, with a row for each item
 Under **Instructions** are the two texts that tell the sessions what to do. You can read
 both here, and change them.
 
-- **Playbook**: what every PM session is told. How to split a job, what to run side by
+- **Playbook**: what every project's PM is told. How to split a job, what to run side by
   side, how to check and finish an item.
 - **Worker brief**: what every worker session is told. How to work on its item, what
   never to do, and how to report back.
@@ -134,15 +134,13 @@ both here, and change them.
 Change the text and press **Save**. A mark beside the name says whether it is the
 **Built-in text**, **Changed from the built-in text**, or **Not saved yet**.
 
-- **When it counts:** from the next job, and the next worker session. One that is
-  running keeps what it was given.
+- **When it counts:** for a PM that starts for the first time, and for the next worker
+  session. A PM that has already started keeps the text it was given, until you tell it to
+  read its playbook again. A worker session that is running keeps its brief.
 - **Going back:** press **Reset to the built-in text**. It asks first, because your own
   text is thrown away.
 - **The settings above are not in these texts.** The playbook says *how* to check an item.
   *Who* checks it, how many sessions run at once, their models and the merge are settings.
-- **Waiting for you:** a PM session you start with only the text that is in the job box
-  already is told to wait for your first message. Its first message says so too, so this
-  also holds with a playbook you changed. If you add work to that text, it starts on it.
 - **For one project only**, use its [project rules](33-project-rules.md) instead.
 - **New versions of Switchboard** may bring better texts. One you never changed is
   brought up to date by itself. One you did change is left alone.
@@ -177,6 +175,6 @@ Choose **Keep my text** or **Use the file's text**.
 
 ---
 
-[← PM sessions](31-pm-sessions.md) · Next: [Project rules for PM sessions →](33-project-rules.md)
+[← Projects](26-projects.md#the-projects-pm) · Next: [Project rules →](33-project-rules.md)
 
 [← Back to Contents](contents.md)

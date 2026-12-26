@@ -8,7 +8,10 @@
 // taken, so an app that is quit half way knows where it was.
 import { errorText } from '../../shared/error-text';
 import {
+  allJobs,
+  currentJobs,
   lineOf,
+  openJobs,
   ruleFor,
   workerOf,
   type ItemAfter,
@@ -18,11 +21,13 @@ import {
   type PmRecord,
   type ReportStep,
 } from '../../shared/pm';
-import { ITEM_REASON_MAX, REPORT_ASK, type ItemEndingKind } from '../../shared/pm-tools';
+import { ITEM_REASON_MAX, reportAsk, type ItemEndingKind } from '../../shared/pm-tools';
 import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
+import type { NoticeText } from '../sessions/started-sessions';
 import { ItemCloser, afterFor, type ItemRef } from './item-close';
 import type { HookResult, PmHooks } from './job-hooks';
+import { jobName } from './prompts';
 
 /** The job records, as the parts of a PM session's life read and change them. */
 export interface JobBook {
@@ -39,7 +44,9 @@ export interface JobEndsDeps {
   hooks?: PmHooks;
   policy(job: Job): Pick<JobPolicy, 'whenDone' | 'whenFailed'>;
   /** a prompt for a session, now or when it is ready; false when it is not running */
-  tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void): boolean;
+  tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void): boolean;
+  /** is the PM in a turn now? */
+  inTurn(cardId: string): boolean;
   /** worker sessions the user closed that this PM session has not been told of (issue 2223) */
   closed?(cardId: string): { names: string[]; said(): void } | undefined;
   stamp(): string;
@@ -49,7 +56,8 @@ export interface JobEndsDeps {
 
 /** After the app has opened, before the closing that was left over is taken up again. */
 const RECOVER_MS = 30_000;
-const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done', 'working']);
+/** its turn is over, or it has just opened */
+const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done']);
 
 const itemWith = (job: Job, itemId: string, change: (i: JobItem) => JobItem): Job => ({
   ...job,
@@ -70,12 +78,20 @@ const withNote = (job: Job, note: string): Job => {
   if (!note) delete next.reportNote;
   return next;
 };
-const allJobs = (r: PmRecord): Job[] => [...r.past, ...(r.job ? [r.job] : [])];
+
+/** Nothing is left to come of this job: its report is said, and no finish command of an item is at work or stuck. */
+export function isOver(job: Job): boolean {
+  return (
+    job.state === 'finished' &&
+    job.report === undefined &&
+    !job.items.some((i) => i.after?.step === 'finish' || i.after?.step === 'stuck')
+  );
+}
 
 /**
- * A job that makes room for the next one (issue 2147): the PM session can no
- * longer change its items, so one that is stuck on its finish command would wait
- * for ever and hold its folder. Its sessions and its worktree are left for the user.
+ * An item of a job that is a past one: the PM can no longer change it, so one
+ * that is stuck on its finish command would wait for ever and hold its folder.
+ * Its sessions and its worktree are left for the user.
  */
 export function leftAsItIs(job: Job): Job {
   return { ...job, items: job.items.map((i) => (i.after?.step === 'stuck' ? { ...i, after: { step: 'over', rule: 'keep', left: [] } } : i)) };
@@ -138,7 +154,7 @@ export class JobEnds {
             this.stuck(ref, 'switchboard was closed while the finish command was running, so nothing was closed. See whether it got through');
           } else if (item.after?.step === 'close') this.later(() => this.deps.closer.moved(ref));
         }
-        if (job !== r.job) continue;
+        if (!currentJobs(r).includes(job)) continue;
         // a command that was cut off is over, and the report has to say so
         if (job.report === 'wrap-up') this.deps.book.change(cardId, job.id, (j) => withNote(withReport(j, 'owed'), CUT_OFF));
         // a turn that was cut off has not written it
@@ -151,17 +167,20 @@ export class JobEnds {
   moved(cardId: string, to: SessionStatus): void {
     // quitting: a turn that ends now is cut off, and a report in it was not written
     if (this.stopped) return;
-    const job = this.deps.book.record(cardId).job;
-    if (job?.report === 'asked' && (to === 'done' || to === 'idle')) this.mark(cardId, job.id, 'written');
-    // the report is said; what the session says from here on is something else
-    else if (job?.report === 'written' && to === 'working') this.mark(cardId, job.id, undefined);
-    else if (job?.report === 'owed' && READY.has(to)) this.report(cardId, job.id, false);
+    const jobs = currentJobs(this.deps.book.record(cardId));
+    // what this turn was about first: asking for the next report begins another one
+    for (const job of jobs) {
+      if (job.report === 'asked' && READY.has(to)) this.mark(cardId, job.id, 'written');
+      // the report is said; what the session says from here on is something else
+      else if (job.report === 'written' && to === 'working') this.mark(cardId, job.id, undefined);
+    }
+    if (READY.has(to)) for (const job of jobs) if (job.report === 'owed') this.report(cardId, job.id, false);
   }
 
   /** A PM session's process is gone: a report it was in the middle of was not written. */
   gone(cardId: string): void {
-    const job = this.deps.book.record(cardId).job;
-    if (!this.stopped && job?.report === 'asked') this.mark(cardId, job.id, 'owed');
+    if (this.stopped) return;
+    for (const job of currentJobs(this.deps.book.record(cardId))) if (job.report === 'asked') this.mark(cardId, job.id, 'owed');
   }
 
   stop(): void {
@@ -198,7 +217,7 @@ export class JobEnds {
       after: { step: 'stuck', rule: i.after?.rule ?? 'keep', left: [] },
     }));
     // nobody can put that right in a job that is over
-    if (this.deps.book.record(ref.pmCard).job?.id !== ref.jobId) this.deps.book.change(ref.pmCard, ref.jobId, leftAsItIs);
+    if (!this.current(ref.pmCard, ref.jobId)) this.deps.book.change(ref.pmCard, ref.jobId, leftAsItIs);
   }
 
   /** The finish command is over, or there was none: now what the setting says. */
@@ -212,9 +231,9 @@ export class JobEnds {
   // ── the wrap-up command and the final report ──────────────────────────────
 
   private report(cardId: string, jobId: string, inCall: boolean): 'now' | 'later' | undefined {
-    const job = this.deps.book.record(cardId).job;
-    // a job that is a past one by now is over for its PM session too
-    if (this.stopped || job?.id !== jobId || job.state !== 'finished' || job.items.length === 0) return undefined;
+    const job = this.current(cardId, jobId);
+    // a job that is a past one by now is over for its PM too
+    if (this.stopped || job?.state !== 'finished' || job.items.length === 0) return undefined;
     if (job.items.some((i) => i.after?.step === 'finish' || i.after?.step === 'stuck')) return 'later';
     if (job.report === 'wrap-up') return 'later';
     if (job.report !== undefined && job.report !== 'owed') return undefined;
@@ -223,8 +242,7 @@ export class JobEnds {
       const mine = {};
       this.wrapping.set(jobId, mine);
       const wanted = (): boolean => {
-        const now = this.deps.book.record(cardId).job;
-        return !this.stopped && this.wrapping.get(jobId) === mine && now?.id === jobId && now.report === 'wrap-up';
+        return !this.stopped && this.wrapping.get(jobId) === mine && this.current(cardId, jobId)?.report === 'wrap-up';
       };
       const run = this.start(() => this.deps.hooks?.wrapUpJob?.({ pmCard: cardId, job, wanted }));
       if (run) {
@@ -247,15 +265,23 @@ export class JobEnds {
     return 'later';
   }
 
-  /** Ask for the report by a prompt. Not running: it stays owed, and is asked for when the session is ready. */
+  /**
+   * Ask for the report by a prompt. Not running, or in a turn: it stays owed, and
+   * is asked for when the session is ready (`moved`). The turn that ends next is
+   * then the report's own, and not one that was about another job.
+   */
   private ask(cardId: string, jobId: string): void {
-    if (this.asking.has(jobId)) return;
+    if (this.asking.has(jobId) || this.deps.inTurn(cardId)) return;
+    const job = this.current(cardId, jobId);
+    if (!job) return;
     this.asking.add(jobId);
-    const note = this.deps.book.record(cardId).job?.reportNote;
+    const note = job.reportNote;
     const closed = this.deps.closed?.(cardId);
+    const words = `[switchboard: ${closed?.names.length ? closedNote(closed.names) : ''}${this.asks(cardId, job)}${note ? ` ${note}` : ''}]`;
     const told = this.deps.tell(
       cardId,
-      `[switchboard: ${closed?.names.length ? closedNote(closed.names) : ''}${REPORT_ASK}${note ? ` ${note}` : ''}]`,
+      // it may have waited behind the user's own first words after a start
+      () => (this.deps.inTurn(cardId) ? undefined : words),
       () => {
         this.asking.delete(jobId);
         closed?.said();
@@ -266,7 +292,16 @@ export class JobEnds {
     if (!told) this.asking.delete(jobId);
   }
 
+  /** What asks for the report on this job. */
+  asks(cardId: string, job: Job): string {
+    return reportAsk(jobName(job), openJobs(this.deps.book.record(cardId)).some((j) => j.id !== job.id));
+  }
+
   // ── small things ──────────────────────────────────────────────────────────
+
+  private current(cardId: string, jobId: string): Job | undefined {
+    return currentJobs(this.deps.book.record(cardId)).find((j) => j.id === jobId);
+  }
 
   /** A hook's run, never rejecting; undefined when there is nothing to wait for. */
   private start(run: () => Promise<HookResult> | undefined): Promise<HookResult> | undefined {

@@ -8,6 +8,7 @@ import {
   WORKER_TRIES,
   ranInOwnTree,
   lineOf,
+  openJobs,
   stageNamed,
   stageOnStart,
   webAddressOf,
@@ -16,6 +17,7 @@ import {
   type Job,
   type JobItem,
   type JobPause,
+  type PmRecord,
 } from '../../shared/pm';
 import {
   ITEM_ENDINGS,
@@ -43,8 +45,38 @@ export function newJob(init: Omit<Job, 'id' | 'state' | 'items'>): Job {
   return { ...init, id: crypto.randomUUID(), state: 'running', items: [] };
 }
 
+/**
+ * The open jobs of a project as ONE (issue 2254): every item of them, held up
+ * when any of them is, in a turn when any of them is. For what is said or done
+ * once for the whole project: a pause, a resume, picking the work up after a
+ * relaunch. READ ONLY: a change goes to the job that has the item (`JobBook`).
+ * Undefined when nothing is open.
+ */
+export function boardJob(r: Pick<PmRecord, 'job' | 'also'> | undefined): Job | undefined {
+  const jobs = openJobs(r);
+  if (jobs.length < 2) return jobs[0];
+  const held = jobs.find((j) => j.state === 'paused');
+  const next: Job = { ...jobs[0], state: held ? 'paused' : 'running', items: jobs.flatMap((j) => j.items) };
+  delete next.paused;
+  delete next.turn;
+  delete next.weekOk;
+  const weekOk = jobs.flatMap((j) => j.weekOk ?? []).sort().at(-1);
+  return {
+    ...next,
+    ...(held?.paused ? { paused: held.paused } : {}),
+    ...(jobs.some((j) => j.turn) ? { turn: true as const } : {}),
+    ...(weekOk ? { weekOk } : {}),
+  };
+}
+
+/** The job of these that has the item, an open one first: an id is used once among them. */
+export function jobWithItem(jobs: readonly Job[], id: unknown): Job | undefined {
+  const has = jobs.filter((j) => itemIn(j, id));
+  return has.find((j) => j.state !== 'finished') ?? has[0];
+}
+
 /** The item called `id`, whatever its letter case, and with or without a leading '#'. */
-export function itemIn(job: Job, id: unknown): JobItem | undefined {
+export function itemIn(job: Pick<Job, 'items'>, id: unknown): JobItem | undefined {
   if (typeof id !== 'string' && typeof id !== 'number') return undefined;
   const bare = (s: string): string => s.replace(/^#/, '').toLowerCase();
   const want = bare(lineOf(String(id), ITEM_ID_MAX * 2));
@@ -52,12 +84,17 @@ export function itemIn(job: Job, id: unknown): JobItem | undefined {
 }
 
 /** "There is no item X. This job has: ..." */
-export function noSuchItem(job: Job, id: unknown): string {
+export function noSuchItem(job: Pick<Job, 'items'>, id: unknown, where = 'this job'): string {
   const have = job.items.map((i) => i.id);
   const asked = typeof id === 'string' || typeof id === 'number' ? `"${lineOf(String(id), ITEM_ID_MAX)}"` : 'that';
-  if (have.length === 0) return `there is no item ${asked}: this job has no items yet. Add them with add_items`;
+  if (have.length === 0) return `there is no item ${asked}: ${where} has no items yet. Add them with add_items`;
   const shown = have.slice(0, 50).join(', ');
-  return `there is no item ${asked} in this job. Its items are: ${shown}${have.length > 50 ? ', ...' : ''}`;
+  return `there is no item ${asked} in ${where}. Its items are: ${shown}${have.length > 50 ? ', ...' : ''}`;
+}
+
+/** The same, for a board with one job on it or several. */
+export function noSuchItemOn(jobs: readonly Job[], id: unknown): string {
+  return jobs.length === 1 ? noSuchItem(jobs[0], id) : noSuchItem({ items: jobs.flatMap((j) => j.items) }, id, 'the jobs on the board');
 }
 
 /** The state follows the items: every item ended is a finished job, an open one reopens it. */
@@ -78,8 +115,8 @@ function settle(job: Job, now: string): Job {
 export function noCommandReason(name: string): string {
   return lineOf(
     `Claude has no command /${name} in this project, so nothing was sent to the worker session. Add the command ` +
-      'and commit it, so that a new worktree has it too, then tell the PM session to start this item again. To use another ' +
-      'command, choose "Edit the job" on the board',
+      'and commit it, so that a new worktree has it too, then tell the PM to start this item again. To use another ' +
+      'command, change it in Project settings and tell the PM that this job is to follow it',
     ITEM_REASON_MAX
   );
 }
@@ -117,24 +154,24 @@ export function endEmptyJob(job: Job, now: string): Job {
   return next;
 }
 
-/** Why nothing new may be started, for the PM session; undefined when it may. */
-export function pausedWords(job: Job): string | undefined {
+/** Why nothing new may be started, for the PM; undefined when it may. The pause is the project's, so it counts for every open job. */
+export function pausedWords(job: Pick<Job, 'state' | 'paused'>): string | undefined {
   if (job.state !== 'paused') return undefined;
   const p = job.paused;
   const wait =
     'You can still answer the worker sessions that are running and take in their reports. When there is nothing left to do, ' +
-    'end your turn: switchboard tells you when the job goes on';
+    'end your turn: switchboard tells you when the work goes on';
   if (p?.why === 'stop') {
-    return `the user has STOPPED this job, so nothing new is started. ${wait}`;
+    return `the user has STOPPED the work on this project, so nothing new is started, for any job. ${wait}`;
   }
   if (p?.why === 'week') {
     const used = p.percent !== undefined ? ` (${p.percent}% is used)` : '';
     return (
-      `this job is PAUSED because the user's weekly usage limit is nearly used up${used}, so nothing new is started. It goes ` +
+      `the work on this project is PAUSED because the user's weekly usage limit is nearly used up${used}, so nothing new is started. It goes ` +
       `on when the limit resets${p.resetsAt ? ` (${p.resetsAt})` : ''}, or when the user presses Resume. ${wait}`
     );
   }
-  return `the user has PAUSED this job, so nothing new is started until they press Resume. ${wait}`;
+  return `the user has PAUSED the work on this project, so nothing new is started, for any job, until they press Resume. ${wait}`;
 }
 
 // ── one retry, then Failed ──────────────────────────────────────────────────
@@ -197,7 +234,7 @@ export function failedTooSoon(
       'closed, or that ended with switchboard, does not count), and an item gets one retry before it ends as failed. Start a fresh worker ' +
       `session for it${where}, tell it what went wrong ` +
       'and to build on what is there. End the item as failed only when that one cannot finish it either' +
-      (job.state === 'paused' ? '. The job is paused now, so leave the item open until it goes on' : '')
+      (job.state === 'paused' ? '. The work is paused now, so leave the item open until it goes on' : '')
     );
   }
   return undefined;
@@ -280,12 +317,16 @@ export function setStarting(job: Job, itemId: string, starting: ItemStart | unde
 }
 
 /** What the user reads on an item whose worktree is gone. */
-export function folderGoneReason(folder: string): string {
+export function folderGoneReason(folder: string, who = 'the PM'): string {
   return lineOf(
-    `The folder it needs is gone: ${folder}. Nothing was started for it. Put the folder back, or tell the PM session what to do with this item`,
+    `The folder it needs is gone: ${folder}. Nothing was started for it. Put the folder back, or tell ${who} what to do with this item`,
     ITEM_REASON_MAX
   );
 }
+
+/** Is it that sentence? A version before the standing PM wrote it into the record in its own words. */
+const saysFolderGone = (reason: string | undefined, folder: string): boolean =>
+  reason === folderGoneReason(folder) || reason === folderGoneReason(folder, 'the PM session');
 
 /**
  * The folder an item's session works in is not there. `gone` undefined: it is
@@ -295,7 +336,7 @@ export function folderGoneReason(folder: string): string {
 export function setFolderGone(job: Job, itemId: string, folders: readonly string[], gone: string | undefined, now: string): Job | undefined {
   const had = itemIn(job, itemId);
   if (!had || had.ending) return undefined;
-  const ours = had.needsYou !== undefined && folders.some((f) => had.needsYou?.reason === folderGoneReason(f));
+  const ours = had.needsYou !== undefined && folders.some((f) => saysFolderGone(had.needsYou?.reason, f));
   if (gone === undefined ? !ours : had.needsYou !== undefined) return undefined;
   const next = copy(job);
   const item = itemIn(next, itemId)!;
@@ -345,7 +386,9 @@ export function jobInNewFolder(
 export function addItems(
   job: Job,
   raw: unknown,
-  now: string
+  now: string,
+  /** the other jobs on the board: an id is used once among all of them, because the tools name an item by its id alone */
+  beside: readonly Job[] = []
 ): { ok: true; job: Job; items: JobItem[] } | { ok: false; reason: string } {
   if (!Array.isArray(raw) || raw.length === 0) return no('give "items": a list with at least one item, each with a title');
   // a PM session that was still splitting it up must not bring it back to life
@@ -357,6 +400,8 @@ export function addItems(
   }
   const next = copy(job);
   const added: JobItem[] = [];
+  const elsewhere = beside.flatMap((j) => j.items);
+  const taken = (id: string): boolean => !!itemIn(next, id) || !!itemIn({ items: elsewhere }, id);
   for (const [n, entry] of (raw as unknown[]).entries()) {
     const which = `item ${n + 1} in the list`;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return no(`${which} is not an object with a title`);
@@ -366,10 +411,18 @@ export function addItems(
     const askedId = e[ITEM_ID_ARG];
     let id = typeof askedId === 'string' || typeof askedId === 'number' ? lineOf(String(askedId), ITEM_ID_MAX + 1) : '';
     if (id.length > ITEM_ID_MAX) return no(`the id of ${which} is longer than ${ITEM_ID_MAX} characters`);
-    if (id !== '' && itemIn(next, id)) return no(`there is already an item "${id}" in this job; every id is used once`);
+    if (id !== '' && taken(id)) {
+      const other = itemIn(next, id) ? undefined : jobWithItem(beside, id);
+      return no(
+        other
+          ? `there is already an item "${id}" in job ${other.no ?? '?'}, which is on the board too; every id is used once. If this ` +
+              'is the same work, leave it there; if it is not, give another id'
+          : `there is already an item "${id}" in this job; every id is used once`
+      );
+    }
     if (id === '') {
       let k = next.items.length + 1;
-      while (itemIn(next, String(k))) k++;
+      while (taken(String(k))) k++;
       id = String(k);
     }
     const into = [next.start?.command, next.finish].find((c) => c?.includes(ITEM_SLOT));

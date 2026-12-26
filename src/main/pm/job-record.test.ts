@@ -246,6 +246,11 @@ describe('a folder that was moved (issue 2190)', () => {
     expect(itemIn(waits, '1')?.needsYou?.reason).toBe(folderGoneReason('/repo'));
     const after = jobInNewFolder(waits, false, new Map([['a', '/repo']]), where, T1)!;
     expect(itemIn(after, '1')?.needsYou).toBeUndefined();
+    // written by a version before the standing PM, in its words
+    const old = built();
+    itemIn(old, '1')!.needsYou = { reason: folderGoneReason('/repo', 'the PM session'), at: T0 };
+    expect(itemIn(jobInNewFolder(old, false, new Map([['a', '/repo']]), where, T1)!, '1')?.needsYou).toBeUndefined();
+    expect(itemIn(setFolderGone(old, '1', ['/repo'], undefined, T1)!, '1')?.needsYou).toBeUndefined();
     const asks = built();
     itemIn(asks, '1')!.needsYou = { reason: 'which colour?', at: T0 };
     const kept = jobInNewFolder(asks, false, new Map([['a', '/repo']]), where, T1)!;

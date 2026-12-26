@@ -30,12 +30,8 @@ import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-mak
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange, WakeCardRequest } from '../shared/started-sessions';
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type {
-  EditTold,
-  JobEdit,
-  JobRequest,
-  NewPmRequest,
+  FirstMessage,
   JobControl,
-  NewPmStart,
   PmAnswer,
   PmChange,
   PmRecord,
@@ -1593,19 +1589,11 @@ const api = {
   pm: {
     /** every PM session's record, for a window that has just opened */
     all: (): Promise<PmRecord[]> => ipcRenderer.invoke('pm:all'),
-    /** the switch on a session; off is refused while its job is running */
-    setRole: (cardId: string, on: boolean): Promise<PmAnswer> => ipcRenderer.invoke('pm:setRole', cardId, on),
-    /** hand a job to a session that is running, making it a PM session if it is not one */
-    startJob: (cardId: string, request: JobRequest): Promise<PmAnswer<{ jobId: string }>> =>
-      ipcRenderer.invoke('pm:startJob', cardId, request),
-    /** a job for a new session: add a card in `folder` called `title` with this `startId` */
-    create: (request: NewPmRequest): Promise<PmAnswer<NewPmStart>> => ipcRenderer.invoke('pm:create', request),
-    /** worker sessions at once, for the job it is running */
+    /** what the user typed to a PM that has not started: start its card with this `startId` */
+    firstMessage: (cardId: string, text: string): Promise<PmAnswer<FirstMessage>> => ipcRenderer.invoke('pm:firstMessage', cardId, text),
+    /** worker sessions at once, for the whole project */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
-    /** change the job it is running; `told`: whether the PM session has heard of it yet */
-    editJob: (cardId: string, jobId: string, edit: JobEdit): Promise<PmAnswer<{ told: EditTold }>> =>
-      ipcRenderer.invoke('pm:editJob', cardId, jobId, edit),
-    /** Pause, Resume or Stop its job; `asked`: worker sessions that were asked to wrap up */
+    /** Pause, Resume or Stop the project's work; `asked`: worker sessions that were asked to wrap up */
     control: (cardId: string, what: JobControl): Promise<PmAnswer<{ asked?: number }>> =>
       ipcRenderer.invoke('pm:control', cardId, what),
     /** one card's role or record moved; no `record` = it is not a PM session (any more) */
@@ -1634,8 +1622,6 @@ const api = {
     openText: (key: PmTextKey, where: PmTextOpenIn): Promise<PmTextOpened> => ipcRenderer.invoke('pm:openText', key, where),
     /** a project's own rules, read from its file now; null = no such project */
     getRules: (projectId: string): Promise<PmRulesFile | null> => ipcRenderer.invoke('pm:getRules', projectId),
-    /** the rules a job in this folder would follow; null when the folder has no project */
-    rulesFor: (folder: string): Promise<PmRulesFile | null> => ipcRenderer.invoke('pm:rulesFor', folder),
     /** `seen`: the file's text as it was shown. A file that says something else by now is not written. */
     setRules: (projectId: string, rules: ProjectRules, seen: string): Promise<PmRulesSave | null> =>
       ipcRenderer.invoke('pm:setRules', projectId, rules, seen),

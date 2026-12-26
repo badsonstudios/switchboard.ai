@@ -42,6 +42,8 @@ import { LABEL_LINES } from '../../../shared/task-label-size';
 import { DEFAULT_PANEL_ID, PanelContext, PanelId } from '../extensibility/contributions';
 import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
 import { usePmItemCount } from '../lib/pm-records';
+import { firstStartOver } from '../lib/pm-first';
+import { PmNotStarted } from './PmNotStarted';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
 import { IdentityChip, identityWash } from './IdentityChip';
@@ -250,6 +252,8 @@ import {
   openWorkspaces,
   savedWorkspaces,
   sendToOwnWorkspace,
+  checkStartView,
+  notePutAway,
   settleNew,
   settleProjects,
   startOffScreenSessions,
@@ -351,9 +355,8 @@ export interface CardParams {
    * hidden card.
    *
    * Since issue 1892 a session ANOTHER session started has no card made for it
-   * (`startCardUnopened`). A card is made with it for a new PM session (issue
-   * 2143): the user asked for that one, so it opens in front of them, and main
-   * gives it the role, the job and the PM's model and mode.
+   * (`startCardUnopened`). A card gets it for the first message to a project's
+   * PM (issue 2254), which main hands to the session it starts.
    */
   startId?: string;
   /**
@@ -536,6 +539,8 @@ export type CardEnded =
        * session that sent it. No Try again: it can never succeed.
        */
       briefingExpired?: BriefingExpired;
+      /** a project's PM that nobody has written to (issue 2254): not a failure, and its first message starts it */
+      pmIdle?: true;
     };
 
 /**
@@ -626,6 +631,8 @@ export function endedCopy(ended: CardEnded): {
   chooseFolder?: string;
 } {
   if (ended.kind === 'never-started') {
+    // its own view has the box (`PmNotStarted`); these are for the card's live region
+    if (ended.pmIdle) return { heading: 'pm.first.title', detail: 'pm.first.body' };
     // the briefing expired (#1378): say so in plain words, name the AI it was
     // for, and point at the session to dispatch again from — never "Try again",
     // which main would refuse for ever
@@ -2252,6 +2259,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     );
   }, [cardId, props.api]);
 
+  /** the start main is holding for a PM's first message, sent from this card */
+  const firstStart = React.useRef<Pick<CardParams, 'startId' | 'startMode'>>({});
   // resume-on-focus: spawn (or --resume) the session when the card first
   // becomes visible. Background restored cards stay suspended until touched.
   React.useEffect(() => {
@@ -2294,6 +2303,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // can see. The title comes from the panel rather than the params, so a
     // rename that landed before the start failed is the one that shows.
     const startFailed = (why: unknown, named?: SessionNotStarted['notStarted']): void => {
+      firstStartOver(cardId, false);
+      // showing it is not a try to start it, so there is nothing to report
+      if (named?.reason === 'pm-idle') return setEnded({ kind: 'never-started', pmIdle: true });
       const aiMissing = named?.reason === 'ai-missing' ? named.aiName : undefined;
       // #1378: the briefing expired — remembered in the card's own params so a
       // relaunch shows this again instead of falling through to main's fail-open
@@ -2363,8 +2375,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // card its turn (issue 2040). Nothing in it changed: the queue decides
     // WHEN this `sessions:create` goes out, never what it asks for.
     const begin = (): Promise<void> => window.switchboard.sessions
-      .create(startOf({ ...props.params, cardId, folder }, props.api.title ?? folder))
+      .create(startOf({ ...props.params, cardId, folder, ...firstStart.current }, props.api.title ?? folder))
       .then((answer) => {
+        firstStart.current = {};
         // main has answered: the start is spent (or was never held). Dropped
         // from the saved layout so a relaunch starts this card when it is
         // shown, like any other.
@@ -2381,6 +2394,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // Unconditional: a retry that succeeds comes through this branch, and
         // `clearCardNotStarted` is a no-op for a card that was never marked.
         if (cardId) sessionStore.clearCardNotStarted(cardId);
+        firstStartOver(cardId, true);
         // main knew where this card had moved to and the saved layout did not
         // (issue 2190)
         if (record.identity.folder && record.identity.folder !== folder) {
@@ -2428,6 +2442,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // relaunch (main holds no start across one) the card started unseen,
         // as if a session were waiting on it, with no task to do.
         if (props.params?.startId) props.api.updateParameters({ startId: undefined });
+        firstStart.current = {};
         startFailed(err);
       })
       .finally(() => {
@@ -4603,7 +4618,24 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <span style={{ flex: 1, minInlineSize: 8 }} />
             {pill && <StatusPill status={pill.status} label={t(pill.labelKey)} />}
           </div>
-          <div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{endedOverlay}</div>
+          {ended.kind === 'never-started' && ended.pmIdle ? (
+            <div style={{ flex: 1, minBlockSize: 0, overflow: 'auto', background: 'var(--bg)' }}>
+              <PmNotStarted
+                cardId={cardId}
+                name={headerTitle}
+                onStart={(startId) => {
+                  // in the params too: the panel may be built again before main has answered
+                  // and it starts in the mode new sessions do, as every session of the user's
+                  firstStart.current = { startId, startMode: getNewSessionMode() };
+                  props.api.updateParameters(firstStart.current);
+                  setEnded(null);
+                }}
+                onStartUnseen={(startId) => void startFirstUnseen({ cardId, folder: folder ?? '', title: headerTitle, startId })}
+              />
+            </div>
+          ) : (
+            <div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{endedOverlay}</div>
+          )}
         </div>
       ) : waitingToStart && cardId ? (
         // A restored card whose turn has not come yet (issue 2040). Said
@@ -5505,8 +5537,6 @@ export async function addSessionCardTo(
     stay?: boolean;
     /** this new card's own Claude options (issue 1651); see `CardParams.claudeExtraArgs` */
     claudeExtraArgs?: string[];
-    /** the start main is holding for a new PM session (issue 2143); see `CardParams.startId` */
-    startId?: string;
   } = {}
 ): Promise<string | null> {
   if (!api) return null;
@@ -5583,7 +5613,6 @@ export async function addSessionCardTo(
       dispatchId,
       dispatchedAs,
       ...(startMode ? { startMode } : {}),
-      ...(opts.startId ? { startId: opts.startId } : {}),
       ...(opts.claudeExtraArgs ? { claudeExtraArgs: opts.claudeExtraArgs } : {}),
     } satisfies CardParams,
     // (A session another session started used to arrive here as a tab behind
@@ -5667,7 +5696,7 @@ export async function startCardElsewhere(
 }
 
 /** A session's start, made here because no card is up to make it. */
-async function startWithoutCard(request: StartRequest): Promise<void> {
+async function startWithoutCard(request: StartRequest): Promise<boolean> {
   const { cardId, folder, title, groupId } = request;
   try {
     const answer = await window.switchboard.sessions.create(request);
@@ -5675,7 +5704,7 @@ async function startWithoutCard(request: StartRequest): Promise<void> {
     if (record && !isSessionNotStarted(record)) {
       sessionStore.clearCardNotStarted(cardId);
       sessionStore.mapLiveToCard(record.id, cardId);
-      return;
+      return true;
     }
     console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`);
   } catch (err) {
@@ -5685,6 +5714,16 @@ async function startWithoutCard(request: StartRequest): Promise<void> {
   // failed); the row is what tells the user, as it does for any card that never
   // started (#687), and a click on it builds the card to try again.
   sessionStore.markCardNotStarted({ id: cardId, title, folder, ...(groupId ? { groupId } : {}) });
+  return false;
+}
+
+/**
+ * Start a PM with its first message, when its card went off the screen between
+ * the sending and main's answer (issue 2254). What was sent is not taken back:
+ * the PM runs, and its card is there when the user goes to it.
+ */
+export async function startFirstUnseen(p: { cardId: string; folder: string; title: string; startId: string }): Promise<void> {
+  firstStartOver(p.cardId, await startWithoutCard({ ...p, autonomy: newSessionModeOf(getNewSessionMode()) }));
 }
 
 /**
@@ -7250,6 +7289,7 @@ function tabStackGroup(api: DockviewApi, exceptCardId: string): DockviewApi['gro
  * cannot explain.
  */
 export function forgetClosedCard(cardId: string): void {
+  if (sessionStore.isProjectPm(cardId)) return putPmAway(cardId);
   // #813's breadcrumb, closing half: a hide says why in moveCardToRung, and
   // this is the removal that really is the card going away
   console.log(`[dock] session-${cardId} closed — its record is forgotten`);
@@ -7280,6 +7320,22 @@ export function forgetClosedCard(cardId: string): void {
   // rather than the store, but the same shape of per-card record, and a map
   // nothing prunes is the kind of leak only a profiler ever reports.
   forgetCardFileHistory(cardId);
+  void window.switchboard.sessions.closeCard(cardId);
+}
+
+/**
+ * A project always has its PM (issue 2254): closing its card ends the session,
+ * and the card stays, folded away. A click on its row opens it again, in the
+ * same conversation.
+ */
+function putPmAway(cardId: string): void {
+  console.log(`[dock] session-${cardId} is a project's PM: its session ends and its card is folded away`);
+  sessionStore.forgetCardLiveIds(cardId);
+  endedCards.delete(cardId);
+  sessionStore.setPresentation(cardId, { ladder: 'hidden', poppedOut: false, suspended: false });
+  forgetInWorkspaces(cardId);
+  sessionStore.forgetLayoutCard(cardId);
+  sessionStore.clearCardNotStarted(cardId);
   void window.switchboard.sessions.closeCard(cardId);
 }
 
@@ -7543,7 +7599,10 @@ function layoutCards(api: DockviewApi | null, also: readonly (string | null)[] =
     .getRailOrder()
     .flat.filter((s) =>
       sessionStore.isPinned(s.id) ? also.includes(s.id) : !sessionStore.isElsewhere(s.id) || isDocked(api, s.id)
-    );
+    )
+    // nor a project's PM that has not started and was never opened: Grid is "every
+    // session gets a card", and that one is no session yet (issue 2254)
+    .filter((s) => !(s.status === 'not-started' && sessionStore.isProjectPm(s.id) && sessionStore.isUnopened(s.id)));
   // the same two rules as the attention reveal (issue 2200): a request holds up
   // the PM session and not the worker when the user can see it there, and a
   // session another one started is not held up by its own finished turn
@@ -8320,12 +8379,6 @@ export interface GridController {
   /** Show a project's workspace: a worktree and its session are asked for there (issue 2252). */
   goToProject: (projectId: string) => void;
   /**
-   * The card of a new PM session (issue 2143), opened in front of the user:
-   * `startId` is the job main is holding for it. Its card id, or null when
-   * there was nowhere to put it.
-   */
-  addPmSessionCard: (folder: string, title: string, startId: string) => Promise<string | null>;
-  /**
    * The whole ⊕ gesture — pick a folder, then add the card (E3-02/E3-04).
    *
    * Lands in the popped-out window the user is IN, when there is one, and in
@@ -8677,6 +8730,12 @@ export function SessionGrid(props: {
   closeWorktreeRef.current = props.closeWorktree;
   const askToClose = useCallback(
     (cardId: string, title: string, inWindow: Window | undefined, close: () => void): void => {
+      if (sessionStore.isProjectPm(cardId)) {
+        // nothing of a PM goes when its card is closed, and one that has not started has nothing to stop
+        const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
+        if (!row?.liveId || nativeConfirm(t('grid.closePmConfirm', { title }), inWindow)) close();
+        return;
+      }
       const st = sessionStore.getState();
       const offer = closeWorktreeRef.current ? closeWorktreeOffer(cardId, st.sessions, st.projects) : null;
       if (!offer) {
@@ -8932,6 +8991,7 @@ export function SessionGrid(props: {
         settleProjects(apiRef.current);
         settleNew(apiRef.current);
         updateStarts();
+        checkStartView(apiRef.current);
       });
     });
   }, []);
@@ -9209,7 +9269,6 @@ export function SessionGrid(props: {
       addSessionCard,
       addNamedSessionCard: startTitledCard,
       goToProject: (projectId) => goToWorkspace(apiRef.current, projectId),
-      addPmSessionCard: (folder, title, startId) => addSessionCardTo(apiRef.current, folder, { title, startId }),
       newSessionInFolder,
       newSession,
       newSessionHere: newSessionInGrid,
@@ -9418,7 +9477,8 @@ export function SessionGrid(props: {
         // remember the rule. What is left in this function is only the dialogs
         // and the loop, which is all a component should own (E9-09).
         const { doomed, spared } = bulkClose(
-          sessionStore.getRailOrder().flat.map((s) => s.id),
+          // (a PM that has not started has nothing to close)
+          sessionStore.getRailOrder().flat.filter((s) => !(s.status === 'not-started' && sessionStore.isProjectPm(s.id))).map((s) => s.id),
           sessionStore.getPins()
         );
         if (doomed.length === 0) {
@@ -9694,6 +9754,8 @@ export function SessionGrid(props: {
           if (gridReady) applyLayout(api, trigger);
         },
         changed: saveLayout,
+        moving: () => laddering.size > 0,
+        gone: retireCard,
         start: startOffScreen,
       });
       // THE WORKSPACE-EDGE DROP (#731): wide along the sides, where it gives a
@@ -9730,6 +9792,7 @@ export function SessionGrid(props: {
         // remember where each card sits WHILE it still has a panel to ask —
         // a hidden card has none, and reveal has to know (P2-E15-08)
         captureSlots(api);
+        checkStartView(api);
       });
       // Moving/resizing a popped-out window isn't a layout mutation, so persist
       // its geometry on those events too — else a dragged popout forgets its
@@ -9860,6 +9923,7 @@ export function SessionGrid(props: {
         const m = /^session-(.+)$/.exec(panel.id);
         if (!m) return;
         endedCards.delete(m[1]);
+        notePutAway(m[1]);
         // hiding removes the panel too, and means the opposite: keep the record
         // AND the running session (P2-E15-08)
         if (sessionStore.isHiding(m[1])) return;

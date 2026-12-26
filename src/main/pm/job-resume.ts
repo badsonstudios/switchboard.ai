@@ -21,7 +21,7 @@
 //  * A process that ends right after it was opened again has not had a go at its
 //    item (`early`).
 import { errorText } from '../../shared/error-text';
-import { YOU_CLOSED_IT, type ItemStart, type Job, type JobItem, type PmSettings } from '../../shared/pm';
+import { YOU_CLOSED_IT, allJobs, currentJobs, openJobs, type ItemStart, type Job, type JobItem } from '../../shared/pm';
 import type { StartedBy } from '../../shared/started-sessions';
 import type { NoticeText } from '../sessions/started-sessions';
 import type { Logger } from '../log/logger';
@@ -30,7 +30,7 @@ import type { FolderLook } from './folder-look';
 import type { JobEditNews } from './job-edit-news';
 import type { JobBook } from './job-ends';
 import type { PmOpened } from './job-pause';
-import { itemOfSession, sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
+import { boardJob, itemOfSession, sessionIn, setFlag, setFolderGone, setStarting, setTurn, setWorking } from './job-record';
 import { planResume, type Found, type ResumePlan, type SessionFacts } from './resume-plan';
 import { GO_ON_AFTER_LIMIT, GO_ON_AFTER_RESTART, pausedReportsText, pickUpText, type ItemNow, type SessionNow } from './resume-words';
 
@@ -91,15 +91,16 @@ export interface JobResumeDeps {
   runningFor(cardId: string): string | null;
   isFolder(folder: string): boolean;
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
-  briefing(job: Job): { settings: PmSettings; playbook: string };
+  /** the board in words, for a PM whose conversation could not be opened again */
+  briefing(pmCard: string): string;
   /** what the user changed on the job, and the PM session has not been told (issue 2194) */
   edits?: Pick<JobEditNews, 'owed' | 'release' | 'due'>;
   now(): number;
   log: Logger;
 }
 
-const AFTER_RELAUNCH = 'the app was closed while this job was running, and is open again. Pick the job up where it stands.';
-const SINCE_THEN = 'this is what changed for the worker sessions of your job while you were not running.';
+const AFTER_RELAUNCH = 'the app was closed while your work was under way, and is open again. Pick it up where it stands.';
+const SINCE_THEN = 'this is what changed for your worker sessions while you were not running.';
 
 interface Ask {
   /** the PM session is told, whatever is found: this is how the message begins */
@@ -174,14 +175,16 @@ export class JobResume {
   private mark(cardId: string, on: boolean): void {
     // the app is closing: every turn that ends now is cut off
     if (this.stopped) return;
-    const own = this.deps.book.record(cardId).job;
-    if (own) return this.deps.note(cardId, own.id, (j) => setTurn(j, on));
+    if (this.isPmCard(cardId)) {
+      for (const { id } of openJobs(this.deps.book.record(cardId))) this.deps.note(cardId, id, (j) => setTurn(j, on));
+      return;
+    }
     const at = this.deps.jobOfSession(cardId);
     if (at) this.deps.note(at.pmCard, at.job.id, (j) => setWorking(j, cardId, on));
   }
 
   private isPmCard(cardId: string): boolean {
-    return this.deps.book.record(cardId).job !== undefined;
+    return currentJobs(this.deps.book.record(cardId)).length > 0;
   }
 
   // ── when a job is picked up ───────────────────────────────────────────────
@@ -189,8 +192,7 @@ export class JobResume {
   /** The app has opened. Before there is a window: what is opened again counts from this moment. */
   recover(): void {
     for (const pmCard of this.deps.book.cards()) {
-      const job = this.deps.book.record(pmCard).job;
-      if (!job || job.state === 'finished') continue;
+      if (!this.board(pmCard)) continue;
       this.toRestore.add(pmCard);
       this.take(pmCard);
     }
@@ -226,8 +228,8 @@ export class JobResume {
 
   /** The PM session is ready and something may be owed to it. True when that is dealt with here. */
   catchUp(pmCard: string): boolean {
-    const job = this.deps.book.record(pmCard).job;
-    if (!job || job.state === 'finished' || !this.deps.isPm(pmCard)) return false;
+    const job = this.board(pmCard);
+    if (!job || !this.deps.isPm(pmCard)) return false;
     // opened again by the user, with the app open all along: it is given what it missed. After a
     // relaunch a paused job costs nothing, and the reports wait for Resume
     if (job.state === 'paused' && !this.toRestore.has(pmCard)) {
@@ -246,7 +248,7 @@ export class JobResume {
 
   /** One message with everything is on its way to it, or comes as soon as it is open. */
   willTell(pmCard: string): boolean {
-    return this.isUnderWay(pmCard) || (this.asleep.has(pmCard) && this.deps.book.record(pmCard).job?.state === 'running');
+    return this.isUnderWay(pmCard) || (this.asleep.has(pmCard) && this.runs(pmCard));
   }
 
   /** It ended before it was really back: that is no failure of the session's. */
@@ -277,7 +279,7 @@ export class JobResume {
   private take(pmCard: string, ask: Ask = {}): void {
     if (this.stopped || this.under.has(pmCard)) return;
     // at once, so that whoever resumes the job in the same breath finds it left alone, not under way
-    if (this.deps.book.record(pmCard).job?.state === 'paused') {
+    if (this.board(pmCard)?.state === 'paused') {
       return void this.asleep.set(pmCard, ask.head ?? this.asleep.get(pmCard));
     }
     this.under.add(pmCard);
@@ -294,8 +296,9 @@ export class JobResume {
 
   /** Everything up to the first `await` happens at once: the sessions on their way are counted before anybody can ask. */
   private async run(pmCard: string, ask: Ask): Promise<void> {
-    const job = this.deps.book.record(pmCard).job;
-    if (!job || job.state === 'finished' || !this.deps.isPm(pmCard)) return void this.asleep.delete(pmCard);
+    // the open jobs as one: what is found out about their sessions is one message
+    const job = this.board(pmCard);
+    if (!job || !this.deps.isPm(pmCard)) return void this.asleep.delete(pmCard);
     const head = ask.head ?? this.asleep.get(pmCard);
 
     const restore = this.toRestore.has(pmCard);
@@ -318,11 +321,11 @@ export class JobResume {
     const own = this.deps.card(pmCard)?.folder;
     if (own !== undefined && !this.deps.isFolder(own)) {
       if (!plan.start) return void this.asleep.set(pmCard, head);
-      for (const i of plan.items) this.deps.book.change(pmCard, job.id, (j) => setFolderGone(j, i.itemId, [], own, this.stamp()));
+      for (const i of plan.items) this.each(pmCard, (j) => setFolderGone(j, i.itemId, [], own, this.stamp()));
       this.deps.log.warn('pm: the folder of a PM session is gone; its job was left alone', { cardId: pmCard });
       return void this.asleep.set(pmCard, head ?? AFTER_RELAUNCH);
     }
-    const back = this.folders(pmCard, job, plan, own);
+    const back = this.folders(pmCard, plan, own);
     // no reason to open a PM session, and still news for one that is open
     const strays = this.deps.runningFor(pmCard) !== null && this.strays(pmCard, job, plan).length > 0;
     if (!plan.start && head === undefined && !back) return void this.asleep.set(pmCard, undefined);
@@ -335,10 +338,10 @@ export class JobResume {
     /** not sent on, because the job was held up when they came back */
     const held: string[] = [];
     const onward = (cardId: string): void => {
-      const now = this.deps.book.record(pmCard).job;
+      const now = this.board(pmCard);
       // the user has written to it since this began: it is theirs
       if (now && sessionIn(now, cardId)?.youAt !== undefined) found.set(cardId, 'users');
-      else if (!this.goOn(pmCard, job.id, cardId)) found.set(cardId, 'not-back');
+      else if (!this.goOn(pmCard, cardId)) found.set(cardId, 'not-back');
     };
     const pm = this.open(pmCard, false);
     const cut = plan.items.flatMap((i) => i.sessions).filter((s) => s.wake || s.found === 'go-on');
@@ -350,7 +353,7 @@ export class JobResume {
         if (!r.ok) found.set(cardId, 'not-back');
         else if (!r.resumed) found.set(cardId, 'fresh');
         else if (was !== 'go-on') return;
-        else if (!this.runs(pmCard, job.id)) held.push(cardId);
+        else if (!this.runs(pmCard)) held.push(cardId);
         else onward(cardId);
       })
     );
@@ -358,7 +361,7 @@ export class JobResume {
     if (this.stopped) return;
     const begin = head ?? (restore ? AFTER_RELAUNCH : SINCE_THEN);
     // held up meanwhile, or nobody is there to hear it: the next time does all of it, for whoever was not sent on
-    const paused = this.deps.book.record(pmCard).job?.state === 'paused';
+    const paused = this.board(pmCard)?.state === 'paused';
     if (restore && (paused || !opened.ok)) this.toRestore.add(pmCard);
     if (paused) return void this.asleep.set(pmCard, begin);
     // held up and resumed while the others were still coming back
@@ -372,7 +375,7 @@ export class JobResume {
       back ||
       strays ||
       // one the user closed while the others were coming back
-      this.strays(pmCard, this.deps.book.record(pmCard).job ?? job, plan).length > 0 ||
+      this.strays(pmCard, this.board(pmCard) ?? job, plan).length > 0 ||
       gone ||
       found.size > 0 ||
       (opened.ok && !opened.resumed) ||
@@ -381,7 +384,7 @@ export class JobResume {
       this.deps.log.warn('pm: a PM session could not be opened again; its job waits for the user', { cardId: pmCard });
       return void this.asleep.set(pmCard, tell ? begin : undefined);
     }
-    if (tell) await this.tellPm(pmCard, job.id, plan, found, begin, !opened.resumed);
+    if (tell) await this.tellPm(pmCard, plan, found, begin, !opened.resumed);
   }
 
   private open(cardId: string, onlyResume: boolean): Promise<Woken> {
@@ -394,17 +397,17 @@ export class JobResume {
   }
 
   /** False when it is not there to be told. */
-  private goOn(pmCard: string, jobId: string, cardId: string): boolean {
+  private goOn(pmCard: string, cardId: string): boolean {
     const refused = this.refused.get(cardId);
     return this.deps.tell(
       cardId,
       refused === undefined ? GO_ON_AFTER_RESTART : GO_ON_AFTER_LIMIT,
       () => {
         this.sentOn(cardId, refused);
-        this.deps.book.change(pmCard, jobId, (j) => setFlag(j, cardId, 'wrapUp', false));
+        this.each(pmCard, (j) => setFlag(j, cardId, 'wrapUp', false));
       },
       undefined,
-      () => this.runs(pmCard, jobId)
+      () => this.runs(pmCard)
     );
   }
 
@@ -414,13 +417,13 @@ export class JobResume {
   }
 
   /** Mark the items whose folder is gone. True when one is back that was gone: nobody has gone on with it. */
-  private folders(pmCard: string, job: Job, plan: ResumePlan, own: string | undefined): boolean {
+  private folders(pmCard: string, plan: ResumePlan, own: string | undefined): boolean {
     let back = false;
     for (const i of plan.items) {
       const all = [...i.sessions.flatMap((s) => (s.session.folder ? [s.session.folder] : [])), ...(own ? [own] : [])];
       const lost = i.sessions.find((s) => s.found === 'gone');
       const gone = lost && (lost.session.folder ?? this.deps.card(lost.session.cardId)?.folder);
-      const changed = this.deps.book.change(pmCard, job.id, (j) => setFolderGone(j, i.itemId, all, gone, this.stamp()));
+      const changed = this.each(pmCard, (j) => setFolderGone(j, i.itemId, all, gone, this.stamp()));
       if (changed && gone === undefined) back = true;
     }
     return back;
@@ -446,15 +449,17 @@ export class JobResume {
   }
 
   /**
-   * Sessions it started that no open item has: one from before the job, or one
-   * that is no longer an item's last. An item that ended BECAUSE the user closed
+   * Sessions it started that no open item has: one from before the jobs, or one
+   * that is no longer an item's last. An item that ended says it already, also
+   * when its whole job has. An item that ended BECAUSE the user closed
    * its session covers nothing: that is the news (issue 2223).
    */
   private strays(pmCard: string, job: Job, plan: ResumePlan): { cardId: string; name: string; byUser?: true }[] {
+    const ended = allJobs(this.deps.book.record(pmCard)).flatMap((j) => j.items.filter((i) => i.ending));
     const byClose = new Set(job.items.filter((i) => i.ending?.reason === YOU_CLOSED_IT).map((i) => i.id));
     const covered = new Set([
       ...plan.items.filter((i) => !byClose.has(i.itemId)).flatMap((i) => i.sessions.map((s) => s.session.cardId)),
-      ...job.items.filter((i) => i.ending && !byClose.has(i.id)).flatMap((i) => i.sessions.map((s) => s.cardId)),
+      ...ended.filter((i) => i.ending?.reason !== YOU_CLOSED_IT).flatMap((i) => i.sessions.map((s) => s.cardId)),
     ]);
     const { sessions } = this.deps;
     return [...sessions.closedUntold(pmCard), ...sessions.stoppedUntold(pmCard)].filter((c) => !covered.has(c.cardId));
@@ -464,15 +469,14 @@ export class JobResume {
 
   private async tellPm(
     pmCard: string,
-    jobId: string,
     plan: ResumePlan,
     changed: ReadonlyMap<string, Found>,
     head: string,
     fresh: boolean
   ): Promise<void> {
     const looks = await this.looks(plan);
-    const job = this.deps.book.record(pmCard).job;
-    if (this.stopped || !job || job.id !== jobId || job.state === 'finished') return;
+    const job = this.board(pmCard);
+    if (this.stopped || !job) return;
     if (job.state !== 'running') return void this.asleep.set(pmCard, head);
 
     this.composed.add(pmCard);
@@ -485,7 +489,7 @@ export class JobResume {
         const { cardId, folder, name, purpose } = s.session;
         const reported = this.deps.sessions.link(cardId)?.reported ?? s.reported;
         const found = reported ? 'reported' : this.stillSo(cardId, changed.get(cardId) ?? s.found);
-        sayers.push(() => this.said(pmCard, jobId, cardId, found));
+        sayers.push(() => this.said(pmCard, cardId, found));
         return {
           name,
           review: purpose === 'review',
@@ -498,7 +502,7 @@ export class JobResume {
       if (p.starting) {
         const { at } = p.starting;
         sayers.push(() =>
-          this.deps.note(pmCard, jobId, (j) =>
+          this.noteEach(pmCard, (j) =>
             j.items.find((i) => i.id === item.id)?.starting?.at === at ? setStarting(j, item.id, undefined) : undefined
           )
         );
@@ -514,14 +518,15 @@ export class JobResume {
     // of the settings has to be so by then (issue 2194). What became of the worker sessions is
     // as it was found here: what they do from now on is news of its own (`composed`).
     const text = (): string | undefined => {
-      const now = this.deps.book.record(pmCard).job;
-      if (now?.id !== jobId) return undefined;
+      const now = this.board(pmCard);
+      if (!now) return undefined;
       const edited = edit?.words();
       return pickUpText({
         head,
         job: now,
         items,
-        stuck: now.items.flatMap((i) =>
+        // a finished job too: one that is stuck stays on the board until it is put right
+        stuck: currentJobs(this.deps.book.record(pmCard)).flatMap((j) => j.items).flatMap((i) =>
           i.ending && i.after?.step === 'stuck' && i.needsYou ? [{ id: i.id, title: i.title, reason: i.needsYou.reason }] : []
         ),
         strays: strays.filter((s) => !s.byUser).map((s) => s.name || 'a session with no name'),
@@ -534,7 +539,7 @@ export class JobResume {
         moreReports: reports.more,
         // one that is given the job from the start is given it as it is now
         ...(edited !== undefined && !fresh ? { edited } : {}),
-        ...(fresh ? { briefing: this.deps.briefing(now) } : {}),
+        ...(fresh ? { briefing: this.deps.briefing(pmCard) } : {}),
       });
     };
     const refused = this.refused.get(pmCard);
@@ -558,7 +563,7 @@ export class JobResume {
         },
         lost,
         () => {
-          const wanted = this.runs(pmCard, jobId);
+          const wanted = this.runs(pmCard);
           if (!wanted) lost();
           return wanted;
         }
@@ -572,13 +577,13 @@ export class JobResume {
     return should && this.deps.runningFor(cardId) === null ? 'not-back' : found;
   }
 
-  private said(pmCard: string, jobId: string, cardId: string, found: Found): void {
+  private said(pmCard: string, cardId: string, found: Found): void {
     // a restarted one is no ending: it may be back by now, and what becomes of it then is news
     if (['died', 'ended', 'closed', 'user-closed', 'gone', 'not-back'].includes(found)) this.deps.sessions.said(cardId, pmCard, 'ended');
     // one that waits for the limit is quiet too, and needs no notice of its own to say so
     else if (found === 'idle' || found === 'limited') this.deps.sessions.said(cardId, pmCard, 'idle');
     // it has nothing to go on with, and the PM session gives it its task again
-    else if (found === 'fresh') this.deps.note(pmCard, jobId, (j) => setWorking(j, cardId, false));
+    else if (found === 'fresh') this.noteEach(pmCard, (j) => setWorking(j, cardId, false));
   }
 
   private cutStart(starting: ItemStart | undefined, item: JobItem): Pick<ItemNow, 'starting'> {
@@ -616,7 +621,7 @@ export class JobResume {
     // only what picking the job up set going: a limit in the middle of a job is not this module's
     if (!pmCard || !this.taken.has(pmCard) || !this.opened.has(cardId) || this.again.has(cardId)) return;
     // the report and the project's commands are `JobEnds`'s, and it does not send them again
-    if (this.deps.book.record(pmCard).job?.state === 'finished') return;
+    if (!this.board(pmCard)) return;
     this.again.add(cardId);
     this.forReset.set(cardId, pmCard);
     this.deps.log.info('pm: the usage limit refused a session its turn; sent once more after the reset', { cardId });
@@ -638,9 +643,22 @@ export class JobResume {
 
   // ── small things ──────────────────────────────────────────────────────────
 
-  private runs(pmCard: string, jobId: string): boolean {
-    const job = this.deps.book.record(pmCard).job;
-    return job?.id === jobId && job.state === 'running';
+  /** The open jobs, as one. */
+  private board(pmCard: string): Job | undefined {
+    return boardJob(this.deps.book.record(pmCard));
+  }
+
+  private runs(pmCard: string): boolean {
+    return this.board(pmCard)?.state === 'running';
+  }
+
+  /** Change whichever open job this is about; true when one was. */
+  private each(pmCard: string, f: (job: Job) => Job | undefined): boolean {
+    return openJobs(this.deps.book.record(pmCard)).filter((j) => this.deps.book.change(pmCard, j.id, f)).length > 0;
+  }
+
+  private noteEach(pmCard: string, f: (job: Job) => Job | undefined): void {
+    for (const { id } of openJobs(this.deps.book.record(pmCard))) this.deps.note(pmCard, id, f);
   }
 
   private soon(run: () => unknown, ms = 0): void {

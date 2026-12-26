@@ -1,7 +1,8 @@
-// The board (issue 2144): what a PM session's items are doing, one row or one
-// card each. Read-only for the items: the PM session moves them, and the user
-// talks to a worker session by opening it, which is what a click does. What the
-// user does decide here is whether the job goes on (`PmBoardJob`).
+// The board (issue 2144): what the items of a project's jobs are doing, one row
+// or one card each, under the job they belong to (issue 2254: several can be
+// open). Read-only for the items: the PM moves them, and the user talks to a
+// worker session by opening it, which is what a click does. What the user does
+// decide here is whether the work goes on, for the whole project (`PmBoardJob`).
 //
 // Two drawings of ONE record. `shared/pm-board` decides the order, what needs
 // the user and what each item counts as; the list and the columns only place
@@ -15,8 +16,21 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import { AT_ONCE_MAX, AT_ONCE_MIN, BOARD_LAYOUTS, atOnceOf, effectivePolicy, roundOf, wentBack, type BoardLayout, type Job } from '../../../shared/pm';
-import { boardColumns, boardRows, pmState, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
+import {
+  AT_ONCE_MAX,
+  AT_ONCE_MIN,
+  BOARD_LAYOUTS,
+  atOnceOf,
+  currentJobs,
+  effectivePolicy,
+  projectAtOnce,
+  roundOf,
+  wentBack,
+  type BoardLayout,
+  type Job,
+  type PmRecord,
+} from '../../../shared/pm';
+import { boardColumns, boardRows, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
 import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
@@ -66,8 +80,10 @@ export function PmBoard(props: {
   // what a click could not do, said where the click was made
   const [said, setSaid] = React.useState('');
   const layout = picked ?? settings.boardLayout;
-  const job = record?.job;
+  const jobs = currentJobs(record);
   const now = useMinuteNow(true);
+  /** the item in whose row the user is answering, whichever job it is of */
+  const [inside, setInside] = React.useState<string | null>(null);
   const asks = { pmCardId: props.cardId, visible: props.visible ?? true, colorScheme: props.colorScheme };
 
   const open = (row: BoardRow): void => {
@@ -80,16 +96,14 @@ export function PmBoard(props: {
 
   return (
     <section className="pmb" data-pm-board={props.cardId} data-layout={layout} aria-label={t('pmBoard.label', { name: props.title ?? '' })}>
-      {!job ? (
+      {!record || jobs.length === 0 ? (
         <p className="pmb-empty" data-pm-empty="no-job">
           {t('pmBoard.noJob')}
         </p>
       ) : (
         <>
-          <JobHead
-            cardId={props.cardId}
-            job={job}
-            finished={pmState(record) === 'finished'}
+          <Head
+            record={record}
             layout={layout}
             onSaid={setSaid}
             onLayout={(l) => {
@@ -100,20 +114,23 @@ export function PmBoard(props: {
           <p role="status" className="pmb-said" data-pm-said>
             {said}
           </p>
-          {job.items.length === 0 ? (
-            <p className="pmb-empty" data-pm-empty="no-items">
-              {t(job.state === 'finished' ? 'pmBoard.past.empty' : 'pmBoard.noItems')}
-            </p>
-          ) : layout === 'columns' ? (
-            <>
-              {/* a column can be too narrow to read a request in */}
-              <WorkerAsks {...asks} place="columns" />
-              <Columns job={job} waiting={waiting} onOpen={open} />
-            </>
-          ) : (
-            <List job={job} waiting={waiting} onOpen={open} asks={asks} />
-          )}
-          <LeftOpen job={job} />
+          {/* a column can be too narrow to read a request in */}
+          {layout === 'columns' && jobs.some((j) => j.items.length > 0) && <WorkerAsks {...asks} place="columns" />}
+          {jobs.map((job) => (
+            <section key={job.id} className="pmb-one" data-pm-job={job.id} aria-label={job.text}>
+              <JobHead job={job} />
+              {job.items.length === 0 ? (
+                <p className="pmb-empty" data-pm-empty="no-items">
+                  {t(job.state === 'finished' ? 'pmBoard.past.empty' : 'pmBoard.noItems')}
+                </p>
+              ) : layout === 'columns' ? (
+                <Columns job={job} waiting={waiting} onOpen={open} />
+              ) : (
+                <List job={job} waiting={waiting} onOpen={open} asks={{ ...asks, inside, setInside }} />
+              )}
+              <LeftOpen job={job} />
+            </section>
+          ))}
         </>
       )}
       <PastJobs past={record?.past ?? []} waiting={waiting} now={now}>
@@ -125,27 +142,29 @@ export function PmBoard(props: {
 
 // ── the header ──────────────────────────────────────────────────────────────
 
-function JobHead(props: {
-  cardId: string;
-  job: Job;
-  finished: boolean;
+/** What goes for the whole project: Pause and Stop, how many at once, and the plan's week. */
+function Head(props: {
+  record: PmRecord;
   layout: BoardLayout;
   onLayout: (l: BoardLayout) => void;
   onSaid: (words: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const { job } = props;
-  const policy = effectivePolicy(usePmSettings(), job);
+  const { record } = props;
   const now = useMinuteNow(true);
   const week = weekWords(t, weekOf(usePlanReports(), now), now);
-  const merge = t(`pmBoard.merge.${policy.mergePolicy}`);
   return (
     <header className="pmb-head">
       <div className="pmb-job-line">
-        <h2 className="pmb-job" title={job.text}>
-          {job.text}
-        </h2>
-        <JobButtons cardId={props.cardId} job={job} onSaid={props.onSaid} />
+        <dl className="pmb-facts">
+          <Fact name={t('pmBoard.atOnce.label')} fact="at-once" hint={t('pmBoard.atOnce.hint')}>
+            <AtOnce record={record} />
+          </Fact>
+          <Fact name={t('pmBoard.week.label')} fact="week" hint={week.hint}>
+            {week.text}
+          </Fact>
+        </dl>
+        <JobButtons record={record} onSaid={props.onSaid} />
         <div role="group" aria-label={t('pmBoard.layout.label')} className="pmb-switch">
           {BOARD_LAYOUTS.map((l) => (
             <button key={l} type="button" data-board-layout={l} aria-pressed={props.layout === l} onClick={() => props.onLayout(l)}>
@@ -154,32 +173,52 @@ function JobHead(props: {
           ))}
         </div>
       </div>
+      <PausedLine record={record} now={now} />
+    </header>
+  );
+}
+
+/** One job: its number and its words, what was said about it alone, and what it goes by. */
+function JobHead(props: { job: Job }): React.JSX.Element {
+  const { t } = useTranslation();
+  const { job } = props;
+  const policy = effectivePolicy(usePmSettings(), job);
+  const now = useMinuteNow(true);
+  const merge = t(`pmBoard.merge.${policy.mergePolicy}`);
+  return (
+    <div className="pmb-job-head">
+      <h2 className="pmb-job" title={job.text}>
+        {job.no !== undefined && (
+          <span className="pmb-job-no" data-pm-job-no={job.no}>
+            {t('pmBoard.jobNo', { n: job.no })}
+          </span>
+        )}
+        {job.text}
+      </h2>
+      {job.instruction && (
+        <p className="pmb-instruction" data-pm-instruction>
+          {t('pmBoard.instruction', { text: job.instruction })}
+        </p>
+      )}
       <dl className="pmb-facts">
         <Fact name={t('pmBoard.template')} fact="template">
           {job.template.name}
-        </Fact>
-        <Fact name={t('pmBoard.atOnce.label')} fact="at-once" hint={t('pmBoard.atOnce.hint')}>
-          <AtOnce cardId={props.cardId} job={job} fixed={props.finished} />
         </Fact>
         <Fact name={t('pmBoard.merge.label')} fact="merge" hint={policy.mergeFellBack ? t('pmBoard.merge.fellBackHint') : undefined}>
           {policy.mergeFellBack ? t('pmBoard.merge.fellBack', { merge }) : merge}
         </Fact>
         {job.start && job.start.command !== '' && (
-          <Fact name={t('pmJob.start-command.label')} fact="command">
+          <Fact name={t('pmBoard.command')} fact="command">
             <code>{job.start.command}</code>
           </Fact>
         )}
-        <Fact name={t('pmBoard.week.label')} fact="week" hint={week.hint}>
-          {week.text}
-        </Fact>
-        {props.finished && job.finishedAt && (
+        {job.state === 'finished' && job.finishedAt && (
           <Fact name={t('pmBoard.state')} fact="state">
             {t('pmBoard.finishedAt', { when: resetWhen(Date.parse(job.finishedAt), now) })}
           </Fact>
         )}
       </dl>
-      <PausedLine job={job} now={now} />
-    </header>
+    </div>
   );
 }
 
@@ -192,18 +231,18 @@ function Fact(props: { name: string; fact: string; hint?: string; children: Reac
   );
 }
 
-/** "3 of [5]": how many worker sessions are running, and how many may be. */
-function AtOnce(props: { cardId: string; job: Job; fixed: boolean }): React.JSX.Element {
+/** "3 of [5]": how many worker sessions are running, and how many may be, in the project. */
+function AtOnce(props: { record: PmRecord }): React.JSX.Element {
   const { t } = useTranslation();
-  const running = useStartedCounts(props.cardId).open;
-  const held = props.job.atOnce;
+  const { cardId } = props.record;
+  const running = useStartedCounts(cardId).open;
+  const held = projectAtOnce(props.record, usePmSettings());
   const [draft, setDraft] = React.useState<string | null>(null);
-  if (props.fixed) return <>{held}</>;
   const commit = (raw: string): void => {
     setDraft(null);
     const n = raw.trim() === '' ? undefined : atOnceOf(Number(raw));
     // main's push brings the number back; a refusal leaves the one it holds
-    if (n !== undefined && n !== held) void window.switchboard?.pm?.setAtOnce?.(props.cardId, n)?.catch(() => undefined);
+    if (n !== undefined && n !== held) void window.switchboard?.pm?.setAtOnce?.(cardId, n)?.catch(() => undefined);
   };
   return (
     <>
@@ -286,11 +325,18 @@ function useHeldOrder(rows: BoardRow[], hold: boolean): BoardRow[] {
   return out;
 }
 
-/** `asks`: the job that runs, whose worker sessions can be answered in their item's row. */
-function List(props: LayoutProps & { asks?: { pmCardId: string; visible: boolean; colorScheme?: 'light' | 'dark' } }): React.JSX.Element {
+interface RowAsks {
+  pmCardId: string;
+  visible: boolean;
+  colorScheme?: 'light' | 'dark';
+  inside: string | null;
+  setInside: React.Dispatch<React.SetStateAction<string | null>>;
+}
+
+/** `asks`: a job on the board, whose worker sessions can be answered in their item's row. */
+function List(props: LayoutProps & { asks?: RowAsks }): React.JSX.Element {
   const { t } = useTranslation();
-  /** the item in whose row the user is answering */
-  const [inside, setInside] = React.useState<string | null>(null);
+  const { inside, setInside, ...asks } = props.asks ?? { inside: null, setInside: () => undefined, pmCardId: '', visible: false };
   const rows = useHeldOrder(boardRows(props.job, props.waiting), inside !== null);
   return (
     // roles, not a <table>: a narrow card stacks the cells, and a table drawn
@@ -333,7 +379,7 @@ function List(props: LayoutProps & { asks?: { pmCardId: string; visible: boolean
           {props.asks && (
             <div role="cell" className="pmb-cell-asks">
               <WorkerAsks
-                {...props.asks}
+                {...asks}
                 place="row"
                 itemId={row.item.id}
                 wait={inside !== null && inside !== row.item.id}

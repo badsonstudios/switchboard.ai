@@ -502,7 +502,7 @@ just like that. The card names both remotes. Check the folder, then click
 
 **If the folder was a project,** the project in the Sessions list moves with it:
 its name, colour, settings, worktrees and their order. A
-[PM session's job](31-pm-sessions.md) that names the old folder follows too. If the
+[job of its PM](26-projects.md#the-projects-pm) that names the old folder follows too. If the
 new folder already belongs to another project, or is another repository, the
 project stays as it was and the card says so.
 

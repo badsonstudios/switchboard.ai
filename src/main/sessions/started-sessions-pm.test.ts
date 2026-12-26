@@ -48,15 +48,12 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
           ? { providerId: 'claude-code', name: id, folder: '/repo', ...(w.links.get(id) ? { startedBy: w.links.get(id)! } : {}) }
           : undefined,
       pmCards: () => [...w.roles],
-      setPm: (id, on) => void (on ? w.roles.add(id) : w.roles.delete(id)),
       record: (id) => structuredClone(w.records.get(id)),
       setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
       settings: () => w.settings,
     },
     cardIdFor: (id) => w.cards.get(id) ?? null,
     runningFor: running,
-    hasTools: () => true,
-    submit: () => true,
     text: () => 'THE BRIEF',
     hasCi: () => Promise.resolve(true),
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
@@ -65,6 +62,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     isFolder: () => true,
     treeMadeAt: () => 0,
     stateOf: () => 'working',
+    inTurn: () => false,
     tell: () => true,
     closeWorker: (pmCard, cardId, remove) => w.starts.closeForItem(pmCard, cardId, remove),
     limits: () => [],
@@ -121,8 +119,9 @@ type World = ReturnType<typeof world>;
 
 async function withJob(over: Partial<StartedSessionsDeps> = {}, atOnce = 5): Promise<World> {
   const w = world(over);
-  const r = await w.pm.startJob('pm', { text: 'Tickets', templateId: 'code', atOnce });
-  if (!r.ok) throw new Error(r.message);
+  const r = await w.pm.startJob('s-pm', { words: 'Tickets' });
+  if (!r.ok) throw new Error(r.reason);
+  w.pm.setAtOnce('pm', atOnce);
   w.pm.addItems('s-pm', { items: ['1', '2', '3', '4', '5', '6'].map((id) => ({ id, title: `Item ${id}` })) });
   return w;
 }
@@ -162,7 +161,7 @@ describe('the switch', () => {
     expect(held(w)?.ai).toBeUndefined();
     expect(held(w)?.prompt).not.toContain('THE BRIEF');
     for (const args of [{ item: '1' }, { purpose: 'review' }]) {
-      expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', ...args }))).toContain('are for a PM session');
+      expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', ...args }))).toContain("are for a project's PM");
     }
     // `null` and '' are how some callers spell "left out"
     expect((await w.starts.start('s-plain', { folder: '/wt', prompt: 'x', item: null, purpose: '' })).ok).toBe(true);
@@ -394,8 +393,8 @@ describe('a start command (issue 2145)', () => {
   async function commanded(rules: Partial<ProjectRules> = {}, over: Partial<StartedSessionsDeps> = {}): Promise<World> {
     const w = world(over);
     w.rules = { ...NO_RULES, startCommand: '/start-ticket {item}', ...rules };
-    const r = await w.pm.startJob('pm', { text: 'Tickets', templateId: 'simple' });
-    if (!r.ok) throw new Error(r.message);
+    const r = await w.pm.startJob('s-pm', { words: 'Tickets' });
+    if (!r.ok) throw new Error(r.reason);
     w.pm.addItems('s-pm', { items: ['1', '2', '3'].map((id) => ({ id, title: `Item ${id}` })) });
     return w;
   }
@@ -702,26 +701,28 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
   });
 });
 
-describe('a job that the user changed (issue 2194)', () => {
-  it('a mode that is looser than the PM session’s own is held down when a worker session starts, whatever the form sent', async () => {
+describe('a job that was told to follow the settings of now (issue 2254)', () => {
+  const follow = (w: World) => w.pm.updateJob('s-pm', { follow_settings: true });
+
+  it('a mode that is looser than the PM session’s own is held down when a worker session starts', async () => {
     const w = await withJob();
-    const { id } = w.records.get('pm')!.job!;
-    expect(w.pm.editJob('pm', id, { overrides: { workerMode: 'full-auto' } })).toMatchObject({ ok: true });
+    w.settings.workerMode = 'full-auto';
+    expect((await follow(w)).ok).toBe(true);
     w.mode = 'ask';
     await start(w, { item: '1' });
     expect(held(w)?.mode).toBe('ask');
     // ...and a stricter one is taken
     w.mode = 'full-auto';
-    expect(w.pm.editJob('pm', id, { overrides: { workerMode: 'ask' } })).toMatchObject({ ok: true });
+    w.settings.workerMode = 'ask';
+    expect((await follow(w)).ok).toBe(true);
     await start(w, { item: '2' });
     expect(held(w)?.mode).toBe('ask');
   });
 
   it('the models it names are what the next worker session runs on', async () => {
     const w = await withJob();
-    const { id } = w.records.get('pm')!.job!;
-    const choice = { model: 'sonnet', effort: 'medium' };
-    expect(w.pm.editJob('pm', id, { overrides: { worker: choice } })).toMatchObject({ ok: true });
+    w.settings.worker = { model: 'sonnet', effort: 'medium' };
+    expect((await follow(w)).ok).toBe(true);
     await start(w, { item: '1' });
     expect(held(w)?.settings).toMatchObject({ model: 'sonnet' });
   });

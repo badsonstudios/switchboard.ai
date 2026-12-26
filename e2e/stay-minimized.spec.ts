@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { findFile, launchApp, LaunchedApp, poll, pollAsync, rungOf, streamPrompter } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -221,12 +222,8 @@ test.describe('a minimized worker of a PM session (issue 2200)', () => {
     a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' } });
     const w = a.window;
     const pm = await cardOf(w, 'quiet-pm');
-    expect(
-      await w.evaluate(
-        (cardId) => window.switchboard.pm.startJob(cardId, { text: 'Do the tickets', templateId: 'code' }),
-        pm.cardId
-      )
-    ).toMatchObject({ ok: true });
+    await makePm(a, pm.cardId);
+    await startJob(a, pm, { words: 'Do the tickets', typed: true });
     // The job's first turn ends at once, and half a second later the setting
     // takes the user to that session: it is on screen. That must be over before
     // anything here goes by which session is in front ("Collapse session").

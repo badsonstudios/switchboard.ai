@@ -45,8 +45,12 @@ export function projectNameFor(
   folder: string,
   known?: { id: string; name: string }
 ): string {
-  const byId = known && projects.find((p) => p.id === known.id);
-  return (byId ?? projectHolding(projects, folder))?.name ?? known?.name ?? (path.basename(folder) || folder);
+  return projectFor(projects, folder, known)?.name ?? known?.name ?? (path.basename(folder) || folder);
+}
+
+/** ...and the project itself. */
+export function projectFor<P extends NamedProject>(projects: readonly P[], folder: string, known?: { id: string }): P | undefined {
+  return (known && projects.find((p) => p.id === known.id)) ?? projectHolding(projects, folder);
 }
 
 /**
@@ -54,8 +58,8 @@ export function projectNameFor(
  * made outside it; a job that began there wrote its project down. The deepest one
  * wins: a repository may sit inside another.
  */
-function projectHolding(projects: readonly NamedProject[], folder: string): NamedProject | undefined {
-  let best: { project: NamedProject; depth: number } | undefined;
+function projectHolding<P extends NamedProject>(projects: readonly P[], folder: string): P | undefined {
+  let best: { project: P; depth: number } | undefined;
   for (const project of projects) {
     for (const root of [project.primaryPath, ...(project.made ?? [])]) {
       const depth = pathKey(root).length;

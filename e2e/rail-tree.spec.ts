@@ -27,6 +27,7 @@ import {
   writeWorkspaceFile,
 } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -77,7 +78,7 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
   };
 
   /** a repository with a worktree per name, open as a project, and a session in its main folder */
-  const openProject = async (name: string, trees: string[]): Promise<{ w: Page; boss: Live; at: (n: string) => string }> => {
+  const openProject = async (name: string, trees: string[], pm = false): Promise<{ w: Page; boss: Live; at: (n: string) => string }> => {
     const base = fs.realpathSync.native(tempProjectFolder());
     const repo = path.join(base, name);
     const at = (n: string): string => path.join(base, `${name}-wt-${n}`);
@@ -91,6 +92,7 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     const w = a.window;
     await expect(w.getByText(name).first()).toBeVisible({ timeout: 25_000 });
     const boss = await cardOf(name);
+    if (pm) await makePm(a, boss.cardId);
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
     }, repo);
@@ -125,13 +127,9 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
 
   test('a PM session with two worker sessions and two reviews: two rows of its own, a review under each', async () => {
     test.setTimeout(180_000);
-    const { w, boss, at } = await openProject('tree-pm', ['one', 'two']);
+    const { w, boss, at } = await openProject('tree-pm', ['one', 'two'], true);
     const home = a!.home;
-    const began = await w.evaluate(
-      (id) => window.switchboard.pm.startJob(id, { text: 'Two tickets', templateId: 'code', atOnce: 4 }),
-      boss.cardId
-    );
-    expect(began).toMatchObject({ ok: true });
+    await startJob(a!, boss, { words: 'Two tickets', atOnce: 4 });
     const added = await a!.app.evaluate(
       (_e, caller) =>
         (globalThis as unknown as Seams).__switchboardPm.addItems(caller, {

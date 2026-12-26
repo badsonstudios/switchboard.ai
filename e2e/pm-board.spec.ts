@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -110,18 +111,14 @@ test.describe('the PM board (issue 2144)', () => {
     const pm = await cardOf('board-repo');
     // an ordinary session has no Board
     await expect(w.locator('[data-vtab="pm-board"]')).toHaveCount(0);
-    const began = await w.evaluate(
-      async ([cardId, text, own]) => {
-        const api = window.switchboard.pm;
-        if (own) {
-          const { stageTemplates } = await api.getSettings();
-          await api.setSettings({ stageTemplates: [...stageTemplates, { id: 'own', name: 'Own', stages: own }] });
-        }
-        return api.startJob(cardId, { text, templateId: own ? 'own' : 'code' });
-      },
-      [pm.cardId, 'Close the board tickets', stages] as const
-    );
-    expect(began).toMatchObject({ ok: true });
+    if (stages) {
+      await w.evaluate(async (own) => {
+        const { stageTemplates } = await window.switchboard.pm.getSettings();
+        await window.switchboard.pm.setSettings({ stageTemplates: [...stageTemplates, { id: 'own', name: 'Own', stages: own }] });
+      }, stages);
+    }
+    await makePm(a, pm.cardId);
+    await startJob(a, pm, { words: 'Close the board tickets', ...(stages ? { templateId: 'own' } : {}) });
     await tool('addItems', pm.liveId, {
       items: [
         { id: '#1', title: 'First ticket', link: 'https://example.com/1' },

@@ -13,6 +13,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { closeSettings, launchApp, type LaunchedApp, openSettingsTab, permissionHolder, pollAsync, tempProjectFolder } from './fixtures/app';
+import { makePm, startJob } from './fixtures/pm-job';
 
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
@@ -87,6 +88,7 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
         return c?.liveId ? { cardId: c.cardId, liveId: c.liveId } : null;
       }, `no live session for "${title}"`);
     const pm = await cardOf('pr-repo');
+    await makePm(a, pm.cardId);
 
     // ── a project, a PM session with one item in a worktree, a plain session ──
     const pick = (dir: string): Promise<void> =>
@@ -104,11 +106,7 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
     await dlg.locator('[data-open-project-ok]').click();
     await expect(w.locator('[data-project-card]')).toHaveCount(1, { timeout: 15_000 });
 
-    const began = await w.evaluate(
-      (cardId) => window.switchboard.pm.startJob(cardId, { text: 'Do the ticket', templateId: 'code' }),
-      pm.cardId
-    );
-    expect(began).toMatchObject({ ok: true });
+    await startJob(a, pm, { words: 'Do the ticket' });
     const added = await a.app.evaluate(
       (_e, from) =>
         (globalThis as unknown as { __switchboardPm: { addItems: (c: string, i: unknown) => Answer } }).__switchboardPm.addItems(from, {

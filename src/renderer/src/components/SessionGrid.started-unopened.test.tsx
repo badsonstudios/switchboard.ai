@@ -8,10 +8,12 @@
 // is added, and a fake `sessions.create`.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { DockviewApi } from 'dockview-react';
-import { startCardElsewhere, startCardUnopened, startOffScreen } from './SessionGrid';
+import { startCardElsewhere, startCardUnopened, startFirstUnseen, startOffScreen } from './SessionGrid';
 import { savedWorkspaces, openWorkspaces, startWorkspaces } from './grid-workspaces';
 import { sessionStore } from '../store/session-store';
 import { resetNewSessionModeForTests } from '../lib/new-session-mode';
+import { clearDraft, loadDraft, saveDraft } from '../lib/composer-draft';
+import { sendFirstMessage } from '../lib/pm-first';
 
 let api: DockviewApi;
 let create: ReturnType<typeof vi.fn>;
@@ -73,9 +75,38 @@ describe('a session of a project that is not on screen, after a restart (issue 2
   });
 });
 
+describe('a PM whose card went off the screen while its first message was on its way (issue 2254)', () => {
+  const p = { cardId: 'pm-1', folder: 'C:/acme', title: 'PM: acme', startId: 's1' };
+  const send = async (): Promise<void> => {
+    (window as unknown as { switchboard: Record<string, unknown> }).switchboard.pm = { firstMessage: () => Promise.resolve({ ok: true, startId: 's1' }) };
+    saveDraft('pm-1', 'do it');
+    await sendFirstMessage('pm-1', 'do it');
+  };
+  afterEach(() => {
+    clearDraft('pm-1');
+    sessionStore.clearCardNotStarted('pm-1');
+  });
+
+  it('starts, with what its card would have asked for', async () => {
+    await send();
+    await startFirstUnseen(p);
+    expect(create.mock.calls).toEqual([[{ ...p, autonomy: 'plan' }]]);
+    expect(sessionStore.cardIdForLive('live-1')).toBe('pm-1');
+    expect(loadDraft('pm-1')).toBe('');
+  });
+
+  it('did not come up: what was written is in its box again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    create.mockResolvedValueOnce(null);
+    await send();
+    await startFirstUnseen(p);
+    expect(loadDraft('pm-1')).toBe('do it');
+  });
+});
+
 describe('a session asked for in a project the user has left since (issue 2252)', () => {
   beforeEach(() => {
-    startWorkspaces({ swapped: () => undefined, changed: () => undefined, start: () => Promise.resolve() });
+    startWorkspaces({ swapped: () => undefined, changed: () => undefined, moving: () => false, gone: () => undefined, start: () => Promise.resolve() });
     openWorkspaces({ showing: 'here', kept: {} });
   });
 

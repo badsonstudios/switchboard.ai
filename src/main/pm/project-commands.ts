@@ -70,6 +70,9 @@ class Stopped extends Error {}
 
 interface Run {
   cardId: string;
+  jobId: string;
+  /** settles once it is over, whatever became of it */
+  finished: Promise<void>;
   liveId: string;
   /** the prompt whose turn is being waited for; there once the command has gone in */
   promptId?: string;
@@ -107,7 +110,7 @@ export class ProjectCommands implements PmHooks {
     const command = fillCommand(job.finish, item.id);
     const where = `the session "${worker.name}"`;
     if (!command) return Promise.resolve(this.unusable('finish', job.finish));
-    return this.run('finish', worker.cardId, command, where, async (run) => {
+    return this.run('finish', worker.cardId, job.id, command, where, async (run) => {
       if (this.deps.userIsIn(run.cardId)) {
         throw new Stopped('you wrote to it while the command was running, so Switchboard did not ask it how that went');
       }
@@ -130,8 +133,9 @@ export class ProjectCommands implements PmHooks {
     return this.run(
       'wrap-up',
       pmCard,
+      job.id,
       command,
-      'this PM session',
+      "the PM's session",
       () =>
         Promise.resolve({
           ok: true,
@@ -201,6 +205,7 @@ export class ProjectCommands implements PmHooks {
   private async run(
     kind: Kind,
     cardId: string,
+    jobId: string,
     command: string,
     where: string,
     after: (run: Run) => Promise<HookResult>,
@@ -212,6 +217,9 @@ export class ProjectCommands implements PmHooks {
         ? `The ${kind} command ${short(command)} ran in ${where}, but ${why}`
         : `The ${kind} command ${short(command)} was not run in ${where}: ${why}`,
     });
+    // Another job's command in this same session (two jobs of one PM that finish
+    // together) runs to its end first. The same job's own older one is out of date.
+    for (let other = this.runs.get(cardId); other && other.jobId !== jobId; other = this.runs.get(cardId)) await other.finished;
     const live = this.deps.live(cardId);
     if (!live) return say(false, 'it is not running');
     const older = this.runs.get(cardId);
@@ -219,7 +227,9 @@ export class ProjectCommands implements PmHooks {
       older.gone = true;
       older.look?.();
     }
-    const run: Run = { cardId, liveId: live.liveId };
+    let settle = (): void => {};
+    const finished = new Promise<void>((resolve) => (settle = resolve));
+    const run: Run = { cardId, jobId, finished, liveId: live.liveId };
     this.runs.set(cardId, run);
     try {
       await this.ready(run, kind, commandName(command), wanted);
@@ -231,6 +241,7 @@ export class ProjectCommands implements PmHooks {
     } finally {
       clearTimeout(run.timer);
       if (this.runs.get(cardId) === run) this.runs.delete(cardId);
+      settle();
     }
   }
 

@@ -39,6 +39,8 @@ function world(hooks?: PmHooks) {
     told: [] as { cardId: string; text: string }[],
     /** false: the PM session is not running */
     pmRuns: true,
+    /** the cards that are in a turn (`turn`) */
+    busy: new Set<string>(),
     pm: undefined as unknown as PmSessions,
   };
   const make = (): PmSessions =>
@@ -46,15 +48,12 @@ function world(hooks?: PmHooks) {
       store: {
         card: (id) => w.cards.get(id),
         pmCards: () => ['pm'],
-        setPm: () => {},
         record: (id) => structuredClone(w.records.get(id)),
         setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
         settings: () => w.settings,
       },
       cardIdFor: (live) => live.replace(/^s-/, ''),
       runningFor: (id) => (id !== 'pm' || w.pmRuns ? `s-${id}` : null),
-      hasTools: () => true,
-      submit: () => true,
       tell: (cardId, text, onSent) => {
         if (cardId === 'pm' && !w.pmRuns) return false;
         w.told.push({ cardId, text: typeof text === 'string' ? text : (text() ?? '') });
@@ -80,6 +79,7 @@ function world(hooks?: PmHooks) {
       isFolder: (f) => w.folders.has(f),
       treeMadeAt: (f) => (w.folders.has(f) && !w.plain.has(f) ? (w.madeAt.get(f) ?? T0 - 1) : undefined),
       stateOf: (id) => (w.cards.has(id) ? (w.states.get(id) ?? 'done') : 'closed'),
+      inTurn: (id) => w.busy.has(id),
       copy: () => {},
       push: () => {},
       log,
@@ -96,8 +96,8 @@ async function running(over: { hooks?: PmHooks; items?: string[]; done?: AfterEn
   if (over.rules) h.w.rules = { ...NO_RULES, startCommand: '/start-ticket {item}', ...over.rules };
   if (over.done) h.w.settings.whenDone = over.done;
   if (over.failed) h.w.settings.whenFailed = over.failed;
-  const r = await h.w.pm.startJob('pm', { text: 'Do it', templateId: 'code' });
-  if (!r.ok) throw new Error(r.message);
+  const r = await h.w.pm.startJob('s-pm', { words: 'Do it' });
+  if (!r.ok) throw new Error(r.reason);
   h.w.pm.addItems('s-pm', { items: (over.items ?? ['a', 'b']).map((id) => ({ id, title: `Item ${id}` })) });
   return { w: h.w, relaunch: h.relaunch };
 }
@@ -120,6 +120,15 @@ const read = (w: World): string => {
   const r = w.pm.readJob('s-pm', {});
   return r.ok ? r.value.text : '';
 };
+/** The PM's status moves, as the app sees it move. */
+const turn = (w: World, ...to: ('working' | 'needs-input' | 'done' | 'idle')[]): void =>
+  to.forEach((s) => {
+    if (s === 'done' || s === 'idle') w.busy.delete('pm');
+    else w.busy.add('pm');
+    w.pm.statusChanged('s-pm', s);
+  });
+/** The PM writes the report it was asked for, and its next turn begins. */
+const nextTurn = (w: World): void => (['working', 'done', 'working'] as const).forEach((s) => w.pm.statusChanged('s-pm', s));
 /** Everything that was promised has happened; no timer has moved. */
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
@@ -404,7 +413,13 @@ describe('with a start command (issue 2145)', () => {
   });
 
   describe('the job got that command, or lost it, while items were under way (issue 2194)', () => {
-    const change = (w: World, edit: object): void => expect(w.pm.editJob('pm', job(w).id, edit)).toMatchObject({ ok: true });
+    /** The project's rules were changed, and the user says that this job is to follow them: what the PM is answered. */
+    const change = async (w: World, rules: Partial<ProjectRules>): Promise<string> => {
+      w.rules = { ...NO_RULES, ...rules };
+      const r = await w.pm.updateJob('s-pm', { follow_settings: true });
+      if (!r.ok) throw new Error(r.reason);
+      return r.value.text;
+    };
     const OWN = { startCommand: '/start-ticket {item}', ownBranch: true };
     /** Item a was begun in the worktree switchboard made for it, and then the command was changed. */
     const begun = async (): Promise<World> => {
@@ -416,7 +431,7 @@ describe('with a start command (issue 2145)', () => {
 
     it('the worktree switchboard made for an item goes with it, as the setting says', async () => {
       const w = await begun();
-      change(w, OWN);
+      await change(w, OWN);
       expect(read(w)).toContain('The worktree of "a" was made by switchboard');
       expect(end(w, 'a', 'done')).toMatchObject({ value: { after: 'close-remove' } });
       await settle();
@@ -426,7 +441,7 @@ describe('with a start command (issue 2145)', () => {
 
     it('...by the same checks as always, and it is named when it stays', async () => {
       const w = await begun();
-      change(w, OWN);
+      await change(w, OWN);
       w.answers.set('w1', { closed: true, worktree: 'dirty' });
       end(w, 'a', 'done');
       await settle();
@@ -436,7 +451,7 @@ describe('with a start command (issue 2145)', () => {
     it('...but not from under a retry that may be at work in it: only once that one is closed', async () => {
       const w = await begun();
       w.pm.heard('w1', { report: 'failed' });
-      change(w, OWN);
+      await change(w, OWN);
       worker(w, 'w2', 'a', '/repo');
       w.answers.set('w2', { closed: false, why: 'background' });
       end(w, 'a', 'done');
@@ -452,7 +467,7 @@ describe('with a start command (issue 2145)', () => {
     it('...and when the user keeps that retry, the worktree stays and says so', async () => {
       const w = await begun();
       w.pm.heard('w1', { report: 'failed' });
-      change(w, OWN);
+      await change(w, OWN);
       worker(w, 'w2', 'a', '/repo');
       w.answers.set('w2', { closed: false, why: 'pinned' });
       end(w, 'a', 'done');
@@ -473,9 +488,8 @@ describe('with a start command (issue 2145)', () => {
       w.cards.get('pm')!.folder = '/wt/pm';
       worker(w, 'w1', 'a', '/repo');
       w.pm.heard('w1', { report: 'failed' });
-      w.told.length = 0;
-      change(w, { startCommand: '' });
-      for (const text of [w.told[0].text, read(w)]) {
+      const said = await change(w, {});
+      for (const text of [said, read(w)]) {
         expect(text).toContain('Worker sessions of "a" ran with a start command that made its own worktree');
         expect(text).toContain('pass it as "folder", and no "branch"');
       }
@@ -495,14 +509,13 @@ describe('with a start command (issue 2145)', () => {
     it('switched there and back: the retry is sent to the folder that start_session takes, not to the command’s', async () => {
       const w = await begun();
       w.pm.heard('w1', { report: 'failed' });
-      change(w, OWN);
+      await change(w, OWN);
       // this one is closed before it reported, so the retry is still to come
       worker(w, 'w2', 'a', '/repo');
       w.states.set('w2', 'ended');
       w.pm.ended('s-w2', true);
-      w.told.length = 0;
-      change(w, { startCommand: '' });
-      for (const text of [w.told[0].text, read(w)]) {
+      const said = await change(w, {});
+      for (const text of [said, read(w)]) {
         expect(text).toContain('Worker sessions of "a" ran with a start command that made its own worktree');
         expect(text).toContain('A retry of "a" is the exception: as long as /wt/a is there, start_session takes it in that folder only');
       }
@@ -516,11 +529,11 @@ describe('with a start command (issue 2145)', () => {
       expect(w.cards.get('pm')!.folder).toBe(own);
       worker(w, 'w1', 'a', own, 'work', false);
       w.pm.heard('w1', { report: 'failed' });
-      change(w, OWN);
+      await change(w, OWN);
       worker(w, 'w2', 'a', '/repo');
       w.states.set('w2', 'ended');
       w.pm.ended('s-w2', true);
-      change(w, { startCommand: '' });
+      await change(w, {});
       expect(read(w)).toContain('Worker sessions of "a" ran with');
       expect(read(w)).not.toContain('is the exception');
       expect(admit(w, 'a', { folder: '/wt/b' }).ok).toBe(true);
@@ -531,7 +544,7 @@ describe('with a start command (issue 2145)', () => {
       w.cards.get('pm')!.folder = '/wt/pm';
       worker(w, 'w1', 'a', '/repo');
       w.pm.heard('w1', { report: 'failed' });
-      change(w, { startCommand: '' });
+      await change(w, {});
       expect(read(w)).toContain('Worker sessions of "a" ran with');
       expect(read(w)).not.toContain('is the exception');
     });
@@ -541,7 +554,7 @@ describe('with a start command (issue 2145)', () => {
       w.cards.get('pm')!.folder = '/wt/pm';
       const a = admit(w, 'a');
       if (!a.ok) throw new Error(a.reason);
-      change(w, { startCommand: '' });
+      await change(w, {});
       w.cards.set('w1', { providerId: 'claude-code', name: 'w1', folder: '/repo', startedBy: { cardId: 'pm' } });
       w.pm.workerBegan('pm', a.value, 'w1', 'w1');
       expect(ranInOwnTree(job(w), item(w, 'a'))).toBe(true);
@@ -779,7 +792,7 @@ describe('what is closed when an item ends', () => {
     again.w.cards.delete('w1');
     end(again.w, 'a', 'cancelled');
     end(again.w, 'b', 'cancelled');
-    expect((await again.w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+    expect((await again.w.pm.startJob('s-pm', { words: 'Next' })).ok).toBe(true);
     again.w.pm.addItems('s-pm', { items: [{ id: 'z', title: 'z' }] });
     worker(again.w, 'w9', 'z', '/wt/a', 'work', false);
     end(again.w, 'z', 'done');
@@ -1063,7 +1076,7 @@ describe('the finish command', () => {
     await settle();
     expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
     expect(w.told).toHaveLength(1);
-    expect(w.told[0].text).toContain('Write the final report');
+    expect(w.told[0].text).toContain('rite its final report');
     expect(job(w).report).toBe('asked');
   });
 
@@ -1079,13 +1092,13 @@ describe('the finish command', () => {
       expect(w.closes).toEqual([]);
       expect(item(w, 'a').needsYou?.reason).toContain(how === 'no' ? 'asked for a password' : 'spawn failed');
       expect(w.told.map((m) => m.text).join()).toContain('finish command did not go through');
-      expect(w.told.map((m) => m.text).join()).not.toContain('Write the final report');
+      expect(w.told.map((m) => m.text).join()).not.toContain('rite its final report');
       w.pm.heard('pm', 'user');
       expect(w.pm.updateItem('s-pm', { item: 'a', needs_you: '' }).ok).toBe(true);
       await settle();
       expect(h.seen).toHaveLength(1);
       expect(w.closes).toEqual([{ cardId: 'w1', remove: '/wt/a' }]);
-      expect(w.told.at(-1)?.text).toContain('Write the final report');
+      expect(w.told.at(-1)?.text).toContain('rite its final report');
     }
   });
 
@@ -1162,7 +1175,7 @@ describe('the finish command', () => {
     expect(w.closes).toEqual([{ cardId: 'w2', remove: '/wt/b' }]);
   });
 
-  it('a new job lets go of an item that was stuck, or gets stuck after it: its sessions stay, and the PM session may close them', async () => {
+  it('beside a new job, one with an item that is stuck stays on the board until that is put right', async () => {
     for (const late of [false, true]) {
       const h = held();
       const { w } = await running({ hooks: h.hooks, items: ['a'] });
@@ -1174,11 +1187,18 @@ describe('the finish command', () => {
       };
       if (!late) await over();
       expect(w.pm.finishing('w1')).toBe(true);
-      expect((await w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+      expect((await w.pm.startJob('s-pm', { words: 'Next' })).ok).toBe(true);
       if (late) await over();
-      expect(w.records.get('pm')!.past[0].items[0].after).toEqual({ step: 'over', rule: 'keep', left: [] });
-      expect(w.pm.finishing('w1')).toBe(false);
-      expect(w.closes).toEqual([]);
+      expect(w.records.get('pm')!.past).toEqual([]);
+      expect(item(w, 'a')).toMatchObject({ after: { step: 'stuck' }, needsYou: { reason: 'sign in' } });
+      // the user says it is put right: its sessions close, its report is said, and it leaves the board
+      w.pm.userWrote('pm');
+      expect(w.pm.updateItem('s-pm', { item: 'a', needs_you: '' }).ok).toBe(true);
+      await settle();
+      expect(w.closes.map((x) => x.cardId)).toEqual(['w1']);
+      expect(w.told.at(-1)?.text).toContain('rite its final report');
+      nextTurn(w);
+      expect(w.records.get('pm')).toMatchObject({ job: { text: 'Next' }, past: [{ text: 'Do it' }] });
     }
   });
 
@@ -1312,6 +1332,95 @@ describe('the end of a job', () => {
     expect(job(w).report).toBe('asked');
   });
 
+  /** Two jobs, and the second one's report waits for a command of the project, while the PM is in a turn about the first. */
+  const twoJobs = async (which: 'finishItem' | 'wrapUpJob') => {
+    let over: (r: HookResult) => void = () => {};
+    const { w, relaunch } = await running({ items: ['a'], hooks: { [which]: () => new Promise<HookResult>((r) => (over = r)) } });
+    expect((await w.pm.startJob('s-pm', { words: 'The second' })).ok).toBe(true);
+    expect(w.pm.addItems('s-pm', { job: 2, items: [{ id: 'x', title: 'X' }] }).ok).toBe(true);
+    turn(w, 'working');
+    worker(w, 'w9', 'x', '/wt/b');
+    expect(end(w, 'x', 'done')).toMatchObject({ value: { report: 'later' } });
+    const second = (): Job | undefined => [...(w.records.get('pm')!.also ?? []), ...w.records.get('pm')!.past].find((j) => j.text === 'The second');
+    return { w, relaunch, second, over: async () => (over({ ok: true }), await settle()) };
+  };
+  const asks = (w: World): string[] => w.told.map((t) => t.text).filter((t) => t.includes('rite its final report'));
+
+  for (const which of ['finishItem', 'wrapUpJob'] as const) {
+    it(`two jobs, and the ${which} command of one ends in a turn about the other: that turn is not its report`, async () => {
+      const { w, second, over } = await twoJobs(which);
+      await over();
+      // held, and kept with the job: nothing is said into the turn that is running
+      expect(asks(w)).toEqual([]);
+      expect(second()?.report).toBe('owed');
+      expect(w.pm.reportWritten('pm')).toBe(false);
+      // a question to the user does not end the turn
+      turn(w, 'needs-input', 'working');
+      expect(asks(w)).toEqual([]);
+      turn(w, 'done');
+      expect(asks(w)).toHaveLength(1);
+      expect(asks(w)[0]).toContain('job 2');
+      expect(second()?.report).toBe('asked');
+      // the report's own turn
+      turn(w, 'working');
+      expect(second()?.report).toBe('asked');
+      turn(w, 'done');
+      expect(second()?.report).toBe('written');
+      expect(w.pm.reportWritten('pm')).toBe(true);
+      expect(w.records.get('pm')!.past).toEqual([]);
+      turn(w, 'working');
+      expect(w.records.get('pm')).toMatchObject({ job: { text: 'Do it', state: 'running' }, past: [{ text: 'The second' }] });
+      expect(asks(w)).toHaveLength(1);
+    });
+  }
+
+  it('a quit while it is held, and one during the report itself: it is asked for again', async () => {
+    const { w, relaunch, second, over } = await twoJobs('finishItem');
+    const back = (): void => {
+      w.busy.clear();
+      w.told.length = 0;
+      relaunch();
+      expect(second()?.report).toBe('owed');
+      expect(asks(w)).toEqual([]);
+      turn(w, 'idle');
+      expect(asks(w)).toHaveLength(1);
+      expect(second()?.report).toBe('asked');
+    };
+    await over();
+    w.pmRuns = false;
+    relaunch();
+    w.pmRuns = true;
+    back();
+    turn(w, 'working');
+    // the app goes down in the middle of it
+    w.pmRuns = false;
+    relaunch();
+    w.pmRuns = true;
+    back();
+    turn(w, 'working', 'done', 'working');
+    expect(w.records.get('pm')!.past.map((j) => j.text)).toEqual(['The second']);
+  });
+
+  it('two reports that are due at once are two turns, one after the other', async () => {
+    const { w, second, over } = await twoJobs('wrapUpJob');
+    // a prompt that goes in makes the PM work, before `tell` has returned
+    const told = w.told.push.bind(w.told);
+    w.told.push = (...t) => (told(...t), turn(w, 'working'), w.told.length);
+    end(w, 'a', 'cancelled');
+    await over(); // the command of the job that ended last; the other's is still to come
+    turn(w, 'done');
+    expect(asks(w).length).toBe(1);
+    expect([job(w)?.report, second()?.report].filter((r) => r === 'asked')).toHaveLength(1);
+  });
+
+  it('what is said to the PM after a finished job: more work is a new job', async () => {
+    const { w } = await running({ items: ['a'] });
+    const last = end(w, 'a', 'cancelled');
+    const ask = last.ok ? (last.value.ask ?? '') : '';
+    expect(ask).toContain('More work from the user is a new job (start_job)');
+    expect(ask).not.toContain('add_items');
+  });
+
   it('a wrap-up command of a job that was opened again says nothing about the next finish', async () => {
     const runs: ((r: HookResult) => void)[] = [];
     const wanted: (() => boolean)[] = [];
@@ -1348,7 +1457,8 @@ describe('the end of a job', () => {
     w.answers.set('w1', { closed: false, why: 'unreported' });
     end(w, 'a', 'done');
     await settle();
-    expect((await w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+    nextTurn(w);
+    expect((await w.pm.startJob('s-pm', { words: 'Next' })).ok).toBe(true);
     expect(w.records.get('pm')).toMatchObject({ job: { text: 'Next' }, past: [{ text: 'Do it', state: 'finished' }] });
     w.answers.delete('w1');
     w.pm.statusChanged('s-w1', 'done');

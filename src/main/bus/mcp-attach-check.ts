@@ -231,6 +231,8 @@ async function main(): Promise<void> {
       close: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
     },
     pm: {
+      startJob: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
+      updateJob: () => Promise.resolve({ ok: false as const, reason: 'not used by this check' }),
       addItems: () => ({ ok: false as const, reason: 'not used by this check' }),
       updateItem: () => ({ ok: false as const, reason: 'not used by this check' }),
       endItem: () => ({ ok: false as const, reason: 'not used by this check' }),

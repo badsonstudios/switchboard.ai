@@ -18,10 +18,9 @@ import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
-import { PmJobHost } from './components/PmJobHost';
-import { newWorktreeProject, useLastClicked } from './lib/pm-project';
+import { newWorktreeProject, useLastClicked } from './lib/clicked-place';
 import { watchSessionUse } from './lib/session-use';
-import { openNewPmForm } from './lib/pm-role';
+import { takeBackFirst } from './lib/pm-first';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
@@ -356,8 +355,7 @@ export function App(): React.JSX.Element {
     subscribeStore,
     () => sessionStore.getState().activeCard
   );
-  // what was last clicked in the Sessions list, for the top + PM (issue 2193)
-  // and Ctrl+Shift+N (issue 2237).
+  // what was last clicked in the Sessions list, for Ctrl+Shift+N (issue 2237).
   // Here and not in the list, which goes away when another view is shown
   const lastClicked = useLastClicked(activeCard);
   useEffect(() => {
@@ -1704,7 +1702,8 @@ export function App(): React.JSX.Element {
             folder: c.folder,
             accent: c.accent,
             providerId: c.providerId,
-            status: c.status,
+            // a PM nobody has written to: no process, and none that ended either (issue 2254)
+            status: c.notStarted ? 'not-started' : c.status,
             groupId: c.groupId,
             autoKey: c.autoKey,
             repoKey: c.repoKey,
@@ -2095,7 +2094,10 @@ export function App(): React.JSX.Element {
   // the settings beside them, for a board's default layout and merge policy.
   useEffect(() => {
     const pm = window.switchboard?.pm;
-    const offRecord = pm?.onChanged?.((c) => setPmRecord(c));
+    const offRecord = pm?.onChanged?.((c) => {
+      setPmRecord(c);
+      if (takeBackFirst(c)) announce(String(i18next.t('pm.first.notTaken')));
+    });
     const offSettings = pm?.onSettingsChanged?.((s) => setPmSettings(s));
     void pm
       ?.all?.()
@@ -3256,7 +3258,7 @@ export function App(): React.JSX.Element {
     void grid.current?.newSessionInFolder(folder);
   };
   // ── step 2 (#1506): make a worktree ──
-  // Ctrl+Shift+N and the palette: the project the top + PM would take (issue
+  // Ctrl+Shift+N and the palette: the project clicked or worked in last (issue
   // 2237), and the dialog asks when that is none of several. With no project
   // there is nothing to make one in yet, so the Open project dialog.
   const newWorktreeFromHere = (): void => {
@@ -3642,7 +3644,6 @@ export function App(): React.JSX.Element {
     open: () => setOpeningProject(true),
     newSessionIn: openInFolder,
     newWorktree: (id: string) => setNewWorktreeFor({ project: id }),
-    ...(bridge.pm ? { newPm: (id: string) => openNewPmForm(id) } : {}),
     ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
     ...(editorState?.resolved
@@ -4330,7 +4331,6 @@ export function App(): React.JSX.Element {
             urgency={urgency}
             onCreateGroup={createGroup}
             onNewSession={() => void grid.current?.newSessionHere()}
-            onNewPm={bridge.pm ? () => openNewPmForm() : undefined}
             onPlaceClicked={lastClicked.note}
             onRenameGroup={renameGroup}
             onRecolorGroup={recolorGroup}
@@ -4490,15 +4490,6 @@ export function App(): React.JSX.Element {
               />
             );
           })()}
-        <PmJobHost
-          sessions={sessions}
-          projects={projects}
-          activeCard={activeCard}
-          lastClicked={lastClicked.read}
-          openCard={async (folder, title, startId) =>
-            (await grid.current?.addPmSessionCard(folder, title, startId)) ?? null
-          }
-        />
         {busyAsk && (
           <BusyFolderDialog
             others={busyAsk.others.map((o) => o.title)}

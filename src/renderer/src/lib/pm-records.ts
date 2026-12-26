@@ -10,8 +10,8 @@
 // the same until that card's record changes, so a job moving in one project
 // redraws that PM session's row and board, never the whole Sessions list.
 import * as React from 'react';
-import { pmDefaults, type JobItem, type PmChange, type PmRecord, type PmSettings } from '../../../shared/pm';
-import type { WaitingOf, WorkerWait } from '../../../shared/pm-board';
+import { currentJobs, pmDefaults, type JobItem, type PmChange, type PmRecord, type PmSettings } from '../../../shared/pm';
+import { workOfSession, type WaitingOf, type WorkerWait } from '../../../shared/pm-board';
 import { sessionStore } from '../store/session-store';
 import { shownStatus } from './rail-view';
 import { reviewTargets } from './session-tree';
@@ -95,11 +95,11 @@ export function usePmRecord(cardId: string | undefined): PmRecord | undefined {
   );
 }
 
-/** How many items this PM session's job has (0 = no job yet); undefined when it is not a PM session. */
+/** How many items this PM's jobs on the board have (0 = no job yet); undefined when it is not a PM. */
 export function usePmItemCount(cardId: string | undefined): number | undefined {
   const count = (): number | undefined => {
     const r = pmRecordFor(cardId);
-    return r && (r.job?.items.length ?? 0);
+    return r && currentJobs(r).reduce((n, j) => n + j.items.length, 0);
   };
   return React.useSyncExternalStore(subscribe, count, () => undefined);
 }
@@ -118,7 +118,7 @@ export function useItemOfWorker(pmCard: string | undefined, workerCard: string):
     subscribe,
     // `structuredClone` across IPC makes every push's items new objects: the
     // row redraws when its PM session's record moves, which is when it can matter
-    () => pmRecordFor(pmCard)?.job?.items.find((i) => i.sessions.some((s) => s.cardId === workerCard)),
+    () => workOfSession(pmRecordFor(pmCard), workerCard)?.item,
     () => undefined
   );
 }

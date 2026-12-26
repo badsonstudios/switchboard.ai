@@ -18,11 +18,11 @@ import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
 
-/** a session's row, inside `within` (the page, or one worktree section) */
+/** a session's row, inside `within` (the page, or one worktree section); the project's PM is not one of them */
 const row = (within: Page | Locator, title: string): Locator => {
   const page = 'page' in within ? within.page() : within;
   return within
-    .locator('.rail-row')
+    .locator('.rail-row:not([data-pm])')
     .filter({ has: page.locator('[data-rail-title]', { hasText: title }) });
 };
 
@@ -216,7 +216,7 @@ test.describe('projects (#1637)', () => {
     await expect(w.getByTestId('new-worktree-dialog')).toBeVisible({ timeout: 15_000 });
     await expect(w.locator('[data-project-card]')).toHaveCount(1);
     await w.getByTestId('new-worktree-dialog').locator('[data-new-worktree-cancel]').click();
-    await expect(w.locator('nav .rail-row')).toHaveCount(2);
+    await expect(w.locator('nav .rail-row:not([data-pm])')).toHaveCount(2);
   });
 
   // ── #1714: project cards move the way groups do ──
@@ -793,8 +793,9 @@ test.describe('projects (#1637)', () => {
     await card(w).locator('[data-project-menu]').click();
     await menu.getByRole('menuitem', { name: 'Collapse all worktrees' }).click();
     await expect(row(w, 'fold-repo')).toBeHidden();
-    // issue 1893: a folded box with one session leads with that session's name
-    await expect(box(w, 'main').locator('[data-worktree-session-name]')).toHaveText('fold-repo');
+    // the session and the project's PM; a box with one session leads with its
+    // name (issue 1893), which `rail-tree.spec.ts` has
+    await expect(box(w, 'main')).toContainText('2 sessions');
     await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
     await card(w).locator('[data-project-menu]').click();
     await expect(menu.getByRole('menuitem', { name: 'Collapse all worktrees' })).toHaveAttribute('aria-disabled', 'true');
@@ -946,10 +947,14 @@ test.describe('projects (#1637)', () => {
     await expect(wt.locator('[data-worktree-empty]')).toBeVisible();
     expect(fs.existsSync(linked)).toBe(true);
 
+    // the project shows nothing now, so its PM's card comes, and stays beside the next one (issue 2254)
+    const tab = (title: string): Locator => w.locator('.dv-tab').filter({ hasText: title });
+    await expect(tab('PM: cls-repo')).toBeVisible({ timeout: 15_000 });
+
     // ── 4. uncommitted changes: the box is disabled with the reason; closing still works ──
     await newSessionIn(w, wt, 'third');
     fs.writeFileSync(path.join(linked, 'scratch.txt'), 'not committed\n');
-    await w.getByTitle('Close (ends the session)').click();
+    await tab('third').getByTitle('Close (ends the session)').click();
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('[data-close-remove-reason]')).toContainText('scratch.txt', { timeout: 15_000 });
     await expect(box).toBeDisabled();
@@ -958,7 +963,7 @@ test.describe('projects (#1637)', () => {
     fs.unlinkSync(path.join(linked, 'scratch.txt'));
 
     // ── 5. the tab's ✕, ticked: the session ends, the folder goes, the branch stays ──
-    await w.getByTitle('Close (ends the session)').click();
+    await tab('third').getByTitle('Close (ends the session)').click();
     await expect(box).toBeEnabled({ timeout: 15_000 });
     await box.check();
     await expect(dlg.locator('[data-close-session-confirm]')).toHaveText('Close and remove');

@@ -25,7 +25,7 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 const row = (w: Page, title: string): Locator =>
-  w.locator('.rail-row').filter({ has: w.locator('[data-rail-title]', { hasText: title }) });
+  w.locator('.rail-row:not([data-pm])').filter({ has: w.locator('[data-rail-title]', { hasText: title }) });
 
 /** a session's tab in the workspace: a started one has none until opened (issue 1892) */
 const tab = (w: Page, title: string): Locator => w.locator('.dv-tab').filter({ hasText: title });

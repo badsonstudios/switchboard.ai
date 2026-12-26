@@ -130,10 +130,10 @@ test.describe('pinned cards stay on screen (issue 2253)', () => {
     await expect(focused(w)).toHaveText(/two/);
     await showing(w, 'beta');
     expect(await tabsOn(w)).toEqual(['three*', 'four*', 'two*']);
-    // pinned first, then beta's own two
-    await w.keyboard.press(`${MOD}+2`);
-    await expect(focused(w)).toHaveText(/three/);
+    // pinned first, then beta's own: its PM, three and four
     await w.keyboard.press(`${MOD}+3`);
+    await expect(focused(w)).toHaveText(/three/);
+    await w.keyboard.press(`${MOD}+4`);
     await expect(focused(w)).toHaveText(/four/);
     await w.keyboard.press(`${MOD}+1`);
     await expect(focused(w)).toHaveText(/two/);

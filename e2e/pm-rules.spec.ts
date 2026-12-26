@@ -17,6 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -85,6 +86,7 @@ test.describe('project rules (issue 2145)', () => {
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
     a = await launchApp({ seedFolder: repo, env: ENV });
     const pm = await cardOf(name);
+    await makePm(a, pm.cardId);
     // rules belong to a project, so the folder is opened as one
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
@@ -96,14 +98,6 @@ test.describe('project rules (issue 2145)', () => {
     await dlg.locator('[data-open-project-ok]').click();
     await expect(a.window.locator('nav [data-project-card]').filter({ hasText: name })).toBeVisible({ timeout: 15_000 });
     return { repo, pm };
-  };
-
-  const startJob = async (cardId: string, text: string): Promise<void> => {
-    const r = await a!.window.evaluate(
-      ([id, t]) => window.switchboard.pm.startJob(id, { text: t, templateId: 'simple' }),
-      [cardId, text] as const
-    );
-    expect(r).toMatchObject({ ok: true });
   };
 
   const job = async (w: Page) => (await w.evaluate(() => window.switchboard.pm.all()))[0]?.job;
@@ -132,7 +126,7 @@ test.describe('project rules (issue 2145)', () => {
     expect(fs.readFileSync(path.join(repo, RULES), 'utf8')).toContain('- Start command: /start-ticket {item}\n');
 
     // ── a job takes its command from it, and the board says who merges ──
-    await startJob(pm.cardId, 'Do ticket 12');
+    await startJob(a!, pm, { words: 'Do ticket 12', templateId: 'simple' });
     expect(await job(w)).toMatchObject({ start: { command: '/start-ticket {item}' } });
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-fact="merge"] dd')).toHaveText('the start command decides', { timeout: 15_000 });
@@ -184,25 +178,17 @@ test.describe('project rules (issue 2145)', () => {
     await told(w2, (await cardOf('T-12')).liveId);
   });
 
-  test('what a project chose is where the job form starts, and Settings has the rest', async () => {
-    const { repo } = await open('own-choices', '- Finish command: /start-ticket {item}\n');
+  test('a job goes by what the project chose, and Settings has the rest', async () => {
+    const { repo, pm } = await open('own-choices', '- Finish command: /start-ticket {item}\n');
     const w = a!.window;
     const card = w.locator('nav [data-project-card]').filter({ hasText: 'own-choices' });
-    const form = w.getByTestId('pm-job-dialog');
-    const template = form.locator('[data-pm-job-template]');
-    const says1 = (name: string): Locator => form.locator(`[data-pm-job-choice="${name}"] option:checked`);
-    const openForm = async (): Promise<void> => {
-      await card.locator('[data-project-menu]').click();
-      await w.getByTestId('project-menu').getByRole('menuitem', { name: 'New PM session…' }).click();
-      await expect(form).toBeVisible();
-      await form.locator('[data-pm-job-more]').click();
-    };
 
-    // ── nobody asked for a template: it is on the default one ──
-    await openForm();
-    await expect(template).toHaveValue('code');
-    await expect(says1('merge')).toHaveText('Settings: Merge on green CI');
-    await form.locator('[data-pm-job-cancel]').click();
+    // ── nobody asked for a template: a job is on the default one ──
+    await startJob(a!, pm, { words: 'The first' });
+    expect(await job(w)).toMatchObject({ template: { id: 'code' }, overrides: {} });
+    await w.locator('[data-vtab="pm-board"]').click();
+    const facts = w.locator('[data-pm-fact="merge"] dd');
+    await expect(facts).toHaveCount(1, { timeout: 15_000 });
 
     // ── the project chooses for itself, in the file in the repository ──
     await card.locator('[data-project-menu]').click();
@@ -218,14 +204,25 @@ test.describe('project rules (issue 2145)', () => {
       '- Finish command: /start-ticket {item}\n- Stage template: General\n- Merge: open the PR and wait\n'
     );
 
-    // ── the next job starts from it, and Settings still has what it did not choose ──
-    await openForm();
-    await expect(template).toHaveValue('general');
-    await expect(says1('merge')).toHaveText('Project rules: Open the PR and wait for me');
-    await expect(says1('qa')).toHaveText('Settings: A separate reviewer');
-    await form.locator('[data-pm-job-start]').click();
-    await expect.poll(async () => (await job(w))?.template.id, { timeout: 25_000 }).toBe('general');
-    expect(await job(w)).toMatchObject({ overrides: { mergePolicy: 'open-pr' }, template: { name: 'General' } });
+    // ── the next job goes by it, beside the first, which keeps what it started with ──
+    const told = await startJob(a!, pm, { words: 'The second' });
+    expect(told).toContain('open a pull request and wait for the user to merge it');
+    const record = (await w.evaluate(() => window.switchboard.pm.all()))[0];
+    expect(record.job).toMatchObject({ text: 'The first', template: { id: 'code' }, overrides: {} });
+    expect(record.also).toMatchObject([{ text: 'The second', template: { name: 'General' }, overrides: { mergePolicy: 'open-pr' } }]);
+    await expect(facts).toHaveCount(2);
+
+    // ── a file that cannot be used starts none, and the PM hears why ──
+    fs.writeFileSync(path.join(repo, RULES), '<<<<<<< HEAD\n- Merge: on green CI\n=======\n- Merge: leave the branch\n>>>>>>> x\n');
+    const refused = await a!.app.evaluate(
+      (_e, from) =>
+        (globalThis as unknown as { __switchboardPm: { startJob: (c: string, i: unknown) => Promise<Answer> } }).__switchboardPm.startJob(from, {
+          words: 'The third',
+        }),
+      pm.liveId
+    );
+    expect(refused.ok).toBe(false);
+    expect(refused.reason).toContain('no job is started');
   });
 
   test('a command that makes its own branch: the worker session opens in the main folder, and no worktree is made', async () => {
@@ -234,7 +231,7 @@ test.describe('project rules (issue 2145)', () => {
       '- Start command: /start-ticket {item}\n- The start command makes its own branch and worktree: yes\n'
     );
     const w = a!.window;
-    await startJob(pm.cardId, 'Do ticket 7');
+    await startJob(a!, pm, { words: 'Do ticket 7', templateId: 'simple' });
     expect(await job(w)).toMatchObject({ start: { command: '/start-ticket {item}', ownBranch: true } });
     expect((await addItems(pm.liveId, ['7', '8'])).ok).toBe(true);
     for (const item of ['7', '8']) {
