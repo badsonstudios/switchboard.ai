@@ -7518,6 +7518,42 @@ the steps around it go.
   across projects. The pause at 90% of the weekly plan stays as the brake on
   everything.
 
+**As built (step 9, issue 2254).** A project has one PM, a job is a message, and
+several jobs run beside each other. The board's own look (Jobs strip, Finished jobs)
+is step 10. What this left open was settled so:
+
+- **Which session it is.** The project's record names its PM's card (`pm`). A project
+  without one takes, in this order: a PM session it has from before with a job open,
+  the one whose last job is newest, the one made last; else a new card
+  **PM: (project)**. The other old PM sessions keep their role and their records
+  until the migration (step 15). `main/pm/project-pm.ts` has the rule.
+- **Not started** is a card without a process. Showing it, a restart and a restored
+  layout start nothing. Its first message does, whether the user types it or it is
+  sent, and is the first thing in the conversation.
+- **The PM decides what is new work**, by the playbook, and calls `start_job` with
+  the user's own words and, when there is one, the one-off instruction. That costs
+  no extra turn. Switchboard, never the PM, notes who asked. A real conversation
+  told new work from steering in every turn that was tried
+  (`spike/findings/2254-standing-pm.md`).
+- **One record per card, now with several jobs**: `job` is the first open one, `also`
+  the others, each with a number. An older build reads the first and leaves the
+  rest alone. Item ids are unique over the open jobs.
+- **How many at once, Pause, Stop and Resume are the project's**: they count and
+  hold every job of its PM.
+- **A job leaves the board for Past jobs** when all its items have ended and the PM
+  has reported on it. A new job does not wait for that.
+- **Editing a job in a form is gone with the form.** The user says what should
+  change, and the PM changes the job's words or its one-off instruction, or lets it
+  follow the settings as they are now (`update_job`).
+- **A rules file that is locked or in conflict** stops new jobs, and the PM says so.
+  The form let the user type the commands by hand there.
+- **The PM keeps the playbook from its first start**, through restarts and clears. A
+  changed playbook reaches a PM that has started when the user tells it to read its
+  playbook again (`read_job`). After a clear it reads its board back.
+- **Closing the PM's session** ends the process and keeps the card, the conversation
+  and the jobs. A project taken off the list takes its PM along only while nobody
+  has written to it.
+
 #### D. The Sessions list
 
 Ticket: "What does the Sessions list look like with CTO, project PM and work?"
@@ -7745,9 +7781,14 @@ Ticket: "Does each project remember its own open windows and layout?" (2244).
   under Plain sessions. For the Home workspace, the Operator row and the loose
   plain sessions have it.
 
-**As built (step 7, issue 2252).** Pinning and the PM's card as the starting view
-are later steps. What this left open was settled so:
+**As built (step 7, issue 2252; the PM's card as the starting view came with step 9,
+issue 2254).** What this left open was settled so:
 
+- **A project with nothing on screen shows its PM's card**, alone, once the screen
+  has settled: one that was never arranged, and one the user emptied. Showing it
+  starts nothing. When the card the user puts away is the PM's own, the project stays
+  empty until it is next shown. The Home workspace has no PM, and in Queue mode an
+  empty screen means that nothing waits.
 - There is one dock, and what is in it is swapped; pop-out windows are not
   touched. `components/grid-workspaces.ts` has the swap,
   `lib/workspace-arrangement.ts` what a workspace remembers.

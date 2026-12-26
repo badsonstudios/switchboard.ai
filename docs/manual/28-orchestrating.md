@@ -10,22 +10,22 @@ into these two things on the side", and instead of doing them itself it
 own task. On this page the session that hands the work out is the
 **orchestrator**, and the ones it starts are its **worker sessions**.
 
-## This, or a PM session?
+## This, or the project's PM?
 
-For a list of tickets, or anything you would like to keep an eye on, start a
-[PM session](31-pm-sessions.md) instead. It hands work out in the same way, and
+For a list of tickets, or anything you would like to keep an eye on, write to
+the project's [PM](26-projects.md#the-projects-pm) instead. It hands work out in the same way, and
 does a good deal more:
 
-| | An ordinary session | A PM session |
+| | An ordinary session | The project's PM |
 |---|---|---|
-| **How you start it** | Ask any Claude session, in your own words | **+ PM** on a project in the Sessions list, or at the top of the list |
+| **How you start it** | Ask any Claude session, in your own words | Click it in the Sessions list and say what you want done |
 | **Good for** | Two or three things on the side, in the middle of a conversation | A whole job: many tickets, or a goal that has to be split up |
 | **What you look at** | A count on the session’s row | A board with every piece of work and its stage |
 | **Checking and merging** | Whatever you ask for | It is told how to check, retry and merge, from settings you can change |
 | **Pause and Stop** | Ask the session | Buttons on the board |
 | **Closing up** | You, or the session when you ask | By itself when a piece of work is done. What failed or was dropped stays for you to look at |
 
-The rest of this page is about the ordinary session. A PM session's worker
+The rest of this page is about the ordinary session. A PM's worker
 sessions are ordinary sessions too, and ask you for approvals and report in the
 same way. Which model and permission mode those get, and when they are closed,
 follows the [PM session settings](32-pm-session-settings.md) instead.
@@ -233,7 +233,7 @@ You can step in at any time, and the orchestrator is told what you did:
 
 So closing a worker session is enough to stop its work: you don't have to tell the
 orchestrator as well. If you change your mind, ask the orchestrator to do it after
-all. In a [PM session](31-pm-sessions.md#when-an-item-ends), closing one also ends
+all. In a job of a [PM](26-projects.md#when-an-item-ends), closing one also ends
 its item.
 
 ## Cleaning up when the work is done
@@ -270,7 +270,7 @@ Either way, these are left alone:
 - a worker session with an **approval or a question waiting for you**, even if
   it has already reported;
 - a worker session you have **pinned**;
-- in a [PM session](31-pm-sessions.md#if-you-close-a-worker-session-yourself), one
+- in a job of a [PM](26-projects.md#if-you-close-a-worker-session-yourself), one
   that **stopped without a report while its item is still open**. Closing that one
   cancels the item, so it is left for you to close by itself;
 - any session the orchestrator did not start. An orchestrator can't close your
@@ -282,9 +282,9 @@ line like **2 ended, no report** goes away.
 ## Approvals and questions
 
 A worker session's approvals and questions come to you, in the worker session
-itself, exactly as for a session you started yourself. (When a
-[PM session](31-pm-sessions.md) started it for its job, you can also answer
-[in the PM session](31-pm-sessions.md#answering-from-the-pm-session).) The orchestrator can't
+itself, exactly as for a session you started yourself. (When a project's
+[PM](26-projects.md#the-projects-pm) started it for a job, you can also answer
+[in the PM](26-projects.md#answering-from-the-pm).) The orchestrator can't
 answer them for its worker sessions. The orchestrator's row shows **waiting on
 you** so you can tell which run is held up.
 
@@ -332,7 +332,7 @@ sessions start other sessions**. It is on unless you turn it off.
   keep count.
 - **Off:** no session can start another. A session that tries is told that you
   have turned this off, and does the work itself or asks you. Worker sessions
-  that were already running keep running. A [PM session](31-pm-sessions.md) you
+  that were already running keep running. A [PM](26-projects.md#the-projects-pm) you
   gave a job is not held back by this: you asked it to.
 
 The change takes effect at once, without restarting anything, and it is kept
@@ -355,7 +355,7 @@ off.
   back to a session you started.
 - **A worker session you have opened and put away again stays away** when it
   finishes a turn. It comes back by itself only when it asks you something. (When it
-  belongs to a [PM session](31-pm-sessions.md), the PM session comes forward instead,
+  belongs to a [PM](26-projects.md#the-projects-pm), the PM comes forward instead,
   if you can see the question there.)
 - **Quitting Switchboard stops a run.** When you reopen it, sessions come back
   the way they always do. Worker sessions that are not running are left out of

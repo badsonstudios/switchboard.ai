@@ -266,7 +266,7 @@ countdown and can wait, so this block is quiet: it isn't yellow and it makes no 
 
 It has one line for every open pull request that belongs to:
 
-- **an item of a [PM session](31-pm-sessions.md)'s job**, shown with the item's title. It
+- **an item of a job of the project's [PM](26-projects.md#the-projects-pm)**, shown with the item's title. It
   stays after the item is done and its worker session is closed, for as long as the pull
   request is open; or
 - **any other session** in a project, working on the branch the pull request is for, shown
@@ -287,8 +287,8 @@ Good to know:
 - **A session in a folder that is in no project** has no line, because Switchboard doesn't
   look up pull requests there.
 - **When you close a session**, its line goes as well, open or not: the pull request then
-  belongs to nobody in Switchboard. The label on the worktree still says **PR open**. Closing a
-  PM session does the same for the items of its jobs.
+  belongs to nobody in Switchboard. The label on the worktree still says **PR open**. Closing the
+  project's PM does not: the items of its jobs keep their lines.
 - **When a project has no worktree left** on a branch of its own, Switchboard doesn't ask GitHub
   about it, so an item's open pull request has no line then. The same goes for one that is
   older than the repository's newest 200 pull requests.

@@ -672,7 +672,7 @@ How to read the two looks with no boxes:
   at the left edge in Status column. **!** is an approval, **?** a question, **×** a
   crash, and a tick is something finished that has a button waiting for you. The mark
   of an approval fades in and out, because an approval runs out. A folded worktree,
-  group or PM session has the mark of the most urgent session in it.
+  group or PM has the mark of the most urgent session in it.
 - **It is working.** The ring round the AI's icon turns. In Status column the word
   "working" is left out; rest the pointer on the row and it is said above the last
   prompt, and a screen reader says it.
@@ -1016,7 +1016,7 @@ A few things worth knowing:
 
 The Sessions list is a tree. A session that another session started stands
 **under the one that started it**, a little further in, with a thin line down the
-side. In a [PM session's](31-pm-sessions.md#in-the-sessions-list) job, a review
+side. In the job of a [project's PM](26-projects.md#in-the-sessions-list), a review
 stands under the worker session whose work it reviews.
 
 - **Fold it with the small arrow** on the row above. Everything under that row is
@@ -1033,7 +1033,7 @@ stands under the worker session whose work it reviews.
   first or the last place under its session; the line shows which.
 - **Pin** a session and what is under it comes to the top with it. Pin one that
   is under another, and it leaves its place and stands at the top by itself.
-  Under a PM session it stays, and goes first there.
+  Under a PM it stays, and goes first there.
 - Sessions that work in worktrees of a project are in their worktree's box, and it
   is the box that stands under the other: see [Putting worktrees in order inside a
   project](26-projects.md#putting-worktrees-in-order-inside-a-project).

@@ -140,6 +140,31 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.8.168 — unreleased
 
+### Added
+
+- **Every project has its own PM.** It is in the Sessions list from the moment you add the
+  project, and it costs nothing until you write to it: your first message starts it. Tell
+  it what you want done in your own words. New work becomes a job on its board, and "do 14
+  first" is just a message. Projects you already have get one too: a project with a PM
+  session takes that one as its PM. (Issue 2254)
+- **A busy PM takes more work.** Send the next job while the first one runs. Each job is on
+  the board with its number, your words and its items, and the PM reports on each when it
+  is done. (Issue 2254)
+- **Say what is different for one job.** Put "wait for me before merging this one" in the
+  message. It counts for that job only, and the board shows it there. (Issue 2254)
+- **An empty project shows its PM.** A project where nothing is open shows its PM's card at
+  full size instead of an empty screen. That starts nothing. (Issue 2254)
+
+### Changed
+
+- **The job form is gone, and so are + PM, "Make this a PM session…" and "Turn off the PM
+  role".** What the form asked is under **Settings ▸ PM sessions**, and in **Project
+  settings… ▸ Project rules** for one project. To change a running job, tell the PM.
+  (Issue 2254)
+- **Pause, Stop and Resume are for the whole project**, and so is how many worker sessions
+  run at once. (Issue 2254)
+- **In the manual, the PM is part of the Projects page.** (Issue 2254)
+
 ## 0.8.167 — 2026-12-26
 
 ### Added

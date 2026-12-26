@@ -70,15 +70,14 @@ what the session is:
 | Session | Its name on your phone | For example |
 |---|---|---|
 | An ordinary session | The name it has in switchboard | *Fixing the build* |
-| A [PM session](31-pm-sessions.md) | **PM:** and the project | *PM: ClaudeMon* |
+| A project's [PM](26-projects.md#the-projects-pm) | **PM:** and the project | *PM: ClaudeMon* |
 | A worker session on an item of a PM's job | The project, the item's number and the item's title | *ClaudeMon · 14 · footer fix* |
 | A worker session that reviews that item | The same, with **review** after the number | *ClaudeMon · 14 review · footer fix* |
 
 - In switchboard itself every session keeps the name it has there. Rest the
   pointer on the phone badge to see what it is called on your phone.
 - With no project, the name of the folder stands where the project's would.
-- **Renamed an item, a project or a session, or made an open session a PM
-  session?** Your phone keeps the old name until Remote Control is turned on
+- **Renamed an item, a project or a session?** Your phone keeps the old name until Remote Control is turned on
   again for that session: turn it off and on from its **⋯** menu. With **Remote
   Control for every session** ticked, restarting the session does it too.
 - A name you give yourself, with `/remote-control <name>`, always wins, until
