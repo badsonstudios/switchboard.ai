@@ -283,20 +283,26 @@ PM](26-projects.md#the-projects-pm), which can split it up and have it done.
 2. Choose **Hand to the PM…**.
 
 You are taken to the PM's card. Its message box holds a **briefing** of your
-conversation: the goal, what you decided along the way, and the files touched. It is
-the briefing a Doc Writer gets, written as a message from you.
+conversation, written as a message from you: what you asked for last, how the talk began,
+what you decided in between, and the files touched. The PM is told that the job is what
+you asked for **last**, so something you finished earlier in the same talk is not done
+again.
 
 **Nothing has been sent.** Read it, change it, add to it or delete it. When you send it,
 it is a message to the PM like any other, and the PM starts a job for it.
 
 - **A message you had begun to type to the PM stays.** The briefing goes in behind it.
+- **You can hand the same session over again**, after some more talk. The new briefing
+  takes the place of the earlier one in the box. If you changed the earlier one, both stay.
 - **It does not start the PM.** A PM that never ran shows its briefing and starts when
   you send it. A PM you closed is shown closed, with a line saying that a message is
-  waiting in its box: press **Resume** to read and send it.
+  waiting in its box: press **Resume** to read and send it. It stays closed when you
+  restart switchboard too.
 - **Your own session stays as it is.** It goes on running, and the PM does not write in
   it. If both of you are going to change the same files, stop working in one of the two.
-- **A long conversation is shortened.** The PM is told where your session's folder is, so
-  it can look at the changes itself.
+- **A very long conversation is shortened**, and then the line that begins with
+  **Covers** says what was left out. What you asked for last always stays. The PM is told
+  where your session's folder is, so it can look at the changes itself.
 
 **You don't see Hand to the PM… on:**
 

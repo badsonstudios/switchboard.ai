@@ -222,6 +222,15 @@ export interface ContextPackage {
   coverage: 'whole' | 'recent' | 'unreadable';
   sections: PackageSection[];
   /**
+   * What the window held and the document does not, in words ("3 earlier
+   * instructions"). `coverage` is about the READ, and a read of all of it
+   * still leaves things out: the document must not then say it covers the whole
+   * conversation (issue 2259).
+   */
+  leftOut?: readonly string[];
+  /** Every later instruction, uncut, oldest first: for a document with its own room for them (`pm/hand-over.ts`). */
+  asked?: readonly string[];
+  /**
    * The sum of the section estimates — the CONTENT, not the document.
    *
    * `renderPackage` adds headings, a preamble and the session's own details on
@@ -903,6 +912,8 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     // section's empty sentence to its hedged form, which is where the lie was.
     coverage: src.unreadable ? 'unreadable' : src.cut || compacted ? 'recent' : 'whole',
     sections,
+    ...(later.length > keptInstructions.length ? { leftOut: [earlierInstructions(later.length - keptInstructions.length)] } : {}),
+    asked: later,
     tokens: sections.reduce((n, s) => n + s.tokens, 0),
   };
 }
@@ -982,6 +993,16 @@ export const COVERAGE_LINE: Record<ContextPackage['coverage'], string> = {
     'them that no work was done.',
 };
 
+/** How `leftOut` names the instructions that are not in the document. */
+export const earlierInstructions = (n: number): string => `${n} earlier instruction${n === 1 ? '' : 's'}`;
+
+/** `COVERAGE_LINE`, and what is missing all the same. */
+function coverageLine(pkg: ContextPackage): string {
+  if (!pkg.leftOut?.length || pkg.coverage === 'unreadable') return COVERAGE_LINE[pkg.coverage];
+  const read = pkg.coverage === 'whole' ? 'the conversation, but not all of it' : COVERAGE_LINE.recent;
+  return `${read}. Left out here: ${pkg.leftOut.join(', ')}`;
+}
+
 /**
  * Group a number without `toLocaleString` — see the header on byte-stability.
  *
@@ -1038,7 +1059,7 @@ export function renderPackage(pkg: ContextPackage): string {
   lines.push('');
   lines.push(`- **Session:** ${pkg.session.name} (${pkg.session.providerId})`);
   lines.push(`- **Folder:** ${pkg.session.folder}`);
-  lines.push(`- **Covers:** ${COVERAGE_LINE[pkg.coverage]}`);
+  lines.push(`- **Covers:** ${coverageLine(pkg)}`);
   lines.push(`- **Estimated size:** ~${groupDigits(pkg.tokens)} tokens of content`);
   for (const s of pkg.sections) {
     lines.push('');

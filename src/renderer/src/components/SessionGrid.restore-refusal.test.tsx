@@ -33,7 +33,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { sessionStore } from '../store/session-store';
 import { ipcRefusal } from '../../../shared/ipc/refusal';
-import { SessionGrid } from './SessionGrid';
+import { SessionGrid, type GridController } from './SessionGrid';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -133,13 +133,13 @@ let host: HTMLElement;
 let onCardsChanged: ReturnType<typeof vi.fn>;
 
 /** mount the grid, then drive its captured `onReady` to the end of bring-up */
-async function runBringUp(): Promise<{ fromJSON: ReturnType<typeof vi.fn> }> {
+async function runBringUp(controller?: React.MutableRefObject<GridController | null>): Promise<{ fromJSON: ReturnType<typeof vi.fn> }> {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <SessionGrid colorScheme="dark" seedPanels={0} onCardsChanged={onCardsChanged} />
+      <SessionGrid colorScheme="dark" seedPanels={0} onCardsChanged={onCardsChanged} controller={controller} />
     );
   });
   expect(capturedOnReady).toBeTypeOf('function');
@@ -208,5 +208,30 @@ describe('layout restore vs a refused sessions:knownCards read (#678)', () => {
     }
     // ...and with the empty set the answer actually named, not a fallback
     expect(spies.presentation).toHaveBeenCalledWith(new Set());
+  });
+});
+
+// Here because this file is the one that brings a grid up as far as an active card.
+describe('Dispatch asked of the active card', () => {
+  it('opens for a session, and for a PM asks and raises nothing (issue 2259)', async () => {
+    knownCardsAnswer = [];
+    const options = vi.fn(() => Promise.resolve(null));
+    const raiseMain = vi.fn(() => Promise.resolve(true));
+    Object.assign((window as unknown as { switchboard: object }).switchboard, { dispatch: { options }, raiseMain });
+    const controller: React.MutableRefObject<GridController | null> = { current: null };
+    const api = await runBringUp(controller);
+    sessionStore.setSessions([{ id: 'c1', title: 'acme', status: 'idle', liveId: 'live-c1' }]);
+    sessionStore.mapLiveToCard('live-c1', 'c1');
+    Object.assign(api, { groups: [], activePanel: { id: 'session-c1', group: { api: { location: { type: 'grid' } } } } });
+    sessionStore.setPmCards(new Set(['c1']));
+    try {
+      await act(async () => controller.current!.dispatchFrom('builtin:code-reviewer'));
+      expect([options.mock.calls, raiseMain.mock.calls]).toEqual([[], []]);
+    } finally {
+      sessionStore.setPmCards(new Set());
+    }
+    await act(async () => controller.current!.dispatchFrom('builtin:code-reviewer'));
+    expect(options).toHaveBeenCalledExactlyOnceWith('live-c1');
+    expect(raiseMain).toHaveBeenCalledTimes(1);
   });
 });

@@ -155,9 +155,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **An empty project shows its PM.** A project where nothing is open shows its PM's card at
   full size instead of an empty screen. That starts nothing. (Issue 2254)
 - **Hand to the PM…** When a talk in a session of your own turns into real work, choose this
-  in the session's menu. A briefing of the conversation (the goal, what you decided, the
-  files touched) is put in the message box of the project's PM, behind anything you had
-  typed there. Nothing is sent and nothing starts until you send it. (Issue 2259)
+  in the session's menu. A briefing of the conversation (what you asked for last, what you
+  decided, the files touched) is put in the message box of the project's PM, behind anything
+  you had typed there. Nothing is sent and nothing starts until you send it. (Issue 2259)
 
 ### Changed
 

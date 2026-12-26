@@ -7138,6 +7138,21 @@ export function landsFor(opts: { raiseWindow?: boolean; via?: string } | undefin
   return !!opts?.via && opts.raiseWindow !== false;
 }
 
+/**
+ * "Hand to the PM…" goes to the PM's card, and showing a card starts its
+ * session (issue 2259). One that is not running is shown closed instead, with
+ * Resume, now and after a relaunch; one that says why it is not running goes on
+ * saying it. A PM that has had no message starts nothing by being shown, and one
+ * that is waiting in line since the relaunch is starting already.
+ */
+export function keepClosed(cardId: string): void {
+  const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
+  if (!row || endedCards.has(cardId) || restoredStarts.isWaiting(cardId)) return;
+  if (!sessionExited(row) && row.status !== 'crashed') return;
+  if (row.status === 'not-started' && !row.conversation) return;
+  sessionStore.setPresentation(cardId, { suspended: true, keptClosed: true });
+}
+
 /** How `focusCardIn` was asked. */
 export interface FocusCardOpts {
   /** false: do not raise a popped-out card's OS window (the attention jump,
@@ -7169,17 +7184,33 @@ export function focusCardIn(
 ): boolean {
   const panel = api?.getPanel(`session-${cardId}`);
   const trace = { cardId, ...(opts?.via ? { via: opts.via } : {}) };
+  // A docked card is in THIS window. Picked from somewhere that is not this
+  // window (the palette run from a popout, a toast), this window may be behind,
+  // and `window.focus()` alone does not raise it on Windows (#571), so main
+  // does, as it does for `openDispatch`.
+  // (The DOM `focus()` is the existing pattern — `openDispatch`, the hand-off —
+  // and is not gated by the e2e no-activate seam; it is only reached when this
+  // document has no focus, which Playwright never reports.)
+  const bringForward = (): void => {
+    if (document.hasFocus()) return;
+    window.focus();
+    void window.switchboard?.raiseMain?.(trace)?.catch?.(() => {});
+  };
   // §5.8: "reveal triggers: ... user click anywhere (sidebar, event,
   // lamp)". Every one of those paths lands here, so a hidden card comes
   // back rather than the click doing nothing.
   if (!panel) {
     const shown = reveal(cardId);
     if (opts?.land) {
-      // ...and it is still the card you asked for: flash it once it is there
+      // ...and it is still the card you asked for: once it is there, flash it,
+      // and bring its window forward (one that came back in a window of its own
+      // has just been opened, in front)
       void shown
         .then(() => {
           const back = api?.getPanel(`session-${cardId}`);
-          if (back) flashLanding(back.group?.element);
+          if (!back) return;
+          if (back.group?.api?.location?.type !== 'popout') bringForward();
+          flashLanding(back.group?.element);
         })
         .catch(() => {
           // the reveal reports its own failures; the flash is decoration
@@ -7191,17 +7222,7 @@ export function focusCardIn(
   const loc = panel.group.api.location;
   if (loc.type !== 'popout') {
     if (opts?.land) {
-      // A docked card is in THIS window. Picked from somewhere that is not
-      // this window (the palette run from a popout, a toast), this window may
-      // be behind — and `window.focus()` alone does not raise it on Windows
-      // (#571), so main does, as it does for `openDispatch`.
-      // (The DOM `focus()` is the existing pattern — `openDispatch`, the
-      // hand-off — and is not gated by the e2e no-activate seam; it is only
-      // reached when this document has no focus, which Playwright never reports.)
-      if (!document.hasFocus()) {
-        window.focus();
-        void window.switchboard?.raiseMain?.(trace)?.catch?.(() => {});
-      }
+      bringForward();
       flashLanding(panel.group.element);
     }
     return false;
@@ -9103,20 +9124,9 @@ export function SessionGrid(props: {
       if (!focusCardPanel(req.target) && !document.hasFocus()) window.focus();
     });
   }, [focusCardPanel]);
-  // "Hand to the PM…" goes to the PM's card, and showing a card starts its
-  // session (issue 2259). One that is not running is shown closed instead, with
-  // Resume; one that says why it is not running goes on saying it. A PM that has
-  // had no message starts nothing by being shown, and one that is waiting in
-  // line since the relaunch is starting already.
   React.useEffect(() => {
     // the unregister is the cleanup, on purpose
-    return setPmKeeper((pm) => {
-      const row = sessionStore.getState().sessions.find((s) => s.id === pm);
-      if (!row || endedCards.has(pm) || restoredStarts.isWaiting(pm)) return;
-      if (!sessionExited(row) && row.status !== 'crashed') return;
-      if (row.status === 'not-started' && !row.conversation) return;
-      sessionStore.setPresentation(pm, { suspended: true });
-    });
+    return setPmKeeper(keepClosed);
   }, []);
   /** The same for files the Explorer's menu sent to a prompt (E43 step 8). */
   React.useEffect(() => {

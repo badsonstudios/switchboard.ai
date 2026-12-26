@@ -31,6 +31,7 @@ describe('presentation — reading a ui blob (P2-E15-08)', () => {
       poppedOut: false,
       suspended: false,
       unopened: false,
+      keptClosed: false,
     });
   });
 
@@ -45,6 +46,18 @@ describe('presentation — reading a ui blob (P2-E15-08)', () => {
     expect(persistablePresentation(new Map([['w', opened]]))).toEqual({});
     // only a real `true` reads as unopened
     expect(fromPersisted({ unopened: 'yes' }).unopened).toBe(false);
+  });
+
+  it('a card that was kept closed comes back closed, any other closed one does not (issue 2259)', () => {
+    const { map } = loadPresentation({ presentation: { pm: { keptClosed: true } } });
+    const kept = map.get('pm')!;
+    expect(kept).toMatchObject({ suspended: true, keptClosed: true });
+    expect(persistablePresentation(map)).toEqual({ pm: { keptClosed: true } });
+    const opened = { ...kept, suspended: false, keptClosed: false };
+    expect(persistedChanged(kept, opened)).toBe(true);
+    expect(samePresentation(kept, { ...kept, keptClosed: false })).toBe(false);
+    expect(persistablePresentation(new Map([['pm', { ...opened, suspended: true }]]))).toEqual({});
+    expect(fromPersisted({ keptClosed: 'yes' })).toMatchObject({ suspended: false, keptClosed: false });
   });
 
   it('reads the dock-back home back out, and round-trips it (#558)', () => {

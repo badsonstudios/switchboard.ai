@@ -11,6 +11,7 @@ import { handToPm, handToPmMenuItems, isPmCard, pmToHandTo, setPmKeeper } from '
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { sessionTabMenuItems } from './session-menu';
+import { loadUiState } from './ui-state';
 import { resetStartedForTest, setStartedBy } from './started-sessions';
 
 const alerts = vi.hoisted(() => [] as unknown[][]);
@@ -49,11 +50,15 @@ function lay(pm: object = {}): void {
 }
 
 beforeAll(async () => initI18nForTests());
-beforeEach(() => {
+beforeEach(async () => {
   alerts.length = 0;
   steps.length = 0;
   handOver.mockReset().mockResolvedValue({ ok: true, text: BRIEFING });
-  (window as unknown as { switchboard: unknown }).switchboard = { pm: { handOver } };
+  (window as unknown as { switchboard: unknown }).switchboard = {
+    pm: { handOver },
+    workspace: { getUi: () => Promise.resolve({}), setUi: () => {} },
+  };
+  await loadUiState();
   setSessionOpener((id, via) => void steps.push(`open ${id} ${via}`));
   resetPmRecordsForTest();
   resetStartedForTest();
@@ -112,13 +117,73 @@ describe('what it does', () => {
     expect(alerts).toEqual([]);
   });
 
-  it('goes behind what is typed there, pastes and all, and not in twice', async () => {
+  it('goes behind what is typed there, pastes and all', async () => {
     const pastes = [{ id: 1, token: '[Pasted text #1]', text: 'a log' }];
     saveDraft('pm', 'Do the lamp too [Pasted text #1]', pastes);
     await handToPm('plain');
-    await handToPm('plain');
     expect(loadDraft('pm')).toBe(`Do the lamp too [Pasted text #1]\n\n${BRIEFING}`);
     expect(loadDraftPastes('pm')).toEqual(pastes);
+  });
+
+  describe('handed over a second time', () => {
+    // the difference is behind the beginning it is found by
+    const LEAD = `${BRIEFING} ${'Read all of it first. '.repeat(5)}`;
+    const OLD = `${LEAD}\nPaint the door red.`;
+    const NEW = `${LEAD}\nPaint the door blue, and the frame.`;
+    const say = (text: string): void => void handOver.mockResolvedValueOnce({ ok: true, text });
+
+    it('takes the place of its earlier briefing, and what the user typed around it stays', async () => {
+      saveDraft('pm', 'First this.');
+      say(OLD);
+      await handToPm('plain');
+      saveDraft('pm', `${loadDraft('pm')}\n\nAnd mind the cat.  `);
+      say(NEW);
+      await handToPm('plain');
+      expect(loadDraft('pm')).toBe(`First this.\n\n${NEW}\n\nAnd mind the cat.  `);
+      // the same work read again, in a box that is on screen
+      let shown = loadDraft('pm');
+      const off = registerDraftBox('pm', (change) => void (shown = change(shown)));
+      say(OLD);
+      await handToPm('plain');
+      off();
+      expect(shown).toBe(`First this.\n\n${OLD}\n\nAnd mind the cat.  `);
+    });
+
+    it('one the user changed is the user’s own text: both stay', async () => {
+      say(OLD);
+      await handToPm('plain');
+      for (const mine of [OLD.replace('red', 'green'), OLD.replace('Paint', 'Please paint'), OLD.slice(0, -1)]) {
+        saveDraft('pm', mine);
+        say(NEW);
+        await handToPm('plain');
+        expect(loadDraft('pm')).toBe(`${mine}\n\n${NEW}`);
+        say(OLD);
+        await handToPm('plain');
+        expect(loadDraft('pm')).toBe(`${mine}\n\n${OLD}`);
+      }
+    });
+
+    it('only its own: the briefing of another session stays, also one that begins the same', async () => {
+      say(OLD);
+      await handToPm('plain');
+      say(NEW);
+      await handToPm('tree');
+      expect(loadDraft('pm')).toBe(`${OLD}\n\n${NEW}`);
+      say(BRIEFING);
+      await handToPm('tree');
+      expect(loadDraft('pm')).toBe(`${OLD}\n\n${BRIEFING}`);
+    });
+
+    it('fits when it fits in the place of the earlier one', async () => {
+      const typed = 'x'.repeat(MAX_DRAFT_CHARS - OLD.length - 10);
+      saveDraft('pm', typed);
+      say(OLD);
+      await handToPm('plain');
+      say(OLD);
+      await handToPm('plain');
+      expect(loadDraft('pm')).toBe(`${typed}\n\n${OLD}`);
+      expect(alerts).toEqual([]);
+    });
   });
 
   it('changes the box itself when it is on screen', async () => {

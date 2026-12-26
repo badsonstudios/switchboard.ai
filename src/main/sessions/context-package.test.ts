@@ -1121,6 +1121,17 @@ describe('what it says when it had to leave something out', () => {
     expect(s.text).not.toContain('correction 0');
   });
 
+  it('does not say "the whole conversation" when earlier instructions were dropped, and says how many (issue 2259)', () => {
+    const talk = (n: number, cut = false): string =>
+      renderPackage(build([userLine('goal'), ...Array.from({ length: n }, (_, i) => userLine(`correction ${i}`))], { cut }));
+    expect(talk(MAX_INSTRUCTIONS)).toContain('- **Covers:** the whole conversation\n');
+    expect(talk(MAX_INSTRUCTIONS + 1)).not.toContain('the whole conversation');
+    expect(talk(MAX_INSTRUCTIONS + 1)).toContain('Left out here: 1 earlier instruction\n');
+    expect(talk(MAX_INSTRUCTIONS + 3)).toContain('Left out here: 3 earlier instructions\n');
+    // a cut read says both: what it did not reach, and what it dropped of what it did
+    expect(talk(MAX_INSTRUCTIONS + 3, true)).toMatch(/older history not included here\. Left out here: \d+ earlier/);
+  });
+
   it('keeps the files touched MOST RECENTLY and counts the earlier ones', () => {
     // The policy every other section uses, and the opposite of what this one
     // used to do: keeping the first 60 dropped precisely the files the session

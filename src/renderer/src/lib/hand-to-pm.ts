@@ -9,13 +9,15 @@ import { JOB_TEXT_MAX, type HandOver } from '../../../shared/pm';
 import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
 import { sessionStore } from '../store/session-store';
-import { MAX_DRAFT_CHARS, draftSize, hasDraft, loadDraft } from './composer-draft';
+import { HANDED_PREFIX, MAX_DRAFT_CHARS, draftSize, hasDraft, loadDraft } from './composer-draft';
 import { changeDraft, subscribeClosedDrafts } from './draft-port';
 import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
 import { announce } from './live-region';
 import { nativeAlert } from './native-dialog';
+import { hashText } from './paste-fold';
 import { openSessionLink } from './session-link';
 import { startedByFor } from './started-sessions';
+import { uiGet, uiSet } from './ui-state';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -85,21 +87,51 @@ export async function handToPm(cardId: string, view?: Window): Promise<void> {
   // read again: main took a moment, and the project can have gone meanwhile
   const pm = pmToHandTo(cardId);
   if (!pm) return no('noPm');
-  if (!putInBox(pm, made.text)) return no('full');
+  if (!putInBox(pm, cardId, made.text)) return no('full');
   if (sessionStore.getPresentation(pm).view !== DEFAULT_PANEL_ID) sessionStore.setPresentation(pm, { view: DEFAULT_PANEL_ID });
   keepClosed?.(pm);
   openSessionLink(pm, 'hand-to-pm');
   announce(t('pm.hand.done'));
 }
 
-/** Behind what is typed there. False when both do not fit, and then nothing changed. */
-function putInBox(pm: string, text: string): boolean {
-  if (loadDraft(pm).includes(text)) return true; // asked twice
+/** The briefing this session gave last: enough to find it again word for word, without keeping it a second time. */
+interface Handed {
+  head: string;
+  length: number;
+  hash: string;
+}
+const HEAD_CHARS = 80;
+const handedKey = (from: string): string => `${HANDED_PREFIX}${from}`;
+
+/** Where in `draft` the last briefing of this session stands as it was put there. Undefined once the user changed it. */
+function lastBriefing(draft: string, from: string): { at: number; length: number } | undefined {
+  const was = uiGet<Partial<Handed> | undefined>(handedKey(from), undefined);
+  if (typeof was?.head !== 'string' || was.head === '' || typeof was.length !== 'number') return undefined;
+  for (let at = draft.indexOf(was.head); at >= 0; at = draft.indexOf(was.head, at + 1)) {
+    const text = draft.slice(at, at + was.length);
+    if (text.length === was.length && hashText(text) === was.hash) return { at, length: was.length };
+  }
+  return undefined;
+}
+
+/**
+ * Behind what is typed there, or in the place of this session's earlier
+ * briefing: twice the same work in one message would be asked for twice. One the
+ * user changed is their own text, and stays. False when it does not all fit, and
+ * then nothing changed.
+ */
+function putInBox(pm: string, from: string, text: string): boolean {
   // the box of a PM that has not started sends less than the others do
   const max = rowOf(pm)?.status === 'not-started' ? JOB_TEXT_MAX : MAX_DRAFT_CHARS;
+  const goes = lastBriefing(loadDraft(pm), from)?.length ?? 0;
   // over the limit a box keeps nothing at all, so what the user typed would go too
-  if (draftSize(pm) + text.length + 2 > max) return false;
-  changeDraft(pm, (typed) => (typed.trim() === '' ? text : `${typed.trimEnd()}\n\n${text}`));
+  if (draftSize(pm) - goes + text.length + 2 > max) return false;
+  changeDraft(pm, (typed) => {
+    const old = lastBriefing(typed, from);
+    if (old) return typed.slice(0, old.at) + text + typed.slice(old.at + old.length);
+    return typed.trim() === '' ? text : `${typed.trimEnd()}\n\n${text}`;
+  });
+  uiSet(handedKey(from), { head: text.slice(0, HEAD_CHARS), length: text.length, hash: hashText(text) } satisfies Handed);
   return true;
 }
 

@@ -547,6 +547,24 @@ describe('a dispatched card whose briefing expired (#1378)', () => {
     }
   });
 
+  it('...and not when the source session is a PM, which dispatches nothing (issue 2259)', async () => {
+    sessionStore.setSessions([
+      { id: 'c1', title: 'acme', status: 'idle' },
+      { id: 'c2', title: 'Payments API', status: 'idle', liveId: 'live-now' },
+    ]);
+    sessionStore.setDispatchParent('c1', 'c2');
+    sessionStore.setPmCards(new Set(['c2']));
+    try {
+      answerExpired();
+      await mountWith();
+      expect(overlay().textContent).toContain('Payments API');
+      expect(host.querySelector('[data-testid="card-dispatch-again"]')).toBeNull();
+    } finally {
+      sessionStore.setPmCards(new Set());
+      sessionStore.forgetDispatchLineage('c1');
+    }
+  });
+
   it('...and not when the source session is gone — the sentence still says where to go', async () => {
     answerExpired();
     await mountWith();

@@ -138,6 +138,21 @@ describe('focusCardIn — landing on a session you picked (#1456)', () => {
     await vi.waitFor(() => expect(back.group.element.getAttribute(LANDED_ATTR)).toBe('motion'));
   });
 
+  // "Hand to the PM…" in a popped-out window, with the PM's card folded away (issue 2259)
+  it('a hidden card revealed while this window is BEHIND brings it forward, unless it came back in its own', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const panels: Record<string, FakePanel> = {};
+    const back = docked();
+    focusCardIn(gridOf(panels), 'h', { land: true, via: 'hand-to-pm' }, async () => void (panels.h = back));
+    expect(raiseMain).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(back.group.element.getAttribute(LANDED_ATTR)).toBe('motion'));
+    expect(raiseMain).toHaveBeenCalledExactlyOnceWith({ cardId: 'h', via: 'hand-to-pm' });
+    const own = poppedOut('2', '2');
+    focusCardIn(gridOf(panels), 'o', { land: true }, async () => void (panels.o = own));
+    await vi.waitFor(() => expect(own.group.element.getAttribute(LANDED_ATTR)).toBe('motion'));
+    expect(raiseMain).toHaveBeenCalledTimes(1);
+  });
+
   it('a hidden card revealed WITHOUT land is not flashed', async () => {
     const panels: Record<string, FakePanel> = {};
     const back = docked();

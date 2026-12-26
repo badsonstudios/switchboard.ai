@@ -1,10 +1,12 @@
 // Hand to the PM… (issue 2259, DESIGN 5.40 part F): a plain session's
 // conversation, as the message its user sends to the project's PM.
 //
-// THE DOCUMENT IS THE ONE DISPATCH HANDS A DOC WRITER (`renderPackage`): the
-// goal, what the user asked for along the way, the files touched. What stands
-// above it is in the user's voice, because the user is who sends it: without
-// that a PM reads a summary of another session, not new work, and no job starts.
+// THE DOCUMENT IS THE ONE DISPATCH HANDS A DOC WRITER (`renderPackage`), with
+// two differences. What stands above it is in the user's voice, because the
+// user is who sends it: without that a PM reads a summary of another session,
+// not new work, and no job starts. And what the user asked for LAST comes
+// first: a talk turns into real work later on, and the package's "Goal" is only
+// the first thing that was typed there, which may be done long ago.
 //
 // Pure, like the package: same conversation in, same text out.
 import { neutraliseAtMentions } from '../../shared/at-mentions';
@@ -12,59 +14,122 @@ import { JOB_TEXT_MAX, type HandOver } from '../../shared/pm';
 import { mentionLabel } from '../../shared/mention-prompt';
 import { cleanSenderName, stripUnsafeControls } from '../../shared/sibling-message';
 import {
+  GOAL_CHAR_CAP,
+  INSTRUCTION_CHAR_CAP,
+  MAX_INSTRUCTIONS,
   TRUNCATION_MARKER_LEN,
   capText,
+  earlierInstructions,
   estimateTokens,
   renderPackage,
   type ContextPackage,
   type PackageSection,
+  type SectionId,
 } from '../sessions/context-package';
 import type { QueryResult, SessionSummary } from '../sessions/queries';
 
 /** The longest briefing: the box of a PM that has not started sends `JOB_TEXT_MAX`, and the user may add to it. */
 export const HAND_OVER_MAX = JOB_TEXT_MAX - 4_000;
 
-// the goal is the first thing typed there, and that can be as little as "do it."
-function lead(pkg: ContextPackage): string {
+/** How many of the newest messages say what the work is. The very last one can be "yes, do it". */
+export const LAST_ASKED = 3;
+
+const LAST = 'What I asked for last';
+const FIRST = 'How it began';
+
+function lead(pkg: ContextPackage, later: boolean): string {
   return [
     `This is new work from me. I began it in ${mentionLabel(cleanSenderName(pkg.session.name))}, and you take it over from here.`,
     '',
-    'Start a job for it. The words of the job are what stands under "Goal", or one line of your own when that does not ' +
-      'say what the work is. The rest is background for you and for the worker sessions. First look at what is done ' +
-      'already: the folder named below may hold changes that are not committed yet.',
+    (later
+      ? `Start a job for it. The job is what I asked for last and what is not done yet: read "${LAST}", the newest at the ` +
+        `bottom. "${FIRST}" is only the first thing I typed there, and it may be done long ago.`
+      : 'Start a job for it. The job is what stands under "Goal".') +
+      ' Take my own words for it, or one line of yours when they do not say what the work is. The rest is background for you ' +
+      'and for the worker sessions. First look at what is done already: the folder named below may hold changes that are ' +
+      'not committed yet.',
   ].join('\n');
 }
 
-function written(pkg: ContextPackage): string {
-  const tokens = pkg.sections.reduce((n, s) => n + s.tokens, 0);
-  // the same two passes a context block gets on its way to a message box
-  return neutraliseAtMentions(stripUnsafeControls(`${lead(pkg)}\n\n${renderPackage({ ...pkg, tokens })}`)).text.trimEnd();
+const section = (id: SectionId, title: string, text: string): PackageSection => ({
+  id,
+  title,
+  text,
+  tokens: estimateTokens(text),
+  truncated: false,
+});
+
+const bullets = (asked: readonly string[], each: number): string[] =>
+  asked.map((a) => `- ${capText(a, each).text.replace(/\n/g, '\n  ')}`);
+
+/** What of the package is in the message. */
+interface Kept {
+  /** how many of the instructions between the first and the last ones, counted from the newest */
+  between: number;
+  /** how much of the list of files */
+  files: number;
+  activity: boolean;
+}
+
+function written(pkg: ContextPackage, keep: Kept): string {
+  const asked = pkg.asked ?? [];
+  const between = bullets(asked.slice(0, -LAST_ASKED), INSTRUCTION_CHAR_CAP);
+  const dropped = between.length - keep.between;
+  const leftOut = [...(dropped > 0 ? [earlierInstructions(dropped)] : [])];
+  const sections: PackageSection[] = [];
+  if (asked.length > 0) sections.push(section('instructions', LAST, bullets(asked.slice(-LAST_ASKED), GOAL_CHAR_CAP).join('\n')));
+  for (const s of pkg.sections) {
+    if (s.id === 'goal') sections.push(asked.length > 0 ? { ...s, title: FIRST } : s);
+    else if (s.id === 'instructions') {
+      if (keep.between > 0) sections.push(section(s.id, 'What I asked for in between', between.slice(-keep.between).join('\n')));
+    } else if (s.id === 'files' && keep.files < s.text.length) {
+      leftOut.push('part of the list of files');
+      sections.push({ ...s, text: keep.files > 0 ? capText(s.text, keep.files).text : '…and more than fits here' });
+    } else if (s.id === 'activity' && !keep.activity && s.text.trim() !== '') leftOut.push('the recent activity');
+    else sections.push(s);
+  }
+  const tokens = sections.reduce((n, s) => n + estimateTokens(s.text), 0);
+  const text = `${lead(pkg, asked.length > 0)}\n\n${renderPackage({ ...pkg, sections, tokens, leftOut })}`;
+  // the same two passes a context block gets on its way to a message box, and
+  // the line ends that box has: it is looked for there word for word
+  return neutraliseAtMentions(stripUnsafeControls(text.replace(/\r\n?/g, '\n'))).text.trimEnd();
 }
 
 /**
- * The message, never longer than `HAND_OVER_MAX`. The package has a limit for
- * each part and none for the whole. What a PM needs least goes first: the last
- * turns word for word, then the end of the list of files.
+ * The message, never longer than `HAND_OVER_MAX`, with everything the user
+ * asked for while there is room. What a PM needs least goes first, and the text
+ * says that it is gone: the last turns word for word; then the oldest
+ * instructions, down to as many as the package has; then the end of the list of
+ * files, which the folder can tell it; then the rest of the older instructions.
+ * What was asked for last always stays.
  */
 export function handOverText(pkg: ContextPackage): string {
-  let now = pkg;
-  let text = written(now);
-  if (text.length <= HAND_OVER_MAX) return text;
-  now = { ...pkg, sections: pkg.sections.filter((s) => s.id !== 'activity') };
-  text = written(now);
-  const files = pkg.sections.find((s) => s.id === 'files')?.text.trim() ?? '';
-  for (let keep = files.length; text.length > HAND_OVER_MAX && keep > 0; ) {
-    keep = Math.max(0, keep - (text.length - HAND_OVER_MAX) - TRUNCATION_MARKER_LEN);
-    const shorter = keep > 0 ? capText(files, keep).text : '…and more than fits here';
-    now = {
-      ...now,
-      sections: now.sections.map(
-        (s): PackageSection => (s.id === 'files' ? { ...s, text: shorter, tokens: estimateTokens(shorter), truncated: true } : s)
-      ),
-    };
-    text = written(now);
+  const olderThanLast = Math.max(0, (pkg.asked?.length ?? 0) - LAST_ASKED);
+  const files = pkg.sections.find((s) => s.id === 'files')?.text.length ?? 0;
+  const keep: Kept = { between: olderThanLast, files, activity: true };
+  let text = written(pkg, keep);
+  const over = (): number => text.length - HAND_OVER_MAX;
+  const again = (): void => void (text = written(pkg, keep));
+
+  /** drops the oldest ones, as many as the excess takes, and never below `floor` */
+  const dropOlder = (floor: number): void => {
+    const lines = bullets(pkg.asked?.slice(0, olderThanLast) ?? [], INSTRUCTION_CHAR_CAP);
+    while (over() > 0 && keep.between > floor) {
+      for (let gone = 0; gone < over() && keep.between > floor; keep.between--) gone += lines[lines.length - keep.between].length + 1;
+      again();
+    }
+  };
+  if (over() > 0) {
+    keep.activity = false;
+    again();
   }
-  return text.length <= HAND_OVER_MAX ? text : capText(text, HAND_OVER_MAX - TRUNCATION_MARKER_LEN).text;
+  dropOlder(Math.min(olderThanLast, MAX_INSTRUCTIONS - LAST_ASKED));
+  while (over() > 0 && keep.files > 0) {
+    keep.files = Math.max(0, keep.files - over() - TRUNCATION_MARKER_LEN);
+    again();
+  }
+  dropOlder(0);
+  return over() <= 0 ? text : capText(text, HAND_OVER_MAX - TRUNCATION_MARKER_LEN).text;
 }
 
 export interface HandOverDeps {

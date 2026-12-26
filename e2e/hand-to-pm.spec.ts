@@ -5,15 +5,15 @@
 // The units hold the text (`hand-over.test.ts`), who is offered it and what is
 // refused (`hand-to-pm.test.ts`). What only the real app can show: a real
 // transcript read by main, the menus, and which card comes up, in which state,
-// for a PM that never ran, one that is closed, one that is at work behind
-// another project, and one in a window of its own.
+// for a PM that never ran, one that is closed (after a relaunch too), one that
+// is at work behind another project, and one in a window of its own.
 //
 // The fake AI, no real turns.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, type LaunchedApp, pollAsync, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
+import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
 import { addSession, makeRepo, MOD, openProject, row, tabsOn } from './fixtures/two-projects';
@@ -78,8 +78,8 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     a = undefined;
     await teardown(launched);
   });
-  const launch = async (seedFolder?: string): Promise<Page> => {
-    a = await launchApp({ ...(seedFolder ? { seedFolder } : {}), env: ENV });
+  const launch = async (seedFolder?: string, home?: string): Promise<Page> => {
+    a = await launchApp({ ...(seedFolder ? { seedFolder } : {}), ...(home ? { home } : {}), env: ENV });
     a.window.on('dialog', (d) => {
       if (d.type() === 'alert') refusals.push(d.message());
       void d.accept();
@@ -196,6 +196,52 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await expect(boxOf(w, 'PM: mill')).toHaveValue(new RegExp(`^Mind the cat\\n\\n${OPENS}`), { timeout: 15_000 });
     await expect(boxOf(w, 'PM: mill')).toHaveValue(/Oil the wheel/);
     await expect(says(w, 'PM: mill')).not.toContainText('Oil the wheel');
+    expect(refusals).toEqual([]);
+  });
+
+  test('handed over twice there is one briefing, and a closed PM is still closed after a relaunch', async () => {
+    test.setTimeout(180_000);
+    const { repo, dirs } = makeRepo('forge', ['bell']);
+    let w = await launch();
+    await openProject(a!, repo);
+    await addSession(a!, dirs[0]);
+    await say(w, 'bell', 'Cast the bell');
+    await open(w, 'PM: forge');
+    await first(w).fill('hello there');
+    await first(w).press('Enter');
+    await live(w, 'PM: forge');
+    await expect(says(w, 'PM: forge')).toContainText('hello there', { timeout: 25_000 });
+    await row(w, 'PM: forge').hover();
+    await row(w, 'PM: forge').getByTitle('Close session').click();
+    await expect.poll(() => liveOf(w, 'PM: forge'), { timeout: 15_000 }).toBeUndefined();
+
+    // ── more was said after the first time: that is what counts now ──────────
+    await (await listMenu(w, 'bell')).click();
+    await expect(w.getByTestId('card-overlay').getByTestId('pm-unsent')).toBeVisible({ timeout: 15_000 });
+    await open(w, 'bell');
+    await say(w, 'bell', 'Now hang the bell');
+    await (await listMenu(w, 'bell')).click();
+    const { cardId } = (await cards(w)).find((c) => c.title === 'PM: forge')!;
+    const { home } = a!;
+    await expectSaved(home, (ws) => String(uiValue(ws, `composerDraft.${cardId}`)).includes('Now hang the bell'), 'the second briefing');
+    await a!.close();
+
+    // ── the next launch does not open what the user had closed ───────────────
+    w = await launch(undefined, home);
+    const closed = w.getByTestId('card-overlay');
+    await expect(closed.getByTestId('pm-unsent')).toBeVisible({ timeout: 25_000 });
+    // it was the card in front, so it had the first turn to start: by the time
+    // the one behind it runs, it would have
+    await open(w, 'bell');
+    await live(w, 'bell');
+    await open(w, 'PM: forge');
+    await expect(closed).toBeVisible();
+    expect(await liveOf(w, 'PM: forge')).toBeUndefined();
+    await closed.getByRole('button', { name: 'Resume' }).click();
+    const box = boxOf(w, 'PM: forge');
+    await expect(box).toHaveValue(/## What I asked for last\n[^]*Now hang the bell[^]*## How it began\n[^]*Cast the bell/, { timeout: 25_000 });
+    expect((await box.inputValue()).split(OPENS)).toHaveLength(2);
+    await expect(says(w, 'PM: forge')).not.toContainText('Cast the bell');
     expect(refusals).toEqual([]);
   });
 

@@ -43,6 +43,9 @@ const PREFIX = 'composerDraft.';
  */
 const PASTES_PREFIX = 'composerPastes.';
 
+/** What `lib/hand-to-pm` put in a PM's box, by the card it came from: pruned with that card. */
+export const HANDED_PREFIX = 'handedToPm.';
+
 /** The pastes key for one card. */
 export function pastesKey(cardId: string): string {
   return `${PASTES_PREFIX}${cardId}`;
@@ -82,7 +85,8 @@ export function staleDraftKeys(
     (k) =>
       (k.startsWith(PREFIX) && !known.has(k.slice(PREFIX.length))) ||
       (k.startsWith(PASTES_PREFIX) && !known.has(k.slice(PASTES_PREFIX.length))) ||
-      (k.startsWith(MARKS_PREFIX) && !known.has(k.slice(MARKS_PREFIX.length)))
+      (k.startsWith(MARKS_PREFIX) && !known.has(k.slice(MARKS_PREFIX.length))) ||
+      (k.startsWith(HANDED_PREFIX) && !known.has(k.slice(HANDED_PREFIX.length)))
   );
 }
 
