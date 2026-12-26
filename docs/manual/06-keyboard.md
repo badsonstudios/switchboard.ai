@@ -88,16 +88,21 @@ after the screen has changed. Then the outline goes away by itself. See
 
 | Shortcut | What it does |
 |---|---|
-| `Ctrl+1` … `Ctrl+9` | Jump to the 1st … 9th session of the project on screen |
-| `Ctrl+PageDown` | Next session of the project on screen |
-| `Ctrl+PageUp` | Previous session of the project on screen |
+| `Ctrl+1` … `Ctrl+9` | Jump to the 1st … 9th session: pinned ones first, then those of the project on screen |
+| `Ctrl+PageDown` | Next session, in the same order |
+| `Ctrl+PageUp` | Previous session, in the same order |
 
 The numbers follow the **Sessions list, top to bottom** (left to right if your
 sessions are listed across the top) — groups
 first with their sessions under them, then auto-grouped sessions, then
 everything else. **Only the sessions of the
 [project on screen](07-workspace.md#a-workspace-for-each-project) count**, so these
-shortcuts never take you to another project. Whatever is third of those is
+shortcuts never take you to another project.
+**[Pinned sessions](02-sessions.md#pinning-a-session-you-always-want-to-find) are
+counted before everything else**, whatever project they are in: their cards are on
+screen too. With two sessions pinned, they are `Ctrl+1` and `Ctrl+2` in every
+project, and the project's own sessions start at `Ctrl+3`. Next and previous session
+go by the same order. Whatever is third is
 `Ctrl+3`. If the project has four sessions, `Ctrl+7` does nothing at all. With the
 Home workspace on screen, they count the sessions that are in no project.
 
@@ -166,8 +171,8 @@ size**.
 its card — the same confirmation you get from the tab's **✕**.
 
 `Ctrl+Alt+P` pins the session you're in. A pinned session sorts to the top of
-the Sessions list, is never
-minimized behind your back, and is skipped by **Close all sessions** — see
+the Sessions list, its card stays on screen in every project, it is never
+minimized behind your back, and it is skipped by **Close all sessions** — see
 [Pinning a session](02-sessions.md#pinning-a-session-you-always-want-to-find).
 It does not force the session to stay expanded; you can still collapse, tab or
 hide it yourself.
@@ -550,8 +555,8 @@ mouse, from anywhere.
   `Ctrl+Shift+P` and `Ctrl+Space`.
 - **`Ctrl+1` went to the wrong session** — the numbers follow the Sessions list
   from the top, including sessions nested inside groups (even collapsed ones),
-  not the order the tabs happen to sit in. They count only the sessions of the
-  project on screen.
+  not the order the tabs happen to sit in. They count the pinned sessions (📌)
+  first, then only the sessions of the project on screen.
 - **The Sessions list vanished** — you probably pressed `Ctrl+B`. Press it
   again, or click **◧ left** in the title bar.
 - **You can't remember a shortcut** — you don't have to. Open the command

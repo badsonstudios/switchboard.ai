@@ -425,6 +425,8 @@ const EVERYDAY: [typed: string, first: string][] = [
   ['permission', 'new-session-mode'],
   ['permissions', 'new-session-mode'],
   ['permission mode', 'new-session-mode'],
+  ['pin', 'pinned-cards'],
+  ['pinned', 'pinned-cards'],
   ['worker permissions', 'pm-workerMode'],
   ['snippets', 'quick-phrases'],
   ['paste', 'paste-fold'],

@@ -384,6 +384,25 @@ quickest way here is **`Ctrl+Shift+P` → *new sessions start in***.
   own chip, with that session in front of you.
 - It is one setting for the whole app, and it is remembered when you restart.
 
+## Where pinned cards sit
+
+A [pinned session](02-sessions.md#pinning-a-session-you-always-want-to-find)'s card
+stays on screen whichever project you are looking at. **Settings ▸ Sessions ▸ Where
+pinned cards sit** says where it goes:
+
+- **In their own area (the default).** Pinned cards sit together in a strip down the
+  right side. It keeps its place and its size when you go to another project. Drag
+  its edge to change the width. With nothing pinned there is no strip.
+- **Inside each project's workspace.** A pinned card sits among the project's own
+  cards, and each project remembers its own spot for it. So the card can move when
+  you go to another project. In a project where it has no spot yet, it gets a place
+  beside the other cards.
+
+Changing it takes effect right away. Going to **In their own area**, the pinned cards
+move into the strip. Going to **Inside each project's workspace**, they stay where they
+are on screen until you move them. It is one setting for the whole app, and it is
+remembered when you restart.
+
 ## Quick phrases
 
 **Settings ▸ Sessions ▸ Quick phrases** is the list behind the **Phrases**
@@ -692,7 +711,8 @@ notes sit, what a session may do when it needs you (global
 and per session), layout, groups, sessions, each session's note, per-session
 detail level, and window position all persist across restarts, stored on your
 machine. So is the mode [new sessions start in](#new-sessions-start-in)
-(**ask** unless you change it).
+(**ask** unless you change it), and [where pinned cards sit](#where-pinned-cards-sit)
+with the width of their strip.
 
 **A crash cannot wipe it.** Each save is written all the way to the disk before
 it replaces the last one, and the save before it is kept as a backup. If the

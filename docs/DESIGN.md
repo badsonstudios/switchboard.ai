@@ -1816,6 +1816,8 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
   aggregation, auto-collapse sweeps, and any future auto-eviction. Pin/unpin is
   one gesture. Pinned ≠ always-expanded: a pinned session may still be a strip —
   pinning protects existence and position, not size.
+  *(Extended by §5.40 part I, issue 2253: a pinned session's card also stays on
+  screen in every project, and a layout mode no longer folds it. The user still can.)*
 - **Focus-stealing policy** (research v2: i3 `focus_on_window_activation`): a
   global setting with per-session override governing whether a session that
   finishes or needs attention may grab focus: `smart` (focus if its card is
@@ -7579,6 +7581,14 @@ prototype is on the throwaway branch `prototype/approvals`.
   countdown and is not urgent in the same way. It is also where the user's PR
   review system will plug in (see "Left out", below).
 
+**As built (step 4, issue 2249, 2026-12-25):** the Needs you block lists held
+approvals and questions, the ones an answer can be sent to, oldest first, one line
+open at a time. It stands over the part of the list that scrolls. A plain session in no
+project has a line without a project name (decided by Dan, 2026-12-25). In the block,
+**Allow** is held while any part of the command or the change is out of sight, and
+"Read all of it" is the way through; that is stricter than the session's own bar,
+because a narrow list has so little room.
+
 Rejected: a full-screen queue that walks through one request at a time (it could
 come back as a "Go through them all" button on the Needs you heading), requests
 embedded in the PM's conversation, and for good, an AI passing on the user's
@@ -7748,6 +7758,29 @@ are later steps. What this left open was settled so:
   every one that is on its way in (it asked for the user, or came over from
   another workspace) starts too.
 - With no projects there is one workspace, and no marker.
+
+**As built (step 8, issue 2253).** Pinning. What this left open was settled so:
+
+- The pinned area is a strip down the **right** side: ordinary panes, the last
+  column of the dock, one pinned card above another. It is put right after every
+  change of the layout (`components/pinned-area.ts`), so nothing else can take a
+  place in it, and a pinned card dragged out of it goes back. The user's own drag of
+  its edge is what sets its width.
+- The setting is **Where pinned cards sit** (`lib/pinned-cards.ts`), with the width
+  beside it. Neither needed a new version of the workspace file.
+- A pinned card belongs to **no** workspace while the strip is used. With the other
+  setting each workspace remembers a spot for it, as for its own cards.
+- **Focus and Queue no longer fold a pinned card**, which §5.8 had allowed. The user
+  still can, and then it is away in every project.
+- **Pinning a folded card brings it on screen**, and so does the one-time change for
+  the sessions that were pinned before.
+- A file or a Changes panel opened from a pinned session stays in the project where
+  it was opened: only cards are pinned.
+- A pinned card can be maximized. The other pinned cards stay on screen, as low as a
+  pane goes, and any maximized card has the pinned area beside it.
+- When the window is too narrow for the project's columns and the area, the area is
+  narrower than the user left it until there is room again.
+- Next and previous session go by the same order as the number keys, pinned first.
 
 #### J. The migration
 

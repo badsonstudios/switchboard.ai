@@ -19,6 +19,10 @@ this session in*, and *which sessions are waiting on me*.
 > a click does the same, but there are no bars, tints, edges or boxes: how to read
 > those two is in [Three looks for the list](02-sessions.md#three-looks-for-the-list).
 
+When a session asks for permission or asks you a question, a yellow **Needs you** block
+stands above the list, with what waits in every project. You can answer right there: see
+[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place).
+
 Each session is one row: a colored bar down its left edge (that stripe is the
 session's identity — the same color follows it onto its card), its name, and
 underneath, whatever it's currently doing. On the right of the row are a **✕**
@@ -88,7 +92,8 @@ any more; it is on the card's own **⋯** menu. See
 
 A **pinned** session (📌) sorts to the top of the list — of its group, if it is
 in one — stays put at the top while the rest of the list scrolls underneath it,
-and is skipped by everything that acts on sessions in bulk. See
+and is skipped by everything that acts on sessions in bulk. Its card stays on
+screen in every project. See
 [Pinning a session](02-sessions.md#pinning-a-session-you-always-want-to-find).
 
 Whether a session is on **Allow all (this session)** isn't shown in this list,
@@ -528,13 +533,19 @@ were last looking at.
 
 ### Going to another project
 
-**Go to one of its sessions.** Click its row in the Sessions list, its line in
+**Go to one of its sessions.** Click its row in the Sessions list, **Open session** on its
+line in [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place), its line in
 Events, choose it in the command palette, or press
 `Ctrl+Space` when it is the next one waiting. The project's workspace comes up
 with that session in front. Starting a new session in a project shows that
 project's workspace too.
 
 **Nothing else switches.** The screen never changes project by itself.
+
+**Pinned cards stay.** The card of a
+[pinned session](02-sessions.md#pinning-a-session-you-always-want-to-find) is on
+screen in every project, in a strip down the right side that the switch does not
+touch. Clicking a pinned session takes you to its card and never switches project.
 
 A small **window mark** in the Sessions list shows which project is on screen. It is on
 the project's own line. With the Home workspace on screen it is on each session
@@ -543,7 +554,8 @@ that is in no project. Without any projects there is no mark.
 ### Sessions in a project that is not on screen
 
 They keep running, and everything they write is there when you come back. When
-one of them needs you, its row, Events and the notifications say so, as always.
+one of them needs you, its row, Events and the notifications say so, as always. What it
+asks is in **Needs you** at the top of the list too, and answering it there doesn't switch project.
 Its card doesn't come forward and the screen doesn't change, **not even with
 [Always jump to it](#when-a-session-interrupts-you)**. If its card was folded
 away, it is back in its spot the next time you go to that project.
@@ -592,7 +604,8 @@ for a second monitor. The session keeps running throughout; nothing restarts.
   window shows. Clicking a popped-out session in the Sessions list brings its
   window forward and shows its project in the main window. Dock one back while
   another project is on screen and it goes to its own project's workspace, where
-  you find it the next time you go there.
+  you find it the next time you go there. A pinned one switches nothing when you
+  click it, and docks back into the strip of pinned cards.
 - **Closing the pop-out window** instead *suspends* the session: the card
   returns to the main window with a **Resume** button, and the conversation is
   kept. It still comes back to its own spot — closing the window changes whether
@@ -830,7 +843,7 @@ the way you left it.
 
 ### What a layout won't do
 
-Three kinds of session are never folded away, whatever the mode:
+Four kinds of session are never folded away, whatever the mode:
 
 - **A session that needs you.** If it's holding a permission, has asked a
   question or has finished and still says **waiting**, it keeps its card. Once
@@ -843,6 +856,9 @@ Three kinds of session are never folded away, whatever the mode:
 - **A session you've popped out into its own window.** Putting a session on a
   second monitor is a stronger statement than a layout setting, and folding it
   would close that window.
+- **A pinned session.** Its card stays
+  [on screen](02-sessions.md#pinning-a-session-you-always-want-to-find) in every
+  layout. The mode arranges the cards beside it.
 
 A session you've already collapsed, tabbed or hidden by hand is also left where
 you put it — it's out of the way already, and a mode won't drag it half-way back.
@@ -853,7 +869,10 @@ Sometimes you just want one session, right now, without changing the mode.
 **Double-click a session's header** and it fills the workspace; everything else
 is folded away. Double-click again — or press `Ctrl+Shift+M` —
 and the workspace goes back as it was, including anything you'd hidden by hand
-before you maximized. Sessions you've *brought back since* are left where you
+before you maximized. [Pinned cards](02-sessions.md#pinning-a-session-you-always-want-to-find)
+are not folded: they stay beside the maximized one. Maximize a pinned card and it takes
+the whole workspace, with any other pinned cards squeezed small above or below it.
+Sessions you've *brought back since* are left where you
 put them: undoing a maximize puts back the parts of the arrangement you haven't
 changed, rather than overwriting newer decisions with older ones.
 
@@ -1249,7 +1268,8 @@ same reason as above.
 
 ## Good to know
 
-- Everything in this page persists across restarts: each project's workspace, groups, collapse
+- Everything in this page persists across restarts: each project's workspace, the
+  strip of pinned cards and its width, groups, collapse
   state, the width of the sessions list, pop-out positions, where each session
   sits on the ladder, the layout mode, each card's view tab, and focus.
 - The only thing that moves in the sessions list is the working ring. Nothing

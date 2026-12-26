@@ -88,7 +88,7 @@
      black space, but there is no line on each one"). dockview ships the sash
      transparent; #84 painted it with the PAGE background so a split would read
      as a gap rather than a fold — a fix written when a group had NO frame. The
-     sash is 4px wide, `position: absolute`, `z-index: 99`, and sits centred on
+     sash is 4px wide, `position: absolute`, over the groups, and sits centred on
      the seam, so once groups gained borders it was painting over BOTH of them:
      `elementFromPoint` at each border returned `.dv-sash`, not the group. The
      gap looks identical without the fill — what is behind the sash is the same
@@ -104,6 +104,21 @@
   --dv-floating-group-dragging-opacity: 0.5;
   --dv-floating-titlebar-height: 22px;
   --dv-tab-close-icon-size: inherit;
+}
+
+/*
+ * THE SASHES LIE OVER THE CARDS, AND UNDER EVERYTHING THAT OPENS OVER THE DOCK
+ * (issue 2253). dockview gives them `z-index: 99`, and nothing between a sash and
+ * the page makes a layer of its own, so each one was a 4px line on top of every
+ * dialog (50 and up), menu (49 and up) and the Events drawer (40): a click there
+ * took hold of the divider. A tab of Settings that happened to have one across its
+ * middle could not be clicked at all, which is how a Linux run found it.
+ *
+ * Over what a card draws in itself (up to 31), under the drawer and the dock's own
+ * overlays (40). The same selector as dockview's; this file is loaded after it.
+ */
+.dv-split-view-container .dv-sash-container .dv-sash {
+  z-index: 35;
 }
 
 /* The tab strip: a small gutter so tabs read as separate chips rather than one

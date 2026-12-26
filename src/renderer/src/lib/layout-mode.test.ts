@@ -541,9 +541,10 @@ describe('layout modes (E9-07, §5.8)', () => {
 
 // ── the invariant §5.8's pinning contract leans on (P2-E9-09) ───────────────
 //
-// E9-09 deliberately does NOT exempt a pinned card from a layout mode: a mode
-// changes a card's RUNG, and §5.8 says pinning protects "existence and
-// position, not size". That decision is only safe because a mode can never put
+// Since issue 2253 the grid does not hand a mode the pinned cards at all, so a
+// mode leaves them alone. Before that, E9-09 deliberately did NOT exempt them: a
+// mode changes a card's RUNG, and §5.8 says pinning protects "existence and
+// position, not size". This stays, for every card: a mode can never put
 // a card somewhere it stops being LISTED — every demotion lands on `collapsed`,
 // which shows a row in the strip, where lib/ladder's fold exemption keeps a
 // pinned session a row of its own.

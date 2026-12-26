@@ -920,7 +920,7 @@
     "movedOut": "{title} is no longer in a group",
     "pinIcon": "📌",
     "lineageMark": "↳",
-    "pinnedHint": "Pinned — sorts first, and bulk actions skip it",
+    "pinnedHint": "Pinned: its card stays on screen in every project, it sorts first, and bulk actions skip it",
     "rowLabel": "{title} — {state}",
     "rowTitleAi": "{title}, {ai}",
     "rowLabelPinned": "{title} — pinned, {state}",
@@ -3981,6 +3981,15 @@
       }
     }
   },
+  "pinnedCards": {
+    "title": "Where pinned cards sit",
+    "blurb": "A pinned session's card stays on screen whichever project you are looking at. This is where it goes.",
+    "area": "In their own area (the default)",
+    "areaNote": "Pinned cards sit together in a strip down the right side. It keeps its place and its size when you switch project. With nothing pinned there is no strip.",
+    "inside": "Inside each project's workspace",
+    "insideNote": "A pinned card sits among the project's own cards. Each project remembers its own spot for it.",
+    "notice": "Pinning a session now also keeps its card on screen in every project. {count, plural, one {The session you had pinned is on screen now.} other {The # sessions you had pinned are on screen now.}} Unpin one to send it back to its own project. Settings, Sessions says where pinned cards sit."
+  },
   "newSessionMode": {
     "title": "New sessions start in",
     "blurb": "The mode a brand-new session begins at. After that, the shield chip under its prompt box is where you change it. Sessions you restart or resume keep their own mode, dispatched sessions start at their role's mode, and Duplicate and Fork start at ask.",
@@ -4307,6 +4316,7 @@
       "push-ntfy-topic": "ntfy",
       "push-pushover-token": "pushover",
       "new-session-mode": "permission, permission mode, mode, approval",
+      "pinned-cards": "pin, pinned",
       "quick-phrases": "snippets, shortcuts",
       "pm-pm": "model, effort",
       "pm-workerMode": "worker permission",
@@ -4366,6 +4376,7 @@
       "webhook": "http, post, json, integration, slack, automation",
       "push-webhook-url": "address, endpoint, link",
       "new-session-mode": "permission, plan, auto, accept edits, ask, trust, approval, default",
+      "pinned-cards": "pin session, keep on screen, strip, side, dock",
       "dispatch-retire": "close, finished, ephemeral, clean up, delegated, keep",
       "quick-phrases": "snippets, canned, shortcuts, templates, saved prompts, buttons",
       "paste-fold": "clipboard, collapse, chip, large text, lines",
@@ -4471,6 +4482,18 @@
     "noReason": "no reason was given",
     "dismiss": "Dismiss",
     "slashDescription": "Turn Remote Control on or off, so you can work on this session from your phone. Add a name to list it under that name."
+  },
+  "needsYouBlock": {
+    "title": "Needs you",
+    "heading": "Needs you · {count}",
+    "who": "{project}, {session}",
+    "line": "{who}: {want}",
+    "approval": "Allow {tool}: {what}",
+    "plan": "Approve its plan",
+    "question": "{question}{more, plural, =0 {} one { (and # more question)} other { (and # more questions)}}",
+    "open": "Open session",
+    "openLabel": "Open session: {who}",
+    "closed": "{session} is no longer open."
   },
   "workerAsks": {
     "tag": "Worker session",

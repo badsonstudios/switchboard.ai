@@ -91,6 +91,7 @@ import {
   persistablePins,
   PinSet,
   prunePins,
+  sortPinnedFirst,
   togglePin,
   withPin,
 } from '../lib/pinning';
@@ -952,10 +953,29 @@ export class SessionStore {
   workspaceOf(cardId: string): WorkspaceId | undefined {
     return this.derivedWorkspaces.get(cardId);
   }
-  /** Is this session's project one that is NOT on screen? No, while that is not known. */
+  /**
+   * Is this session's project one that is NOT on screen? No, while that is not
+   * known, and never for a pinned one: its card stays on screen whichever
+   * project is showing (issue 2253).
+   */
   isElsewhere(cardId: string): boolean {
+    if (this.isPinned(cardId)) return false;
     const ws = this.derivedWorkspaces.get(cardId);
     return ws !== undefined && ws !== this.state.showing;
+  }
+  private numbered: { of: unknown[]; list: RailSession[] } | null = null;
+  /**
+   * The sessions Ctrl+1 to Ctrl+9 count, in that order: the pinned ones first,
+   * then the showing project's (issues 2252 and 2253). The one place that says
+   * so, for the keys and for the numbers drawn beside the names.
+   */
+  getNumbered(): RailSession[] {
+    const { flat } = this.getRailOrder();
+    const of = [flat, this.derivedWorkspaces, this.state.showing, this.state.pinned];
+    if (!this.numbered || of.some((x, i) => x !== this.numbered?.of[i])) {
+      this.numbered = { of, list: sortPinnedFirst(flat.filter((s) => !this.isElsewhere(s.id)), this.state.pinned) };
+    }
+    return this.numbered.list;
   }
   /** The one writer is `components/grid-workspaces`, which swaps the cards with it. */
   setShowing(showing: WorkspaceId): void {
