@@ -71,6 +71,8 @@ import {
   NO_RULES,
   commandName,
   fillCommand,
+  UNREAD_RULES,
+  projectChoices,
   type ProjectRules,
   type RulesLock,
 } from '../../shared/pm-rules';
@@ -569,7 +571,7 @@ export class PmSessions {
     // merge by the policy in Settings; without the finish command it would close
     // sessions that the project has something to do in first
     if (lock && COMMAND_FIELDS.some((f) => own[f] === undefined)) {
-      return no('rules-locked', `The project's PM rules cannot be used as they are now (${lock}), so its commands are not known.`);
+      return no('rules-locked', `The project's rules cannot be used as they are now (${lock}), so its commands are not known.`);
     }
     const command = own.startCommand ?? rules.startCommand;
     const finish = own.finishCommand ?? rules.finishCommand;
@@ -583,7 +585,9 @@ export class PmSessions {
         ...(project ? { project: { id: project.id, name: project.name } } : {}),
         template: { ...template, stages: [...template.stages] },
         atOnce: atOnceOf(r.atOnce) ?? settings.atOnce,
-        overrides: jobOverridesOf(r.overrides),
+        // what the project chose, unless this job chose for itself. Read here too, not only
+        // by the form: a project that waits for the user must not depend on who asks
+        overrides: { ...projectChoices(rules, settings, command !== ''), ...jobOverridesOf(r.overrides) },
         ...(command === '' ? {} : { start: { command, ...(ownBranch ? { ownBranch: true as const } : {}) } }),
         ...(finish === '' ? {} : { finish }),
         ...(wrapUp === '' ? {} : { wrapUp }),
@@ -593,13 +597,16 @@ export class PmSessions {
     };
   }
 
-  /** The project's rules, or none. A file nobody can read must not cost the user their job. */
+  /**
+   * The project's rules, or none. A file nobody can read must not cost the user
+   * their job, but its work then waits for them (`UNREAD_RULES`).
+   */
   private rulesOf(projectId: string | undefined): { rules: ProjectRules; lock?: RulesLock } {
     try {
       return (projectId !== undefined && this.deps.rules(projectId)) || { rules: NO_RULES };
     } catch (err) {
       this.deps.log.warn('pm: reading a project\'s rules threw', { projectId, error: errorText(err) });
-      return { rules: NO_RULES };
+      return { rules: UNREAD_RULES };
     }
   }
 

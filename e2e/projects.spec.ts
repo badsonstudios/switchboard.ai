@@ -140,6 +140,8 @@ test.describe('projects (#1637)', () => {
     await w.getByTestId('project-menu').getByRole('menuitem', { name: 'Project settings…' }).click();
     const settings = w.getByTestId('project-settings-dialog');
     await expect(settings).toBeVisible();
+    // two parts (issue 2248), and it opens on this one; `pm-rules.spec` has the other
+    await expect(settings.getByRole('tab')).toHaveText(['Worktrees', 'Project rules']);
     await settings.locator('[data-project-settings-root]').fill(wtRoot);
     await settings.locator('[data-project-settings-copy]').fill('local.cfg');
     // README.md is tracked: main refuses to share it and says so

@@ -82,7 +82,7 @@ async function mount(
         onOpenPr={(f) => calls.push(`pr:${f}`)}
         onMergeLocal={(f) => calls.push(`merge:${f}`)}
         onRemoveWorktree={(f) => calls.push(`remove:${f}`)}
-        onPmRules={() => calls.push('pm-rules')}
+        onSettings={() => calls.push('settings')}
       />
       </ListLookContext.Provider>
     );
@@ -261,12 +261,12 @@ describe('ProjectCard: finishing a worktree', () => {
   });
 });
 
-it('the project’s own menu edits its PM rules (issue 2145)', async () => {
+it('the project’s own menu has one entry for its settings and its rules (issue 2248)', async () => {
   const calls: string[] = [];
   await mount(null, calls);
   await act(async () => document.querySelector<HTMLButtonElement>('[data-project-menu]')!.click());
-  const row = document.querySelector<HTMLButtonElement>('[data-group-menu-item="pm-rules"]')!;
-  expect(row.textContent).toBe('Edit PM rules…');
-  await act(async () => row.click());
-  expect(calls).toEqual(['pm-rules']);
+  const rows = [...document.querySelectorAll<HTMLButtonElement>('[data-group-menu-item]')];
+  expect(rows.filter((r) => /rules|settings/i.test(r.textContent ?? '')).map((r) => r.textContent)).toEqual(['Project settings…']);
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-group-menu-item="settings"]')!.click());
+  expect(calls).toEqual(['settings']);
 });

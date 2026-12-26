@@ -14,6 +14,9 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
   bottom, which have a **Save**.
 - Every setting has its own **Reset**. It is dimmed while the setting is as it
   came.
+- **For one project**, you can choose another stage template, who checks the work and what
+  happens to it. That wins over this page. See
+  [What this project does differently](33-project-rules.md#what-this-project-does-differently).
 - For one job, you can choose differently in the form that starts it. See
   [The other boxes on the form](31-pm-sessions.md#the-other-boxes-on-the-form).
 
@@ -67,8 +70,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 
 ### Stage templates
 
-A stage template is the list of stages the board shows for an item. You pick one for each
-job. It does not decide who checks the work or what is merged: the settings above do.
+A stage template is the list of stages the board shows for an item. It does not decide who checks the work or what is merged: the settings above do.
 Three come with Switchboard:
 
 | Template | Its stages |
@@ -77,8 +79,8 @@ Three come with Switchboard:
 | **General** | Queued → Working → Review → Done |
 | **Simple** | Queued → Working → Done |
 
-The first template in the list is the one the form starts on. Click a template to open
-it.
+Click a template to open it. The one that says **default** is the
+[default template](#the-default-template).
 
 - **Change it**: rename it, or add, rename, reorder and remove its stages. It can have
   2 to 12.
@@ -91,6 +93,22 @@ it.
   you had changed one of the three, it asks first.
 
 A job that is running keeps the stages it started with.
+
+### The default template
+
+Every project is on this stage template, and so is every project you add from now on. Nobody
+asks you about it. It starts out as the first one in your list, which is **Code** unless you
+changed that. Pick another one here.
+
+- **Your work goes through other stages?** Change the default template itself, or add one of your
+  own and pick it here. Every project then has those stages.
+- **One project needs something else?** Pick another template in its
+  [project rules](33-project-rules.md#the-projects-stages).
+- **For one job**, the form still lets you pick any template.
+- If you delete the default template, the first one in the list takes its place.
+
+A change counts for new jobs. Items that are on a board already finish on the stages they
+started with.
 
 ### For your own skills
 

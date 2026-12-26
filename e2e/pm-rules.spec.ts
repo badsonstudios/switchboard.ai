@@ -1,7 +1,8 @@
-// A project's PM rules and its start command, in the real app (issue 2145, part A).
+// A project's rules and its start command, in the real app (issue 2145, part A;
+// the window and the project's own choices, issue 2248).
 //
 // The units hold the file, the refusals, the launch flags and the form
-// (`pm-rules.test`, `pm-rules-file.test`, `claude.test`, `PmRulesDialog.test`).
+// (`pm-rules.test`, `pm-rules-file.test`, `claude.test`, `ProjectSettingsDialog.test`).
 // What only the real app can show: the menu writes the file into the
 // repository; a job then takes its command from it; the worker session's first
 // message is that command and nothing else, while what it was told is still
@@ -118,14 +119,15 @@ test.describe('project rules (issue 2145)', () => {
     const first = a!;
     const w = first.window;
 
-    // ── "Edit PM rules…": the first save makes the file, in the repository ──
+    // ── Project settings… ▸ Project rules: the first save makes the file, in the repository ──
     await w.locator('nav [data-project-card]').filter({ hasText: 'rules-repo' }).locator('[data-project-menu]').click();
-    await w.getByTestId('project-menu').getByRole('menuitem', { name: 'Edit PM rules…' }).click();
-    const dlg = w.getByTestId('pm-rules-dialog');
-    await expect(dlg.locator('[data-pm-rule="startCommand"]')).toBeFocused({ timeout: 15_000 });
+    await w.getByTestId('project-menu').getByRole('menuitem', { name: 'Project settings…' }).click();
+    const dlg = w.getByTestId('project-settings-dialog');
+    await dlg.getByRole('tab', { name: 'Project rules' }).click();
+    await expect(dlg.locator('[data-pm-rule="mergePolicy"]')).toBeEnabled({ timeout: 15_000 });
     await dlg.locator('[data-pm-rule="startCommand"]').fill('/start-ticket {item}');
     await dlg.locator('[data-pm-rule="workerBrief"]').fill('Never touch the database.');
-    await dlg.locator('[data-pm-rules-save]').click();
+    await dlg.locator('[data-project-settings-save]').click();
     await expect(dlg).toHaveCount(0);
     expect(fs.readFileSync(path.join(repo, RULES), 'utf8')).toContain('- Start command: /start-ticket {item}\n');
 
@@ -180,6 +182,50 @@ test.describe('project rules (issue 2145)', () => {
     await expect(w2.locator('nav .rail-row').filter({ hasText: 'T-12' })).toBeVisible({ timeout: 25_000 });
     await show(w2, 'T-12');
     await told(w2, (await cardOf('T-12')).liveId);
+  });
+
+  test('what a project chose is where the job form starts, and Settings has the rest', async () => {
+    const { repo } = await open('own-choices', '- Finish command: /start-ticket {item}\n');
+    const w = a!.window;
+    const card = w.locator('nav [data-project-card]').filter({ hasText: 'own-choices' });
+    const form = w.getByTestId('pm-job-dialog');
+    const template = form.locator('[data-pm-job-template]');
+    const says1 = (name: string): Locator => form.locator(`[data-pm-job-choice="${name}"] option:checked`);
+    const openForm = async (): Promise<void> => {
+      await card.locator('[data-project-menu]').click();
+      await w.getByTestId('project-menu').getByRole('menuitem', { name: 'New PM session…' }).click();
+      await expect(form).toBeVisible();
+      await form.locator('[data-pm-job-more]').click();
+    };
+
+    // ── nobody asked for a template: it is on the default one ──
+    await openForm();
+    await expect(template).toHaveValue('code');
+    await expect(says1('merge')).toHaveText('Settings: Merge on green CI');
+    await form.locator('[data-pm-job-cancel]').click();
+
+    // ── the project chooses for itself, in the file in the repository ──
+    await card.locator('[data-project-menu]').click();
+    await w.getByTestId('project-menu').getByRole('menuitem', { name: 'Project settings…' }).click();
+    const dlg = w.getByTestId('project-settings-dialog');
+    await dlg.getByRole('tab', { name: 'Project rules' }).click();
+    await expect(dlg.locator('[data-pm-rule="template"]')).toBeEnabled({ timeout: 15_000 });
+    await dlg.locator('[data-pm-rule="template"]').selectOption({ label: 'General' });
+    await dlg.locator('[data-pm-rule="mergePolicy"]').selectOption({ label: 'Open the PR and wait for me' });
+    await dlg.locator('[data-project-settings-save]').click();
+    await expect(dlg).toHaveCount(0);
+    expect(fs.readFileSync(path.join(repo, RULES), 'utf8')).toBe(
+      '- Finish command: /start-ticket {item}\n- Stage template: General\n- Merge: open the PR and wait\n'
+    );
+
+    // ── the next job starts from it, and Settings still has what it did not choose ──
+    await openForm();
+    await expect(template).toHaveValue('general');
+    await expect(says1('merge')).toHaveText('Project rules: Open the PR and wait for me');
+    await expect(says1('qa')).toHaveText('Settings: A separate reviewer');
+    await form.locator('[data-pm-job-start]').click();
+    await expect.poll(async () => (await job(w))?.template.id, { timeout: 25_000 }).toBe('general');
+    expect(await job(w)).toMatchObject({ overrides: { mergePolicy: 'open-pr' }, template: { name: 'General' } });
   });
 
   test('a command that makes its own branch: the worker session opens in the main folder, and no worktree is made', async () => {

@@ -130,6 +130,7 @@ describe('the settings as the owner decided them', () => {
   it('defaults', () => {
     expect(PM_SETTINGS_DEFAULTS).toEqual({
       stageTemplates: BUILT_IN_STAGE_TEMPLATES,
+      defaultTemplate: 'code',
       atOnce: 5,
       pm: { model: 'opus', effort: 'high' },
       worker: { model: 'opus', effort: 'high' },
@@ -156,6 +157,7 @@ describe('the settings as the owner decided them', () => {
 /** A usable value for every setting, none of them the default. */
 const OTHER: PmSettings = {
   stageTemplates: [{ id: 'mine', name: 'Mine', stages: ['Ingest', 'Shipped'] }],
+  defaultTemplate: 'mine',
   atOnce: 2,
   pm: { model: 'sonnet', effort: 'low' },
   worker: { model: 'haiku', effort: '' },
@@ -172,9 +174,11 @@ const OTHER: PmSettings = {
 describe('reading and changing the settings', () => {
   it('every setting is changed, read back and reset by its own key, and touches no other', () => {
     for (const key of PM_SETTINGS_KEYS) {
-      const { settings, refused } = changePmSettings(pmDefaults(), { [key]: OTHER[key] });
+      // the default has to be one of the list, so here it is another built-in one
+      const value = key === 'defaultTemplate' ? 'simple' : OTHER[key];
+      const { settings, refused } = changePmSettings(pmDefaults(), { [key]: value });
       expect(refused, key).toEqual([]);
-      expect(settings, key).toEqual({ ...pmDefaults(), [key]: OTHER[key] });
+      expect(settings, key).toEqual({ ...pmDefaults(), [key]: value, ...(key === 'stageTemplates' ? { defaultTemplate: 'mine' } : {}) });
       expect(pmSettingsOf(JSON.parse(JSON.stringify(settings))), key).toEqual(settings);
       if (key !== 'stageTemplates') expect(resetPmSettings(settings, [key]), key).toEqual(pmDefaults());
     }
@@ -184,6 +188,7 @@ describe('reading and changing the settings', () => {
     const held = changePmSettings(pmDefaults(), OTHER).settings;
     const bad = {
       stageTemplates: [OTHER.stageTemplates[0], { id: 'x', name: 'Broken', stages: ['One'] }],
+      defaultTemplate: 7,
       atOnce: 'many',
       pm: 'opus',
       worker: null,
@@ -212,6 +217,22 @@ describe('reading and changing the settings', () => {
       expect(changePmSettings(pmDefaults(), { [key]: v })).toEqual({ settings: pmDefaults(), refused: [key] });
     }
     expect(changePmSettings(pmDefaults(), { qa: { maxRounds: 2 } }).settings.qa).toEqual({ mode: 'reviewer', maxRounds: 2 });
+  });
+
+  // issue 2248
+  it('the default template is always one of the list, and stays the same one when the list is put in another order', () => {
+    const list = pmDefaults().stageTemplates;
+    // from before there was one to name: the first, which is what the job form started on
+    expect(pmSettingsOf({ stageTemplates: [list[2], list[0]] }).defaultTemplate).toBe('simple');
+    expect(pmSettingsOf({ stageTemplates: list, defaultTemplate: 'gone' }).defaultTemplate).toBe('code');
+    const moved = changePmSettings(pmDefaults(), { stageTemplates: [list[1], list[0], list[2]] }).settings;
+    expect(moved.defaultTemplate).toBe('code');
+    expect(changePmSettings(moved, { defaultTemplate: 'gone' })).toEqual({ settings: moved, refused: ['defaultTemplate'] });
+    // deleted: the first one takes its place
+    const without = changePmSettings(moved, { stageTemplates: [list[1], list[2]] }).settings;
+    expect(without.defaultTemplate).toBe('general');
+    expect(resetPmSettings(without, ['defaultTemplate']).defaultTemplate).toBe('general');
+    expect(resetPmSettings(without).defaultTemplate).toBe('code');
   });
 
   it('numbers are held in range rather than refused', () => {
@@ -255,7 +276,7 @@ describe('reading and changing the settings', () => {
       'Code', 'General', 'Simple', 'Code (own)', 'Code (own 2)',
     ]);
     // no room for the three: nothing moves
-    const full = { ...pmDefaults(), stageTemplates: Array.from({ length: 30 }, (_, n) => own(`o${n}`, `Mine ${n}`)) };
+    const full = { ...pmDefaults(), defaultTemplate: 'o4', stageTemplates: Array.from({ length: 30 }, (_, n) => own(`o${n}`, `Mine ${n}`)) };
     expect(resetPmSettings(full, ['stageTemplates'])).toEqual(full);
   });
 });

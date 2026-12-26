@@ -37,7 +37,7 @@ It is organised in **eight tabs** along the top:
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
 | **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
-| **PM sessions** | How a PM session runs a job: how many worker sessions at once, models, permission mode, who checks the work, stage templates, and the two texts it works from. See [PM session settings](32-pm-session-settings.md) |
+| **PM sessions** | How a PM session runs a job: how many worker sessions at once, models, permission mode, who checks the work, stage templates and which one is the default, and the two texts it works from. A project can choose differently for itself, in its **Project settings…**. See [PM session settings](32-pm-session-settings.md) and [Project rules](33-project-rules.md) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
 

@@ -14,6 +14,7 @@ import { errorText } from '../../shared/error-text';
 import { samePmText } from '../../shared/pm';
 import {
   NO_RULES,
+  UNREAD_RULES,
   RULES_DIR,
   RULES_FILE,
   RULES_FILE_MAX,
@@ -48,7 +49,7 @@ export class PmRulesFiles {
     const base = { projectId: project.id, projectName: project.name, path: file };
     const locked = (lock: RulesLock, exists = true): PmRulesFile => {
       this.log.warn('pm: the project rules are not used', { file, lock });
-      return { ...base, exists, text: '', rules: { ...NO_RULES }, problems: [], lock };
+      return { ...base, exists, text: '', rules: { ...UNREAD_RULES }, problems: [], lock };
     };
     try {
       if (linked(path.dirname(file)) || linked(file)) return locked('link');

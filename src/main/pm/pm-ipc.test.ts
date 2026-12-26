@@ -60,6 +60,7 @@ const OTHER: PmSettings = {
   workerMode: 'ask',
   slowDown: { on: false, percent: 70 },
   boardLayout: 'columns',
+  defaultTemplate: 'mine',
   whenDone: 'keep',
   whenFailed: 'close-keep',
 };

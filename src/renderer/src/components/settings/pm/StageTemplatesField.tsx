@@ -6,6 +6,7 @@ import {
   BUILT_IN_STAGE_TEMPLATES,
   PM_SETTINGS_DEFAULTS,
   TEMPLATES_MAX,
+  defaultTemplateOf,
   type StageTemplate,
 } from '../../../../../shared/pm';
 import { nativeConfirm } from '../../../lib/native-dialog';
@@ -133,6 +134,7 @@ export function StageTemplatesField(props: { state: PmSettingsState }): React.JS
             <StageTemplateRow
               key={`${round}|${template.id}`}
               held={template}
+              isDefault={state.settings !== null && defaultTemplateOf(state.settings).id === template.id}
               others={list}
               index={i}
               count={list.length}

@@ -8,8 +8,7 @@
 import React from 'react';
 import { answered } from '../../../shared/ipc/refusal';
 import {
-  PM_SETTINGS_DEFAULTS,
-  resetStageTemplates,
+  resetPmSettings,
   type PmSettings,
   type PmSettingsKey,
   type PmSettingsSave,
@@ -129,6 +128,5 @@ export async function ask<T>(call: () => Promise<T> | undefined): Promise<Exclud
 
 /** Would Reset change nothing? For the templates it keeps the user's own, so they do not count. */
 export function isPmDefault(settings: PmSettings, key: PmSettingsKey): boolean {
-  const back = key === 'stageTemplates' ? resetStageTemplates(settings.stageTemplates) : PM_SETTINGS_DEFAULTS[key];
-  return JSON.stringify(settings[key]) === JSON.stringify(back);
+  return JSON.stringify(settings[key]) === JSON.stringify(resetPmSettings(settings, [key])[key]);
 }

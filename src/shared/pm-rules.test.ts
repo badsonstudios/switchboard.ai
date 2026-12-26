@@ -2,18 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   COMMAND_MAX,
   NO_RULES,
+  UNREAD_RULES,
   RULES_FILE_MAX,
   RULES_TEXT_MAX,
   commandName,
   commandProblem,
   fillCommand,
   itemIdFits,
+  projectChoices,
   readRules,
   rulesOf,
   rulesProblems,
   writeRules,
   type ProjectRules,
 } from './pm-rules';
+import { pmDefaults } from './pm';
 
 const cp = (...n: number[]): string => String.fromCodePoint(...n);
 const full: ProjectRules = {
@@ -22,6 +25,9 @@ const full: ProjectRules = {
   finishCommand: '/finish-ticket {item}',
   wrapUpCommand: '/wrap-up',
   template: 'Code',
+  mergePolicy: 'open-pr',
+  qaMode: 'reviewer',
+  qaRounds: 2,
   playbook: 'Take tickets from the board.\n\n### Waves\n\nTwo at once.',
   workerBrief: 'Run `make check`.',
 };
@@ -138,7 +144,7 @@ describe('the rules file', () => {
 
   it('uses nothing from an unfinished merge, and nothing over the size limit', () => {
     const raw = '<<<<<<< HEAD\nStart command: /mine\n=======\nStart command: /theirs\n>>>>>>> branch\n';
-    expect(readRules(raw)).toEqual({ rules: NO_RULES, problems: [], lock: 'conflict' });
+    expect(readRules(raw)).toEqual({ rules: UNREAD_RULES, problems: [], lock: 'conflict' });
     expect(readRules('x'.repeat(RULES_FILE_MAX + 1)).lock).toBe('too-long');
   });
 
@@ -252,9 +258,96 @@ describe('the rules file', () => {
   });
 });
 
+// issue 2248
+describe("a project's own choices", () => {
+  it('are written in words, only when there is one, and read back', () => {
+    const none = writeRules({ ...NO_RULES, startCommand: '/go' });
+    for (const name of ['Merge', 'Checked by', 'Rounds of fixes']) expect(none).not.toContain(name);
+    const text = writeRules({ ...NO_RULES, mergePolicy: 'open-pr', qaMode: 'self', qaRounds: 2 }, none);
+    expect(text).toContain('- Stage template:\n- Merge: open the PR and wait\n- Checked by: the worker session\n- Rounds of fixes: 2\n');
+    expect(readRules(text)).toEqual({ rules: { ...NO_RULES, mergePolicy: 'open-pr', qaMode: 'self', qaRounds: 2 }, problems: [] });
+    expect(readRules(writeRules({ ...NO_RULES }, text))).toEqual({ rules: NO_RULES, problems: [] });
+  });
+
+  it.each([
+    ['merge on green CI', 'merge-on-green'],
+    ['Merge-on-green', 'merge-on-green'],
+    ['Open the PR  and wait', 'open-pr'],
+    ['open-pr', 'open-pr'],
+    ['leave the branch', 'leave-branch'],
+    ['Open the PR and wait for me', 'open-pr'],
+    ['Leave the branch, no PR', 'leave-branch'],
+  ])('“Merge: %s” is %s', (said, want) => {
+    expect(readRules(`Merge: ${said}`)).toMatchObject({ rules: { mergePolicy: want }, problems: [] });
+  });
+
+  it('a merge line nobody can read waits for the user, is named, and keeps its words when something else is saved', () => {
+    const held = '- Merge: never without Dan\n';
+    const got = readRules(held);
+    expect(got.rules.mergePolicy).toBe('unread');
+    expect(projectChoices(got.rules, pmDefaults(), false)).toEqual({ mergePolicy: 'open-pr' });
+    expect(got.problems).toEqual([{ what: 'not-a-merge', field: 'mergePolicy', line: 1, said: 'never without Dan' }]);
+    expect(writeRules({ ...got.rules, finishCommand: '/f' }, held)).toContain(held);
+    // what it stands for can be chosen, and is then written
+    expect(writeRules({ ...got.rules, mergePolicy: 'open-pr' }, held)).toBe('- Merge: open the PR and wait\n');
+  });
+
+  it('merge lines that say different things wait for the user, whichever comes first', () => {
+    const wait = '- Merge: open the PR and wait\n';
+    const go = '- Merge: merge on green CI\n';
+    for (const held of [wait + go, go + wait, go + '- Merge: hm\n', '- Merge: hm\n' + go]) {
+      const got = readRules(held);
+      expect(got.rules.mergePolicy).toBe('unread');
+      expect(got.problems.at(-1)).toMatchObject({ what: 'merges-differ', line: 2 });
+      // one is left once somebody chooses
+      expect(writeRules({ ...got.rules, mergePolicy: 'merge-on-green' }, held)).toBe(go);
+      expect(writeRules({ ...got.rules, mergePolicy: '' }, held)).toBe('- Merge:\n');
+    }
+    expect(readRules(wait + wait)).toMatchObject({ rules: { mergePolicy: 'open-pr' }, problems: [{ what: 'repeated', line: 2 }] });
+    expect(readRules('- Merge:\n' + wait)).toMatchObject({ rules: { mergePolicy: 'open-pr' }, problems: [] });
+  });
+
+  it('under the names the window has for them too', () => {
+    expect(readRules("- When an item's work is good: Leave the branch, no PR\n- Who checks an item: The worker session itself")).toMatchObject({
+      rules: { mergePolicy: 'leave-branch', qaMode: 'self' },
+      problems: [],
+    });
+    expect(readRules('When an item’s work is good: open-pr').rules.mergePolicy).toBe('open-pr');
+  });
+
+  it('the other two that cannot be read say nothing, and are named', () => {
+    for (const rounds of ['many', '0', '11', '1.5', '-1']) {
+      expect(readRules(`Checked by: nobody\nRounds of fixes: ${rounds}`)).toMatchObject({
+        rules: { qaMode: '', qaRounds: 0 },
+        problems: [{ what: 'not-a-checker', line: 1 }, { what: 'not-rounds', line: 2, said: rounds }],
+      });
+    }
+  });
+
+  it('win over Settings where there is one, and leave the rest to it', () => {
+    const settings = pmDefaults();
+    expect(projectChoices(undefined, settings, false)).toEqual({});
+    expect(projectChoices({ ...NO_RULES }, settings, false)).toEqual({});
+    expect(projectChoices({ ...NO_RULES, mergePolicy: 'open-pr' }, settings, false)).toEqual({ mergePolicy: 'open-pr' });
+    expect(projectChoices({ ...NO_RULES, qaRounds: 1 }, settings, false)).toEqual({ qa: { mode: 'reviewer', maxRounds: 1 } });
+    expect(projectChoices({ ...NO_RULES, qaRounds: 1 }, settings, true)).toEqual({});
+    expect(projectChoices({ ...NO_RULES, qaMode: 'self' }, settings, true)).toEqual({ qa: { mode: 'self', maxRounds: 3 } });
+  });
+
+  it('a file from before them reads as it did, and is written as it was', () => {
+    const old = '# Project rules\n\n- Start command: /start-ticket {item}\n- Stage template: Code\n\n## Playbook\n\nPlays.\n';
+    const { rules, problems } = readRules(old);
+    expect(problems).toEqual([]);
+    expect(rules).toEqual({ ...NO_RULES, startCommand: '/start-ticket {item}', template: 'Code', playbook: 'Plays.' });
+    expect(writeRules(rules, old)).toBe(old);
+  });
+});
+
 describe('rules from the window', () => {
   it('refuses a shape it does not know', () => {
-    for (const raw of [null, 'x', [], {}, { ...full, ownBranch: 'yes' }, { ...full, playbook: 3 }]) expect(rulesOf(raw)).toBeNull();
+    const wrong = [{ ownBranch: 'yes' }, { playbook: 3 }, { mergePolicy: 'yolo' }, { mergePolicy: undefined }, { qaMode: 'x' }, { qaRounds: 11 }, { qaRounds: '2' }];
+    for (const raw of [null, 'x', [], {}, ...wrong.map((w) => ({ ...full, ...w }))]) expect(rulesOf(raw)).toBeNull();
+    expect(rulesOf(full)?.rules).toEqual(full);
   });
   it('names what cannot be used', () => {
     expect(rulesOf({ ...full, startCommand: 'go' })?.problems).toEqual([{ what: 'not-a-command', field: 'startCommand' }]);

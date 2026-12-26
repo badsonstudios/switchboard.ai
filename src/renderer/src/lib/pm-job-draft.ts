@@ -19,6 +19,7 @@ import {
   AT_ONCE_MIN,
   JOB_TEXT_MAX,
   atOnceOf,
+  defaultTemplateOf,
   jobOverridesOf,
   type JobOverrides,
   type JobRequest,
@@ -26,18 +27,25 @@ import {
   type PmSettings,
   type StageTemplate,
 } from '../../../shared/pm';
-import { COMMAND_FIELDS, START_TEMPLATE, commandProblem, type CommandField, type CommandProblem, type ProjectRules } from '../../../shared/pm-rules';
+import {
+  COMMAND_FIELDS,
+  commandProblem,
+  projectChoices,
+  type CommandField,
+  type CommandProblem,
+  type ProjectRules,
+} from '../../../shared/pm-rules';
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 
 export interface JobDraft {
   text: string;
   /** new PM sessions only: where it works. Saved with `sent` only */
   folder?: string;
-  /** absent = the first template in Settings */
+  /** absent = the project's template, or the default one */
   templateId?: string;
   /** as typed, so a half-typed number is not put right under the user; absent = the setting */
   atOnce?: string;
-  /** only what the user chose for this job; everything else follows Settings */
+  /** only what the user chose for this job; everything else follows the project's rules, then Settings */
   overrides: JobOverrides;
   /** the project's commands for this job only, '' = none; absent = the project's rules */
   startCommand?: string;
@@ -76,14 +84,23 @@ export function endingProblem(d: JobDraft, rules?: ProjectRules): { field: Comma
   return null;
 }
 
-/** The template a draft names; else the one that goes with its start command, or the first one. */
-export function draftTemplate(d: JobDraft, settings: PmSettings, rules?: ProjectRules): StageTemplate | undefined {
+/** The template a draft names; else the project's, else the default one (issue 2248). */
+export function draftTemplate(d: JobDraft, settings: PmSettings, rules?: ProjectRules): StageTemplate {
   const list = settings.stageTemplates;
-  const picked = list.find((x) => x.id === d.templateId);
-  if (picked || draftCommand(d, rules) === '') return picked ?? list[0];
-  const named = (name: string | undefined): StageTemplate | undefined =>
-    name ? list.find((x) => x.name.toLowerCase() === name.toLowerCase()) : undefined;
-  return named(rules?.template) ?? named(START_TEMPLATE) ?? list[0];
+  const named = rules?.template.toLowerCase();
+  return (
+    list.find((x) => x.id === d.templateId) ??
+    // one that is not in this user's Settings is no template here
+    list.find((x) => x.name.toLowerCase() === named) ??
+    defaultTemplateOf(settings)
+  );
+}
+
+/** The template the project names, when it is what this draft would use and Settings has none of that name. */
+export function missingTemplate(d: JobDraft, settings: PmSettings, rules?: ProjectRules): string | undefined {
+  const named = rules?.template;
+  if (!named || d.templateId !== undefined) return undefined;
+  return settings.stageTemplates.some((x) => x.name.toLowerCase() === named.toLowerCase()) ? undefined : named;
 }
 
 /** What was typed as this job's command; the project's own again when it says the same. */
@@ -118,15 +135,17 @@ export function jobProblem(
 
 /**
  * What main is asked, for a draft with no `jobProblem`. With `rules`, the
- * commands are always in it: what the form showed is what runs.
+ * commands and the project's choices are always in it: what the form showed is
+ * what runs.
  */
 export function jobRequestOf(d: JobDraft, settings: PmSettings, rules?: ProjectRules): JobRequest {
   const atOnce = atOnceOf(Number(draftAtOnce(d, settings)));
+  const overrides = { ...projectChoices(rules, settings, draftCommand(d, rules) !== ''), ...d.overrides };
   return {
     text: d.text.trim(),
-    templateId: draftTemplate(d, settings, rules)?.id ?? '',
+    templateId: draftTemplate(d, settings, rules).id,
     ...(atOnce === undefined ? {} : { atOnce }),
-    ...(Object.keys(d.overrides).length > 0 ? { overrides: d.overrides } : {}),
+    ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
     ...Object.fromEntries(
       COMMAND_FIELDS.filter((f) => d[f] !== undefined || rules).map((f) => [f, draftCommand(d, rules, f)])
     ),
@@ -134,7 +153,7 @@ export function jobRequestOf(d: JobDraft, settings: PmSettings, rules?: ProjectR
   };
 }
 
-/** One choice made, or handed back to Settings (`undefined`). */
+/** One choice made, or handed back to the project's rules and Settings (`undefined`). */
 export function withOverride<K extends keyof JobOverrides>(d: JobDraft, key: K, value: JobOverrides[K]): JobDraft {
   const overrides = { ...d.overrides };
   if (value === undefined) delete overrides[key];

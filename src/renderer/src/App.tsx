@@ -16,7 +16,6 @@ import { SessionsRail, RailGroup, RailSession } from './components/SessionsRail'
 import { OpenProjectDialog } from './components/OpenProjectDialog';
 import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
-import { PmRulesDialog } from './components/PmRulesDialog';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { PmJobHost } from './components/PmJobHost';
@@ -376,7 +375,6 @@ export function App(): React.JSX.Element {
   /** the project whose Clean up finished worktrees dialog is open (#1666) */
   const [cleanupFor, setCleanupFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
-  const [pmRulesFor, setPmRulesFor] = useState<string | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
   const [projectStats, setProjectStats] = useState<ReadonlyMap<string, ProjectStats>>(() => new Map());
@@ -3644,7 +3642,6 @@ export function App(): React.JSX.Element {
     ...(bridge.pm ? { newPm: (id: string) => openNewPmForm(id) } : {}),
     ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
-    pmRules: (id: string) => setPmRulesFor(id),
     ...(editorState?.resolved
       ? {
           openInEditor: (id: string, folder: string) =>
@@ -4397,9 +4394,6 @@ export function App(): React.JSX.Element {
             />
           ) : null;
         })()}
-        {pmRulesFor && projects.some((x) => x.id === pmRulesFor) && (
-          <PmRulesDialog key={pmRulesFor} projectId={pmRulesFor} onClose={() => setPmRulesFor(null)} />
-        )}
         {(() => {
           const p = cleanupFor ? projects.find((x) => x.id === cleanupFor) : undefined;
           return p ? (

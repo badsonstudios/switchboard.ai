@@ -363,9 +363,8 @@ export function SessionsRail(props: {
     newPm?: (id: string) => void;
     /** Clean up finished worktrees… on a project (#1666) */
     cleanupWorktrees?: (id: string) => void;
+    /** Project settings… on a project: its worktrees and its rules (issue 2248) */
     settings?: (id: string) => void;
-    /** Edit PM rules… on a project (issue 2145) */
-    pmRules?: (id: string) => void;
     /** absent when no editor resolves */
     openInEditor?: (id: string, folder: string) => void;
     startJob?: (jobId: string) => void;
@@ -2922,7 +2921,6 @@ export function SessionsRail(props: {
                 narrow={narrow}
                 {...(actions.cleanupWorktrees ? { onCleanupWorktrees: () => actions.cleanupWorktrees?.(op.id) } : {})}
                 {...(actions.settings ? { onSettings: () => actions.settings?.(op.id) } : {})}
-                {...(actions.pmRules ? { onPmRules: () => actions.pmRules?.(op.id) } : {})}
                 {...(actions.openInEditor
                   ? { onOpenInEditor: (folder: string) => actions.openInEditor?.(op.id, folder) }
                   : {})}

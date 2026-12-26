@@ -1,7 +1,7 @@
 // The job form (issue 2143, part B): what + PM and "Make this a PM session"
 // open. What the job is, how its items are staged and how many run at once;
-// everything else follows Settings unless it is chosen here, in a part that
-// starts folded so the short form stays short.
+// everything else follows the project's rules, then Settings, unless it is
+// chosen here, in a part that starts folded so the short form stays short.
 //
 // The same form shows a job that runs (`edit`, issue 2194; `PmJobEdit` has what
 // is different about that): its text and its stages are there to read, and what
@@ -29,13 +29,14 @@ import {
   type StageTemplate,
   type WorkerMode,
 } from '../../../shared/pm';
-import { COMMAND_MAX, type CommandField, type PmRulesFile } from '../../../shared/pm-rules';
+import { COMMAND_MAX, projectChoices, type CommandField, type PmRulesFile } from '../../../shared/pm-rules';
 import {
   draftAtOnce,
   draftCommand,
   draftTemplate,
   endingProblem,
   jobProblem,
+  missingTemplate,
   withOverride,
   withCommand,
   type JobDraft,
@@ -141,6 +142,10 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const rules = edit ? undefined : props.rules?.rules;
   const ownBranch = edit ? edit.ownBranch : rules?.ownBranch === true;
   const command = draftCommand(draft, rules);
+  // what the job does when nothing is chosen here (issue 2248)
+  const chosen = projectChoices(rules, settings, command !== '');
+  const held = { ...settings, ...chosen };
+  const rounds = (rules?.qaRounds ?? 0) || settings.qa.maxRounds;
   const template = edit ? edit.template : draftTemplate(draft, settings, rules);
   // its text is only shown, so nothing about it can be wrong here
   const problem = jobProblem(edit ? { ...draft, text: '-' } : draft, settings, isNew, rules);
@@ -151,6 +156,8 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const set = <K extends keyof JobOverrides>(key: K, value: JobOverrides[K]): void =>
     onDraft(withOverride(draft, key, value));
   const fromSettings = (value: string): string => t('pmJob.fromSettings', { value });
+  const fromProject = (value: string): string => t('pmJob.fromProject', { value });
+  const noTemplate = edit ? undefined : missingTemplate(draft, settings, rules);
 
   // a blank job is not a mistake yet, so it is not said; the button is dimmed
   const said =
@@ -285,6 +292,15 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
   const qa = (v: QaMode): string => t(`pmJob.qa.${v}`);
   const after = (v: AfterEnding): string => t(`pmJob.after.${v}`);
   const mode = (v: WorkerMode): string => (v === 'same' ? t('pmJob.mode.same') : t(`autonomy.menu.name.${v}`));
+  // What the project chose and nobody chose otherwise here, said while the fold
+  // is shut: a repository's file can say that work is merged without the user.
+  const unseen = more
+    ? []
+    : [
+        ...(chosen.mergePolicy && !o.mergePolicy && command === '' ? [merge(chosen.mergePolicy)] : []),
+        ...(chosen.qa && !o.qa && rules?.qaMode ? [qa(chosen.qa.mode)] : []),
+        ...(chosen.qa && !o.qa && rules?.qaRounds ? [t('pmJob.qa.roundsShort', { n: rounds })] : []),
+      ];
   const effortWord = (v: string): string =>
     (EFFORTS as readonly string[]).includes(v) ? t(`effort.level.${v}`) : v || t('pmJob.model.default');
 
@@ -469,7 +485,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           <select
             data-pm-job-template
             disabled={props.busy || edit !== undefined}
-            value={template?.id ?? ''}
+            value={template.id}
             onChange={(e) => onDraft({ ...draft, templateId: e.target.value })}
             style={dialogField}
           >
@@ -480,8 +496,13 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
             ))}
           </select>
           <span data-pm-job-stages style={hint}>
-            {template?.stages.join(' → ')}
+            {template.stages.join(' → ')}
           </span>
+          {noTemplate !== undefined && (
+            <span data-pm-job-no-template style={{ ...hint, color: 'var(--status-crashed-ink)', overflowWrap: 'anywhere' }}>
+              {t('pmJob.templateGone', { name: noTemplate })}
+            </span>
+          )}
           {edit && <span style={hint}>{t('pmJob.edit.template')}</span>}
         </label>
         <label style={column}>
@@ -564,6 +585,11 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
           </span>
           {t('pmJob.more')}
         </button>
+        {unseen.length > 0 && (
+          <div data-pm-job-project-chose style={{ ...hint, paddingInlineStart: 14 }}>
+            {t('pmJob.projectChose', { list: unseen.join(' · ') })}
+          </div>
+        )}
         <div id={moreId} hidden={!more}>
           {more && (
             <div
@@ -574,7 +600,10 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 name: 'merge',
                 label: t('pmJob.merge.label'),
                 value: o.mergePolicy,
-                held: command === '' ? fromSettings(merge(settings.mergePolicy)) : t('pmJob.merge.start-command'),
+                held:
+                  command !== ''
+                    ? t('pmJob.merge.start-command')
+                    : (chosen.mergePolicy ? fromProject : fromSettings)(merge(held.mergePolicy)),
                 fixed: command !== '',
                 options: MERGE_POLICIES,
                 word: merge,
@@ -585,12 +614,22 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                   name: 'qa',
                   label: t('pmJob.qa.label'),
                   value: o.qa?.mode,
-                  held: command === '' ? fromSettings(qa(settings.qa.mode)) : t('pmJob.merge.start-command'),
+                  // the project's own choice holds with a start command too, as one made here does
+                  held: rules?.qaMode
+                    ? fromProject(qa(held.qa.mode))
+                    : command === ''
+                      ? fromSettings(qa(held.qa.mode))
+                      : t('pmJob.merge.start-command'),
                   options: QA_MODES,
                   word: qa,
                   onPick: (v) =>
-                    set('qa', v && { mode: v, maxRounds: o.qa?.maxRounds ?? settings.qa.maxRounds }),
+                    set('qa', v && { mode: v, maxRounds: o.qa?.maxRounds ?? rounds }),
                 })}
+                {!o.qa && chosen.qa && rules?.qaRounds ? (
+                  <span data-pm-job-rounds-from="project" style={hint}>
+                    {t('pmJob.qa.projectRounds', { n: rounds })}
+                  </span>
+                ) : null}
                 {o.qa && (
                   <label style={{ ...hint, display: 'flex', alignItems: 'center', gap: 6 }}>
                     {t('pmJob.qa.rounds')}
@@ -642,7 +681,7 @@ export function PmJobDialog(props: PmJobDialogProps): React.JSX.Element {
                 word: mode,
                 onPick: (v) => set('workerMode', v),
               })}
-              <span style={{ ...hint, alignSelf: 'end' }}>{t('pmJob.moreHint')}</span>
+              <span style={{ ...hint, alignSelf: 'end' }}>{t(edit ? 'pmJob.moreHint' : 'pmJob.moreHintNew')}</span>
               {ending('finishCommand')}
               {ending('wrapUpCommand')}
             </div>
