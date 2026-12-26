@@ -170,7 +170,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   start other sessions** is gone, whatever you had chosen. (Issue 2258)
 - **If a session of yours had already started others**, they go on, and nothing is closed.
   Their reports still reach it, also when it was not running at that moment, and it can still
-  write to them and close them. It just can't start another: give the rest to the PM.
+  write to them and close them. It just can't start another: give the rest to the PM. If you
+  had that setting off, its messages to them waited for your Enter; now they go straight in.
   (Issue 2258)
 - **The notes sessions leave each other are called shared notes**, and a session that runs
   others is called what it is, a PM. The manual page "Sessions that start other sessions" is

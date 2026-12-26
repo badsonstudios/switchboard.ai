@@ -4050,13 +4050,14 @@ app
         return list ? list.filter((w) => !w.bare && !w.prunable) : null;
       },
       projectFor: projectOfFolder,
+      hasPmMark: (cardId) => workspace.pmCards().includes(cardId),
       projectPm: async (folder) => {
         // git may be too slow to answer, or the folder gone: then by the folders the app knows
         const p = (await projectOfFolder(folder)) ?? projectHolding(workspace.listProjects(), folder);
         if (!p) return null;
         const cardId = p.pm ?? (await projectPms.ensure(p.id));
         const name = workspace.listSessions().find((s) => s.id === cardId)?.identity.title;
-        return { ...(cardId ? { cardId } : {}), ...(name ? { pm: name } : {}) };
+        return name ? { pm: name } : {};
       },
       branches: async (folder) => gitService.branches(folder, 5_000, (await projectOfFolder(folder))?.baseRef),
       startJob: (req) => worktreeJobs.start(req),

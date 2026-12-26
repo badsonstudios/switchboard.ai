@@ -365,8 +365,10 @@ export interface StartedSessionsDeps {
   };
   /** the PMs (issue 2143). Absent: there is none, so nobody starts a session */
   pm?: PmGate;
+  /** has this card the PM mark, whichever AI it runs on? For a refusal: `pm.isPm` also asks for Claude */
+  hasPmMark?(cardId: string): boolean;
   /** the project this folder is in and what its PM is called, for a refusal (issue 2258); null = no project */
-  projectPm?(folder: string): Promise<{ cardId?: string; pm?: string } | null>;
+  projectPm?(folder: string): Promise<{ pm?: string } | null>;
   /** the repository's worktrees as git lists them, or null when it is not a repository */
   worktrees(folder: string): Promise<readonly { path: string }[] | null>;
   /** the project this folder's repository is open as, or null */
@@ -782,7 +784,7 @@ export class StartedSessions {
     this.deps.log.info('start_session was refused: the caller is not a PM', { sessionId: caller.id, cardId: byCard });
     return notAPmWords({
       ...(project !== undefined ? { project } : {}),
-      itself: !!project && project.cardId === byCard,
+      onOtherAi: this.deps.hasPmMark?.(byCard) === true,
       started: cards.some((c) => c.cardId === byCard),
       earlier: mine.length,
       owing: mine.filter((c) => !c.startedBy.reported).length,

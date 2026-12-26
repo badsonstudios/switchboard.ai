@@ -154,7 +154,7 @@ describe('who may start one (issue 2258)', () => {
     expect(w.starts.owns('s-pm', 'c-w1')).toBe(true);
   });
 
-  // Until issue 2261 a role from 0.8.167 is a role: that of a second PM in one
+  // Until issue 2260 a role from 0.8.167 is a role: that of a second PM in one
   // project, or of one outside every project. `isPm` goes by the mark alone.
   it('a PM from 0.8.167 that is not its project’s PM goes on, a reviewer session included', async () => {
     const w = await withJob();

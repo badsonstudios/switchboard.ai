@@ -483,7 +483,8 @@ session that had already started some keeps them:
 - **Their reports still arrive** in the session that started them. When that session is not
   running, a report waits for it, and it gets the report once it runs again.
 - **It can still write to them and close them**, and so can you: right-click its row and
-  choose **Close finished worker sessions**.
+  choose **Close finished worker sessions**. What it writes to them goes straight in. If you
+  had **Let sessions start other sessions** off, those messages used to wait for your Enter.
 - **It can't start another.** When it tries, it is told that only a PM does that, and what
   this project's PM is called. It then does the work itself or tells you. Give the rest of
   a list to the PM: it starts worker sessions for it.

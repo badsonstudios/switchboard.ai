@@ -44,7 +44,7 @@ interface World {
   /** the cards that are PMs: nobody else may start a session (issue 2258) */
   pms: Set<string>;
   /** what the project of a refused caller is said to be */
-  project: { cardId?: string; pm?: string } | null;
+  project: { pm?: string } | null;
   submitted: { liveId: string; text: string }[];
   pushed: StartCardRequest[];
   changes: StartedByChange[];
@@ -87,7 +87,7 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
     kept: new Map<string, KeptNews[]>(),
     gone: new Set<string>(),
     pms: new Set<string>(['card-orch']),
-    project: { cardId: 'card-pm', pm: 'PM: Repo' },
+    project: { pm: 'PM: Repo' },
     submitted: [] as { liveId: string; text: string }[],
     pushed: [] as StartCardRequest[],
     changes: [] as StartedByChange[],
@@ -2055,12 +2055,15 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
     }
   });
 
-  it('the PM itself, on another AI for now, is not told to give the work to itself', async () => {
-    const w = plain();
-    w.project = { cardId: 'card-plain', pm: 'PM: Repo' };
-    expect(await refusal(w)).toBe(
-      "only a PM that runs on Claude starts worker sessions, and this project's PM is on another AI now. Tell the user"
-    );
+  it('a PM that is on another AI for now is told that, its project’s or not, and in no project too', async () => {
+    const w = plain({ hasPmMark: (cardId) => cardId === 'card-plain' });
+    for (const project of [{ pm: 'PM: Repo' }, null]) {
+      w.project = project;
+      expect(await refusal(w)).toBe(
+        'only a PM that runs on Claude starts worker sessions, and this PM is on another AI now. Tell the user: once it ' +
+          'is back on Claude, it can start them again'
+      );
+    }
   });
 
   it('a PM that another session once started is a PM like any other', async () => {

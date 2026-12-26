@@ -514,6 +514,13 @@ export async function retryLostReply<T>(call: () => Promise<T>, attempts = 8): P
  * so it is safe to repeat under `retryLostReply`. The function still runs once,
  * in the same global scope Playwright would have used, with the same argument,
  * and its result or its error comes back as before.
+ *
+ * AND IN A TURN OF ITS OWN (#2302). An evaluate is a debugger call, and Node runs
+ * one as soon as it can, also IN THE MIDDLE of main's code. Main changes a
+ * session's record by reading it and writing it back in one go, which nothing in
+ * the app can get in between of. A test could: `makePm` set its mark there, and
+ * the write that was half way put back the record without it. So `RUN_ONCE` runs
+ * the function in `setImmediate`, after whatever main was doing.
  */
 
 /**
@@ -563,9 +570,17 @@ const RUN_ONCE = async (electron: unknown, call: OnceCall): Promise<unknown> => 
   const g = globalThis as unknown as { __sbE2eAnswers?: Map<string, Promise<unknown>> };
   const answers = (g.__sbE2eAnswers ??= new Map<string, Promise<unknown>>());
   const fn = (0, eval)(call.src) as (electronModule: unknown, arg: unknown) => unknown;
-  // The executor runs synchronously, so the function runs NOW, and a throw
-  // becomes a rejection instead of escaping before the answer is stored.
-  const answer = new Promise<unknown>((resolve) => resolve(fn(electron, call.arg)));
+  // Never here, in the debugger call itself: see "a turn of its own" above. A
+  // throw becomes a rejection, and the answer is stored before the function runs.
+  const answer = new Promise<unknown>((resolve, reject) => {
+    setImmediate(() => {
+      try {
+        resolve(fn(electron, call.arg));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
   answers.set(call.id, answer);
   const forget = (): void => {
     setTimeout(() => answers.delete(call.id), 30_000).unref();
