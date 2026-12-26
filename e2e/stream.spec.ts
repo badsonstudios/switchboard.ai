@@ -118,7 +118,8 @@ test.describe('a stream-json session (P2-E18-08a)', () => {
     // our bar, carrying the CLI's OWN prose — a hook payload has no equivalent
     await expect(w.getByText(/sensitive file/)).toBeVisible({ timeout: 30_000 });
 
-    await w.getByRole('button', { name: /allow/i }).first().click();
+    // the session's own bar: the Needs you block has a line for the request too (issue 2249)
+    await w.locator('[data-approval-bar]').getByRole('button', { name: 'Allow', exact: true }).click();
 
     // and the file is actually written: the answer was HONOURED, which is the
     // thing the hook path cannot do for `.claude/` (measured 2026-08-01)

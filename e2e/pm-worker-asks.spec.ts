@@ -260,6 +260,33 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await expect(strip(w).locator('[data-worker-asks-request]')).toHaveCount(0);
   });
 
+  test('the strip and the Needs you block are one request: answered in either, it is gone from both', async () => {
+    test.setTimeout(150_000);
+    const { w, trees } = await running();
+    const prompt = streamPrompter(a!);
+    const lines = w.locator('nav [data-needs-line]');
+    await prompt('W-one', '!perm from-one.sh');
+    await prompt('W-two', '!ask1');
+    await expect(lines).toHaveCount(2, { timeout: 15_000 });
+    await expect(behind(strip(w))).toHaveText('1 more waiting:2166', { timeout: 15_000 });
+
+    // ── in the block: the strip goes on to the next one ──────────────────────
+    const one = lines.filter({ hasText: 'W-one' });
+    await one.locator('[data-needs-toggle]').click();
+    await expect(one.locator('[data-needs-request]')).toHaveAttribute('data-armed', 'true');
+    await one.locator('[data-needs-allow]').click();
+    await expect.poll(() => fs.existsSync(path.join(trees.one, 'from-one.sh')), { timeout: 15_000 }).toBe(true);
+    await expect(who(strip(w))).toHaveText('2166 The export: 1 question');
+    await expect(behind(strip(w))).toHaveCount(0);
+
+    // ── in the strip: the block is empty ─────────────────────────────────────
+    await armed(strip(w));
+    await strip(w).locator('[data-question-option="Red"]').click();
+    await strip(w).getByTestId('question-submit').click();
+    await expect.poll(() => saidIn(w, 'W-two'), { timeout: 15_000 }).toContain('=Red');
+    await expect(lines).toHaveCount(0);
+  });
+
   test("on the board: in the item's row, and once above the columns", async () => {
     test.setTimeout(150_000);
     const { w, trees } = await running();

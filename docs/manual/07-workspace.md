@@ -19,6 +19,10 @@ this session in*, and *which sessions are waiting on me*.
 > a click does the same, but there are no bars, tints, edges or boxes: how to read
 > those two is in [Three looks for the list](02-sessions.md#three-looks-for-the-list).
 
+When a session asks for permission or asks you a question, a yellow **Needs you** block
+stands above the list, with what waits in every project. You can answer right there: see
+[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place).
+
 Each session is one row: a colored bar down its left edge (that stripe is the
 session's identity — the same color follows it onto its card), its name, and
 underneath, whatever it's currently doing. On the right of the row are a **✕**
@@ -529,7 +533,8 @@ were last looking at.
 
 ### Going to another project
 
-**Go to one of its sessions.** Click its row in the Sessions list, its line in
+**Go to one of its sessions.** Click its row in the Sessions list, **Open session** on its
+line in [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place), its line in
 Events, choose it in the command palette, or press
 `Ctrl+Space` when it is the next one waiting. The project's workspace comes up
 with that session in front. Starting a new session in a project shows that
@@ -549,7 +554,8 @@ that is in no project. Without any projects there is no mark.
 ### Sessions in a project that is not on screen
 
 They keep running, and everything they write is there when you come back. When
-one of them needs you, its row, Events and the notifications say so, as always.
+one of them needs you, its row, Events and the notifications say so, as always. What it
+asks is in **Needs you** at the top of the list too, and answering it there doesn't switch project.
 Its card doesn't come forward and the screen doesn't change, **not even with
 [Always jump to it](#when-a-session-interrupts-you)**. If its card was folded
 away, it is back in its spot the next time you go to that project.

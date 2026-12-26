@@ -142,6 +142,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **Needs you: everything that waits on you, in one block.** When a session asks for permission
+  or asks a question, it has a line at the top of the Sessions list, whichever project it is
+  in. Click the line to see the command, the change or the choices, and answer right there
+  without leaving what you were doing. **Open session** takes you to the session for the full
+  diff or a reply in words. Answer in one place and it is gone from the others. When nothing
+  waits, the block isn't there. (Issue 2249)
 - **Read all of it.** When an approval doesn't show the whole request, press **Read all
   of it** to open every line of the command and every setting in a window, with nothing
   cut. From a session's own card you can answer right there. (Issues 2203 and 2216)

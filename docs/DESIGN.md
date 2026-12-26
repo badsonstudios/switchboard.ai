@@ -7581,6 +7581,14 @@ prototype is on the throwaway branch `prototype/approvals`.
   countdown and is not urgent in the same way. It is also where the user's PR
   review system will plug in (see "Left out", below).
 
+**As built (step 4, issue 2249, 2026-12-25):** the Needs you block lists held
+approvals and questions, the ones an answer can be sent to, oldest first, one line
+open at a time. It stands over the part of the list that scrolls. A plain session in no
+project has a line without a project name (decided by Dan, 2026-12-25). In the block,
+**Allow** is held while any part of the command or the change is out of sight, and
+"Read all of it" is the way through; that is stricter than the session's own bar,
+because a narrow list has so little room.
+
 Rejected: a full-screen queue that walks through one request at a time (it could
 come back as a "Go through them all" button on the Needs you heading), requests
 embedded in the PM's conversation, and for good, an AI passing on the user's

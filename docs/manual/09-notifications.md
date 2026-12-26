@@ -217,6 +217,47 @@ The three buttons under the drawer's heading change what's listed:
 Your choice sticks while the app is open, even when you close and reopen the
 drawer. The app starts on **All** each time you launch it.
 
+## Needs you: everything that waits, in one place
+
+When a session asks for permission or asks you a question, a yellow block called
+**Needs you** appears at the top of the Sessions list. It has one line for each request,
+from **every project**, also the ones that are not on screen. The oldest is at the top. When nothing waits, the block is
+not there.
+
+Each line shows the project's colour and name, the session, and what is asked, such as
+**Allow Bash: npm ci**. A session in a folder that is in no project has a line too, with
+only its own name.
+
+**Click a line** to open it right there:
+
+- **A request for permission** shows the command, or the change to a file (the old text in
+  red, the new text in green), with **Allow** and **Deny**.
+- **A question** shows its choices. Pick one and press **Send answer**.
+
+Your screen stays as it is: answering here doesn't take you to the session or to another
+project. Click the line again to close it without answering.
+
+**Open session** is on every line. It takes you to that session, and to its project, with
+the request in its usual bar above the prompt box. Go there for the full diff, to allow
+everything, to deny with feedback, or to reply in words.
+
+Good to know:
+
+- **It is the same request as in the session.** Answer it here, in the session, in the PM
+  session or in Events, and it is gone from all of them. It also goes when the session is
+  closed, or when [the five minutes](04-approvals-and-autonomy.md#you-have-five-minutes-and-the-list-shows-it)
+  for a permission run out. A question waits as long as it takes.
+- **You can't allow what you can't see.** When the command or the change doesn't fit, or
+  part of it is scrolled out of sight, **Allow** is dimmed. **Read all of it** opens the
+  whole request in a window, with its own **Allow** and **Deny**. **Deny** always works.
+- **The buttons do nothing for a blink** when a line has just opened or has just moved, so
+  that a click meant for something else can't answer it.
+- **Only requests and questions are listed.** A session that has finished its turn and
+  waits for your next prompt is marked on its own row, as before.
+- **It is part of the list on the left.** With the sessions
+  [across the top](07-workspace.md#listing-sessions-across-the-top-instead), or with the
+  list put away, use the Events drawer.
+
 ## Who needs you, in the Sessions list
 
 The [Sessions list](07-workspace.md#the-sessions-list) is where you see every
