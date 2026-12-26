@@ -361,6 +361,10 @@ Two more pages go with this one, and you need neither to begin:
    - "Write a manual page for every feature that has none"
 3. The first time, read the [two things to know first](#two-things-to-know-first), just
    below.
+
+Did the work begin in a session of your own? Choose **Hand to the PM…** in that session's
+menu, and a briefing of it is put in the PM's message box for you to
+[read and send](20-dispatch.md#handing-work-to-the-projects-pm).
 4. Press `Enter`.
 
 ![The card of a PM that has not started](img/pm-not-started.png)

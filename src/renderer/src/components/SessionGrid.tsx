@@ -43,7 +43,9 @@ import { DEFAULT_PANEL_ID, PanelContext, PanelId } from '../extensibility/contri
 import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
 import { usePmItemCount } from '../lib/pm-records';
 import { firstStartOver } from '../lib/pm-first';
-import { PmNotStarted } from './PmNotStarted';
+import { handToPm, isPmCard, pmToHandTo, setPmKeeper } from '../lib/hand-to-pm';
+import { PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
+import { sessionExited } from '../lib/session-link';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
 import { IdentityChip, identityWash } from './IdentityChip';
@@ -3133,7 +3135,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       (info.fromId ? rows.find((r) => r.liveId === info.fromId) : undefined);
     // through `cardHeaderTitle`, as the ⋯ menu and the palette do — a raw empty
     // stored title would name the new card "Code Reviewer of " (review)
-    return row?.liveId ? { id: row.liveId, name: cardHeaderTitle(row.title, undefined, row.folder) } : null;
+    // a session that has become a PM is not dispatched from any more (issue 2259)
+    if (!row?.liveId || isPmCard(row.id)) return null;
+    return { id: row.liveId, name: cardHeaderTitle(row.title, undefined, row.folder) };
   };
   const redispatchFrom = overlayCopy?.redispatch ? redispatchSource() : null;
   // ...and the one word the header above it wears (#606)
@@ -3261,6 +3265,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       {/* messages another session sent after it ended (#1634): they wait here
           until a Restart, then in the composer for the user's Enter */}
       <WaitingOnClosedCard cardId={cardId} />
+      <UnsentToClosedPm cardId={cardId} />
     </div>
   ) : null;
   const suspendedOverlay = suspended ? (
@@ -3281,6 +3286,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       </div>
       {/* messages other sessions sent while it was closed (#1634) */}
       <WaitingOnClosedCard cardId={cardId} />
+      <UnsentToClosedPm cardId={cardId} />
     </div>
   ) : null;
   // ...and what the card's live region says about whichever of them is up
@@ -4214,8 +4220,12 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                             gated on `controlsLocked` — that lock is about typing
                             into THIS session's CLI, and a dispatch writes to a
                             different session entirely. Dispatching a review of work
-                            a crashed session finished is a reasonable thing to do. */}
-                        {live?.id && (
+                            a crashed session finished is a reasonable thing to do.
+
+                            NOT ON A PM (issue 2259): it is handed work and starts
+                            the sessions for it itself. A plain session of its
+                            project has "Hand to the PM…" here instead. */}
+                        {live?.id && !isPmCard(cardId) && (
                           <button
                             data-testid="card-dispatch"
                             onClick={() => {
@@ -4236,6 +4246,19 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                             style={menuItemStyle(false)}
                           >
                             {t('dispatch.menu')}
+                          </button>
+                        )}
+                        {cardId && live?.id && pmToHandTo(cardId) && (
+                          <button
+                            data-testid="card-hand-to-pm"
+                            onClick={(e) => {
+                              setMenuOpen(false);
+                              void handToPm(cardId, e.currentTarget.ownerDocument.defaultView ?? undefined);
+                            }}
+                            title={t('pm.hand.menuHint')}
+                            style={menuItemStyle(false)}
+                          >
+                            {t('pm.hand.menu')}
                           </button>
                         )}
                         {/* Remote Control (#1782): reachable from the phone.
@@ -8824,6 +8847,8 @@ export function SessionGrid(props: {
       from: { id: string; name: string },
       opts: { into?: DockviewApi['groups'][number] | null; templateId?: string } = {}
     ): Promise<void> => {
+      // whichever way it was asked for (issue 2259)
+      if (isPmCard(sessionStore.cardIdForLive(from.id))) return;
       // ⚠️ RAISE THIS WINDOW FIRST, and it is not politeness — it is the whole
       // difference between the gesture working and appearing to do nothing.
       //
@@ -9078,6 +9103,21 @@ export function SessionGrid(props: {
       if (!focusCardPanel(req.target) && !document.hasFocus()) window.focus();
     });
   }, [focusCardPanel]);
+  // "Hand to the PM…" goes to the PM's card, and showing a card starts its
+  // session (issue 2259). One that is not running is shown closed instead, with
+  // Resume; one that says why it is not running goes on saying it. A PM that has
+  // had no message starts nothing by being shown, and one that is waiting in
+  // line since the relaunch is starting already.
+  React.useEffect(() => {
+    // the unregister is the cleanup, on purpose
+    return setPmKeeper((pm) => {
+      const row = sessionStore.getState().sessions.find((s) => s.id === pm);
+      if (!row || endedCards.has(pm) || restoredStarts.isWaiting(pm)) return;
+      if (!sessionExited(row) && row.status !== 'crashed') return;
+      if (row.status === 'not-started' && !row.conversation) return;
+      sessionStore.setPresentation(pm, { suspended: true });
+    });
+  }, []);
   /** The same for files the Explorer's menu sent to a prompt (E43 step 8). */
   React.useEffect(() => {
     return subscribeFilesForPrompt(() => {

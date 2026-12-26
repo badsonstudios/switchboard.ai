@@ -16,6 +16,10 @@ yourself. You pick a role, say in one line what the work was meant to do, and
 switchboard starts a new session that has been handed precisely that and nothing
 else.
 
+To pass the work itself on, instead of having it looked at, use
+[**Hand to the PM…**](#handing-work-to-the-projects-pm): the project's PM takes it
+over from there.
+
 ## Sending work off
 
 ![The Dispatch box: three roles to choose from, the task the new session will be told, and the Dispatch button](img/dispatch.png)
@@ -268,6 +272,48 @@ That is only ever a cost of closing a card **by hand**. When switchboard closes 
 dispatched session for you (below), it does so *after* the findings have been
 handed over, so the name on the block is always the real one.
 
+## Handing work to the project's PM
+
+You talk something through in a session of your own, and it turns out to be a real
+piece of work. **Hand to the PM…** passes it on to the [project's
+PM](26-projects.md#the-projects-pm), which can split it up and have it done.
+
+1. Open the **⋯** menu of the session's card, or right-click the session in the
+   Sessions list or on its tab.
+2. Choose **Hand to the PM…**.
+
+You are taken to the PM's card. Its message box holds a **briefing** of your
+conversation: the goal, what you decided along the way, and the files touched. It is
+the briefing a Doc Writer gets, written as a message from you.
+
+**Nothing has been sent.** Read it, change it, add to it or delete it. When you send it,
+it is a message to the PM like any other, and the PM starts a job for it.
+
+- **A message you had begun to type to the PM stays.** The briefing goes in behind it.
+- **It does not start the PM.** A PM that never ran shows its briefing and starts when
+  you send it. A PM you closed is shown closed, with a line saying that a message is
+  waiting in its box: press **Resume** to read and send it.
+- **Your own session stays as it is.** It goes on running, and the PM does not write in
+  it. If both of you are going to change the same files, stop working in one of the two.
+- **A long conversation is shortened.** The PM is told where your session's folder is, so
+  it can look at the changes itself.
+
+**You don't see Hand to the PM… on:**
+
+- a session whose folder is in no project. There is no PM to hand it to;
+- a PM;
+- a session that another session started or dispatched. What it finds already goes back to
+  the session that asked for it, so hand that one over.
+
+**It can also say no**, and then nothing is put in the PM's box:
+
+- nothing has been asked in the session yet;
+- the session is not running, so switchboard can't read its conversation. Start it again
+  first;
+- the session runs another AI than Claude. Switchboard can't read those conversations, so
+  tell the PM about the work in your own words;
+- there is a long message in the PM's box already, and the two don't fit together.
+
 ## Where it sits in the sessions list, and when it goes away
 
 A dispatched session appears **indented under the session that sent it**, with a
@@ -318,7 +364,9 @@ session-archive work in a later release.
 ## When Dispatch is greyed out or refuses
 
 - **No **Dispatch…** in the ⋯ menu** — the session hasn't started yet. There's
-  nothing to hand over from a session that has never run.
+  nothing to hand over from a session that has never run. Or it is a **PM**: a PM
+  writes no code, so there is nothing of its own to look at. The command palette has no
+  dispatch entries for it either.
 - **A role is greyed out in the box** — its reason is printed under its name.
   Usually it wants a feature that isn't switched on or isn't built yet, and the
   message says which.

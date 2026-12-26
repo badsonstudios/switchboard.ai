@@ -21,6 +21,7 @@ import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { newWorktreeProject, useLastClicked } from './lib/clicked-place';
 import { watchSessionUse } from './lib/session-use';
 import { takeBackFirst } from './lib/pm-first';
+import { isPmCard } from './lib/hand-to-pm';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
@@ -2765,6 +2766,7 @@ export function App(): React.JSX.Element {
           // depend on it; `CommandDeps.dispatchTemplates` has the reasoning and
           // the one staleness this accepts.
           dispatchTemplates,
+          isPm: isPmCard,
           dispatchFrom: (templateId) => grid.current?.dispatchFrom(templateId),
           // §5.5's hand-off from the keyboard (#851): the chip's own picker, opened
           // on the focused card, which renders it

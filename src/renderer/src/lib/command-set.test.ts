@@ -5,6 +5,7 @@ import { Command, CommandContext, dispatch } from './commands';
 import { TERMINAL_ACCELERATORS } from '../../../shared/terminal-accelerators';
 import en from '../../../shared/i18n/locales/en.json';
 import { LAYOUT_MODES } from './layout-mode';
+import { paletteRows } from './palette';
 
 // The three the tests reach for by name have to be MOCKS, not just members of
 // `CommandDeps` — `expect(d.openAbout).toHaveBeenCalledOnce()` is only a real
@@ -64,6 +65,7 @@ function deps(): CommandDeps & DepMocks {
     openSettings: vi.fn<CommandDeps['openSettings']>(),
     openMcpManager: vi.fn(),
     dispatchTemplates: [],
+    isPm: () => false,
     dispatchFrom: vi.fn(),
     handContext: vi.fn(),
     canHandContext: vi.fn(() => true),
@@ -813,6 +815,19 @@ describe('dispatch entries (P2-E13-03)', () => {
     expect(cmd.enabled?.(ctxWith(['a'], 'a'))).toBe(true);
     expect(cmd.enabled?.(ctxWith(['a'], null))).toBe(false);
     expect(cmd.disabledReasonKey).toBe('commands.disabled.noActiveSession');
+  });
+
+  it('is not listed for a PM session, and its command is off there (issue 2259)', () => {
+    const d = withTemplates();
+    d.isPm = (id) => id === 'pm';
+    const commands = buildCommands(d);
+    expect(byId(commands, 'session.dispatch.mine-1').enabled?.(ctxWith(['a', 'pm'], 'pm'))).toBe(false);
+    const listed = (active: string): string[] =>
+      paletteRows({ commands, ctx: ctxWith(['a', 'pm'], active), translate: (k) => k, focusCard: () => {} })
+        .map((r) => r.id)
+        .filter((id) => id.startsWith('session.dispatch.'));
+    expect(listed('pm')).toEqual([]);
+    expect(listed('a')).toEqual(['session.dispatch.builtin:code-reviewer', 'session.dispatch.mine-1']);
   });
 
   it('opens the dialog with that role preselected — it does not dispatch', () => {

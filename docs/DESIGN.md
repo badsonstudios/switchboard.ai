@@ -7678,6 +7678,28 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
   replaces what was lost when "Make this a PM session" was removed, and reuses
   the briefing Dispatch already writes for the Doc Writer role.
 
+**As built (step 14, issue 2259).** What this left open was settled so:
+
+- **The briefing is the Doc Writer's document under a short opening in the user's
+  voice** ("This is new work from me… Start a job for it"). Without it a PM reads a
+  summary of another session, and no job starts. `main/pm/hand-over.ts`. It is at most
+  16,000 characters, so the box of a PM that has not started (20,000) takes it: the last
+  turns word for word go first, then the end of the list of files.
+- **Who gets the item.** A session in a project's workspace, its worktrees included,
+  that is no PM and that no other session started or dispatched: what those two find
+  goes back to the session that asked. It is in the card's ⋯ menu and in the one session
+  menu (list, strip and tab), not in the palette.
+- **It takes the user to the PM's card and never starts the PM.** Showing a card that is
+  not running starts its session, so a closed PM is first marked as suspended: it comes up
+  closed, with Resume, and says that an unsent message is in its box.
+- **What is typed in the PM's box stays in front.** When both do not fit, nothing is
+  put in and the user is told, because a draft over the limit is not saved at all.
+- **An empty session, one that cannot be read and one on another AI** are refused in
+  words. Only Claude's conversations can be read.
+- **Dispatch on a PM** is gone from the card's menu, from "Dispatch again" and from the
+  palette, which got a way to leave a command out for a session. A PM session from
+  before step 9 counts as a PM until the migration (step 15).
+
 #### G. From the phone
 
 Tickets: "Where do Dispatch and Remote Control fit?" (2218) and "Can a worker

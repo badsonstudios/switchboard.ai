@@ -164,6 +164,8 @@ export interface CommandDeps {
    * reaches the new template immediately.
    */
   dispatchTemplates: ReadonlyArray<{ id: string; name: string }>;
+  /** a PM session is not dispatched from: it is handed work (issue 2259) */
+  isPm: (cardId: string | null) => boolean;
   /** open the dispatch dialog on the ACTIVE session, with this role preselected */
   dispatchFrom: (templateId: string) => void;
   /**
@@ -681,7 +683,8 @@ export function buildCommands(deps: CommandDeps): Command[] {
         titleParams: { name: template.name },
         categoryKey: CATEGORY_SESSION,
         scope: 'app' as const,
-        enabled: hasActive,
+        offered: (ctx) => !deps.isPm(ctx.activeCardId),
+        enabled: (ctx) => hasActive(ctx) && !deps.isPm(ctx.activeCardId),
         disabledReasonKey: 'commands.disabled.noActiveSession',
         run: () => deps.dispatchFrom(template.id),
       })

@@ -1175,6 +1175,14 @@ export function isJobControl(v: unknown): v is JobControl {
 
 export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
 
+/** `pm:handOver` (issue 2259): a plain session's conversation as a message for the PM, or why there is none. */
+export type HandOver =
+  | { ok: true; text: string }
+  /** nothing was asked there yet, or the session is not running (any more) */
+  | { ok: false; reason: 'empty' | 'unreadable' | 'gone' }
+  /** the app reads the conversations of Claude alone */
+  | { ok: false; reason: 'other-ai'; ai: string };
+
 /** `pm:firstMessage`: the start main is holding for a PM that has none yet. The window starts the card with it. */
 export interface FirstMessage {
   startId: string;

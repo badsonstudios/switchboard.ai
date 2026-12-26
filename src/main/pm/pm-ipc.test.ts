@@ -30,18 +30,20 @@ function harness(dir = tempDir('sb-pm-')) {
     control: vi.fn(() => ({ ok: true })),
   };
   const openFile = vi.fn((_file: string, where: string) => where === 'folder');
+  const resolve = vi.fn((ref: string) => ({ ok: false as const, reason: 'not-found' as const, message: ref }));
   registerPmIpc({
     broker: { handle: (c: string, fn: (...a: unknown[]) => unknown) => handlers.set(c, fn) } as unknown as IpcBroker,
     pm: pm as unknown as PmSessions,
     texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
     rules: new PmRulesFiles(() => [{ id: 'p', name: 'Repo', primaryPath: path.join(dir, 'repo') }], log),
+    handOver: { queries: { resolve, sessionContext: resolve }, readable: () => true, aiName: () => undefined },
     store,
     pushSettings: (s) => pushed.push(s),
     openFile,
     log,
   });
   const call = <T>(channel: string, ...args: unknown[]): T => handlers.get(channel)!({}, ...args) as T;
-  return { dir, store, handlers, pushed, pm, call, openFile };
+  return { dir, store, handlers, pushed, pm, call, openFile, resolve };
 }
 
 /** One value per setting that is not its default. */
@@ -60,6 +62,19 @@ const OTHER: PmSettings = {
   whenDone: 'keep',
   whenFailed: 'close-keep',
 };
+
+describe('a conversation for the PM (issue 2259)', () => {
+  it('answers a refusal for a session that is gone, for no session at all, and for a reader that breaks', () => {
+    const h = harness();
+    expect(h.call('pm:handOver', 'live-1')).toEqual({ ok: false, reason: 'gone' });
+    expect(h.resolve).toHaveBeenLastCalledWith('live-1');
+    expect(h.call('pm:handOver', { id: 'x' })).toEqual({ ok: false, reason: 'gone' });
+    h.resolve.mockImplementation(() => {
+      throw new Error('disk');
+    });
+    expect(h.call('pm:handOver', 'live-1')).toEqual({ ok: false, reason: 'unreadable' });
+  });
+});
 
 describe('the settings through IPC', () => {
   it('every one is set, survives a relaunch, and resets', () => {

@@ -32,6 +32,7 @@ import {
   startedByFor,
   starterIsOpen,
 } from './started-sessions';
+import { handToPmMenuItems } from './hand-to-pm';
 import { pmMenuItems } from './pm-role';
 import React from 'react';
 import type { DockviewApi } from 'dockview-react';
@@ -191,8 +192,8 @@ export function sessionMenuItems(
           },
         ]
       : []),
-    // issue 2143: the PM role, and a job for it
-    ...pmMenuItems(s, t, f.view).map((item) => ({
+    // the PM's own item, and a plain session's way to its project's PM (issue 2259)
+    ...[...pmMenuItems(s, t, f.view), ...handToPmMenuItems(s.id, t, f.view)].map((item) => ({
       ...item,
       run: () => {
         run.back?.();

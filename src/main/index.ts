@@ -235,6 +235,7 @@ import { installTerminalAccelerators, makeAcceleratorDeps } from './terminal-acc
 import { installWindowZoom, type ZoomDeps } from './window-zoom';
 import type { ContextMenuDeps } from './context-menu';
 import { installContextMenu, makeContextMenuDeps, sanitizeContextMenuLabels } from './context-menu';
+import { CLAUDE_PROVIDER_ID } from '../shared/claude-extra-args';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import { DEFAULT_CONTEXT_MENU_LABELS } from '../shared/context-menu';
 import {
@@ -4007,6 +4008,11 @@ app
       pm: pmSessions,
       texts: pmTexts,
       rules: pmRules,
+      handOver: {
+        queries: sessionQueries,
+        readable: (providerId) => providerId === CLAUDE_PROVIDER_ID,
+        aiName: aiNameFor,
+      },
       store: workspace,
       pushSettings: (settings) => {
         broker.send(currentWindow, 'pm:settingsChanged', settings);

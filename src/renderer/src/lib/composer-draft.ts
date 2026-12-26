@@ -118,6 +118,12 @@ export function hasDraft(cardId: string): boolean {
   return tooLong.has(cardId) || loadDraft(cardId).trim() !== '' || loadDraftPastes(cardId).length > 0;
 }
 
+/** How long it is, with the text behind its folded pastes. `Infinity`: longer than is kept, so nobody here knows. */
+export function draftSize(cardId: string): number {
+  if (tooLong.has(cardId)) return Infinity;
+  return loadDraftPastes(cardId).reduce((n, p) => n + p.text.length + p.token.length, loadDraft(cardId).length);
+}
+
 function isPaste(v: unknown): v is FoldedPaste {
   const p = v as FoldedPaste;
   return (
