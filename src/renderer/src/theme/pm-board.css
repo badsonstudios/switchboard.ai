@@ -317,7 +317,8 @@
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 12px;
-  container-type: inline-size;
+  /* its height too: the strip of the jobs takes a share of it */
+  container-type: size;
 }
 .pmb-head {
   margin-block-end: 4px;
@@ -534,6 +535,14 @@
 }
 
 /* one line per job, a button when there is more than one to choose from */
+/* about a third of the board, with its own scroll: a board can have many jobs,
+   and the items under them have to stay in view. Two always fit. */
+.pmb-jobs > ul {
+  max-block-size: max(150px, 33cqb);
+  overflow-y: auto;
+  /* its end does not go on to scroll the board */
+  overscroll-behavior: contain;
+}
 .pmb-jobs > ul > li + li {
   margin-block-start: 4px;
 }

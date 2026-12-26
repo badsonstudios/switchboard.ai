@@ -4555,6 +4555,7 @@
       "not-started": "The PM has not started. Your first message starts it.",
       "not-running": "The PM is not running. This is the work as it stands.",
       "write": "Write to it",
+      "start": "Start the PM",
       "look": "See why"
     },
     "allFinished": "No job is running. Tell the PM what to work on, and the items show here.",

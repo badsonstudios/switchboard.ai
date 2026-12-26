@@ -64,11 +64,13 @@ describe('the PM item on a session menu', () => {
     // folded away with its session gone: seeing its card would start it
     expect(press('suspended', 'hidden')).toEqual(['pm-board', true]);
     expect(press('ended', 'hidden')).toEqual(['pm-board', true]);
+    // on the card list, in this workspace or in one that is not on screen: it has not been looked at since the app opened
+    expect(press('suspended', 'expanded')).toEqual(['pm-board', true]);
     // running, folded away; on screen already; and one that never started, which main does not start for being looked at
     expect(press('idle', 'hidden', 'live')).toEqual(['pm-board', false]);
     expect(press('ended', 'expanded')).toEqual(['pm-board', false]);
     expect(press('not-started', 'hidden')).toEqual(['pm-board', false]);
-    expect(shown).toHaveLength(5);
+    expect(shown).toHaveLength(6);
     resetSessionOpenerForTest();
     sessionStore.setSessions([]);
     sessionStore.initPresentation(new Map());

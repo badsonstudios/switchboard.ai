@@ -36,8 +36,11 @@ async function resume(cardId: string, view?: Window): Promise<void> {
 function showBoard(cardId: string): void {
   const card = sessionStore.getState().sessions.find((s) => s.id === cardId);
   const { ladder } = sessionStore.getPresentation(cardId);
-  // folded away and not running: its card would start it as soon as it is seen
-  const asleep = !hasPanel(ladder) && card !== undefined && card.status !== 'not-started' && sessionExited(card);
+  // not running: its card would start it as soon as it is seen, on screen here or in
+  // another workspace. One that ended in front of the user says so already, and one
+  // that never started is not started for being looked at.
+  const asleep =
+    card !== undefined && sessionExited(card) && card.status !== 'not-started' && !(card.status === 'ended' && hasPanel(ladder));
   sessionStore.setPresentation(cardId, { view: 'pm-board', ...(asleep ? { suspended: true } : {}) });
   openSessionLink(cardId, 'pm-board');
 }

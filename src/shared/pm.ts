@@ -806,7 +806,10 @@ export interface PmChange {
 }
 
 export const JOB_TEXT_MAX = 20_000;
-export const PAST_JOBS_MAX = 20;
+/** Finished jobs a project keeps. */
+export const PAST_JOBS_MAX = 200;
+/** What is read back of them: those, and what the move at launch can put beside them (`PmSessions.makeRoom`). */
+export const PAST_JOBS_READ_MAX = PAST_JOBS_MAX + 100;
 export const ITEM_HISTORY_MAX = 100;
 export const ITEM_SESSIONS_MAX = 20;
 /** Worker sessions an item gets before it can end as Failed: the first, and one retry. */
@@ -1139,7 +1142,7 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
     // ragged ones are dropped, and the ones after them move up
     const jobs = [r.job, ...(Array.isArray(r.also) ? (r.also as unknown[]) : [])].flatMap((j) => jobOf(j) ?? []);
     const atOnce = atOnceOf(r.atOnce);
-    const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_MAX);
+    const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_READ_MAX);
     const standing = r.standing === true;
     if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing) {
       out.push(withJobs({ cardId, past, ...(atOnce !== undefined ? { atOnce } : {}), ...(standing ? { standing } : {}) }, jobs));

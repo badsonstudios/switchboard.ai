@@ -4,7 +4,7 @@ import path from 'path';
 import {
   AT_ONCE_MAX,
   BUILT_IN_STAGE_TEMPLATES,
-  PAST_JOBS_MAX,
+  PAST_JOBS_READ_MAX,
   PM_SETTINGS_DEFAULTS,
   PM_SETTINGS_KEYS,
   changePmSettings,
@@ -429,7 +429,7 @@ describe('a job off disk', () => {
   });
 
   it('records of cards that are gone are dropped, and past jobs are bounded', () => {
-    const many = Array.from({ length: PAST_JOBS_MAX + 5 }, (_, i) => job({ id: `job-${i}` }));
+    const many = Array.from({ length: PAST_JOBS_READ_MAX + 5 }, (_, i) => job({ id: `job-${i}` }));
     const got = pmRecordsOf(
       [
         { cardId: 'gone', job: job(), past: [] },

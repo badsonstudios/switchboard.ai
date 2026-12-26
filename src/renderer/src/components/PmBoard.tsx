@@ -104,6 +104,12 @@ export function PmBoard(props: {
     // the row the user was in may be out of sight now, and must not hold the others back
     setInside(null);
   };
+  const root = React.useRef<HTMLElement>(null);
+  const showAll = (): void => {
+    // the button that was pressed goes away with the filter: on to that job in the strip
+    root.current?.querySelector<HTMLElement>('[data-pm-job-pick][aria-pressed="true"]')?.focus();
+    pick(null);
+  };
   const asks = { pmCardId: props.cardId, visible: props.visible ?? true, colorScheme: props.colorScheme };
 
   const open = (row: BoardRow): void => {
@@ -115,7 +121,7 @@ export function PmBoard(props: {
   };
 
   return (
-    <section className="pmb" data-pm-board={props.cardId} data-layout={layout} aria-label={t('pmBoard.label', { name: props.title ?? '' })}>
+    <section ref={root} className="pmb" data-pm-board={props.cardId} data-layout={layout} aria-label={t('pmBoard.label', { name: props.title ?? '' })}>
       {props.away && (
         <div className="pmb-filter pmb-away" data-pm-away={props.away.why}>
           <span>{t(`pmBoard.away.${props.away.why}`)}</span>
@@ -147,13 +153,7 @@ export function PmBoard(props: {
         </p>
       ) : (
         <>
-          {one && (
-            <FilterBar
-              job={one}
-              needs={hidden.reduce((n, j) => n + jobStands(j, waiting).needs, 0)}
-              onAll={() => pick(null)}
-            />
-          )}
+          <FilterBar job={one} needs={hidden.reduce((n, j) => n + jobStands(j, waiting).needs, 0)} onAll={showAll} />
           {shown.length === 1 && <JobFacts job={shown[0]} />}
           {/* a column can be too narrow to read a request in. Of every job: a filter hides no request */}
           {layout === 'columns' && jobs.some((j) => j.items.length > 0) && <WorkerAsks {...asks} place="columns" />}

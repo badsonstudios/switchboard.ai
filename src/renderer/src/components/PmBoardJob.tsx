@@ -196,14 +196,19 @@ export function JobsStrip(props: {
   );
 }
 
-/** Which job is shown alone, the way back, and what is out of sight that needs the user. */
-export function FilterBar(props: { job: Job; needs: number; onAll: () => void }): React.JSX.Element {
+/**
+ * Which job is shown alone, the way back, and what is out of sight that needs the
+ * user. The status line is there without a filter too, empty: words that come
+ * together with their live region are often not read out.
+ */
+export function FilterBar(props: { job?: Job; needs: number; onAll: () => void }): React.JSX.Element {
   const { t } = useTranslation();
+  const { job } = props;
   return (
-    <div className="pmb-filter" data-pm-filter={props.job.id}>
+    <div className={job && 'pmb-filter'} data-pm-filter={job?.id}>
       <span role="status">
-        {t('pmBoard.filter.only', { job: jobLabel(t, props.job) ?? props.job.text })}
-        {props.needs > 0 && (
+        {job && t('pmBoard.filter.only', { job: jobLabel(t, job) ?? job.text })}
+        {job && props.needs > 0 && (
           <>
             {' '}
             <span data-tone="needs" data-pm-filter-needs={props.needs}>
@@ -212,9 +217,11 @@ export function FilterBar(props: { job: Job; needs: number; onAll: () => void })
           </>
         )}
       </span>
-      <button type="button" data-pm-filter-all onClick={props.onAll}>
-        {t('pmBoard.filter.all')}
-      </button>
+      {job && (
+        <button type="button" data-pm-filter-all onClick={props.onAll}>
+          {t('pmBoard.filter.all')}
+        </button>
+      )}
     </div>
   );
 }
@@ -312,6 +319,12 @@ function leftSome(job: Job, cards: ReadonlySet<string>): boolean {
   return job.items.some((item) => linesOf(item, cards).length > 0);
 }
 
+/** Newest first, by the time that is shown on them: a job can leave the board later than one that finished after it. */
+function newestFirst(past: readonly Job[]): Job[] {
+  const at = (j: Job): number => Date.parse(j.finishedAt ?? j.startedAt) || 0;
+  return [...past].reverse().sort((a, b) => at(b) - at(a));
+}
+
 /** The jobs that have been reported, newest first, each with its items. One opens to what it did. */
 export function FinishedJobs(props: {
   past: readonly Job[];
@@ -326,7 +339,7 @@ export function FinishedJobs(props: {
   return (
     <section className="pmb-past" data-pm-past aria-label={t('pmBoard.finished.label')}>
       <h3>{t('pmBoard.finished.label')}</h3>
-      {[...props.past].reverse().map((job) => (
+      {newestFirst(props.past).map((job) => (
         <div key={job.id} data-pm-past-job={job.id}>
           <button
             type="button"

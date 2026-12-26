@@ -513,8 +513,8 @@ board stays for the next one.
   closed. (A plain click on it starts it again.)
 - **It stopped or could not start:** click it, then click **Board**.
 
-While the PM is not running, a line at the top of the board says so. The button on it starts
-the PM again, or takes you to its message box.
+While the PM is not running, a line at the top of the board says so. **Start the PM** on it
+starts the PM again. If it has not started yet, the button takes you to its message box.
 
 ![The board of a PM that is not running](img/pm-board-not-running.png)
 
@@ -531,7 +531,8 @@ At the top is what counts for the whole project:
 Under that is **Jobs**: the jobs that are not finished, one line each. A line has the job's
 number, your own words, who asked for it, and how many of its items are left. It also says
 when items of it need you, and shows what you said
-[for this job only](#something-for-one-job-only).
+[for this job only](#something-for-one-job-only). With many jobs the list has its own scroll,
+so that the items under it stay in view.
 
 **Click a job to see only its items.** A line then says **Showing only Job 2**. Press **Show
 all items** in that line, or click the job again, to see everything. If an item of another job
@@ -829,7 +830,8 @@ under **Not closed**, with the reason.
 A job is **finished** when every item of it has ended. The PM is then asked for its
 final report: what was done, and a numbered list of what to test. If you get a notice
 when a session is done, it shows the first line. If the project has a
-[wrap-up command](33-project-rules.md), it runs once for that job, just before the report.
+[wrap-up command](33-project-rules.md), it runs once for that job, just before the report. (If
+the job gets more work before the report is written, it runs again when that has ended.)
 
 Each job is reported when its own items have all ended. The others go on.
 
@@ -842,9 +844,9 @@ The PM stays open and waits for you:
 #### Finished jobs
 
 When the report is there, the job and its items move to **Finished jobs**, under the items on
-the board. The newest is first, each with how its items ended. Click one to see its items as
+the board. The one that finished last is first, each with how its items ended. Click one to see its items as
 they were left. If a session or a worktree of it is still there, the line says **something was
-left open**, and you find it inside. The last 20 are kept.
+left open**, and you find it inside. The last 200 are kept.
 
 Switchboard also writes each job to a file that you can read or send to somebody: its items,
 their stages and how each one ended. The files are in the folder `jobs`, inside

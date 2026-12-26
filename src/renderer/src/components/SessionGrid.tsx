@@ -3350,8 +3350,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // line — this file is not edited again.
   const pmItems = usePmItemCount(cardId);
   // The board is the project's: it is there without the PM's session (issue
-  // 2255). It says so, with the button this card would have: Resume, Try again,
-  // or the way to the Session tab when there is more to it than one press.
+  // 2255). It says so, with one button that starts the PM, or the way to the
+  // Session tab when there is more to it than one press. Not "Resume": the board
+  // has a button of that name, which lets paused work go on.
   const pmIdle = ended?.kind === 'never-started' && !!ended.pmIdle;
   const toSessionTab = (): void => setView(DEFAULT_PANEL_ID);
   const pmAway: PmAway | undefined =
@@ -3360,9 +3361,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       : pmIdle
         ? { why: 'not-started', label: t('pmBoard.away.write'), run: toSessionTab }
         : !ended
-          ? { why: 'not-running', label: t('grid.resume'), run: resumeSelf }
+          ? { why: 'not-running', label: t('pmBoard.away.start'), run: resumeSelf }
           : overlayCopy?.action
-            ? { why: 'not-running', label: t(overlayCopy.action), run: () => ((looks.current = 0), restartSelf()) }
+            ? { why: 'not-running', label: t('pmBoard.away.start'), run: () => ((looks.current = 0), restartSelf()) }
             : { why: 'not-running', label: t('pmBoard.away.look'), run: toSessionTab };
   /** What a card without a session shows, with the board beside it when it is a PM's. */
   const besideBoard = (said: React.JSX.Element): React.JSX.Element =>

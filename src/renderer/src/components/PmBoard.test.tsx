@@ -740,12 +740,34 @@ describe('several jobs on one board (issue 2254)', () => {
     expect(rowIds()).toEqual(['B-1']);
     await click(pick('j'));
     expect(rowIds().sort()).toEqual(['A-1', 'A-2']);
+    // the button takes itself away: the focus goes to that job in the strip, not to the page
+    $('[data-pm-filter-all]').focus();
     await click($('[data-pm-filter-all]'));
     expect(rowIds()).toHaveLength(3);
     expect($('[data-pm-filter]')).toBeNull();
+    expect(document.activeElement).toBe(pick('j'));
     await click(pick('j'));
     await click(pick('j'));
     expect(rowIds()).toHaveLength(3);
+  });
+
+  it('the line that says which job is shown is there before it has words, so that they are read out', async () => {
+    await two();
+    const line = $('.pmb-jobs').nextElementSibling!.querySelector('[role="status"]')!;
+    expect(line.textContent).toBe('');
+    await click(pick('k'));
+    expect($('[data-pm-filter="k"] [role="status"]')).toBe(line);
+    expect(line.textContent).toBe('Showing only Job 2.');
+    await click($('[data-pm-filter-all]'));
+    expect($('.pmb-jobs').nextElementSibling!.querySelector('[role="status"]')).toBe(line);
+    expect(line.textContent).toBe('');
+  });
+
+  it('Finished jobs go by the time shown on them, not by when they left the board', async () => {
+    const at = (id: string, finishedAt: string): Job => job({ id, state: 'finished', finishedAt, items: [] });
+    await put({ cardId: PM, past: [at('late', '2026-12-22T12:00:00.000Z'), at('held', '2026-12-22T09:00:00.000Z'), at('mid', '2026-12-22T11:00:00.000Z')] });
+    await act(async () => root.render(<PmBoard cardId={PM} title="Export work" />));
+    expect(all('[data-pm-past-job]').map((j) => j.dataset.pmPastJob)).toEqual(['late', 'mid', 'held']);
   });
 
   it('an item that needs the user is never out of sight without a word, and the filter ends with its job', async () => {

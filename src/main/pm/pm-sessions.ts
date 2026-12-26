@@ -143,6 +143,10 @@ export const FIRST_MESSAGE_TTL_MS = 60_000;
 /** The most jobs open at once on one board. More than that is a PM that opens one for every message. */
 export const OPEN_JOBS_MAX = 30;
 
+/** A job without how far its report and the closing of its items are: its readable copy has no word of those. */
+const withoutSteps = (job: Job): string =>
+  JSON.stringify({ ...job, report: undefined, reportNote: undefined, items: job.items.map((i) => ({ ...i, after: undefined })) });
+
 /** Windows has said it may be ending the session: an exit this soon after it is no news. */
 export const QUIT_SOON_MS = 60_000;
 
@@ -672,14 +676,16 @@ export class PmSessions {
   /**
    * A job leaves the board for the finished ones, all its items together, once
    * they have all ended and its report is written (issue 2255). The jobs beside
-   * it stay as they are.
+   * it stay as they are. The oldest finished one goes when there are too many,
+   * but not at launch: opening the app loses no job.
    */
-  private makeRoom(cardId: string): void {
+  private makeRoom(cardId: string, atLaunch = false): void {
     const r = this.deps.store.record(cardId);
     const jobs = currentJobs(r);
     const go = jobs.filter(isOver);
     if (!r || go.length === 0) return;
-    this.save({ ...withJobs(r, jobs.filter((j) => !go.includes(j))), past: [...r.past, ...go].slice(-PAST_JOBS_MAX) }, undefined);
+    const past = [...r.past, ...go];
+    this.save({ ...withJobs(r, jobs.filter((j) => !go.includes(j))), past: atLaunch ? past : past.slice(-PAST_JOBS_MAX) }, undefined);
   }
 
   /**
@@ -886,7 +892,7 @@ export class PmSessions {
       this.ends.recover();
       this.resume?.recover();
       // a version before this kept the last finished job on the board
-      for (const cardId of this.deps.store.pmCards()) this.makeRoom(cardId);
+      for (const cardId of this.deps.store.pmCards()) this.makeRoom(cardId, true);
       this.pauses.week();
     });
   }
@@ -1604,7 +1610,8 @@ export class PmSessions {
     const held = r && allJobs(r).find((j) => j.id === jobId);
     const next = held && f(held);
     if (!r || !next) return undefined;
-    this.put(r, next);
+    // a finished job's copy stays as it is on the disk while only such a step moves
+    this.save(this.with(r, next), withoutSteps(held) === withoutSteps(next) ? undefined : next);
     return next;
   }
 

@@ -6,8 +6,9 @@
 // (`job-ends.test`). What only the real app can show: two jobs that the PM's own
 // tools fill on one board; that the wrap-up command runs once for the job that
 // ended, that its items then go to Finished jobs and the other job's stay; that
-// it all fits in a narrow card; and that the board of a PM that never started,
-// or that was closed, comes up without starting it.
+// it all fits in a narrow card, and in a low one with ten jobs; and that the board
+// of a PM that never started, that was closed, or whose project is not on screen,
+// comes up without starting it.
 //
 // The fake AI, no real turns: what a PM makes of a message is played through the
 // production handlers, as `fixtures/pm-job.ts` says.
@@ -17,7 +18,7 @@ import path from 'path';
 import { launchApp, type LaunchedApp, pollAsync } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { makeRepo, openProject, row } from './fixtures/two-projects';
+import { addSession, makeRepo, openProject, row } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -151,5 +152,103 @@ test.describe('one board per project (issue 2255)', () => {
     await expect.poll(async () => (await card(w, 'PM: yard'))?.liveId, { timeout: 25_000 }).toBeTruthy();
     await expect(board.locator('[data-pm-away]')).toHaveCount(0);
     await expect.poll(rows, { timeout: 15_000 }).toEqual(['12 Job 1', '13 Job 1']);
+  });
+
+  /** The first message to a project's PM, which starts it. */
+  const begin = async (w: Page, title: string): Promise<{ cardId: string; liveId: string }> => {
+    await row(w, title).locator('[data-rail-title]').click();
+    await w.locator('[data-pm-first] textarea').fill('hello there');
+    await w.locator('[data-pm-first] textarea').press('Enter');
+    const pm = await pollAsync(async () => {
+      const c = await card(w, title);
+      return c?.liveId ? { cardId: c.cardId, liveId: c.liveId } : null;
+    }, `${title} did not start`);
+    await expect(w.getByRole('region', { name: `Conversation — ${title}` })).toContainText('hello there', { timeout: 25_000 });
+    return pm;
+  };
+  const showBoard = async (w: Page, title: string): Promise<void> => {
+    await row(w, title).click({ button: 'right' });
+    await w.locator('[data-rail-menu-item="board"]').click();
+  };
+
+  test('ten jobs in a low board: the strip scrolls by itself, items stay in view, and a click on a job shows', async () => {
+    test.setTimeout(180_000);
+    const { repo } = makeRepo('quarry', ['x']);
+    a = await launchApp({ env: ENV });
+    const w = a.window;
+    await openProject(a, repo);
+    const pm = await begin(w, 'PM: quarry');
+    await w.locator('[data-vtab="pm-board"]').click();
+    const board = w.locator('[data-pm-board]');
+    const strip = board.locator('.pmb-jobs > ul');
+    /** what of it is inside the strip's box or the board's, in pixels from the board's top */
+    const look = (width: string) =>
+      board.evaluate((el, inlineSize) => {
+        Object.assign((el as HTMLElement).style, { flex: 'none', inlineSize, blockSize: '540px' });
+        el.scrollTop = 0;
+        const top = el.getBoundingClientRect().top;
+        const end = (q: string): number => Math.round((el.querySelector(q)?.getBoundingClientRect().bottom ?? Infinity) - top);
+        const list = el.querySelector('.pmb-jobs > ul')!;
+        return { strip: list.clientHeight, all: list.scrollHeight, bar: end('[data-pm-filter]'), item: end('[data-pm-row]') };
+      }, width);
+    const words = 'Go through the tickets of the import, one by one, and tell me which of them need a decision before you begin on it. ';
+    for (let n = 1; n <= 10; n++) {
+      await startJob(a, pm, { words: `${words}Part ${n}` });
+      await tool('addItems', pm.liveId, { job: n, items: [{ id: `${n}`, title: `Ticket ${n}` }] });
+      if (n > 2) continue;
+      // one and two are all there, without a scroll
+      await expect(board.locator('[data-pm-row]')).toHaveCount(n, { timeout: 15_000 });
+      const few = await look('910px');
+      expect(few.all).toBeLessThanOrEqual(few.strip);
+    }
+    await expect(board.locator('[data-pm-row]')).toHaveCount(10, { timeout: 15_000 });
+    for (const width of ['910px', '400px']) {
+      const ten = await look(width);
+      expect(ten.all, width).toBeGreaterThan(ten.strip);
+      expect(ten.strip, width).toBeLessThanOrEqual(540 / 3);
+      expect(ten.item, width).toBeLessThan(540);
+      // the last job, which the strip has to be scrolled for
+      await strip.locator('[data-pm-job-pick]').last().click();
+      await expect(board.locator('[data-pm-row]')).toHaveCount(1);
+      const one = await look(width);
+      expect(one.bar, width).toBeLessThan(540);
+      expect(one.item, width).toBeLessThan(540);
+      await board.locator('[data-pm-filter-all]').click();
+      await expect(board.locator('[data-pm-row]')).toHaveCount(10);
+      await expect(strip.locator('[data-pm-job-pick]').last()).toBeFocused();
+    }
+  });
+
+  test('Show the board starts no PM, also one whose project is not on screen', async () => {
+    test.setTimeout(180_000);
+    const mill = makeRepo('mill', ['wheel']);
+    const barn = makeRepo('barn', ['x']);
+    const first = (a = await launchApp({ env: ENV }));
+    await openProject(first, mill.repo);
+    await begin(first.window, 'PM: mill');
+    // in front of its PM: a relaunch starts what is in view in each project, and the PM is not
+    await addSession(first, mill.dirs[0], true);
+    await openProject(first, barn.repo);
+    await begin(first.window, 'PM: barn');
+    await first.close();
+
+    a = await launchApp({ home: first.home, env: ENV });
+    const w = a.window;
+    const liveOf = async (title: string): Promise<string | undefined> => (await card(w, title))?.liveId;
+    await expect.poll(() => liveOf('PM: barn'), { timeout: 25_000 }).toBeTruthy();
+    await expect.poll(() => liveOf('wheel'), { timeout: 25_000 }).toBeTruthy();
+    expect(await liveOf('PM: mill')).toBeUndefined();
+    await showBoard(w, 'PM: mill');
+    const board = w.locator('[data-pm-board]:visible');
+    await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
+    // away and back again: it is still the user who starts it
+    await row(w, 'PM: barn').locator('[data-rail-title]').click();
+    await expect(w.getByRole('region', { name: 'Conversation — PM: barn' })).toBeVisible({ timeout: 15_000 });
+    await showBoard(w, 'PM: mill');
+    await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
+    expect(await liveOf('PM: mill')).toBeUndefined();
+    await expect(board.locator('[data-pm-away-go]')).toHaveText('Start the PM');
+    await board.locator('[data-pm-away-go]').click();
+    await expect.poll(() => liveOf('PM: mill'), { timeout: 25_000 }).toBeTruthy();
   });
 });

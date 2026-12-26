@@ -7582,7 +7582,8 @@ field. What this left open was settled so:
 
 - **A job leaves for Finished jobs when the turn that writes its report ends**, also when
   it is the only one. Until then its ended items stay. One that a 0.8.167 record still has
-  as its last job, reported, moves when the app opens. `read_job` on an empty board names
+  as its last job, reported, moves when the app opens, and no job is dropped and no job file
+  written for that. The last 200 finished jobs are kept (`PAST_JOBS_MAX`; it was 20). `read_job` on an empty board names
   the job that finished last, so a PM that was cleared can still answer about it.
 - **One list, sorted as one**: what needs the user, what is open, what has ended, of
   whichever job. The label is **Job 3**, with the job's words on hover. A job from before
@@ -7598,7 +7599,10 @@ field. What this left open was settled so:
 - **Without a running PM** its card has two tabs, Session and Board: not started,
   suspended, and could not start. One whose session ended has all its tabs, and what the card
   says about that no longer covers the board. A closed PM's row still starts it, so its menu
-  has **Show the board**, which does not.
+  has **Show the board**, which does not. The board's own button is **Start the PM**, because
+  **Resume** beside it lets paused work go on.
+- **The Jobs strip** takes at most about a third of the board and then scrolls by itself, so
+  that items stay in view under many jobs.
 - **The PM's row in the Sessions list** speaks for the jobs on the board, and with none for
   the one that finished last.
 

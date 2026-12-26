@@ -7,7 +7,7 @@ import type { ItemClose } from './item-close';
 import type { HookResult, PmHooks } from './job-hooks';
 import { pmInTurn } from './job-ends';
 import { PmSessions, QUIT_SOON_MS } from './pm-sessions';
-import { pmDefaults, ranInOwnTree, roundOf, stageTrail, type AfterEnding, type Job, type JobItem, type PmRecord } from '../../shared/pm';
+import { PAST_JOBS_MAX, pmDefaults, pmRecordsOf, ranInOwnTree, roundOf, stageTrail, type AfterEnding, type Job, type JobItem, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
@@ -37,6 +37,8 @@ function world(hooks?: PmHooks) {
     states: new Map<string, string>(),
     /** worker card -> how a close of it goes; absent = it closes, and its worktree goes with it */
     answers: new Map<string, ItemClose>(),
+    /** jobs whose readable copy was written, one entry a time */
+    copies: [] as string[],
     closes: [] as { cardId: string; remove?: string }[],
     told: [] as { cardId: string; text: string }[],
     /** false: the PM session is not running */
@@ -93,7 +95,7 @@ function world(hooks?: PmHooks) {
       treeMadeAt: (f) => (w.folders.has(f) && !w.plain.has(f) ? (w.madeAt.get(f) ?? T0 - 1) : undefined),
       stateOf: (id) => (w.cards.has(id) ? (w.states.get(id) ?? 'done') : 'closed'),
       inTurn: (id) => w.busy.has(id),
-      copy: () => {},
+      copy: (j) => void w.copies.push(j.id),
       push: () => {},
       log,
       now: () => Date.now(),
@@ -1487,6 +1489,41 @@ describe('the end of a job', () => {
     w.records.set('pm', { cardId: 'pm', job: { ...said, report: 'owed' }, past: [] });
     relaunch();
     expect(w.records.get('pm')).toMatchObject({ job: { report: 'owed' }, past: [] });
+  });
+
+  it('opening the app loses no past job, however many there are, and writes no file of one', async () => {
+    const { w, relaunch } = await running({ items: ['a'] });
+    end(w, 'a', 'cancelled');
+    // closed after the report, before the PM's next turn: the usual way for it to stand in the file
+    const said: Job = { ...job(w), report: 'written' };
+    const old = (n: number): Job[] => Array.from({ length: n }, (_, i) => ({ ...said, report: undefined, id: `old-${i}`, no: undefined }));
+    for (const n of [20, PAST_JOBS_MAX]) {
+      w.records.set('pm', { cardId: 'pm', job: said, past: old(n) });
+      w.copies.length = 0;
+      relaunch();
+      const now = w.records.get('pm')!;
+      expect(now.job).toBeUndefined();
+      expect(now.past.map((j) => j.id)).toEqual([...old(n).map((j) => j.id), said.id]);
+      expect(now.past.at(-1)!.report).toBeUndefined();
+      // and the next launch reads all of them back
+      expect(pmRecordsOf([JSON.parse(JSON.stringify(now))], () => true)[0].past).toHaveLength(n + 1);
+      relaunch();
+      expect(w.records.get('pm')!.past).toHaveLength(n + 1);
+      expect(w.copies).toEqual([]);
+    }
+  });
+
+  it('the readable copy is written again when what it says has changed, not for a step of the report', async () => {
+    const { w } = await running({ items: ['a', 'b'] });
+    end(w, 'a', 'cancelled');
+    end(w, 'b', 'cancelled');
+    const finished = job(w).id;
+    expect(w.copies.filter((id) => id === finished).length).toBeGreaterThan(0);
+    w.copies.length = 0;
+    turn(w, 'idle', 'working', 'done', 'working', 'done');
+    expect(w.records.get('pm')!.past.at(-1)).toMatchObject({ id: finished });
+    expect(w.records.get('pm')!.past.at(-1)!.report).toBeUndefined();
+    expect(w.copies).toEqual([]);
   });
 
   it('a quit while it is held, and one during the report itself: it is asked for again', async () => {
