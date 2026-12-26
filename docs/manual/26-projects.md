@@ -404,8 +404,14 @@ its settings.
 ## Project settings
 
 Open them from the project's **⋯** ▸ **Project settings…** (or the link in the
-new-worktree dialog). A new worktree has only the files git tracks; these three
-steps fill in the rest:
+new-worktree dialog). The window has two parts, and one **Save** for both:
+
+- **Worktrees**: how new worktrees are made. That is what this section is about.
+- **Project rules**: what [PM sessions](31-pm-sessions.md) do differently in this
+  project. See [Project rules for PM sessions](33-project-rules.md).
+
+A new worktree has only the files git tracks; the three steps under **Worktrees**
+fill in the rest:
 
 1. **Copy into each new worktree** — small files each worktree should have its
    own copy of, such as `.env`. One per line, written relative to the repo.
@@ -418,8 +424,9 @@ steps fill in the rest:
    such as `npm ci`. The new-worktree dialog has a box to skip it for a quick
    look.
 
-You can also set where new worktrees go, and where they start from. Settings
-are saved in the app, not in the repo, and kept when you restart.
+You can also set where new worktrees go, and where they start from. What is under
+**Worktrees** is saved in the app, not in the repo, and kept when you restart.
+**Project rules** are saved in a file in the repo.
 
 ### Where new worktrees start from
 

@@ -4,29 +4,33 @@
 
 > Status: current
 
-A project can have rules of its own for [PM sessions](31-pm-sessions.md): a few extra
-instructions, or a command of yours that does a whole ticket. You need none of this to
-use PM sessions.
+A project can have rules of its own for [PM sessions](31-pm-sessions.md): its own stages, its
+own answer to who checks and who merges, a few extra instructions, or a command of yours that
+does a whole ticket. You need none of this to use PM sessions.
 
 The rules are kept in a file in the repository. They work for you as soon as you save them.
-Once you commit the file, everyone who works on the project has the same ones.
+Other people get them only if you commit the file, so at work you can also leave it uncommitted.
 
 ⚠️ Is it somebody else's repository? Read
 [Before you use somebody else's rules](#before-you-use-somebody-elses-rules) first.
 
 ## Editing the rules
 
-1. In the Sessions list, press **⋯** on the project and choose **Edit PM rules…**.
-2. Fill in what you need, and leave the rest empty.
-3. Press **Save**. The file is made the first time you save.
+1. In the Sessions list, press **⋯** on the project and choose **Project settings…**.
+2. Press **Project rules**, at the top. (The other part, **Worktrees**, is about
+   [how new worktrees are made](26-projects.md#project-settings).)
+3. Fill in what you need, and leave the rest as it is.
+4. Press **Save**. It saves both parts. The file is made the first time you save a rule.
 
-![Edit PM rules](img/pm-rules.png)
+![The Project rules part of Project settings](img/pm-rules.png)
 
 | In the window | What it does |
 |---|---|
+| **Stage template** | The stages this project's items go through. **Default template** until you pick another. See [below](#what-this-project-does-differently) |
+| **When an item's work is good** | Merge it, open the pull request and wait for you, or leave the branch |
+| **Who checks an item**, **Rounds of fixes, at most** | A separate reviewer or the worker session itself, and how often work may go back |
 | **Start command** | Each worker session runs this as its first message, in place of the [worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief) |
 | **The start command makes its own branch and worktree** | Switchboard then makes no worktree. See [below](#when-the-command-makes-its-own-worktree) |
-| **Stage template for the start command** | The template the job form starts on when there is a start command. **Simple**, unless you choose another |
 | **Finish command** | Runs in an item's worker session once the item is Done, before anything is closed |
 | **Wrap-up command** | Runs once in the PM session when every item has ended, before its report |
 | **Added to the playbook** | Something every PM session in this project should know |
@@ -34,14 +38,46 @@ Once you commit the file, everyone who works on the project has the same ones.
 
 A change to the last two texts counts from the next job and the next worker session.
 
-A change to a command counts from the next job by itself. A job that is running keeps its
-commands, so that a pull can't change them under it. **To use the new command in a running job
-too**, press **Edit the job…** on its board. The form says that the rules have another command,
+Everything else counts from the next job by itself. A job that is running keeps its stages, its
+choices and its commands, so that a pull can't change them under it. **To use the new command in
+a running job too**, press **Edit the job…** on its board. The form says that the rules have another command,
 and **Use it** takes it. The next worker session that starts runs it. See
 [Change a job that is running](31-pm-sessions.md#change-a-job-that-is-running).
 
 **If all you want is to tell the sessions something**, such as "never change the database
 by hand", those two boxes are enough, and you can stop reading here.
+
+**Escape** closes the window and keeps the project rules you typed but did not save. The next
+time, it opens on them. **Cancel** throws them away. What you typed under **Worktrees** is kept
+only by **Save**.
+
+## What this project does differently
+
+Your choices in **Settings ▸ PM sessions** hold for every project. A project can have its own
+answer to some of them. Say you have a work repository where nothing may be merged without you:
+
+1. Open **Project settings… ▸ Project rules**.
+2. Set **When an item's work is good** to **Open the PR and wait for me**, and press **Save**.
+
+From the next job on, this project waits for you, and your other projects go on as Settings says.
+
+- **What the project says wins over Settings.** While a box begins with **Settings:**, such as
+  **Settings: Merge on green CI**, the project says nothing about it and follows Settings.
+- **The job form shows it**, in a line that begins with **From the project rules:**. Under
+  **Choices for this job only** the box itself begins with **Project rules:**. What you choose
+  there wins for that one job.
+- **With a start command**, that command decides about the merge, whatever is chosen here.
+
+### The project's stages
+
+Every project is on the **default template**, also one you have just added. Nobody asks you about
+it. You choose which template that is in
+[Settings ▸ PM sessions](32-pm-session-settings.md#the-default-template). To give one project other
+stages, pick another **Stage template** here. The project remembers it by its name: if you have no
+template of that name, jobs start on the default one, and the job form says so.
+
+**A change counts for new jobs.** Items that are on a board already finish on the stages they
+started with.
 
 ## A start command, step by step
 
@@ -65,7 +101,7 @@ You use it by typing `/start-ticket 12`, and `$0` becomes `12`.
 
 To have PM sessions use it:
 
-1. Open **Edit PM rules…** and type `/start-ticket {item}` as the **Start command**.
+1. Open **Project settings… ▸ Project rules** and type `/start-ticket {item}` as the **Start command**.
    `{item}` stands for the item's id, so the worker session for ticket 12 is sent
    `/start-ticket 12`.
 2. Leave **The start command makes its own branch and worktree** unticked. This command
@@ -85,8 +121,8 @@ board.
 - **The command decides about the pull request and the merge.** On the form, **When an item's
   work is good** says **Let the start command decide**, and you can't change it. To look at
   pull requests first, write that into the command itself.
-- **The command checks its own work.** No reviewer is started, unless you choose one under
-  **Choices for this job only**. If you do, take the merge out of the command, or the review
+- **The command checks its own work.** No reviewer is started, unless you choose one in the project
+  rules or under **Choices for this job only**. If you do, take the merge out of the command, or the review
   comes too late.
 - **The worker session is still asked** to report back and to keep its stage up to date. You
   don't see that in the conversation, where the command is the whole first message.
@@ -115,8 +151,8 @@ The board shows where each item is, and it only knows what the worker session te
 command has steps of its own, such as checking or opening a pull request, it can say when each
 one begins.
 
-1. Pick a template with those stages. In **Edit PM rules…**, set **Stage template for the start
-   command** to **Code**, for example.
+1. Pick a template with those stages: in **Project settings… ▸ Project rules**, set **Stage
+   template** to **Code**, for example.
 2. Open **File ▸ Settings… ▸ PM sessions** and find **For your own skills**.
 3. Under **Template**, pick the same one. Under **Goes in**, pick **One place, for every stage**.
 4. Press **Copy**, and paste the line into your command or skill.
@@ -155,8 +191,8 @@ Move the ticket to Done, and leave a comment on it with a link to the pull reque
 Check that both really happened.
 ```
 
-Commit it like the first one. Then open **Edit PM rules…**, type `/finish-ticket {item}` as the
-**Finish command**, and press **Save**. This is what then happens to ticket 12:
+Commit it like the first one. Then open **Project settings… ▸ Project rules**, type
+`/finish-ticket {item}` as the **Finish command**, and press **Save**. This is what then happens to ticket 12:
 
 1. A worker session opens, and its first message is `/start-ticket 12`. It does the ticket and
    reports.
@@ -227,6 +263,9 @@ window opens it, and you can write it by hand:
 - Finish command: /finish-ticket {item}
 - Wrap-up command: /wrap-up
 - Stage template: Code
+- Merge: open the PR and wait
+- Checked by: a separate reviewer
+- Rounds of fixes: 2
 
 ## Playbook
 
@@ -237,10 +276,17 @@ Do the tickets marked "urgent" first.
 Never change the database by hand.
 ```
 
-- **A line Switchboard can't use is left out**, and the rest still counts. **Edit PM rules…** says which
+- **Merge** can be `merge on green CI`, `open the PR and wait` or `leave the branch`. **Checked by** can
+  be `a separate reviewer` or `the worker session`. **Rounds of fixes** is a number from 1 to 10. Leave a
+  line out to follow Settings.
+- **A line Switchboard can't use is left out**, and the rest still counts. **Project rules** says which
   line and why, and so does the job form.
-- **If the file can't be used at all**, for example because a merge in it is not finished, a job can't
-  start with it. **Edit PM rules…** says what is wrong.
+- **If it can't tell what the file says about merging, new jobs open the pull request and wait for
+  you.** That is so for a Merge line it can't read, for two that say different things, and for a file
+  that can't be used at all, for example because a merge in it is not finished. The job form warns you,
+  and **Project rules** says what is wrong.
+- **An older Switchboard** (0.8.166 and before) doesn't know the last three lines. It says so, follows
+  Settings for them, and uses the rest of the file.
 - **If the file changed while you were editing it in Switchboard**, nothing is written over until you
   choose **Keep my text** or **Use the file's text**.
 - The rules count only for a repository that is open as a project.
@@ -248,8 +294,10 @@ Never change the database by hand.
 ## Before you use somebody else's rules
 
 ⚠️ **These rules come with the repository.** Anyone who can change the repository can change what your
-worker sessions are told and which command they run, just as they can change its `CLAUDE.md`. The rules
-can't change a session's permission mode, but a command file can allow some tools by itself, and Claude
+worker sessions are told, which command they run, and whether good work is merged without you, just as they
+can change its `CLAUDE.md`. The job form shows you the commands and the choices before you start. It
+doesn't show what the rules add to the playbook and the worker brief: read those in **Project
+settings… ▸ Project rules**. The rules can't change a session's permission mode, but a command file can allow some tools by itself, and Claude
 honours that. In a repository you don't know, read the rules and the commands they name before you start
 a job.
 

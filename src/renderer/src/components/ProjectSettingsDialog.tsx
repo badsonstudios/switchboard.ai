@@ -1,227 +1,146 @@
-// "Project settings" (E42 step 2, #1506; mockup screen E in `mockups/projects.html`).
-//
-// What a fresh worktree is missing, in three plain steps: copy small files,
-// optionally share big git-ignored folders by link, then run a command. Plus
-// where new worktrees start from and where they go. Saved in the app, never in
-// the repo. Main checks every entry (a shared folder must be ignored by git,
-// every path must stay inside the repo) and says what it would not keep; the
-// dialog stays open to show that.
+// "Project settings…" on a project's menu (issue 2248): one window with two
+// parts. Worktrees is saved in the app, Project rules in a file in the
+// repository, and each part says so. There is one Save for both: it saves what
+// is different in either, and closes when nothing is left to look at.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ProjectBranches, ProjectSettingProblem } from '../../../shared/projects';
-import type { RailProject } from '../model/types';
-import { ProjectDialogFrame, dialogButton, dialogField, dialogLabel, primaryButton } from './ProjectDialogFrame';
+import { announce } from '../lib/live-region';
+import { tabStripAction } from '../lib/tabstrip-keys';
+import { ProjectDialogFrame, dialogButton, primaryButton } from './ProjectDialogFrame';
+import { hasRulesDraft, useRulesPart } from './project-settings/RulesPart';
+import { useWorktreesPart, type WorktreesPartProps } from './project-settings/WorktreesPart';
 
-export interface ProjectSettingsPatch {
-  baseRef: string | null;
-  worktreeRoot: string | null;
-  copyFiles: string[];
-  sharedDirs: string[];
-  setupCommand: string | null;
-}
+const PARTS = ['worktrees', 'rules'] as const;
+type PartId = (typeof PARTS)[number];
 
-export interface ProjectSettingsDialogProps {
-  project: RailProject;
-  /** the app-wide folder (Settings), shown as what "empty" means */
-  appRoot: string | null;
-  loadBranches: () => Promise<ProjectBranches | null>;
-  pickFolder: () => Promise<string | null>;
-  /** answers the problems main found (empty: all kept), or null when it refused */
-  onSave: (patch: ProjectSettingsPatch) => Promise<ProjectSettingProblem[] | null>;
+export interface ProjectSettingsDialogProps extends WorktreesPartProps {
   onClose: () => void;
 }
 
-const lines = (s: string): string[] =>
-  s
-    .split(/\r?\n|,/)
-    .map((x) => x.trim())
-    .filter((x) => x !== '');
-
 export function ProjectSettingsDialog(props: ProjectSettingsDialogProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { project } = props;
-  const [base, setBase] = React.useState(project.baseRef ?? '');
-  const [root, setRoot] = React.useState(project.worktreeRoot ?? '');
-  const [copy, setCopy] = React.useState((project.copyFiles ?? []).join('\n'));
-  const [share, setShare] = React.useState((project.sharedDirs ?? []).join('\n'));
-  const [setup, setSetup] = React.useState(project.setupCommand ?? '');
-  const [defaultBase, setDefaultBase] = React.useState<string | null>(null);
-  const [bases, setBases] = React.useState<string[]>([]);
-  const [problems, setProblems] = React.useState<string[]>([]);
-  const word = (p: ProjectSettingProblem): string => t(`worktrees.problem.${p.code}`, { entry: p.entry ?? '' });
-  const [saving, setSaving] = React.useState(false);
-  const listId = React.useId();
+  const { onClose, ...worktrees } = props;
+  const { project } = worktrees;
+  // rules typed earlier and not saved are not left behind a tab nobody looks at:
+  // this Save would write them
+  const [start] = React.useState<PartId>(() => (hasRulesDraft(project.id) ? 'rules' : 'worktrees'));
+  const [on, setOn] = React.useState<PartId>(start);
+  const [busy, setBusy] = React.useState(false);
+  const saving = React.useRef(false);
+  const ids = React.useId();
+  const tabs = React.useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    let live = true;
-    void props
-      .loadBranches()
-      .catch(() => null)
-      .then((b) => {
-        if (!live || !b) return;
-        setDefaultBase(b.defaultBase);
-        setBases([...new Set([...b.remote, ...b.local])]);
-      });
-    return () => {
-      live = false;
-    };
-    // read once per open
-  }, []);
+  const trees = useWorktreesPart({ ...worktrees, first: start === 'worktrees', busy });
+  const rules = useRulesPart({ projectId: project.id, busy, onKeep: (seen) => void save(seen) });
+  const parts = { worktrees: trees, rules };
 
-  const save = async (): Promise<void> => {
-    if (saving) return;
-    setSaving(true);
-    const found = await props
-      .onSave({
-        baseRef: base.trim() || null,
-        worktreeRoot: root.trim() || null,
-        copyFiles: lines(copy),
-        sharedDirs: lines(share),
-        setupCommand: setup.trim() || null,
-      })
-      .catch(() => null);
-    setSaving(false);
-    if (found === null) {
-      setProblems([t('worktrees.settings.refused')]);
-      return;
-    }
-    if (found.length > 0) {
-      setProblems(found.map(word));
-      return;
-    }
-    props.onClose();
+  const show = (part: PartId): void => {
+    setOn(part);
+    tabs.current?.querySelector<HTMLElement>(`[data-project-settings-tab="${part}"]`)?.focus();
   };
 
-  const area: React.CSSProperties = { ...dialogField, fontFamily: 'var(--font-mono)', resize: 'vertical', minBlockSize: 38 };
+  async function save(seen?: string): Promise<void> {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    // one that cannot be saved does not hold up the other
+    const done = { worktrees: await trees.save(), rules: await rules.save(seen) };
+    saving.current = false;
+    setBusy(false);
+    if (done.worktrees && done.rules) {
+      if (trees.unsaved || rules.unsaved) announce(t('worktrees.settings.saved'));
+      onClose();
+    } else if (done[on]) show(done.worktrees ? 'rules' : 'worktrees');
+    // Save was off while it saved, and a button that goes off drops the keyboard: Escape has to work still
+    else if (!tabs.current?.closest('[data-testid="project-settings-dialog"]')?.contains(tabs.current.ownerDocument.activeElement)) show(on);
+  }
+
+  const strip = (
+    <div
+      ref={tabs}
+      role="tablist"
+      aria-label={t('worktrees.settings.parts')}
+      onKeyDown={(e) => {
+        const now = e.currentTarget.ownerDocument.activeElement?.getAttribute('data-project-settings-tab');
+        const action = tabStripAction(e.key, { count: PARTS.length, current: PARTS.findIndex((p) => p === now) });
+        if (action?.kind !== 'focus') return; // Enter and Space press the button themselves
+        e.preventDefault();
+        show(PARTS[action.index]);
+      }}
+      style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBlockStart: 4 }}
+    >
+      {PARTS.map((part) => (
+        <button
+          key={part}
+          type="button"
+          role="tab"
+          id={`${ids}-tab-${part}`}
+          data-project-settings-tab={part}
+          // the fields of the rules cannot take the keyboard until the file is read
+          {...(part === 'rules' && start === 'rules' ? { 'data-autofocus': true } : {})}
+          aria-selected={on === part}
+          aria-controls={`${ids}-part-${part}`}
+          tabIndex={on === part ? 0 : -1}
+          onClick={() => setOn(part)}
+          style={{
+            ...dialogButton,
+            background: on === part ? 'var(--panel)' : 'transparent',
+            color: on === part ? 'var(--text)' : 'var(--muted)',
+            border: `1px solid ${on === part ? 'var(--control-edge)' : 'var(--border)'}`,
+            fontWeight: on === part ? 600 : 400,
+          }}
+        >
+          {t(parts[part].unsaved ? 'worktrees.settings.partUnsaved' : 'worktrees.settings.part', {
+            name: t(`worktrees.settings.tab.${part}`),
+          })}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <ProjectDialogFrame
       testId="project-settings-dialog"
       title={t('worktrees.settings.title', { name: project.name })}
-      blurb={t('worktrees.settings.blurb')}
-      onCancel={props.onClose}
+      blurb={strip}
+      onCancel={onClose}
       onAccept={() => void save()}
-      width={540}
-      note={t('worktrees.settings.savedInApp')}
+      busy={busy}
+      width={620}
+      note={parts[on].note}
       buttons={
         <>
-          <button type="button" data-project-settings-cancel onClick={props.onClose} style={dialogButton}>
+          {on === 'rules' && rules.openFile}
+          <button
+            type="button"
+            data-project-settings-cancel
+            disabled={busy}
+            onClick={() => {
+              rules.drop();
+              onClose();
+            }}
+            style={dialogButton}
+          >
             {t('worktrees.settings.cancel')}
           </button>
           <button
             type="button"
             data-project-settings-save
-            disabled={saving}
+            disabled={busy}
             onClick={() => void save()}
-            style={primaryButton(!saving)}
+            style={primaryButton(!busy)}
           >
             {t('worktrees.settings.save')}
           </button>
         </>
       }
     >
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <label style={{ display: 'grid', gap: 4 }}>
-          <span style={dialogLabel}>{t('worktrees.settings.base')}</span>
-          <input
-            data-autofocus
-            data-project-settings-base
-            value={base}
-            list={`${listId}-bases`}
-            spellCheck={false}
-            maxLength={200}
-            placeholder={defaultBase ? t('worktrees.settings.baseDefault', { base: defaultBase }) : undefined}
-            onChange={(e) => setBase(e.target.value)}
-            style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
-          />
-          <datalist id={`${listId}-bases`}>
-            {bases.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
-        </label>
-        <div style={{ display: 'grid', gap: 4 }}>
-          <span style={dialogLabel}>{t('worktrees.settings.root')}</span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input
-              data-project-settings-root
-              aria-label={t('worktrees.settings.root')}
-              value={root}
-              spellCheck={false}
-              placeholder={props.appRoot ?? undefined}
-              onChange={(e) => setRoot(e.target.value)}
-              style={{ ...dialogField, flex: 1, fontFamily: 'var(--font-mono)' }}
-            />
-            <button
-              type="button"
-              data-project-settings-browse
-              onClick={() => void props.pickFolder().then((f) => f && setRoot(f))}
-              style={dialogButton}
-            >
-              {t('worktrees.settings.browse')}
-            </button>
-          </div>
+      {PARTS.map((part) => (
+        // both stay mounted: what is typed in one is still there after a look at the other
+        <div key={part} role="tabpanel" id={`${ids}-part-${part}`} aria-labelledby={`${ids}-tab-${part}`} hidden={on !== part}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>{parts[part].body}</div>
         </div>
-      </div>
-
-      <label style={{ display: 'grid', gap: 4 }}>
-        <span style={dialogLabel}>{t('worktrees.settings.copy')}</span>
-        <textarea
-          data-project-settings-copy
-          value={copy}
-          rows={2}
-          spellCheck={false}
-          placeholder={t('worktrees.settings.copyHint')}
-          onChange={(e) => setCopy(e.target.value)}
-          style={area}
-        />
-      </label>
-      <label style={{ display: 'grid', gap: 4 }}>
-        <span style={dialogLabel}>{t('worktrees.settings.share')}</span>
-        <textarea
-          data-project-settings-share
-          value={share}
-          rows={2}
-          spellCheck={false}
-          placeholder={t('worktrees.settings.shareHint')}
-          onChange={(e) => setShare(e.target.value)}
-          style={area}
-        />
-        <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{t('worktrees.settings.shareNote')}</span>
-      </label>
-      <label style={{ display: 'grid', gap: 4 }}>
-        <span style={dialogLabel}>{t('worktrees.settings.setup')}</span>
-        <input
-          data-project-settings-setup
-          value={setup}
-          spellCheck={false}
-          maxLength={1000}
-          placeholder={t('worktrees.settings.setupHint')}
-          onChange={(e) => setSetup(e.target.value)}
-          style={{ ...dialogField, fontFamily: 'var(--font-mono)' }}
-        />
-        <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{t('worktrees.settings.setupNote')}</span>
-      </label>
-
-      {problems.length > 0 && (
-        <div
-          role="alert"
-          data-project-settings-problems
-          style={{
-            fontSize: 11.5,
-            border: '1px solid var(--control-edge)',
-            borderRadius: 6,
-            padding: '6px 9px',
-            display: 'grid',
-            gap: 2,
-          }}
-        >
-          <span style={{ fontWeight: 600 }}>{t('worktrees.settings.problems')}</span>
-          {problems.map((p) => (
-            <span key={p}>{p}</span>
-          ))}
-        </div>
-      )}
+      ))}
     </ProjectDialogFrame>
   );
 }

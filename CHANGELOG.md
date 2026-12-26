@@ -155,8 +155,24 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   project gets the arrangement you had, without the other projects' cards. The file
   from before is kept as `workspace.before-projects.json`.
 
+- **A project can choose for itself.** Under **Project settings… ▸ Project rules** a project
+  can now have its own stage template, its own answer to what happens when an item's work is
+  good, and its own checking. Say a work repository must never merge without you: set it once,
+  and every job there waits for you. What a project doesn't choose follows Settings, and you
+  can still choose differently for one job. The job form says what the project chose. If
+  Switchboard can't tell what a project's file says about merging, work waits for you. (Issue 2248)
+- **A default stage template.** Pick it in **Settings ▸ PM sessions**. Every project is on it,
+  a new one too, until you pick another for that project. It starts out as the template that
+  was first in your list. A job that runs keeps the stages it started with. (Issue 2248)
+
 ### Changed
 
+- **One Project settings… for each project.** It has two parts, **Worktrees** and **Project
+  rules**, and one Save. **Edit PM rules…** is gone from the menu: what it held is under
+  **Project rules**, in the same file in your repository. (Issue 2248)
+- **A project with a start command starts on the default stage template too.** It used to start
+  on **Simple** unless its rules named another. To keep Simple there, pick it under **Project
+  rules**. (Issue 2248)
 - **The screen never switches project by itself.** A session that needs you in a
   project that is not on screen is marked in the Sessions list and in Events, and
   that is all, also when it is set to **Always jump to it**.

@@ -26,6 +26,7 @@ import { askModelOffers, lastModelOffers, type ModelOffer } from '../../lib/pm-m
 import { ask, pmApi, usePmSettings } from '../../lib/pm-settings';
 import { useWanted } from '../../lib/use-wanted';
 import { SettingCheckbox, SettingsButton, itemListStyle } from './controls';
+import { DefaultTemplateField } from './pm/DefaultTemplateField';
 import { PmChoice } from './pm/PmChoice';
 import { PmItem, pmNoteStyle, pmProblemStyle } from './pm/PmItem';
 import { PmModelChoice } from './pm/PmModelChoice';
@@ -232,6 +233,7 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
 
       <Group title={t('pmSettings.group.board')}>
         <StageTemplatesField state={state} />
+        <DefaultTemplateField state={state} />
         <PmItem k="boardLayout" state={state} label={t('pmSettings.layout.title')} blurb={t('pmSettings.layout.blurb')}>
           <PmChoice
             field="boardLayout"

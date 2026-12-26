@@ -192,7 +192,8 @@ describe('every setting is on the page, stored by itself, and has its own reset'
     ['whenDone', () => click(option('whenDone', 'keep')), 'keep'],
     ['whenFailed', () => click(option('whenFailed', 'close-keep')), 'close-keep'],
     ['boardLayout', () => click(option('boardLayout', 'columns')), 'columns'],
-    ['stageTemplates', () => click($('[data-pm-template="code"] [data-pm-template-delete]')), pmDefaults().stageTemplates.slice(1)],
+    ['stageTemplates', () => click($('[data-pm-template="simple"] [data-pm-template-delete]')), pmDefaults().stageTemplates.slice(0, 2)],
+    ['defaultTemplate', () => type(field('defaultTemplate'), 'general'), 'general'],
   ];
 
   it('no setting is missing from the list above', () => {
@@ -211,6 +212,19 @@ describe('every setting is on the page, stored by itself, and has its own reset'
     await click(resetOf(key));
     expect(held).toEqual(pmDefaults());
     expect(resetOf(key).disabled).toBe(true);
+  });
+
+  // issue 2248
+  it('the default template is marked in the list, and another takes its place when it is deleted', async () => {
+    const marked = (): (string | undefined)[] =>
+      [...host.querySelectorAll<HTMLElement>('[data-pm-template-default]')].map((el) => el.closest<HTMLElement>('[data-pm-template]')?.dataset.pmTemplate);
+    await mount();
+    expect(marked()).toEqual(['code']);
+    await type(field('defaultTemplate'), 'general');
+    expect(marked()).toEqual(['general']);
+    await click($('[data-pm-template="general"] [data-pm-template-delete]'));
+    expect(marked()).toEqual(['code']);
+    expect(field('defaultTemplate').value).toBe('code');
   });
 
   it('shows what main holds when it is opened', async () => {

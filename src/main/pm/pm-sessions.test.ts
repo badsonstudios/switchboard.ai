@@ -2,8 +2,8 @@
 // session manager, git and the window as plain objects.
 import { describe, expect, it } from 'vitest';
 import { PENDING_PM_TTL_MS, PmSessions, type PmSessionsDeps } from './pm-sessions';
-import { pmDefaults, type Job, type PmChange, type PmRecord } from '../../shared/pm';
-import { NO_RULES, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
+import { effectivePolicy, pmDefaults, type Job, type PmChange, type PmRecord } from '../../shared/pm';
+import { NO_RULES, UNREAD_RULES, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
 import type { NamedProject } from './phone-name';
 
@@ -630,6 +630,34 @@ describe('project rules (issue 2145)', () => {
     expect(words.standing).not.toContain('task above');
   });
 
+  // issue 2248
+  it("the project's choices are the job's from its start, under the job's own, and Settings has the rest", async () => {
+    const rules: ProjectRules = { ...NO_RULES, mergePolicy: 'open-pr', qaMode: 'self' };
+    const w = await withRules(rules);
+    expect(w.settings.mergePolicy).toBe('merge-on-green');
+    expect(job(w).overrides).toEqual({ mergePolicy: 'open-pr', qa: { mode: 'self', maxRounds: 3 } });
+    expect(effectivePolicy(w.settings, job(w))).toMatchObject({ mergePolicy: 'open-pr', whenDone: 'close-remove' });
+    expect(w.submitted[0].text).not.toContain('merges it once its CI checks are green');
+    // the file moves with every pull: that changes no job that runs
+    w.rules = { ...rules, mergePolicy: 'merge-on-green' };
+    expect(effectivePolicy(w.settings, job(w)).mergePolicy).toBe('open-pr');
+    const own = await withRules(rules, { ...JOB, overrides: { mergePolicy: 'leave-branch' } });
+    expect(job(own).overrides).toMatchObject({ mergePolicy: 'leave-branch', qa: { mode: 'self' } });
+    expect(job(await withRules(NO_RULES)).overrides).toEqual({});
+  });
+
+  it('another template for the project, or in Settings, leaves the items on the board on their old stages', async () => {
+    const w = await withRules({ ...NO_RULES, template: 'Code' });
+    w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
+    const before = [...job(w).template.stages];
+    w.rules = { ...NO_RULES, template: 'General' };
+    w.settings.defaultTemplate = 'general';
+    w.settings.stageTemplates = w.settings.stageTemplates.map((x) => ({ ...x, stages: ['Ingest', 'Shipped'] }));
+    w.pm.addItems('s-pm', { items: [{ id: '13', title: 'Second' }] });
+    expect(job(w).template.stages).toEqual(before);
+    expect(job(w).items.map((i) => i.stage)).toEqual([before[0], before[0]]);
+  });
+
   it('a reviewer follows the worker brief, not the start command', async () => {
     const w = await withRules({ ...RULES, ownBranch: true });
     w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });
@@ -754,22 +782,35 @@ describe('project rules (issue 2145)', () => {
 
   it('a file that cannot be used stops a job nobody chose a command for: it would merge by Settings instead', async () => {
     const w = world();
-    w.rules = NO_RULES;
+    w.rules = UNREAD_RULES;
     w.lock = 'conflict';
     expect(await w.pm.startJob('pm', JOB)).toMatchObject({ ok: false, reason: 'rules-locked' });
     // the form said "none", with the problem beside it
     // a form that showed one command did not show the other two
     expect(await w.pm.startJob('pm', { ...JOB, startCommand: '' })).toMatchObject({ ok: false, reason: 'rules-locked' });
     expect(await w.pm.startJob('pm', { ...JOB, startCommand: '', finishCommand: '', wrapUpCommand: '' })).toMatchObject({ ok: true });
+    // …and it may have said that nothing is merged without the user (issue 2248)
+    expect(job(w).overrides).toEqual({ mergePolicy: 'open-pr' });
   });
 
-  it('rules that cannot be read cost the job nothing', async () => {
+  it('a number of rounds asks for no reviewer beside a start command (issue 2248)', async () => {
+    const w = await withRules({ ...RULES, qaRounds: 2 });
+    expect(job(w).overrides).toEqual({});
+    const chosen = await withRules({ ...RULES, qaMode: 'reviewer', qaRounds: 2 });
+    expect(job(chosen).overrides).toEqual({ qa: { mode: 'reviewer', maxRounds: 2 } });
+    // this job works by the brief, so the project's rounds count
+    const brief = await withRules({ ...RULES, qaRounds: 2 }, { ...JOB, startCommand: '' });
+    expect(job(brief).overrides).toEqual({ qa: { mode: 'reviewer', maxRounds: 2 } });
+  });
+
+  it('rules that cannot be read do not cost the job, and its work waits for the user', async () => {
     const w = await withRules(null, JOB, {
       rules: () => {
         throw new Error('no');
       },
     });
     expect(job(w).start).toBeUndefined();
+    expect(job(w).overrides).toEqual({ mergePolicy: 'open-pr' });
     expect(w.submitted[0].text).toContain('THE PLAYBOOK');
   });
 });

@@ -1,7 +1,7 @@
 // What the job form sends, and the words it keeps (issue 2143, part B).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { JOB_TEXT_MAX, pmDefaults, unusableOverrides, type Job, type JobOverrides } from '../../../shared/pm';
-import { NO_RULES } from '../../../shared/pm-rules';
+import { NO_RULES, UNREAD_RULES } from '../../../shared/pm-rules';
 import {
   draftTemplate,
   dropJobDraft,
@@ -67,8 +67,9 @@ describe('the request', () => {
     expect(jobRequestOf(d, S)).not.toHaveProperty('overrides');
   });
 
-  it('a template that left Settings is the first one, never a dead name', () => {
+  it('a template that left Settings is the default one, never a dead name', () => {
     expect(jobRequestOf(draft({ templateId: 'gone' }), S).templateId).toBe('code');
+    expect(jobRequestOf(draft({ templateId: 'gone' }), { ...S, defaultTemplate: 'general' }).templateId).toBe('general');
   });
 });
 
@@ -92,21 +93,38 @@ describe('the start command (issue 2145)', () => {
     expect(jobRequestOf(withCommand(draft(), 'startCommand', '', rules), S, rules).startCommand).toBe('');
   });
 
-  it('picks the project’s template, or Simple, and never over one the user picked', () => {
-    const named = (d: JobDraft, r = rules): string | undefined => draftTemplate(d, S, r)?.name;
-    expect(named(draft())).toBe('Simple');
-    expect(named(draft(), { ...rules, template: 'CODE' })).toBe('Code');
-    expect(named(draft(), { ...rules, template: 'gone' })).toBe('Simple');
-    expect(named(draft({ templateId: 'code' }))).toBe('Code');
-    // no start command for this job: the first template, as ever
-    expect(named(withCommand(draft(), 'startCommand', '', rules))).toBe('Code');
-  });
 
   it('one that cannot be sent stops the start, and says which way', () => {
     const problem = (typed: string) => jobProblem(withCommand(draft(), 'startCommand', typed, rules), S, true, rules);
     expect(problem('start-ticket')).toBe('command-not-a-command');
     expect(problem('/permissions')).toBe('command-settings-command');
     expect(problem('')).toBeNull();
+  });
+});
+
+describe('what a project does differently (issue 2248)', () => {
+  it('its template, else the default one, with or without a start command, and never over one the user picked', () => {
+    const settings = { ...S, defaultTemplate: 'general' };
+    for (const startCommand of ['', '/start-ticket {item}']) {
+      const named = (d: JobDraft, template = ''): string => draftTemplate(d, settings, { ...NO_RULES, startCommand, template }).name;
+      expect(named(draft())).toBe('General');
+      expect(named(draft(), 'SIMPLE')).toBe('Simple');
+      expect(named(draft(), 'gone')).toBe('General');
+      expect(named(draft({ templateId: 'code' }), 'Simple')).toBe('Code');
+    }
+    // in no project
+    expect(draftTemplate(draft(), settings).name).toBe('General');
+  });
+
+  it('its choices are sent as the form showed them, under the ones made for the job', () => {
+    const rules = { ...NO_RULES, mergePolicy: 'open-pr' as const, qaRounds: 2 };
+    expect(jobRequestOf(draft(), S, rules).overrides).toEqual({ mergePolicy: 'open-pr', qa: { mode: 'reviewer', maxRounds: 2 } });
+    const own = withOverride(draft(), 'mergePolicy', 'merge-on-green');
+    expect(jobRequestOf(own, S, rules).overrides).toMatchObject({ mergePolicy: 'merge-on-green', qa: { maxRounds: 2 } });
+    expect(jobRequestOf(draft(), S, NO_RULES)).not.toHaveProperty('overrides');
+    // a start command checks its own work: rounds alone start no reviewer beside it
+    expect(jobRequestOf(draft({ startCommand: '/go' }), S, rules).overrides).toEqual({ mergePolicy: 'open-pr' });
+    expect(jobRequestOf(draft(), S, { ...UNREAD_RULES }).overrides).toEqual({ mergePolicy: 'open-pr' });
   });
 });
 

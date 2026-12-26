@@ -354,6 +354,8 @@ export function PmJobHost(props: PmJobHostProps): React.JSX.Element | null {
     // Start pressed before the file was read: wait for it, or the stages would be
     // those of a job without a start command
     const file = rulesFile ?? (reading.current?.folder === folder ? await reading.current?.file : null);
+    // …and a file that cannot be used has a warning the user has not seen yet
+    if (!rulesFile && file?.lock) return pmRefusalWords(t, { reason: 'rules-locked' });
     const request = jobRequestOf(draft, settings, file?.rules);
     if (ask.cardId) {
       const a = answered(await window.switchboard.pm.startJob(ask.cardId, request));

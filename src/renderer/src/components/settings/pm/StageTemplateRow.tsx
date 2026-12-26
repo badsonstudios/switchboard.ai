@@ -71,6 +71,8 @@ const same = (a: StageTemplate, b: StageTemplate): boolean => JSON.stringify(a) 
 
 export function StageTemplateRow(props: {
   held: StageTemplate;
+  /** the one a project is on that picked no other (issue 2248) */
+  isDefault: boolean;
   others: readonly StageTemplate[];
   index: number;
   count: number;
@@ -235,6 +237,11 @@ export function StageTemplateRow(props: {
           <span aria-hidden="true">{t(props.open ? 'pmSettings.templates.openIcon' : 'pmSettings.templates.closedIcon')}</span>
           <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
             {held.name}
+            {props.isDefault && (
+              <span data-pm-template-default style={{ fontWeight: 400, color: 'var(--muted)' }}>
+                {t('pmSettings.templates.isDefault')}
+              </span>
+            )}
             {problem && (
               <span data-pm-template-unsaved style={{ fontWeight: 400, color: 'var(--status-crashed-ink)' }}>
                 {t('pmSettings.templates.unsaved')}

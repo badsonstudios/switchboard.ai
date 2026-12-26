@@ -211,6 +211,8 @@ export interface SlowDown {
 /** Settings > PM sessions, without the two texts (they are files: `PmText`). */
 export interface PmSettings {
   stageTemplates: StageTemplate[];
+  /** the id of the one every project is on that names no other in its rules (issue 2248); always one of the list */
+  defaultTemplate: string;
   /** worker sessions one PM session may have running at once */
   atOnce: number;
   /** what a new PM session runs on */
@@ -238,6 +240,7 @@ const MODEL_NAME_MAX = 80;
 
 export const PM_SETTINGS_DEFAULTS: PmSettings = {
   stageTemplates: BUILT_IN_STAGE_TEMPLATES.map((t) => ({ ...t, stages: [...t.stages] })),
+  defaultTemplate: 'code',
   atOnce: 5,
   pm: { model: 'opus', effort: 'high' },
   worker: { model: 'opus', effort: 'high' },
@@ -263,6 +266,8 @@ const READ: { [K in PmSettingsKey]: (v: unknown, base: PmSettings[K]) => PmSetti
     const list = stageTemplatesOf(v);
     return list.length > 0 ? list : undefined;
   },
+  // whether there is one with this id is for `withDefaultTemplate`: that takes the list
+  defaultTemplate: (v) => (typeof v === 'string' && v !== '' ? v : undefined),
   atOnce: (v) => atOnceOf(v),
   pm: modelChoiceOf,
   worker: modelChoiceOf,
@@ -288,7 +293,20 @@ export function pmSettingsOf(raw: unknown, base: PmSettings = PM_SETTINGS_DEFAUL
   const r = recordOf(raw) ?? {};
   const out = JSON.parse(JSON.stringify(base)) as PmSettings;
   for (const key of PM_SETTINGS_KEYS) if (r[key] !== undefined) readInto(out, key, r[key]);
-  return out;
+  // from before there was a default to name: it was the first of the list
+  if (r.stageTemplates !== undefined && r.defaultTemplate === undefined) out.defaultTemplate = out.stageTemplates[0].id;
+  return withDefaultTemplate(out);
+}
+
+/** The template a project is on that names no other. */
+export function defaultTemplateOf(settings: Pick<PmSettings, 'stageTemplates' | 'defaultTemplate'>): StageTemplate {
+  return settings.stageTemplates.find((t) => t.id === settings.defaultTemplate) ?? settings.stageTemplates[0];
+}
+
+/** The default names a template of the list; when that one is gone, the first takes its place. */
+function withDefaultTemplate(s: PmSettings): PmSettings {
+  s.defaultTemplate = defaultTemplateOf(s).id;
+  return s;
 }
 
 function readInto<K extends PmSettingsKey>(out: PmSettings, key: K, raw: unknown): boolean {
@@ -333,7 +351,11 @@ export function changePmSettings(
     if (v === undefined) continue;
     if (!wholeValue(key, v) || !readInto(settings, key, v)) refused.push(key);
   }
-  return { settings, refused };
+  if (!refused.includes('defaultTemplate') && r.defaultTemplate !== undefined && defaultTemplateOf(settings).id !== r.defaultTemplate) {
+    settings.defaultTemplate = held.defaultTemplate;
+    refused.push('defaultTemplate');
+  }
+  return { settings: withDefaultTemplate(settings), refused };
 }
 
 /** The named settings back to their defaults; all of them when none is named. */
@@ -347,7 +369,7 @@ export function resetPmSettings(held: PmSettings, keys?: readonly PmSettingsKey[
     if (key === 'stageTemplates') out.stageTemplates = resetStageTemplates(held.stageTemplates);
     else reset(key);
   }
-  return out;
+  return withDefaultTemplate(out);
 }
 
 export function atOnceOf(v: unknown): number | undefined {

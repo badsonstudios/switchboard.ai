@@ -1457,8 +1457,8 @@ test.describe('manual screenshots (#1082)', () => {
     }
   });
 
-  // A project's PM rules, and the form that takes its start command from them (issue 2145).
-  test('the PM rules', async () => {
+  // A project's rules, and the form that takes its start command from them (issue 2145).
+  test('the project rules', async () => {
     test.setTimeout(120_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
     const shop = storefront(parent);
@@ -1495,8 +1495,9 @@ test.describe('manual screenshots (#1082)', () => {
     await opening.locator('[data-open-project-ok]').click();
     await expect(opening).toBeHidden();
     await w.locator('nav [data-project-menu]').first().click();
-    await w.getByRole('menuitem', { name: 'Edit PM rules…' }).click();
-    const rules = w.getByTestId('pm-rules-dialog');
+    await w.getByRole('menuitem', { name: 'Project settings…' }).click();
+    const rules = w.getByTestId('project-settings-dialog');
+    await rules.getByRole('tab', { name: 'Project rules' }).click();
     await expect(rules.locator('[data-pm-rule="startCommand"]')).toHaveValue('/start-ticket {item}', { timeout: 15_000 });
     await still();
     await shot(w, 'pm-rules', [], await around(w, [rules], 0));

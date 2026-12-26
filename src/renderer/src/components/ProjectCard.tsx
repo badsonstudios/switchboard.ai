@@ -167,8 +167,6 @@ export interface ProjectCardProps {
   /** Clean up finished worktrees… (#1666); absent, the menu has no such entry */
   onCleanupWorktrees?: () => void;
   onSettings?: () => void;
-  /** the project's own rules for PM sessions (issue 2145) */
-  onPmRules?: () => void;
   /** "Open folder in editor" on a worktree; absent when no editor resolves */
   onOpenInEditor?: (folder: string) => void;
   onStartJob?: (jobId: string) => void;
@@ -567,25 +565,14 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         ]
       : []),
     ...(props.onSettings
-      ? [{ id: 'settings', label: t('worktrees.menu.settings'), can: true, run: props.onSettings }]
-      : []),
-    ...(props.onPmRules
-      ? [
-          {
-            id: 'pm-rules',
-            label: t('pmRules.menu'),
-            title: t('pmRules.menuHint'),
-            can: true,
-            run: props.onPmRules,
-          },
-        ]
+      ? [{ id: 'settings', label: t('worktrees.menu.settings'), title: t('worktrees.menu.settingsHint'), can: true, run: props.onSettings }]
       : []),
     ...(props.onCleanupWorktrees
       ? [{ id: 'cleanup-worktrees', label: t('worktrees.menu.cleanup'), can: true, run: props.onCleanupWorktrees }]
       : []),
     {
       id: 'rename',
-      divider: !!(props.onNewWorktree || props.onNewPm || props.onSettings || props.onPmRules || props.onCleanupWorktrees),
+      divider: !!(props.onNewWorktree || props.onNewPm || props.onSettings || props.onCleanupWorktrees),
       label: t('projects.rename'),
       can: true,
       run: () => {

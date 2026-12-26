@@ -70,8 +70,8 @@ anywhere else.
 | [29 — The review map](29-review-map.md) | An early version of the map of what a session changed | draft |
 | [30 — Keeping the computer awake](30-keep-awake.md) | The cup in the status bar, and the setting that turns it off | draft |
 | [31 — PM sessions](31-pm-sessions.md) | Handing a whole job to one session: starting it, the board, Needs you, Pause and Stop, endings, past jobs | current |
-| [32 — PM session settings](32-pm-session-settings.md) | Every setting on the PM sessions tab, stage templates, the playbook and the worker brief | current |
-| [33 — Project rules for PM sessions](33-project-rules.md) | A start command with a worked example, finish and wrap-up commands, the line for your own skills, the rules file | current |
+| [32 — PM session settings](32-pm-session-settings.md) | Every setting on the PM sessions tab, stage templates and the default one, the playbook and the worker brief | current |
+| [33 — Project rules for PM sessions](33-project-rules.md) | What a project chooses for itself, a start command with a worked example, finish and wrap-up commands, the line for your own skills, the rules file | current |
 
 Backfilled 2026-07-24 from the shipped app (Phase 1 + Phase 2 epics E7, E8,
 E10, E12) — written against the actual UI strings and behavior, not from

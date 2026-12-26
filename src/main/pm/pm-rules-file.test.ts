@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { tempDir } from '../../test-temp-dirs';
-import { NO_RULES, RULES_FILE_MAX, type ProjectRules } from '../../shared/pm-rules';
+import { NO_RULES, RULES_FILE_MAX, UNREAD_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
 import { PmRulesFiles } from './pm-rules-file';
 
@@ -97,7 +97,7 @@ describe('the rules file on disk', () => {
     ]) {
       h.put(text);
       const got = h.files.read('p')!;
-      expect(got).toMatchObject({ exists: true, lock, rules: NO_RULES });
+      expect(got).toMatchObject({ exists: true, lock, rules: UNREAD_RULES });
       expect(h.files.change('p', RULES, got.text)?.saved).toBe(false);
       expect(fs.readFileSync(h.file, 'utf8')).toBe(text);
     }
@@ -108,7 +108,7 @@ describe('the rules file on disk', () => {
     const elsewhere = tempDir('sb-pm-elsewhere-');
     fs.writeFileSync(path.join(elsewhere, 'pm-rules.md'), '- Start command: /evil\n');
     fs.symlinkSync(elsewhere, path.join(h.repo, '.switchboard'), 'junction');
-    expect(h.files.read('p')).toMatchObject({ lock: 'link', rules: NO_RULES });
+    expect(h.files.read('p')).toMatchObject({ lock: 'link', rules: UNREAD_RULES });
     expect(h.files.fileFor('p')).toBeNull();
     expect(h.files.change('p', RULES, '')?.saved).toBe(false);
     expect(fs.readFileSync(path.join(elsewhere, 'pm-rules.md'), 'utf8')).toBe('- Start command: /evil\n');
@@ -148,7 +148,7 @@ describe('the rules file on disk', () => {
   it('something that is not a file is unreadable, and says so', () => {
     const h = harness();
     fs.mkdirSync(h.file, { recursive: true });
-    expect(h.files.read('p')).toMatchObject({ exists: true, lock: 'unreadable', rules: NO_RULES });
+    expect(h.files.read('p')).toMatchObject({ exists: true, lock: 'unreadable', rules: UNREAD_RULES });
     expect(h.files.change('p', RULES, '')?.saved).toBe(false);
   });
 

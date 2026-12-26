@@ -678,14 +678,14 @@ describe('the start command (issue 2145)', () => {
     return { projectId: 'p1', projectName: 'App', path: '/r/.switchboard/pm-rules.md', exists: true, text, rules, problems, ...(lock ? { lock } : {}) };
   };
   const command = (): HTMLInputElement => q('[data-pm-job-command]');
-  const RULES = '- Start command: /start-ticket {item}\n- The start command makes its own branch and worktree: yes\n';
+  const RULES = '- Start command: /start-ticket {item}\n- The start command makes its own branch and worktree: yes\n- Stage template: Simple\n';
 
   it('comes from the rules of the project chosen, takes its stages, and decides about the merge', async () => {
     pm.rulesFor.mockImplementation((folder) => Promise.resolve(folder === '/web' ? rulesFile(RULES) : null));
     await mount();
     await open();
     expect(command().value).toBe('/start-ticket {item}');
-    expect(q('[data-pm-job-command-from]').textContent).toContain('PM rules');
+    expect(q('[data-pm-job-command-from]').textContent).toContain('From this project’s rules');
     expect(q('[data-pm-job-command-from]').textContent).toContain('Switchboard makes none, and never removes the ones the command made');
     expect(q('[data-pm-job-stages]').textContent).toBe('Queued → Working → Done');
     await click('[data-pm-job-more]');
@@ -749,6 +749,67 @@ describe('the start command (issue 2145)', () => {
     expect(ending('wrapUpCommand').closest('label')!.textContent).toContain('Off for this job.');
     await click('[data-pm-job-start]');
     expect(pm.create.mock.calls[0][0]).toMatchObject({ finishCommand: '/finish {item}', wrapUpCommand: '' });
+  });
+
+  // issue 2248
+  it('starts from what the project chose, from Settings where it chose nothing, and sends what it showed', async () => {
+    pm.rulesFor.mockImplementation((folder) =>
+      Promise.resolve(folder === '/web' ? rulesFile('- Stage template: General\n- Merge: open the PR and wait\n- Rounds of fixes: 2\n') : null)
+    );
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    expect(q<HTMLSelectElement>('[data-pm-job-template]').value).toBe('general');
+    // not only behind the fold
+    expect(q('[data-pm-job-project-chose]').textContent).toBe(
+      'From the project rules: Open the PR and wait for me · 2 rounds of fixes at most'
+    );
+    await click('[data-pm-job-more]');
+    expect(document.querySelector('[data-pm-job-project-chose]')).toBeNull();
+    const first = (name: string): string | null => q<HTMLSelectElement>(choice(name)).selectedOptions[0].textContent;
+    expect(first('merge')).toBe('Project rules: Open the PR and wait for me');
+    // the project chose the rounds only
+    expect(first('qa')).toBe('Settings: A separate reviewer');
+    expect(q('[data-pm-job-rounds-from]').textContent).toBe('2 rounds of fixes at most, from the project rules.');
+    expect(first('done')).toBe('Settings: Close, remove worktree');
+    // another project, which says nothing
+    await set('[data-pm-job-folder]', '/app');
+    await settle();
+    expect(q<HTMLSelectElement>('[data-pm-job-template]').value).toBe('code');
+    expect(first('merge')).toBe('Settings: Merge on green CI');
+    expect(first('qa')).toBe('Settings: A separate reviewer');
+    await set('[data-pm-job-folder]', '/web');
+    await settle();
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[0][0]).toMatchObject({
+      templateId: 'general',
+      overrides: { mergePolicy: 'open-pr', qa: { mode: 'reviewer', maxRounds: 2 } },
+    });
+  });
+
+  it('a file that cannot be used: work waits for the user, and Start before it was read shows why first', async () => {
+    let answer: (f: PmRulesFile) => void = () => {};
+    pm.rulesFor.mockReturnValue(new Promise((r) => (answer = r)));
+    await mount();
+    await open();
+    await set('[data-pm-job-text]', 'go');
+    await click('[data-pm-job-start]');
+    await act(async () => answer(rulesFile('<<<<<<< HEAD\n- Merge: open the PR and wait\n=======\n>>>>>>> x\n')));
+    await settle();
+    expect(pm.create).not.toHaveBeenCalled();
+    expect(q('[data-pm-job-rules-problem]').textContent).toContain('unfinished merge');
+    expect(q('[data-pm-job-project-chose]').textContent).toContain('Open the PR and wait for me');
+    await click('[data-pm-job-start]');
+    expect(pm.create.mock.calls[0][0]).toMatchObject({ startCommand: '', overrides: { mergePolicy: 'open-pr' } });
+  });
+
+  it('says so when the project names a template that is not in Settings', async () => {
+    pm.rulesFor.mockResolvedValue(rulesFile('- Stage template: Ours\n'));
+    await mount();
+    await open();
+    expect(q('[data-pm-job-no-template]').textContent).toBe('The project rules name “Ours”, which is not in your Settings.');
+    await set('[data-pm-job-template]', 'general');
+    expect(document.querySelector('[data-pm-job-no-template]')).toBeNull();
   });
 
   it('one that is not a command stops the start and says so', async () => {

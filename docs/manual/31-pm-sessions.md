@@ -147,7 +147,9 @@ what you should try for yourself.
 
 - **Stage template**: the stages the board shows. They are listed under the box. **Code**
   suits code, **General** suits writing, and **Simple** only says whether an item is
-  done. It does not change who checks the work or what is merged.
+  done. It does not change who checks the work or what is merged. It starts on the
+  project's own template, or on your
+  [default template](32-pm-session-settings.md#the-default-template).
 - **Worker sessions at once**: how many may run side by side, 1 to 20. It starts
   at 5. Each one uses your plan like a session you start yourself, and a session that
   checks another one's work counts too.
@@ -167,7 +169,9 @@ what you should try for yourself.
 
 A box that begins with **Settings:**, such as **Settings: Merge on green CI**, follows
 your [settings](32-pm-session-settings.md), also when you change them while the job
-runs. A box you change is fixed for this job, until you
+runs. A box that begins with **Project rules:** follows what
+[this project does differently](33-project-rules.md#what-this-project-does-differently), as it
+is when the job starts. A box you change is fixed for this job, until you
 [change it again](#change-a-job-that-is-running). (The form has shorter names for some of
 the choices than the settings page. They mean the same.)
 
@@ -347,7 +351,8 @@ too.
   answer, or is closed, it hears it when it goes on. If you change nothing, or put
   everything back before it heard, it is told nothing.
 - **A box that begins with Settings:** goes on following your settings, whatever else you
-  change. Pick **Settings:** in a box to hand it back.
+  change. Pick **Settings:** in a box to hand it back. A choice that came from the project's
+  rules is the job's own by now, so here you see the choice itself.
 - **If the project's rules have another command** than the job, the form says which. Press
   **Use it** to take it. Until you do, the job keeps its own.
 - **The job's text and its stages** are only shown. To change what the job is, tell the PM

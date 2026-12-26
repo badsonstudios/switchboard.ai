@@ -125,6 +125,7 @@
     "menu": {
       "new": "New worktree…",
       "settings": "Project settings…",
+      "settingsHint": "How its worktrees are made, and what PM sessions do differently in this project",
       "cleanup": "Clean up finished worktrees…",
       "openInEditor": "Open folder in editor"
     },
@@ -393,6 +394,14 @@
       "setup": "3 · Then run",
       "setupHint": "For example npm ci",
       "setupNote": "Runs in the new folder before the session starts. If it fails, the worktree is kept and you choose what happens next.",
+      "saved": "The project settings are saved.",
+      "parts": "Parts of the project settings",
+      "part": "{name}",
+      "partUnsaved": "{name} · not saved yet",
+      "tab": {
+        "worktrees": "Worktrees",
+        "rules": "Project rules"
+      },
       "problems": "Some entries were not kept:",
       "refused": "Couldn't save these settings."
     },
@@ -533,7 +542,11 @@
     "atOnceHint": "A reviewer counts as one.",
     "more": "Choices for this job only",
     "moreHint": "“Settings:” means the job follows what Settings says.",
+    "moreHintNew": "“Settings:” and “Project rules:” say where a choice comes from when you make none here.",
     "fromSettings": "Settings: {value}",
+    "projectChose": "From the project rules: {list}",
+    "templateGone": "The project rules name “{name}”, which is not in your Settings.",
+    "fromProject": "Project rules: {value}",
     "merge": {
       "label": "When an item’s work is good",
       "merge-on-green": "Merge on green CI",
@@ -545,7 +558,9 @@
       "label": "Who checks an item",
       "reviewer": "A separate reviewer",
       "self": "The worker session itself",
-      "rounds": "Rounds of fixes, at most"
+      "rounds": "Rounds of fixes, at most",
+      "roundsShort": "{n, plural, one {# round} other {# rounds}} of fixes at most",
+      "projectRounds": "{n, plural, one {# round} other {# rounds}} of fixes at most, from the project rules."
     },
     "after": {
       "done": "When an item is Done",
@@ -602,7 +617,7 @@
       "pausedAgain": "The job is still paused. It was paused again before its PM session was open.",
       "noCard": "There was nowhere to open the new session, so the job was not started. Try again.",
       "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
-      "rulesLocked": "This project’s PM rules can’t be used as they are now. Choose Edit PM rules… on the project to see why.",
+      "rulesLocked": "This project’s rules can’t be used as they are now. Choose Project settings… on the project, then Project rules, to see why.",
       "badCommand": "One of the commands cannot be used. Each has to be one line that begins with “/”.",
       "jobFinished": "This job has finished."
     },
@@ -622,12 +637,12 @@
         "noneOf": "Use none: {field}"
       },
       "differs": {
-        "other": "This project’s PM rules have another command: {command}",
-        "own": "This project’s PM rules say that this command makes its own branch and worktree.",
-        "notOwn": "This project’s PM rules say that this command does not make its own branch and worktree."
+        "other": "This project’s rules have another command: {command}",
+        "own": "This project’s rules say that this command makes its own branch and worktree.",
+        "notOwn": "This project’s rules say that this command does not make its own branch and worktree."
       },
       "use": "Use it",
-      "useOf": "Use the project’s PM rules for: {field}",
+      "useOf": "Use the project’s rules for: {field}",
       "saved": {
         "now": "The job is changed, and the PM session has been told.",
         "later": "The job is changed. The PM session is told as soon as it can take a message.",
@@ -658,28 +673,23 @@
       "none": "None: worker sessions follow the worker brief",
       "hint": "Optional. A command such as /start-ticket '{item}' that does the work in place of the worker brief.",
       "off": "Off for this job: its worker sessions follow the worker brief.",
-      "project": "From this project’s PM rules. Each worker session runs it as its first message.",
+      "project": "From this project’s rules. Each worker session runs it as its first message.",
       "job": "For this job only. Each worker session runs it as its first message.",
       "ownBranch": "It makes its own branch and worktree, so Switchboard makes none, and never removes the ones the command made."
     },
     "ending": {
       "none": "None",
       "off": "Off for this job.",
-      "project": "From this project’s PM rules.",
+      "project": "From this project’s rules.",
       "job": "For this job only.",
       "finishCommand": "Runs in an item’s worker session once the item is Done, before anything is closed.",
       "wrapUpCommand": "Runs once in the PM session when every item has ended, before its report."
     },
-    "rulesProblem": "Some of this project’s PM rules are not used:"
+    "rulesProblem": "Some of this project’s rules are not used:"
   },
   "pmRules": {
-    "menu": "Edit PM rules…",
-    "menuHint": "What PM sessions and their worker sessions do differently in this project",
-    "title": "PM rules: {project}",
-    "blurb": "What this project adds for PM sessions and their worker sessions. It is a file in the repository, so it is shared with everyone who works on it. A job that is already running keeps its commands until you change them with Edit the job….",
+    "blurb": "What PM sessions and their worker sessions do differently in this project. It is a file in the repository: it works as soon as you save it, and other people get it only if you commit it. A job that is already running keeps the stages, choices and commands it started with.",
     "notYet": "{path} (made when you first save)",
-    "close": "Close",
-    "save": "Save",
     "atLine": "Line {line}: {what}",
     "notUsed": "Not used from this file:",
     "field": {
@@ -687,7 +697,10 @@
       "ownBranch": "The start command makes its own branch and worktree",
       "finishCommand": "Finish command",
       "wrapUpCommand": "Wrap-up command",
-      "template": "Stage template for the start command",
+      "template": "Stage template",
+      "mergePolicy": "When an item’s work is good",
+      "qaMode": "Who checks an item",
+      "qaRounds": "Rounds of fixes, at most",
       "playbook": "Added to the playbook",
       "workerBrief": "Added to the worker brief"
     },
@@ -697,6 +710,9 @@
       "wrapUpCommand": "/wrap-up"
     },
     "hint": {
+      "template": "Counts for new jobs. Items that are on a board already finish on the stages they started with.",
+      "mergePolicy": "While there is a start command, that command decides about the merge.",
+      "qaMode": "With a start command, no reviewer is started unless you choose one here.",
       "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, leave this unticked. Switchboard does not remove the command’s worktrees when an item ends.",
       "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item needs you and nothing is closed.",
@@ -704,13 +720,14 @@
       "playbook": "Every PM session in this project reads this after the playbook.",
       "workerBrief": "Every worker session in this project reads this, with a start command too."
     },
-    "templateDefault": "{name}, unless you pick another",
+    "templateDefault": "Default template: {name}",
     "templateGone": "{name} (not in your Settings)",
+    "mergeUnread": "Can’t be read: work waits for you",
     "lock": {
-      "unreadable": "This file could not be read, so nothing in it is used and it can’t be changed here. The log has the reason.",
-      "too-long": "This file is longer than {max, number} characters, so nothing in it is used and it can’t be changed here. Shorten it in your editor.",
-      "conflict": "This file holds an unfinished merge, so nothing in it is used. Finish the merge in your editor, then open this again.",
-      "link": "This file or its folder is a link to somewhere else, so it is not used. Put a real file in its place."
+      "unreadable": "This file could not be read, so nothing in it is used and it can’t be changed here. New jobs open the pull request and wait for you. The log has the reason.",
+      "too-long": "This file is longer than {max, number} characters, so nothing in it is used and it can’t be changed here. New jobs open the pull request and wait for you. Shorten it in your editor.",
+      "conflict": "This file holds an unfinished merge, so nothing in it is used. New jobs open the pull request and wait for you. Finish the merge in your editor, then open this again.",
+      "link": "This file or its folder is a link to somewhere else, so it is not used. New jobs open the pull request and wait for you. Put a real file in its place."
     },
     "problem": {
       "not-a-command": "{field} has to begin with “/” and a command’s name, such as /start-ticket.",
@@ -719,6 +736,10 @@
       "settings-command": "{field} can’t be one of Claude’s own settings commands.",
       "no-item-here": "{field} runs once for the whole job, so it can’t have {slot} in it.",
       "not-yes-or-no": "“{field}” has to be yes or no, and this says “{said}”. It counts as no.",
+      "not-a-merge": "“{said}” is not something that can happen to an item’s work. Until it is put right, new jobs open the pull request and wait for you. It can be {merges}.",
+      "not-a-checker": "“{said}” does not say who checks an item. It can be {checkers}.",
+      "not-rounds": "The rounds of fixes have to be a number from 1 to {roundsMax}, and this says “{said}”.",
+      "merges-differ": "There is more than one Merge line, and this one says something else: “{said}”. Until there is one, new jobs open the pull request and wait for you.",
       "repeated": "{field} is there twice. The first one counts.",
       "unknown-line": "“{said}” is not something Switchboard knows.",
       "text-too-long": "{field} is too long: the limit is {textMax, number} characters.",
@@ -729,7 +750,7 @@
       "reading": "Reading the file…",
       "unread": "The project’s rules could not be read. The log has the reason.",
       "unsaved": "Not saved yet",
-      "saved": "The PM rules are saved.",
+      "held": "What you typed here earlier is not saved. It is kept, and shows once the file can be used again.",
       "failed": "That could not be saved. The log has the reason.",
       "changed": "The file had changed outside Switchboard, so nothing was written. This is what it says now.",
       "no-editor": "No editor found. Pick one in Settings ▸ General ▸ Editor.",
@@ -3872,7 +3893,8 @@
     },
     "templates": {
       "title": "Stage templates",
-      "blurb": "The stages an item goes through. You pick a template for each job, and a job keeps the stages it started with. The last stage is where a Done item stands.",
+      "blurb": "The stages an item goes through. A job keeps the stages it started with, whatever you change here. The last stage is where a Done item stands.",
+      "isDefault": " · default",
       "reset": "Restore the built-in ones",
       "add": "Add a template",
       "fresh": "New template",
@@ -3904,6 +3926,10 @@
         "stage-too-long": "Not saved yet: a stage's name can be {stageMax} characters at most.",
         "repeated-stage": "Not saved yet: two stages have the same name."
       }
+    },
+    "defaultTemplate": {
+      "title": "Default template",
+      "blurb": "Every project is on this stage template, a new one too, unless you pick another in its Project settings…. A change counts for new jobs."
     },
     "snippet": {
       "title": "For your own skills",
@@ -4363,6 +4389,7 @@
       "pm-whenDone": "finished, close, worktree, clean up, delete",
       "pm-whenFailed": "error, cancel, close, worktree, clean up, delete",
       "pm-stageTemplates": "steps, workflow, pipeline, columns, kanban",
+      "pm-defaultTemplate": "new project, stages, steps, workflow, standard",
       "pm-snippet": "copy, paste, slash command, report a stage",
       "pm-boardLayout": "kanban, columns, list, view",
       "pm-playbook": "instructions, prompt, rules, guide, project manager",
