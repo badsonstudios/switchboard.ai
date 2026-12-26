@@ -572,15 +572,7 @@ const RUN_ONCE = async (electron: unknown, call: OnceCall): Promise<unknown> => 
   const fn = (0, eval)(call.src) as (electronModule: unknown, arg: unknown) => unknown;
   // Never here, in the debugger call itself: see "a turn of its own" above. A
   // throw becomes a rejection, and the answer is stored before the function runs.
-  const answer = new Promise<unknown>((resolve, reject) => {
-    setImmediate(() => {
-      try {
-        resolve(fn(electron, call.arg));
-      } catch (err) {
-        reject(err);
-      }
-    });
-  });
+  const answer = new Promise<void>((turn) => setImmediate(turn)).then(() => fn(electron, call.arg));
   answers.set(call.id, answer);
   const forget = (): void => {
     setTimeout(() => answers.delete(call.id), 30_000).unref();
