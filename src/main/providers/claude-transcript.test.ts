@@ -126,6 +126,20 @@ describe('deriveIntents — one message, one set of blocks', () => {
     expect(tool('AskUserQuestion', { questions: 'nope' })?.questions).toBeUndefined();
   });
 
+  it('a report sent by the tool’s earlier name reads as the tool it is now (issue 2258)', () => {
+    const named = (name: string) => {
+      const [i] = deriveIntents({
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 't', name, input: { outcome: 'done', summary: 'Merged.' } }] },
+      });
+      return i.t === 'block' ? i.block.tool : undefined;
+    };
+    const old = named('mcp__switchboard__report_to_orchestrator');
+    expect(old).toBeDefined();
+    expect(old).toEqual(named('mcp__switchboard__report_to_pm'));
+    expect(JSON.stringify(old)).not.toMatch(/orchestrator/i);
+  });
+
   it('a tool_result attaches to its tool block instead of becoming one', () => {
     const intents = deriveIntents({
       type: 'user',

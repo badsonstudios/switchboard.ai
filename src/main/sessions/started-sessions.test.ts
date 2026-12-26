@@ -1,5 +1,5 @@
-// `start_session` and `report_to_orchestrator` (#1800): the rules, with the
-// window, git, the job runner and the session manager as functions.
+// `start_session` and `report_to_pm` (#1800): the rules, with the window, git,
+// the job runner, the PMs and the session manager as functions.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   PENDING_START_TTL_MS,
@@ -23,7 +23,8 @@ import type {
   StartedBy,
   StartedByChange,
 } from '../../shared/started-sessions';
-import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf } from '../../shared/started-sessions';
+import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf, startPrompt } from '../../shared/started-sessions';
+import type { PmGate } from '../pm/pm-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 
@@ -40,8 +41,10 @@ interface World {
   kept: Map<string, KeptNews[]>;
   /** cards that have been closed for good: nothing can be written to them */
   gone: Set<string>;
-  /** the user's "sessions may start sessions" switch (issue 1922) */
-  on: boolean;
+  /** the cards that are PMs: nobody else may start a session (issue 2258) */
+  pms: Set<string>;
+  /** what the project of a refused caller is said to be */
+  project: { pm?: string } | null;
   submitted: { liveId: string; text: string }[];
   pushed: StartCardRequest[];
   changes: StartedByChange[];
@@ -54,6 +57,27 @@ function session(id: string, name: string, status: SessionStatus = 'working', fo
   return { id, name, folder, providerId: 'claude', status, exited: false };
 }
 
+/** PMs with no job open: nothing about them is held here but that they are PMs. started-sessions-pm.test.ts has the real one. */
+function anyPm(pms: Set<string>): PmGate {
+  const any = { model: '', effort: '' };
+  return {
+    isPm: (cardId) => pms.has(cardId),
+    admit: () => ({ ok: true, value: { atOnce: 99, worker: any, light: any, mode: 'same' } }),
+    workerPromptFor: (_card, _pm, byName, task) => ({ prompt: startPrompt(byName, task) }),
+    startUnderWay: () => {},
+    workerBegan: () => {},
+    heard: () => {},
+    userIsIn: () => false,
+    isAsking: () => false,
+    onHold: () => undefined,
+    finishing: () => false,
+    diedByItself: () => false,
+    catchUp: () => false,
+    isPickingUp: () => false,
+    owes: () => {},
+  };
+}
+
 function world(over: Partial<StartedSessionsDeps> = {}): World {
   const w = {
     sessions: new Map<string, SessionSummary>([['sb-orch', session('sb-orch', 'Orchestrator')]]),
@@ -62,7 +86,8 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
     titles: new Map<string, string>(),
     kept: new Map<string, KeptNews[]>(),
     gone: new Set<string>(),
-    on: true,
+    pms: new Set<string>(['card-orch']),
+    project: { pm: 'PM: Repo' },
     submitted: [] as { liveId: string; text: string }[],
     pushed: [] as StartCardRequest[],
     changes: [] as StartedByChange[],
@@ -95,8 +120,9 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
         else w.kept.delete(cardId);
         return true;
       },
-      startingOn: () => w.on,
     },
+    pm: anyPm(w.pms),
+    projectPm: () => Promise.resolve(w.project),
     worktrees: () => Promise.resolve([{ path: '/repo' }, { path: '/wt/orch-1' }, { path: '/wt/orch-2' }]),
     projectFor: () => Promise.resolve({ id: 'proj-1' }),
     branches: () => Promise.resolve({ local: ['main', 'feature/old'], remote: [], defaultBase: 'origin/main' }),
@@ -137,7 +163,7 @@ function open(w: World, liveId: string, cardId: string, name = 'worker', sent = 
   w.sessions.set(liveId, session(liveId, name, 'working', req.folder));
   w.cards.set(liveId, cardId);
   w.titles.set(cardId, name);
-  expect(w.starts.peek(req.startId, req.folder, cardId)?.prompt).toContain('report_to_orchestrator');
+  expect(w.starts.peek(req.startId, req.folder, cardId)?.prompt).toContain('report_to_pm');
   w.starts.began(req.startId, cardId, liveId, sent);
 }
 
@@ -249,14 +275,8 @@ describe('start_session: what is refused before anything happens', () => {
     expect(w.pushed).toHaveLength(0);
   });
 
-  it('refuses with a plain sentence when the switch is off, and refuses a caller it cannot place', async () => {
+  it('refuses a caller it cannot place', async () => {
     const w = world();
-    w.on = false;
-    const off = await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
-    expect(!off.ok && off.reason).toContain('the user has turned off sessions starting other sessions');
-    expect(!off.ok && off.reason).toContain('Settings');
-    expect(w.pushed).toHaveLength(0);
-    w.on = true;
     expect((await w.starts.start('sb-ghost', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(false);
   });
 
@@ -277,15 +297,6 @@ describe('start_session: what is refused before anything happens', () => {
     expect((await w.starts.start('sb-orch', { folder: '/nowhere', prompt: 'x' })).ok).toBe(false);
     expect(w.starts.runningFor('card-orch')).toBe(0);
     expect((await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' })).ok).toBe(true);
-  });
-
-  it('refuses a started session that tries to start its own', async () => {
-    const w = world();
-    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' });
-    open(w, 'sb-w1', 'card-w1');
-    const got = await w.starts.start('sb-w1', { folder: '/wt/orch-2', prompt: 'x' });
-    expect(!got.ok && got.reason).toContain('cannot start more');
-    expect(w.pushed).toHaveLength(1);
   });
 
   it('counts running and unreported, not reported or ended, and the count never refuses', async () => {
@@ -768,7 +779,7 @@ async function withWorker(over: Partial<StartedSessionsDeps> = {}): Promise<Worl
   return w;
 }
 
-describe('report_to_orchestrator', () => {
+describe('report_to_pm', () => {
   it('reaches the starter as a prompt, attributed, and is recorded on the card', async () => {
     const w = await withWorker();
     const got = w.starts.report('sb-w1', 'done', 'Merged PR 12.');
@@ -794,7 +805,7 @@ describe('report_to_orchestrator', () => {
   it('refuses a session nobody started, a bad outcome, and a bad summary', async () => {
     const w = await withWorker();
     const stranger = w.starts.report('sb-orch', 'done', 'x');
-    expect(!stranger.ok && stranger.reason).toContain('not started by another session');
+    expect(!stranger.ok && stranger.reason).toContain('no other session is waiting for a report from this one');
     expect(w.starts.report('sb-w1', 'finished', 'x').ok).toBe(false);
     expect(w.starts.report('sb-w1', 'done', '').ok).toBe(false);
     expect(w.starts.report('sb-w1', 'done', 'x'.repeat(4_001)).ok).toBe(false);
@@ -1966,19 +1977,157 @@ describe('start_session in a folder that already has a session (issue 1821)', ()
 });
 
 describe('owns', () => {
-  it('is false for everyone while the feature is off', async () => {
-    const w = await withWorker();
-    expect(w.starts.owns('sb-orch', 'card-w1')).toBe(true);
-    w.on = false;
-    expect(w.starts.owns('sb-orch', 'card-w1')).toBe(false);
-  });
-
   it('is true only for the session that started the card', async () => {
     const w = await withWorker();
     expect(w.starts.owns('sb-orch', 'card-w1')).toBe(true);
     expect(w.starts.owns('sb-w1', 'card-orch')).toBe(false);
     expect(w.starts.owns('sb-w1', 'card-w1')).toBe(false);
     expect(w.starts.owns('sb-ghost', 'card-w1')).toBe(false);
+  });
+});
+
+describe("only a project's PM starts sessions (issue 2258)", () => {
+  const TASK = { folder: '/wt/orch-1', prompt: 'x' };
+  /** A world with a session that is no PM. */
+  function plain(over: Partial<StartedSessionsDeps> = {}): World {
+    const w = world(over);
+    w.sessions.set('sb-plain', session('sb-plain', 'Notes'));
+    w.cards.set('sb-plain', 'card-plain');
+    return w;
+  }
+  const refusal = async (w: World, id = 'sb-plain', args: Record<string, unknown> = TASK): Promise<string> => {
+    const got = await w.starts.start(id, args);
+    expect(got.ok).toBe(false);
+    expect(w.jobs).toEqual([]);
+    return got.ok ? '' : got.reason;
+  };
+  /** A session it started with 0.8.167, when it still could. */
+  function before(w: World, live: string, by: Partial<StartedBy> = {}): void {
+    w.sessions.set(live, session(live, `T-${live}`, 'working', '/wt/orch-1'));
+    w.cards.set(live, `card-${live}`);
+    w.titles.set(`card-${live}`, `T-${live}`);
+    w.links.set(`card-${live}`, { cardId: 'card-plain', name: 'Notes', at: '2026-12-25T10:00:00.000Z', ...by });
+  }
+
+  it('a plain session is told who does, by name, and what to do instead', async () => {
+    const w = plain();
+    expect(await refusal(w)).toBe(
+      'only a project\'s PM starts worker sessions, and this session is not a PM. This project\'s PM is "PM: Repo". ' +
+        'Do the work here, or tell the user what needs a session of its own. The user can give it to the PM, start a ' +
+        "session, or use Dispatch in this session's menu."
+    );
+    expect(w.pushed).toEqual([]);
+    expect(w.starts.runningFor('card-plain')).toBe(0);
+  });
+
+  it('whatever it asks for, right or wrong: the first thing it hears is that it may not', async () => {
+    const w = plain();
+    for (const args of [{}, { prompt: 'x', branch: 'b' }, { ...TASK, item: '1' }, { ...TASK, purpose: 'review' }]) {
+      expect(await refusal(w, 'sb-plain', args)).toContain("only a project's PM starts worker sessions");
+    }
+  });
+
+  it('a worker session is refused too, and is not told about the menu of a session nobody watches', async () => {
+    const w = world();
+    await w.starts.start('sb-orch', TASK);
+    open(w, 'sb-w1', 'card-w1');
+    expect(await refusal(w, 'sb-w1')).toBe(
+      "only a project's PM starts worker sessions, and this session was started by another one itself. This project's PM " +
+        'is "PM: Repo". Do the work here, or say at the end what else needs a session of its own.'
+    );
+    expect(w.pushed).toHaveLength(1);
+  });
+
+  it('in no project there is no PM to name, and it says how there could be one', async () => {
+    const w = plain();
+    w.project = null;
+    const said = await refusal(w);
+    expect(said).toContain('It is in no project, so there is no PM to give the work to either.');
+    expect(said).toContain("open this folder's repository as a project");
+    expect(said).not.toContain('give it to the PM');
+  });
+
+  it('still refuses, naming nobody, when the project cannot be read', async () => {
+    for (const projectPm of [undefined, () => Promise.reject(new Error('no'))]) {
+      const said = await refusal(plain({ projectPm }));
+      expect(said).toContain("only a project's PM starts worker sessions");
+      expect(said).not.toContain('PM is "');
+    }
+  });
+
+  it('a PM that is on another AI for now is told that, its project’s or not, and in no project too', async () => {
+    const w = plain({ hasPmMark: (cardId) => cardId === 'card-plain' });
+    for (const project of [{ pm: 'PM: Repo' }, null]) {
+      w.project = project;
+      expect(await refusal(w)).toBe(
+        'only a PM that runs on Claude starts worker sessions, and this PM is on another AI now. Tell the user: once it ' +
+          'is back on Claude, it can start them again'
+      );
+    }
+  });
+
+  it('a PM that another session once started is a PM like any other', async () => {
+    const w = world();
+    w.links.set('card-orch', { cardId: 'card-gone', name: 'Notes', at: 'then', reported: 'done' });
+    expect((await w.starts.start('sb-orch', TASK)).ok).toBe(true);
+  });
+
+  describe('a session that started some with 0.8.167', () => {
+    it('is told that those stay its own', async () => {
+      const w = plain();
+      before(w, 'a');
+      expect(await refusal(w)).toContain(
+        'The session you started before stays yours: you can still write to it and close it. Its report still comes to you.'
+      );
+      before(w, 'b', { reported: 'done' });
+      expect(await refusal(w)).toContain(
+        'The 2 sessions you started before stay yours: you can still write to them and close them. The reports still to come reach you as before.'
+      );
+      w.links.delete('card-a');
+      expect(await refusal(w)).toMatch(/you can still write to it and close it\.$/);
+    });
+
+    it('hears the report once, and is told when one stops without any', () => {
+      const w = plain();
+      before(w, 'a');
+      before(w, 'b');
+      expect(w.starts.owns('sb-plain', 'card-a')).toBe(true);
+      expect(w.starts.report('a', 'done', 'All merged.')).toMatchObject({ ok: true, value: { told: true } });
+      expect(w.submitted).toEqual([{ liveId: 'sb-plain', text: expect.stringContaining('All merged.') as string }]);
+      expect(w.starts.report('a', 'done', 'Again.').ok).toBe(false);
+      w.starts.ended('b');
+      expect(w.submitted).toHaveLength(2);
+      expect(w.submitted[1].text).toContain('ENDED without reporting');
+    });
+
+    it('a report made while it is away waits for it, and is handed over when it is back', async () => {
+      const w = plain({ resumeSummaryMs: 20 });
+      before(w, 'a');
+      w.starts.ended('sb-plain');
+      w.cards.delete('sb-plain');
+      w.sessions.delete('sb-plain');
+      expect(w.starts.report('a', 'done', 'All merged.')).toMatchObject({ ok: true, value: { told: false } });
+      expect(w.links.get('card-a')).toMatchObject({ reported: 'done', untold: 'All merged.' });
+      w.sessions.set('sb-plain-2', session('sb-plain-2', 'Notes', 'idle'));
+      w.cards.set('sb-plain-2', 'card-plain');
+      w.starts.statusChanged('sb-plain-2', 'idle');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+      expect(w.submitted[0]).toMatchObject({ liveId: 'sb-plain-2', text: expect.stringContaining('All merged.') as string });
+    });
+
+    it('can close one that has reported, and no other session can', async () => {
+      const w = plain({
+        closeWaitMs: 30,
+        pushClose: (req) => {
+          queueMicrotask(() => w.starts.closeDone({ requestId: req.requestId, closed: true }));
+          return true;
+        },
+      });
+      before(w, 'a', { reported: 'done' });
+      w.sessions.get('a')!.status = 'idle';
+      expect((await w.starts.close('sb-orch', 'a')).ok).toBe(false);
+      expect(await w.starts.close('sb-plain', 'a')).toEqual({ ok: true, value: { name: 'T-a', left: 0 } });
+    });
   });
 });
 

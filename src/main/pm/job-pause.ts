@@ -56,7 +56,7 @@ const no = (reason: PmRefusal, message: string): { ok: false; reason: PmRefusal;
 const WRAP_UP =
   '[switchboard: the user has stopped the work on this project. Bring what you are doing to a safe point and save it (in a repository: ' +
   "commit it to this item's own branch; if it has none yet, commit nothing and say which files you changed). Start nothing " +
-  'new. Then call report_to_orchestrator once, with what is done and what is left: ' +
+  'new. Then call report_to_pm once, with what is done and what is left: ' +
   'outcome "done" only if the item really is finished, "blocked" if it is not.]';
 
 const GO_ON =

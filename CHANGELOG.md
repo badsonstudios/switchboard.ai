@@ -164,6 +164,18 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Pause, Stop and Resume are for the whole project**, and so is how many worker sessions
   run at once. (Issue 2254)
 - **In the manual, the PM is part of the Projects page.** (Issue 2254)
+- **Only a project's PM starts worker sessions.** A session that tries is told so, with the
+  name of its project's PM, and does the work itself or tells you. You still start sessions
+  yourself, and **Dispatch** in a session's menu works as before. The setting **Let sessions
+  start other sessions** is gone, whatever you had chosen. (Issue 2258)
+- **If a session of yours had already started others**, they go on, and nothing is closed.
+  Their reports still reach it, also when it was not running at that moment, and it can still
+  write to them and close them. It just can't start another: give the rest to the PM. If you
+  had that setting off, its messages to them waited for your Enter; now they go straight in.
+  (Issue 2258)
+- **The notes sessions leave each other are called shared notes**, and a session that runs
+  others is called what it is, a PM. The manual page "Sessions that start other sessions" is
+  gone; what still holds is on the Projects page. (Issue 2258)
 
 ## 0.8.167 — 2026-12-26
 

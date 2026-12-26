@@ -101,9 +101,9 @@ worktrees · 11 sessions* its header says, in this order:
   always comes first.
 - **"3 working"**, with the working mark a working session has, when sessions
   inside are busy. You see it next to "needs you", so a project with one
-  question and three running sessions tells you both. An orchestrator's
-  running helpers count here too (see
-  [Watching an orchestrator's helpers](#watching-an-orchestrators-helpers)),
+  question and three running sessions tells you both. The running helpers
+  of a session count here too (see
+  [Watching a session's helpers](#watching-a-sessions-helpers)),
   so there is one working number, not one for the sessions and another for
   the helpers.
 - **"1 waiting"** for a session that finished its turn and is waiting for
@@ -140,13 +140,12 @@ header. A folded worktree with no sessions keeps its branch name on top, with
 *no sessions* under it. A worktree that is still being built stays in view
 whatever is folded.
 
-**A worker session's worktree starts folded.** When a session starts another
-one in a worktree, that worktree's box arrives folded, so a run with several
+**A worker session's worktree starts folded.** When the PM starts a worker
+session in a worktree, that worktree's box arrives folded, so a run with several
 worker sessions takes a few lines instead of filling the column. Click it to
 open it. Each box you open or fold yourself stays that way. When a different
 worker session later starts in the same folder, its box starts folded again. See
-[The project's PM](#the-projects-pm) and
-[Sessions that start other sessions](28-orchestrating.md).
+[The worker sessions](#the-worker-sessions).
 
 Folds are kept when you restart. If a worktree is removed, its fold is
 forgotten with it.
@@ -176,8 +175,7 @@ still just reorders that session within its worktree. Projects gathered into a
 
 Inside a project card, the worktree boxes start in the order git lists them:
 the main folder first, then the others. You can move your own worktrees up and
-down, for example to put the worktree you orchestrate from above the one you
-work tickets in:
+down, for example to put the worktree you are in most above the others:
 
 - **Drag a worktree by its top strip** (its branch name) and let go on the top
   or bottom half of another worktree in the same card. A line shows where it
@@ -473,6 +471,26 @@ there, with their jobs, and they still work. One of them is the project's PM: th
 with a job open, or else the one with the latest job. A PM session outside every project
 stays as it is too.
 
+### If an ordinary session started others before
+
+Up to version 0.8.167 any session could start worker sessions. Now only a PM does. A
+session that had already started some keeps them:
+
+- **They go on**, and nothing is closed. Their rows still say **started by**, and later
+  **reported done**, **failed** or **blocked**. The row of the session that started them
+  still counts them: **3 sessions started: 1 working · 1
+  waiting on you · 1 done**.
+- **Their reports still arrive** in the session that started them. When that session is not
+  running, a report waits for it, and it gets the report once it runs again.
+- **It can still write to them and close them**, and so can you: right-click its row and
+  choose **Close finished worker sessions**. What it writes to them goes straight in. If you
+  had **Let sessions start other sessions** off, those messages used to wait for your Enter.
+- **It can't start another.** When it tries, it is told that only a PM does that, and what
+  this project's PM is called. It then does the work itself or tells you. Give the rest of
+  a list to the PM: it starts worker sessions for it.
+
+The setting **Let sessions start other sessions** is gone, whatever you had chosen.
+
 ### The board
 
 Click the **Board** tab beside the PM's conversation. Only a PM has one, and only while its
@@ -555,6 +573,50 @@ A worker session with a review under it has an arrow of its own. While that one 
 folded, the worker session's row says so when the review needs you.
 
 ![The same PM, folded](img/pm-row-folded.png)
+
+### The worker sessions
+
+A worker session is a session like any other, with its own row, worktree and conversation.
+You can read it, type to it and stop it. The differences are few:
+
+- **Only a PM starts them**, and only in its own project. If you ask an ordinary session, or
+  a worker session, to start one, it tells you that and names the project's PM. You can still
+  start a session yourself, with **＋** or with
+  [Dispatch](20-dispatch.md) from a session's menu.
+- **It does not open on your screen.** It gets its row and starts to work, and what you are
+  looking at stays in front. **Click its row** to open it, with everything it did so far.
+- **Its first message is its task**, as the PM wrote it, with a note on how to report.
+- **Its row stands under the PM**, with its item and that item's stage. **Go to the session
+  that started this** in the row's menu takes you to the PM.
+- **It reports once**, to the PM, and never needs your approval for that. If it stops without
+  a report, or sits idle for a minute and a half, Switchboard tells the PM.
+- **What the PM writes to it goes straight in.** What it writes to the PM, other than its
+  report, waits in the PM's message box for you, like any
+  [message between sessions](02-sessions.md#sessions-can-message-each-other).
+- **The model, the effort and the mode** come from the
+  [settings](32-pm-session-settings.md), or from what you tell the PM: "do the docs ticket on
+  Haiku". The mode is never looser than the PM's own. If the PM has
+  **Allow all (this session)**, a worker session starts with it too, unless its mode is stricter.
+- **It uses your plan** like a session you start yourself: four of them use about four
+  sessions' worth.
+
+If two sessions work in the same folder they can overwrite each other's changes. The PM is told
+when it starts one where another is at work.
+
+#### Closing finished worker sessions
+
+Switchboard closes most of them itself, [when their item ends](#when-an-item-ends). For the
+others, right-click the row of the session that started them and choose **Close finished
+worker sessions**. The number after it says how many. It is not there when none has finished.
+
+1. Switchboard asks once for all of them.
+2. A worktree that would be left with no session in it has a box, **Also remove the
+   worktree**. It starts unticked. When the worktree has changes that are not committed, the
+   box is greyed out and says why.
+3. Press **Close**. The branches are kept, and the conversations stay in History.
+
+One that is still working, has not reported, waits for your answer, or that you pinned, is
+left alone.
 
 ### When an item needs you
 
@@ -801,9 +863,6 @@ open Switchboard again, or tell the PM what to do with the item.
 
 **Good to know:** the PM is Claude, following instructions. It can misread a job, and so can a
 worker session. Read the final report and try the result, as you would with anybody's work.
-The PM may start worker sessions even if you turned off **Let sessions start other sessions** in
-Settings. For two or three small things on the side, an ordinary session can start others too: see
-[Sessions that start other sessions](28-orchestrating.md).
 
 ## Making a new worktree
 
@@ -1274,25 +1333,24 @@ AI. If it can't tell where the AI went, the views simply stay where they were.
 The grey line is shown while the session runs; after a restart the AI's own
 **EnterWorktree** step in the conversation still shows where it moved.
 
-## Watching an orchestrator's helpers
+## Watching a session's helpers
 
 > Status: draft
 
-Some sessions hand their work out. You ask one Claude Code session to "knock
-out these four tickets", and it starts a helper (Claude calls it a subagent)
-for each ticket, each working in its own worktree. That first session is the
-**orchestrator**, and they are its **helpers**. The helpers run inside the
-orchestrator, so they are not sessions of their own, and the project card used
-to show their worktrees as empty.
+Claude can split work up inside one session. You ask it to "look into these
+four things", and it starts a **helper** (Claude calls it a subagent) for each
+one, sometimes each in its own worktree. The helpers run inside that session, so
+they are not sessions of their own, and they are not a PM's
+[worker sessions](#the-worker-sessions).
 
-Now each helper gets a slim row under the worktree it is working in:
+Each helper gets a slim row under the worktree it is working in:
 
-- **What it is for**, in the orchestrator's own words.
+- **What it is for**, in the words of the session that started it.
 - **A status word** and how long it has been going:
   - **working**: it is doing something now.
   - **done**: it finished. The row stays, so the worktree keeps saying what
-    happened in it, until another helper starts there or the orchestrator's
-    session ends.
+    happened in it, until another helper starts there or the session
+    ends.
   - **failed**: it reported that it could not finish.
   - **stopped**: it was stopped before it finished.
   - **unknown**: Switchboard lost track of it and can't tell whether it is
@@ -1300,18 +1358,18 @@ Now each helper gets a slim row under the worktree it is working in:
 - **The latest thing it did**, or its closing line once it has ended.
 - **helper of *name***: which session started it.
 
-The orchestrator's own row shows a count, such as **3 helpers: 2 working ·
+The row of the session itself shows a count, such as **3 helpers: 2 working ·
 1 done**, and an open project's header shows the same count.
 
 A **folded** project says it once. Its running helpers join the header's one
 **"N working"**, with the sessions that are running, so you never see two
 different working numbers side by side. The helpers part then says only how
 many helpers there are and how the others ended: **3 working · 3 helpers: 1
-done** for an orchestrator, two running helpers and one finished, or just **3
-helpers** when all of them are running. A folded project whose orchestrator
+done** for one session, two running helpers and one finished, or just **3
+helpers** when all of them are running. A folded project whose session
 is idle but whose helpers are busy says **working**, not **calm**.
 
-**Click a helper's row** to open the orchestrator's session, scrolled to that
+**Click a helper's row** to open the session it belongs to, scrolled to that
 helper's messages. If the helper has not said anything yet, the session just
 opens.
 
@@ -1323,16 +1381,16 @@ Good to know:
 
 - **The rows are for watching.** You can't type to a helper, stop one or
   answer one from its row. If a helper needs an approval, the question shows
-  on the orchestrator's session, as it always has.
-- **Switchboard works out the worktree from what the orchestrator told the
+  in the session that started it, as it always has.
+- **Switchboard works out the worktree from what the session told the
   helper** (the folder or the branch named in its instructions) and from the
   helper's first steps. If it can't tell, the helper shows under the
-  orchestrator instead.
-- **Helpers end with their orchestrator.** Close or restart that session and
-  its helper rows go.
+  session instead.
+- **Helpers end with their session.** Close or restart it and its helper
+  rows go.
 - **Worktrees a helper made are tagged FOUND**, like any worktree made outside
   Switchboard. While no session is in one, its box says **Made by** the
-  orchestrator and how long ago.
+  session and how long ago.
 
 ## Picking up a removed worktree's conversation
 

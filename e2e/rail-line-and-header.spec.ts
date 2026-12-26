@@ -103,7 +103,7 @@ const liveOf = (a: LaunchedApp, title: string): Promise<Live> =>
 async function start(a: LaunchedApp, from: string, folder: string, name: string): Promise<Live> {
   const r = await a.app.evaluate(
     (_e, [id, input]) =>
-      (globalThis as unknown as { __switchboardStartSession: (c: string, i: Record<string, unknown>) => Promise<{ ok: boolean; reason?: string }> }).__switchboardStartSession(id, input),
+      (globalThis as unknown as { __switchboardStartAsBefore: (c: string, i: Record<string, unknown>) => Promise<{ ok: boolean; reason?: string }> }).__switchboardStartAsBefore(id, input),
     [from, { folder, name, prompt: 'go' }] as const
   );
   expect(r.ok, r.reason).toBe(true);

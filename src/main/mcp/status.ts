@@ -26,6 +26,7 @@
 // missing. Every field but `name` is therefore optional here, and their absence
 // is never read as a fault.
 import { redactUrl } from './redact-url';
+import { OLD_REPORT_TOOL } from '../../shared/started-sessions';
 import type {
   McpRuntimeScope,
   McpRuntimeServer,
@@ -162,7 +163,8 @@ function toolsOf(raw: unknown): string[] {
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object') continue;
     const name = (entry as Record<string, unknown>).name;
-    if (typeof name === 'string' && name) out.push(name);
+    // the earlier name of a tool that is in the list already (issue 2258)
+    if (typeof name === 'string' && name && name !== OLD_REPORT_TOOL) out.push(name);
   }
   return out;
 }

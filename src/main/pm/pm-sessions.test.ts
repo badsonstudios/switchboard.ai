@@ -549,7 +549,7 @@ describe('what a PM session may start', () => {
     expect(text).toContain('Item: 12, "First"');
     expect(text).toContain('Queued > Working > QA > PR > Done');
     expect(text).toContain('set_item_stage');
-    expect(text).toContain('report_to_orchestrator');
+    expect(text).toContain('report_to_pm');
   });
 });
 
@@ -796,7 +796,7 @@ describe('project rules (issue 2145)', () => {
     const words = w.pm.workerPromptFor('pm', a.value, 'Runner', 'Mind the cache');
     expect(words.prompt).toBe('/start-ticket 12');
     expect(words.command).toBe('start-ticket');
-    for (const part of ['`/start-ticket 12`', 'Item: 12, "First" (https://x.test/12)', 'set_item_stage', 'Queued > Working', 'OUR BRIEF', 'Mind the cache', 'report_to_orchestrator EXACTLY ONCE']) {
+    for (const part of ['`/start-ticket 12`', 'Item: 12, "First" (https://x.test/12)', 'set_item_stage', 'Queued > Working', 'OUR BRIEF', 'Mind the cache', 'report_to_pm EXACTLY ONCE']) {
       expect(words.standing).toContain(part);
     }
     // the brief it replaces, and words that point at a task that is not there

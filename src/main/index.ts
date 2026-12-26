@@ -94,6 +94,7 @@ import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shar
 import type { PmChange } from '../shared/pm';
 import { PmSessions } from './pm/pm-sessions';
 import { ProjectPms } from './pm/project-pm';
+import { projectHolding } from './pm/phone-name';
 import { ProjectCommands } from './pm/project-commands';
 import { hasCommand } from './pm/start-command';
 import { PmRulesFiles } from './pm/pm-rules-file';
@@ -3832,7 +3833,7 @@ app
     });
     idleNotes.start();
     // ── SESSIONS STARTED BY SESSIONS (#1800) ─────────────────────────────
-    // `start_session` and `report_to_orchestrator`. The window still owns
+    // `start_session` and `report_to_pm`. The window still owns
     // cards: main holds the task, asks the window for a card, and hands the
     // task over inside `sessions:create`.
     const projectOfFolder = async (folder: string) => {
@@ -4043,13 +4044,21 @@ app
             .flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy, title: s.identity.title }] : [])),
         keptNews: (starterCard) => workspace.cardKeptNews(starterCard),
         setKeptNews: (starterCard, list) => workspace.setCardKeptNews(starterCard, list),
-        startingOn: () => workspace.getStartedSessionsOn(),
       },
       worktrees: async (folder) => {
         const list = await gitService.worktreeList(folder, 5_000);
         return list ? list.filter((w) => !w.bare && !w.prunable) : null;
       },
       projectFor: projectOfFolder,
+      hasPmMark: (cardId) => workspace.pmCards().includes(cardId),
+      projectPm: async (folder) => {
+        // git may be too slow to answer, or the folder gone: then by the folders the app knows
+        const p = (await projectOfFolder(folder)) ?? projectHolding(workspace.listProjects(), folder);
+        if (!p) return null;
+        const cardId = p.pm ?? (await projectPms.ensure(p.id));
+        const name = workspace.listSessions().find((s) => s.id === cardId)?.identity.title;
+        return name ? { pm: name } : {};
+      },
       branches: async (folder) => gitService.branches(folder, 5_000, (await projectOfFolder(folder))?.baseRef),
       startJob: (req) => worktreeJobs.start(req),
       pushCard: (req) => {
@@ -4141,20 +4150,31 @@ app
     });
     if (!workspace.isReadOnly()) pmSessions.recover();
     void projectPms.ensureAll();
-    // "sessions may start sessions" (issue 1922: a switch; the count is gone)
-    broker.handle('settings:getStartedSessionsOn', (): boolean => workspace.getStartedSessionsOn());
-    broker.handle('settings:setStartedSessionsOn', (_e, on: unknown): boolean => {
-      if (typeof on === 'boolean') workspace.setStartedSessionsOn(on);
-      return workspace.getStartedSessionsOn();
-    });
     if (!app.isPackaged && process.env.SWITCHBOARD_E2E_SIBLING_SEND) {
       const g = globalThis as {
         __switchboardStartSession?: StartedSessions['start'];
+        __switchboardStartAsBefore?: StartedSessions['start'];
         __switchboardWorkerReport?: StartedSessions['report'];
         __switchboardCloseSession?: StartedSessions['close'];
       };
       g.__switchboardCloseSession = (callerId, ref, args) => startedSessions.close(callerId, ref, args);
       g.__switchboardStartSession = (callerId, args) => startedSessions.start(callerId, args);
+      // A session that was started by a plain one, which version 0.8.167 still let
+      // it do (issue 2258): the caller is a PM for the length of the call. What such
+      // a session looks like, and how it reports, has to go on working.
+      g.__switchboardStartAsBefore = async (callerId, args) => {
+        const find = () => workspace.listSessions().find((x) => x.id === cardIdForLive(callerId));
+        const card = find();
+        if (!card || card.pm) return startedSessions.start(callerId, args);
+        workspace.upsertSession({ ...card, pm: true });
+        try {
+          return await startedSessions.start(callerId, args);
+        } finally {
+          const now = { ...(find() ?? card) };
+          delete now.pm;
+          workspace.upsertSession(now);
+        }
+      };
       g.__switchboardWorkerReport = (callerId, outcome, summary) => startedSessions.report(callerId, outcome, summary);
     }
     const busHost = new BusHost({

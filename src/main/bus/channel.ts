@@ -8,6 +8,7 @@
 //
 // Node builtins only: this module is imported by the child bundle, which runs
 // under ELECTRON_RUN_AS_NODE and may not touch Electron, IPC or the query core.
+import { OLD_REPORT_TOOL, REPORT_TOOL } from '../../shared/started-sessions';
 
 /**
  * Payload version, checked at the host.
@@ -58,7 +59,8 @@ export const BUS_OPS = [
   // a session starting a real session in its own repository (#1800)
   'start_session',
   // ...and that session's one report back, by the token rule
-  'report_to_orchestrator',
+  REPORT_TOOL,
+  OLD_REPORT_TOOL,
   // a starter closing a session it started, once it has reported or ended (#1844)
   'close_session',
   // PMs (issue 2143): a PM putting jobs on its board (issue 2254) and keeping their record...

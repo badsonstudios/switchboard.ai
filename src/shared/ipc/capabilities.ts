@@ -799,9 +799,6 @@ export const CHANNEL_CAPABILITIES = {
   // "Suggest my next prompt" on/off (#1635)
   'settings:getPromptSuggestions': 'settings.read',
   'settings:getRemoteControlAuto': 'settings.read',
-  // how many sessions one session may start (#1800); 0 = off
-  'settings:getStartedSessionsOn': 'settings.read',
-  'settings:setStartedSessionsOn': 'settings.write',
   // The PMs (issue 2143). The board is a session's, and a first message starts
   // one, so they are `sessions.*`; how PMs behave,
   // the two Markdown files included, is `settings.*`.

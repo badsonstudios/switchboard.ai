@@ -35,7 +35,7 @@ import {
 } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
-import { commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
+import { OLD_REPORT_TOOL, REPORT_TOOL, commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
 import { pausedWords, retryOf } from './job-record';
 
 export const choice = (c: ModelChoice): string =>
@@ -451,7 +451,9 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
     );
   }
   const item = facts.length > 0 ? `\n\n## Your item\n\n${facts.map((f) => `- ${f}`).join('\n')}` : '';
-  return `${withProjectText(w.brief, (w.rules ?? NO_RULES).workerBrief, 'worker brief')}${item}\n\n${workerPreamble(w.pmName)}`;
+  // a brief the user made their own may have the tool's earlier name (issue 2258)
+  const brief = withProjectText(w.brief, (w.rules ?? NO_RULES).workerBrief, 'worker brief').replaceAll(OLD_REPORT_TOOL, REPORT_TOOL);
+  return `${brief}${item}\n\n${workerPreamble(w.pmName)}`;
 }
 
 /**

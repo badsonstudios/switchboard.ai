@@ -745,8 +745,7 @@ stays away.
   watch on a build, a helper Claude started, or a wake-up Claude has set for itself.
   That work is not finished. The session comes back when it is, or when it asks you
   something.
-- **A session that another session started.** The worker sessions of a
-  project's [PM](26-projects.md#the-projects-pm) or of an [orchestrator](28-orchestrating.md) don't
+- **A worker session.** Those that a project's [PM](26-projects.md#the-projects-pm) started don't
   come forward when they finish. Their row, or the PM's board, says so.
 
 **When a worker session of a PM asks you something, the PM comes

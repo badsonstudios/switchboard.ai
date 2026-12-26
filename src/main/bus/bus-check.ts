@@ -328,7 +328,7 @@ async function main(): Promise<void> {
     log,
     cardFor: (liveId) => (liveId === 'sb-caller' ? 'card-caller' : null),
   });
-  // `start_session` and `report_to_orchestrator` (#1800) need a window and a
+  // `start_session` and `report_to_pm` (#1800) need a window and a
   // session manager; this harness has neither, so they refuse here. Their
   // policy is unit-tested and their path through the app is an e2e spec.
   const starts = {
@@ -384,7 +384,8 @@ async function main(): Promise<void> {
   const toolNames = tools.map((t) => String(t.name)).sort().join(',');
   check('tools/list offers every bus tool, and nothing else',
     toolNames === 'add_items,blackboard_publish,blackboard_read,blackboard_remove,close_session,command_result,end_item,' +
-      'get_session_context,get_session_diff,get_session_output,list_sessions,read_job,report_to_orchestrator,' +
+      'get_session_context,get_session_diff,get_session_output,list_sessions,read_job,' +
+      'report_to_orchestrator,report_to_pm,' +
       'send_to_session,set_item_stage,set_session_note,set_waiting_note,start_job,start_session,update_item,update_job',
     toolNames);
 
@@ -683,7 +684,7 @@ async function main(): Promise<void> {
   const listed = resultText(
     await peer.request('tools/call', { name: 'blackboard_read', arguments: {} })
   );
-  check('a keyless read lists the board', /1 note on the switchboard blackboard/.test(listed), listed);
+  check('a keyless read lists the notes', /1 note in the shared notes/.test(listed), listed);
   check('…without the values, so discovery stays bounded', !/psi drops under load/.test(listed), listed);
 
   const tooBig = await peer.request('tools/call', {
@@ -752,8 +753,8 @@ async function main(): Promise<void> {
   const afterRemove = resultText(
     await peer.request('tools/call', { name: 'blackboard_read', arguments: {} })
   );
-  check('…and the board is empty afterwards',
-    /blackboard is empty/.test(afterRemove), afterRemove);
+  check('…and there are no notes afterwards',
+    /There are no shared notes/.test(afterRemove), afterRemove);
 
   // THE TOMBSTONE, END TO END. Reading the removed key back must NOT produce
   // "may not have got there yet" — that sentence is true of a note not written

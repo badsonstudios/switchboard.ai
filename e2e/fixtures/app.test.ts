@@ -1182,6 +1182,20 @@ describe('keepRepliesAlive — every main-process call runs exactly once (#1343)
     expect(answer).toBeInstanceOf(Promise);
   });
 
+  it('runs the function in a turn of its own, never inside the debugger call (#2302)', async () => {
+    const { app, evaluate, electron } = appWithEvaluate();
+    const answer = app.evaluate((e: unknown) => {
+      (e as { calls: unknown[] }).calls.push('ran');
+      return Promise.resolve('later');
+    });
+    // the call has reached main, and main's own code and its microtasks go first
+    expect(evaluate).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(electron.calls).toEqual([]);
+    expect(await answer).toBe('later');
+    expect(electron.calls).toEqual(['ran']);
+  });
+
   it('passes a thrown error through, without running the function again', async () => {
     const { app, electron } = appWithEvaluate();
     await expect(

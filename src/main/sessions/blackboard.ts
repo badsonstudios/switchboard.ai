@@ -338,11 +338,11 @@ export class Blackboard {
       return {
         ok: false,
         reason:
-          `the blackboard already holds ${this.notes.size} keys, which is the limit ` +
+          `the shared notes already hold ${this.notes.size} keys, which is the limit ` +
           `(${BLACKBOARD_MAX_KEYS}). Overwriting a key that is already there still works and does ` +
           'not count against this limit — publish under one of the existing keys instead. ' +
           'Or remove a key you no longer need with blackboard_remove, which frees a slot. ' +
-          'blackboard_read with no key lists what is on the board',
+          'blackboard_read with no key lists what is there',
         // ⚠️ THE HISTORY OF THIS SENTENCE IS THE HISTORY OF THE BUG.
         //
         // It first ended "or use fewer of them", and #796's review was right that
@@ -368,7 +368,7 @@ export class Blackboard {
       return {
         ok: false,
         reason:
-          `the blackboard holds ${this.totalChars()} characters and this would take it past its ` +
+          `the shared notes hold ${this.totalChars()} characters and this would take it past its ` +
           `${BLACKBOARD_TOTAL_CHAR_CAP}-character limit. It was NOT published. Publish something ` +
           'shorter, overwrite a key that is no longer needed, or remove one with ' +
           // #861, and this cap needed it MORE than the key cap did: overwriting
@@ -472,7 +472,7 @@ export class Blackboard {
         ok: false,
         reason:
           `that key is ${trimmed.length} characters and the limit is ${BLACKBOARD_KEY_CHAR_CAP}, ` +
-          'so nothing on the blackboard can be stored under it. Nothing was removed',
+          'so nothing in the shared notes can be stored under it. Nothing was removed',
       };
     }
 

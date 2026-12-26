@@ -167,7 +167,6 @@ class World {
           if (c) c.kept = [...kept];
           return !!c;
         },
-        startingOn: () => true,
       },
       worktrees: () => Promise.resolve([...this.folders].map((path) => ({ path }))),
       projectFor: () => Promise.resolve({ id: 'p' }),

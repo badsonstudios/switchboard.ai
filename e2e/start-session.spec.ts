@@ -1,8 +1,11 @@
 // A session starting a real session, and its one report back (#1800), in the
 // real app.
 //
-// A temp repo with one linked worktree. The seeded session plays the
-// orchestrator. The fake CLI has no bus, so the spec plays the two tool calls
+// A temp repo with one linked worktree. The seeded session is a PLAIN one,
+// which version 0.8.167 still let start others: what it started goes on after
+// the update, so all of this stays true for it. Who may start one now (issue
+// 2258), and a PM's worker sessions, are pm-sessions.spec.ts and the pm-* specs.
+// The fake CLI has no bus, so the spec plays the two tool calls
 // through the production handlers (`StartedSessions.start` / `.report`, the
 // seam `send-to-session.spec.ts` uses for its own tool): everything from the
 // worktree check in main, through the window adding a card, to the task going
@@ -60,9 +63,9 @@ test.describe('sessions started by sessions (#1800)', () => {
       (_e, [caller, input]) =>
         (
           globalThis as unknown as {
-            __switchboardStartSession: (c: string, i: Record<string, unknown>) => Promise<Answer>;
+            __switchboardStartAsBefore: (c: string, i: Record<string, unknown>) => Promise<Answer>;
           }
-        ).__switchboardStartSession(caller, input),
+        ).__switchboardStartAsBefore(caller, input),
       [from, args] as const
     );
 
@@ -141,7 +144,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     // the click is what opens its view
     await expect(tab(w, 'T-12')).toHaveCount(1);
     await expect(w.locator('[data-feed-block="user"]', { hasText: TASK }).first()).toBeVisible({ timeout: 20_000 });
-    await expect(w.getByText('report_to_orchestrator EXACTLY ONCE').first()).toBeVisible({ timeout: 20_000 });
+    await expect(w.getByText('report_to_pm EXACTLY ONCE').first()).toBeVisible({ timeout: 20_000 });
 
     // ── the click on "started by" goes to the starter ──
     await workerRow.locator('[data-started-by]').click();

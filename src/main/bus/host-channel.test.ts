@@ -1781,6 +1781,20 @@ describe('teardown', () => {
   });
 });
 
+describe('a worker session’s one report (issue 2258)', () => {
+  it.each(['report_to_pm', 'report_to_orchestrator'])('%s: the same report, whichever name it was told', async (op) => {
+    host.stop();
+    const starts = stubStarts();
+    host = new BusHost({
+      notes: stubNotes(), starts, pm: stubPm(), stateDir, log, queries: queries(), delivery: delivery(), blackboard });
+    const id = newId();
+    const ep = await host.registerSession(id);
+    const reply = await askHost({ ...ep, request: { op, args: { outcome: 'done', summary: 'Merged.' } } });
+    expect(reply).toMatchObject({ ok: true, callerId: id, report: { starterName: 'PM: Repo' } });
+    expect(starts.calls).toEqual([{ op: 'report', callerId: id, args: ['done', 'Merged.'] }]);
+  });
+});
+
 describe('the PM tools (issue 2143)', () => {
   it('each reaches its own handler with the TOKEN’s session and the arguments untouched', async () => {
     host.stop();

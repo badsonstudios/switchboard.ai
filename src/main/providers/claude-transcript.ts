@@ -34,6 +34,7 @@ import { ASK_USER_QUESTION_TOOL, settledQuestions } from '../../shared/ask-user-
 import { classifyInjected, describeInjectedTurn } from '../feed/injected';
 import { picturesIn } from '../feed/picture-data';
 import { mcpCall, webCall } from '../../shared/tool-fold';
+import { OLD_REPORT_TOOL_FULL, REPORT_TOOL_FULL } from '../../shared/started-sessions';
 import { compactionMarkOfEntry } from '../../shared/compaction';
 import { CLI_NOTICE_TEXT_MAX, type CliNotice } from '../../shared/cli-notice';
 import {
@@ -639,7 +640,8 @@ function toolIntent(
   ts: string | undefined,
   caps: DerivationCaps
 ): EmitIntent {
-  const name = String(c.name);
+  // a call by the tool's earlier name reads as the tool it is (issue 2258)
+  const name = c.name === OLD_REPORT_TOOL_FULL ? REPORT_TOOL_FULL : String(c.name);
   const input = c.input ?? {};
   const toolUseId = typeof c.id === 'string' ? c.id : undefined;
   // A tool call's id in preference to its message's: it is unique across the

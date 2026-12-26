@@ -111,7 +111,7 @@ describe('the finish command', () => {
     // asked in a second message, which is not a command
     expect(w.sent).toHaveLength(2);
     expect(w.sent[1].text).toContain(COMMAND_RESULT_TOOL_FULL);
-    expect(w.sent[1].text).toContain('do not call report_to_orchestrator again');
+    expect(w.sent[1].text).toContain('do not call report_to_pm again');
     expect(w.sent[1].id).not.toBe(w.sent[0].id);
     expect(w.commands.commandResult('s-w', { outcome: 'done' })).toEqual({ ok: true, value: { done: true } });
     await tick();

@@ -473,9 +473,9 @@ test.describe('projects (#1637)', () => {
         (_e, [caller, input]) =>
           (
             globalThis as unknown as {
-              __switchboardStartSession: (c: string, i: Record<string, unknown>) => Promise<{ ok: boolean; reason?: string }>;
+              __switchboardStartAsBefore: (c: string, i: Record<string, unknown>) => Promise<{ ok: boolean; reason?: string }>;
             }
-          ).__switchboardStartSession(caller, input),
+          ).__switchboardStartAsBefore(caller, input),
         [bossId, { folder: path.join(base, `sbw-${n}`), prompt: `do ${n}`, name: `T-${n}` }] as const
       );
       expect(asked.ok, asked.reason).toBe(true);

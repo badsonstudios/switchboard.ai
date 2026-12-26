@@ -1662,9 +1662,6 @@ const api = {
       ipcRenderer.invoke('settings:setRepeatedFailure', next),
     /** "Suggest my next prompt" on/off (#1635). Resolves what main now holds. */
     getPromptSuggestions: (): Promise<boolean> => ipcRenderer.invoke('settings:getPromptSuggestions'),
-    /** "Sessions may start sessions" on/off (#1800; no count since issue 1922). Resolves what main now holds. */
-    getStartedSessionsOn: (): Promise<boolean> => ipcRenderer.invoke('settings:getStartedSessionsOn'),
-    setStartedSessionsOn: (on: boolean): Promise<boolean> => ipcRenderer.invoke('settings:setStartedSessionsOn', on),
     setPromptSuggestions: (on: boolean): Promise<boolean> =>
       ipcRenderer.invoke('settings:setPromptSuggestions', on),
     /** "Turn Remote Control on for every Claude session" (#1847). */

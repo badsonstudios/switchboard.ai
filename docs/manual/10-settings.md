@@ -36,7 +36,7 @@ It is organised in **eight tabs** along the top:
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
-| **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, the [quick phrases](#quick-phrases) under the prompt box, and how many sessions a session may [start](#sessions-started-by-sessions) |
+| **Sessions** | The mode [new sessions start in](#new-sessions-start-in), what happens to a finished dispatched session, and the [quick phrases](#quick-phrases) under the prompt box |
 | **PM sessions** | How a project's PM runs a job: how many worker sessions at once, models, permission mode, who checks the work, stage templates and which one is the default, and the two texts it works from. A project can choose differently for itself, in its **Project settings…**. See [PM session settings](32-pm-session-settings.md) and [Project rules](33-project-rules.md) |
 | **Diagnostics** | Detailed performance capture, and the file it writes — see [When it feels slow](19-performance.md) |
 | **Advanced** | Fork sessions (experimental), and which screen switchboard's own automated tests use — see [Testing](#testing-which-screen-the-automated-tests-use) |
@@ -376,9 +376,9 @@ quickest way here is **`Ctrl+Shift+P` → *new sessions start in***.
   project's [PM](26-projects.md#the-projects-pm) when you first write to it.
 - **What keeps its own mode:** sessions restored when switchboard starts, or
   restarted, keep the mode they had. A [dispatched](20-dispatch.md) session
-  starts at its role's mode. **Duplicate**, **Fork**, a conversation reopened
-  from history, and a session another session
-  [started](#sessions-started-by-sessions) start at **ask**, as they always have.
+  starts at its role's mode. **Duplicate**, **Fork** and a conversation reopened
+  from history start at **ask**, as they always have. A
+  [worker session](26-projects.md#the-worker-sessions) starts in the mode of its PM.
 - **full-auto is not on the list**, on purpose. One setting would take every
   approval away from every new session in every folder, including ones you
   open months from now. You can still switch one session to full-auto from its
@@ -518,23 +518,6 @@ is on to start with.
 - **Switching it on** applies to sessions you start or restart afterwards.
 - If your Claude Code settings already say `"promptSuggestionEnabled": false`,
   no session asks, whatever this box says.
-
-## Sessions started by sessions
-
-**Settings ▸ Sessions ▸ Sessions started by sessions** has one switch, **Let
-sessions start other sessions**, for a session that hands work out to others
-(see [Sessions that start other sessions](28-orchestrating.md)). It is on to
-start with. A project's [PM](26-projects.md#the-projects-pm) starts its worker sessions
-whatever this says.
-
-- **On:** there is no number to set. A session can start as many as it
-  decides to.
-- **Off** means no session can start another. A session that tries is told
-  so, and nothing else changes.
-- Changing it applies to the next session started. Sessions already running
-  are left alone.
-- Up to version 0.8.155 this was a number (4 to start with). A number you had
-  set now reads as on; **Off** stays off.
 
 ## Prompt cache countdown
 

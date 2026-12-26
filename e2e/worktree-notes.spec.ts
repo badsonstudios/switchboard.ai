@@ -29,7 +29,7 @@ interface Answer {
   reason?: string;
 }
 interface Seams {
-  __switchboardStartSession: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
+  __switchboardStartAsBefore: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
   __switchboardPm: { addItems: (caller: string, input: Record<string, unknown>) => Answer };
 }
 
@@ -56,7 +56,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
 
   const start = (from: string, args: Record<string, unknown>): Promise<Answer> =>
     a!.app.evaluate(
-      (_e, [caller, input]) => (globalThis as unknown as Seams).__switchboardStartSession(caller, input),
+      (_e, [caller, input]) => (globalThis as unknown as Seams).__switchboardStartAsBefore(caller, input),
       [from, args] as const
     );
 

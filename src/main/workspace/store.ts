@@ -103,7 +103,6 @@ import {
 import {
   keptNewsOf,
   startedByOf,
-  startedSessionsOnOf,
   type KeptNews,
   type StartedBy,
 } from '../../shared/started-sessions';
@@ -565,10 +564,13 @@ export interface WorkspaceState {
    */
   claudeExtraArgs: string[];
   /**
-   * Whether a session may start other sessions (#1800). On by default. Issue
-   * 1922 removed the count it replaced (`maxStartedSessions`, read on load).
+   * "Let sessions start other sessions", and the count it was before 0.8.156.
+   * Nothing reads either any more (issue 2258: only a PM starts one). They are
+   * written back as they were found, for the older version that may open this
+   * file again.
    */
-  startedSessionsOn: boolean;
+  startedSessionsOn?: unknown;
+  maxStartedSessions?: unknown;
   /** Settings > PM sessions (issue 2143); the two texts are files of their own (`pm-texts.ts`). */
   pmSettings: PmSettings;
   /**
@@ -903,7 +905,6 @@ const EMPTY: WorkspaceState = {
   remoteControlAuto: true,
   // issue 1651: none
   claudeExtraArgs: [],
-  startedSessionsOn: true,
   pmSettings: PM_SETTINGS_DEFAULTS,
   pmRecords: [],
   // #1608: whatever editor is installed
@@ -1473,11 +1474,9 @@ export class WorkspaceStore {
       remoteControlAuto: raw.remoteControlAuto !== false,
       // issue 1651: only strings survive the read; the deny-list runs at use
       claudeExtraArgs: storedExtraArgLines(raw.claudeExtraArgs),
-      // issue 1922: the switch, or the count a file from 0.8.155 or older
-      // holds (any count is on, its 0 is off). See the helper.
-      startedSessionsOn: startedSessionsOnOf(
-        raw.startedSessionsOn ?? (migrated as { maxStartedSessions?: unknown }).maxStartedSessions
-      ),
+      // not read, and not lost (issue 2258)
+      ...(raw.startedSessionsOn !== undefined ? { startedSessionsOn: raw.startedSessionsOn } : {}),
+      ...(raw.maxStartedSessions !== undefined ? { maxStartedSessions: raw.maxStartedSessions } : {}),
       // issue 2143: each setting that cannot be read is its default; a record
       // whose card is gone, or that is not one, is dropped
       pmSettings: pmSettingsOf(raw.pmSettings),
@@ -2516,16 +2515,6 @@ export class WorkspaceStore {
 
   setEditor(pref: EditorPref): void {
     this.state.editor = editorPrefOf(pref);
-    this.saveSoon();
-  }
-
-  /** Whether a session may start other sessions (#1800; a switch since issue 1922). */
-  getStartedSessionsOn(): boolean {
-    return this.state.startedSessionsOn;
-  }
-
-  setStartedSessionsOn(on: boolean): void {
-    this.state.startedSessionsOn = on === true;
     this.saveSoon();
   }
 

@@ -799,8 +799,8 @@ mint square gets a blue ring, and hovering it reads "Note from the AI: …".
   remove them, and so does a note of Claude's that you edited, because editing
   makes it yours. To keep what Claude wrote, click it and save it (you can
   leave the words as they are); it becomes yours and stays.
-- **Sessions that report their status.** Sessions that run other sessions (an
-  orchestrator and its worker sessions, for example) often use the note to say what
+- **Sessions that report their status.** The PM of a project and its worker
+  sessions, for example, often use the note to say what
   they are on, such as "Working on issue 1234". That note goes with each new
   prompt and Claude writes it again as it works. This is on purpose: what you
   see is always about the current piece of work, not the last one.

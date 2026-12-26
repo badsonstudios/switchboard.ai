@@ -506,13 +506,7 @@
     "closeFinished": "Close finished worker sessions ({count})",
     "closeFinishedHint": "Closes the sessions this one started that have reported or ended. One still working, or waiting on you, is left open. So is one that stopped before it reported while its item is still open.",
     "closeFinishedConfirm": "Close {count, plural, one {the # session this one started that has reported or ended} other {the # sessions this one started that have reported or ended}}? This removes {count, plural, one {its card} other {their cards}}; the {count, plural, one {conversation stays} other {conversations stay}} in History.{spared, plural, =0 {} one { # pinned session is kept.} other { # pinned sessions are kept.}}",
-    "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}.",
-    "settings": {
-      "title": "Sessions started by sessions",
-      "body": "A session can start other sessions in the worktrees of its own repo and hand each one a task, when you ask it to run work in parallel. Each one is a normal session: it uses your subscription, and its approvals and questions come to you.",
-      "toggle": "Let sessions start other sessions",
-      "hint": "Off: a session that tries to start one is told you have turned this off. Sessions already started keep running."
-    }
+    "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}."
   },
   "pm": {
     "resumed": "The work goes on.",
@@ -4255,10 +4249,9 @@
       "edit-note": "changed file, tell the ai, notice, edited",
       "remote-control-auto": "phone, mobile, web, remote access",
       "api-key-badge": "cost, money, charge, paid, tokens, console",
-      "started-sessions": "spawn, child, subsession, worker, allow, automatic",
       "cache-countdown": "timer, expire, expiry, cost, clock, five minutes",
       "pm-atOnce": "parallel, concurrent, how many, limit, maximum, number",
-      "pm-pm": "opus, sonnet, haiku, thinking, project manager, orchestrator",
+      "pm-pm": "opus, sonnet, haiku, thinking, project manager",
       "pm-worker": "opus, sonnet, haiku, thinking",
       "pm-light": "cheap, small model, haiku, sonnet, simple, cost",
       "pm-workerMode": "permission, trust, approval, auto, plan, allow",

@@ -9,9 +9,9 @@
 //
 // The fake AI and no real turns.
 //
-// The second test writes one link into the saved file by hand: switchboard
-// refuses to let a session that was started start more (`start_session`, issue
-// 1800), so no session can make a third level by itself today. The list draws
+// The second test writes one link into the saved file by hand: only a PM starts
+// worker sessions (issue 2258), so no session can make a third level by itself
+// today. The list draws
 // one all the same, and this is how it is shown one.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
@@ -40,7 +40,7 @@ interface Answer {
   reason?: string;
 }
 interface Seams {
-  __switchboardStartSession: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
+  __switchboardStartAsBefore: (caller: string, input: Record<string, unknown>) => Promise<Answer>;
   __switchboardPm: { addItems: (caller: string, input: Record<string, unknown>) => Answer };
 }
 interface Live {
@@ -70,7 +70,7 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
 
   const start = async (from: string, args: Record<string, unknown>): Promise<void> => {
     const r = await a!.app.evaluate(
-      (_e, [caller, input]) => (globalThis as unknown as Seams).__switchboardStartSession(caller, { prompt: 'go', ...input }),
+      (_e, [caller, input]) => (globalThis as unknown as Seams).__switchboardStartAsBefore(caller, { prompt: 'go', ...input }),
       [from, args] as const
     );
     expect(r.ok, r.reason).toBe(true);

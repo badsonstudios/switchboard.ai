@@ -206,7 +206,7 @@ export function stubPm(): BusPm & { calls: { op: string; callerId: string; args:
 }
 
 /**
- * `start_session` and `report_to_orchestrator` (#1800), recording what they
+ * `start_session` and `report_to_pm` (#1800), recording what they
  * were asked. The policy has its own tests (`started-sessions.test.ts`); this
  * is only so the host has something to call.
  */
@@ -223,7 +223,7 @@ export function stubStarts(): BusStarts & { calls: { op: string; callerId: strin
     },
     report: (callerId, outcome, summary) => {
       calls.push({ op: 'report', callerId, args: [outcome, summary] });
-      return { ok: true, value: { outcome: 'done', starterName: 'Orchestrator', told: true } };
+      return { ok: true, value: { outcome: 'done', starterName: 'PM: Repo', told: true } };
     },
     close: (callerId, ref, args) => {
       calls.push({ op: 'close', callerId, args: [ref, args] });
