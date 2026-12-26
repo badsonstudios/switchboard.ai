@@ -205,51 +205,79 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
     await w.mouse.move(nav.x + 200, grip.y + grip.height / 2, { steps: 8 });
     await w.mouse.up();
     await expect.poll(async () => Math.round((await w.locator('nav').boundingBox())!.width)).toBe(200);
-    for (const look of ['tree', 'column', 'boxed']) {
-      const dialog = await openSettingsTab(w, 'appearance');
-      await dialog.locator(`[data-list-look-option="${look}"]`).check();
-      await expect(w.locator('nav')).toHaveAttribute('data-list-look', look);
-      await closeSettings(w);
-      for (const [height, open] of [[700, true], [700, false], [560, true], [560, false]] as const) {
-        await a.app.evaluate(({ BrowserWindow }, h) => {
-          const win = BrowserWindow.getAllWindows()[0];
-          win.unmaximize();
-          win.setContentSize(1008, h);
-        }, height);
-        // the screen may give less, or more: what it got is what is measured
-        await expect.poll(() => w.evaluate(() => window.innerHeight)).toBeLessThanOrEqual(height);
-        await asks.locator('[data-needs-toggle]').click();
-        await expect(asks.locator('[data-needs-request]')).toHaveCount(open ? 1 : 0);
-        const room = await block(w).evaluate((el) => {
-          const own = el.getBoundingClientRect();
-          const needs = document.querySelector('[data-needs-you-block]')!.getBoundingClientRect();
-          const cut = (list: Element): boolean => list.scrollHeight > list.clientHeight + 1;
-          const first = el.querySelector('[data-awaiting-pr]')!.getBoundingClientRect();
-          const number = el.querySelector('[data-awaiting-pr-number]')!.getBoundingClientRect();
-          return {
-            under: own.top - needs.bottom,
-            height: own.height,
-            scrolls: cut(el.querySelector('ul')!),
-            needsScrolls: cut(document.querySelector('[data-needs-you-list]')!),
-            window: window.innerHeight,
-            // the heading and one whole line are left of it, whatever Needs you takes
-            lineCut: first.bottom - own.bottom,
-            numberCut: number.right - own.right,
-            over: el.querySelector('ul')!.scrollWidth - el.querySelector('ul')!.clientWidth,
-            rest: document.querySelector('.rail-scroll')!.clientHeight,
+    // a pinned session sorts first and is drawn as one: its row is measured below too
+    const pinned = w.locator('nav .rail-row').filter({ has: w.locator('[data-rail-title]').getByText('wt-plain', { exact: true }) });
+    await pinned.click({ button: 'right' });
+    await w.getByRole('menu').getByRole('menuitem', { name: 'Pin session', exact: true }).click();
+    await expect(pinned).toHaveAttribute('data-pinned', 'true');
+    let tall = 0;
+    for (const height of [700, 560]) {
+      await a.app.evaluate(({ BrowserWindow }, h) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win.unmaximize();
+        win.setContentSize(1008, h);
+      }, height);
+      // the screen and the app's own minimum decide what it gets (573 for 560 on
+      // Linux): the second time it is a lower window than the first, and that is all
+      if (tall > 0) await expect.poll(() => w.evaluate(() => window.innerHeight)).toBeLessThan(tall);
+      tall = await w.evaluate(() => window.innerHeight);
+      for (const look of ['tree', 'column', 'boxed']) {
+        const dialog = await openSettingsTab(w, 'appearance');
+        await dialog.locator(`[data-list-look-option="${look}"]`).check();
+        await expect(w.locator('nav')).toHaveAttribute('data-list-look', look);
+        await closeSettings(w);
+        for (const open of [true, false]) {
+          await asks.locator('[data-needs-toggle]').click();
+          await expect(asks.locator('[data-needs-request]')).toHaveCount(open ? 1 : 0);
+          const room = await block(w).evaluate((el) => {
+            const own = el.getBoundingClientRect();
+            const needs = document.querySelector('[data-needs-you-block]')!.getBoundingClientRect();
+            const cut = (list: Element): boolean => list.scrollHeight > list.clientHeight + 1;
+            const first = el.querySelector('[data-awaiting-pr]')!.getBoundingClientRect();
+            const number = el.querySelector('[data-awaiting-pr-number]')!.getBoundingClientRect();
+            return {
+              under: own.top - needs.bottom,
+              height: own.height,
+              scrolls: cut(el.querySelector('ul')!),
+              needsScrolls: cut(document.querySelector('[data-needs-you-list]')!),
+              window: window.innerHeight,
+              // the heading and one whole line are left of it, whatever Needs you takes
+              lineCut: first.bottom - own.bottom,
+              numberCut: number.right - own.right,
+              over: el.querySelector('ul')!.scrollWidth - el.querySelector('ul')!.clientWidth,
+              rest: document.querySelector('.rail-scroll')!.clientHeight,
+            };
+          });
+          const at = `${look}, ${room.window} px, request ${open ? 'open' : 'closed'}: ${JSON.stringify(room)}`;
+          expect(room.scrolls, at).toBe(true);
+          // Needs you has its room first: it is cut only when this gave all it can
+          if (open || room.needsScrolls) expect(room.height, at).toBeLessThanOrEqual(50);
+          test.info().annotations.push({ type: 'room', description: at });
+          expect(room.under, at).toBeGreaterThanOrEqual(-0.5);
+          expect(room.lineCut, at).toBeLessThanOrEqual(0.5);
+          expect(room.numberCut, at).toBeLessThanOrEqual(0);
+          expect(room.over, at).toBeLessThanOrEqual(0);
+          // a low window with a request open is the request's
+          if (!open || room.window > 600) expect(room.rest, at).toBeGreaterThan(40);
+        }
+        // ── the blocks take height from the list, and never width from its rows:
+        //    these are as wide with a scrollbar as without one
+        const rows = await w.locator('nav .rail-scroll').evaluate((el) => {
+          const at = (height: string): { widths: number[]; scrolls: boolean } => {
+            el.style.flex = 'none';
+            el.style.height = height;
+            return {
+              widths: ['[data-project-card]', '[data-pinned="true"]'].map((sel) => el.querySelector(sel)!.getBoundingClientRect().width),
+              scrolls: el.scrollHeight > el.clientHeight,
+            };
           };
+          const seen = { short: at('60px'), long: at('5000px') };
+          el.style.flex = '1';
+          el.style.height = '';
+          return seen;
         });
-        const at = `${look}, ${height} px, request ${open ? 'open' : 'closed'}: ${JSON.stringify(room)}`;
-        expect(room.scrolls, at).toBe(true);
-        // Needs you has its room first: it is cut only when this gave all it can
-        if (open || room.needsScrolls) expect(room.height, at).toBeLessThanOrEqual(50);
-        test.info().annotations.push({ type: 'room', description: at });
-        expect(room.under, at).toBeGreaterThanOrEqual(-0.5);
-        expect(room.lineCut, at).toBeLessThanOrEqual(0.5);
-        expect(room.numberCut, at).toBeLessThanOrEqual(0);
-        expect(room.over, at).toBeLessThanOrEqual(0);
-        // a low window with a request open is the request's
-        if (!open || room.window > 600) expect(room.rest, at).toBeGreaterThan(40);
+        expect([rows.short.scrolls, rows.long.scrolls], look).toEqual([true, false]);
+        expect(rows.short.widths, look).toEqual(rows.long.widths);
       }
     }
 
