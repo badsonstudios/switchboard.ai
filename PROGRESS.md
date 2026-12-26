@@ -3,6 +3,18 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # 🏃 PM SESSION JOB of 2026-12-26: RUNNING. E45 group 2, "the switch" (steps 9 to 15, #2254 to #2260). NO RELEASE until all seven are merged, and then only on Dan's word
+>
+> **Dan (2026-12-26), the job in short:** build steps 9 to 15 in their order; **merge each on green CI** (he tests at the release, not per item); **no release**: when all seven are in, stop and ask; start nothing of group 3 (#2261 to #2264) or any other ticket; never update or restart the installed 0.8.167 this runs in; only step 9 may spend real Claude turns, few and short; out-of-scope finds become new issues; a question only he can answer is asked while everything it does not block goes on.
+>
+> **Order.** #2254 (step 9) alone, first · then #2255 (10), #2258 (13) and #2259 (14) side by side · #2256 (11) after 9 and 10 · #2257 (12) after 11 · #2260 (15, the migration) last. Nothing starts before what it depends on is merged.
+>
+> **State.** Running: #2254, branch `feature/2254-one-standing-pm` (opus, high). Everything else is queued.
+>
+> **How it runs.** This is a PM session, so the board and `read_job` hold the live state of every item. Each item has a worker session in its own worktree, then a separate reviewer session (at most three rounds). Workers follow `worker-contract.md` and `C:\tmp\switchboard-orchestrator\COMMON-E45-G2.md`; each leaves `C:\tmp\switchboard-orchestrator\<issue>.md`. What each step leaves for the migration to convert is a comment on #2260. No step before 15 raises a saved file's version or rewrites old records. The PM session is the only writer of this file.
+>
+> **If this session dies:** `read_job`, the handoff files and `gh pr list` are the state. Merge what is green and reviewed, then go on in the order above.
+
 > # ✅ RELEASE 0.8.167 (2026-12-26), cut by the PR this line came with. It carries everything the orchestration run below merged. Nothing is running
 >
 > **Dan (2026-12-26), after the run's final report:** *"Cut the release"*. The number is the one the plan and the open changelog section already named, 0.8.167. The cut: version and lock to 0.8.167, the changelog section dated and `## 0.8.168 — unreleased` opened, the twelve dogfood rows of the run moved from NOT RELEASED YET to RELEASED in 0.8.167. The tag `v0.8.167` is pushed from the merged commit; check `gh release list` before saying he has it.
