@@ -1,140 +1,45 @@
-// Which sessions are PM sessions, as far as the + PM button and the session
-// menu need to know (issue 2143, part B): is the role on, and is a job running
-// or paused.
-// Not the job record: the board (issue 2144) keeps that.
+// The PM's own item in the session menu, and main's refusals in the window's
+// words (issue 2143, part B).
 //
-// `started-sessions.ts`'s shape, for its reason: a module-level map, so the
-// menu of a popped-out tab (a second document in the same renderer) reads the
-// same answer, and what running an item MEANS is registered by whoever can do
-// it (`PmJobHost`). Nothing registered, nothing offered.
-import { jobRunning, type PmChange, type PmRecord, type PmRefusal } from '../../../shared/pm';
+// ONE ITEM: Resume, while the work is paused, whether the PM is running or
+// closed, because the board is only there while it runs (issue 2172). A job is
+// given in the chat and the role is the project's (issue 2254), so there is
+// nothing else to ask for here.
+import i18next from 'i18next';
+import { openJobs, type PmRefusal } from '../../../shared/pm';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
+import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
-import { startedByFor } from './started-sessions';
-
-/** `idle`: a PM session with no job, or a finished one */
-export type PmRole = 'none' | 'idle' | 'running' | 'paused';
-
-let roles = new Map<string, Exclude<PmRole, 'none'>>();
-/** cards a push has spoken for: newer than the first pull, whenever that answers */
-let pushed = new Set<string>();
-
-const roleOf = (r: PmRecord): Exclude<PmRole, 'none'> =>
-  !jobRunning(r) ? 'idle' : r.job?.state === 'paused' ? 'paused' : 'running';
-
-/** `pm:changed`. */
-export function applyPmChange(change: PmChange): void {
-  if (typeof change?.cardId !== 'string') return;
-  pushed.add(change.cardId);
-  if (change.record) roles.set(change.cardId, roleOf(change.record));
-  else roles.delete(change.cardId);
-}
-
-/** The window's first pull. A push that already landed is newer and is kept. */
-export function initPmRoles(all: readonly PmRecord[]): void {
-  for (const r of all) {
-    if (typeof r?.cardId === 'string' && !pushed.has(r.cardId)) roles.set(r.cardId, roleOf(r));
-  }
-}
-
-export function pmRoleOf(cardId: string): PmRole {
-  return roles.get(cardId) ?? 'none';
-}
-
-/** What the menu's items do. `view`: the popped-out window the menu was in. */
-export interface PmActions {
-  /**
-   * open the job form for this session; for a new PM session when there is
-   * none, in that project and no other when one is named
-   */
-  openForm: (cardId?: string, view?: Window, projectId?: string) => void;
-  turnOff: (cardId: string, view?: Window) => void;
-  /** the form of the job that runs, to change it (issue 2194) */
-  editJob: (cardId: string, view?: Window) => void;
-  /** the board's Resume (`pm:control`); main opens the session when it is closed */
-  resume: (cardId: string, view?: Window) => void;
-}
-let actions: PmActions | null = null;
-
-export function setPmActions(next: PmActions | null): void {
-  actions = next;
-}
-
-/** The + PM button at the top; with a project, the one on that project. */
-export function openNewPmForm(projectId?: string): void {
-  actions?.openForm(undefined, undefined, projectId);
-}
-
-/** "Edit the job…" on the board. */
-export function openPmEdit(cardId: string, view?: Window): void {
-  actions?.editJob(cardId, view);
-}
+import { announce } from './live-region';
+import { nativeAlert } from './native-dialog';
+import { pmRecordFor } from './pm-records';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
-/**
- * A session's own PM items, for the one menu builder.
- *
- *  * An ordinary session: "Make this a PM session…". ABSENT where main could
- *    only refuse for good (another AI, or a session another one started) and
- *    dimmed where it cannot yet (a session that never started).
- *  * A PM session with no job running: start one, or turn the role off.
- *  * A PM session at work: edit its job. Off is there, dimmed, and says why.
- *  * Its job is paused: Resume too, whether the session is running or closed,
- *    because the board is only there while it runs (issue 2172).
- */
-export function pmMenuItems(
-  s: { id: string; status?: string; providerId?: string },
-  t: Translate,
-  view?: Window
-): RailGroupMenuItem[] {
-  const act = actions;
-  if (!act) return [];
-  const role = pmRoleOf(s.id);
-  const claude = s.providerId === CLAUDE_PROVIDER_ID;
-  const started = s.status !== 'not-started';
-  const form = (id: string, label: string): RailGroupMenuItem => ({
-    id,
-    label: t(label),
-    can: started,
-    title: t(started ? `${label}Hint` : 'pmJob.menu.notStarted'),
-    run: () => act.openForm(s.id, view),
-  });
-  if (role === 'none') {
-    return claude && !startedByFor(s.id) ? [form('pm-make', 'pmJob.menu.make')] : [];
+/** The board's Resume (`pm:control`); main opens the PM when it is closed. `view`: the window the menu was in. */
+async function resume(cardId: string, view?: Window): Promise<void> {
+  const t: Translate = (key, vars) => String(i18next.t(key, vars));
+  try {
+    const a = answered(await window.switchboard?.pm?.control?.(cardId, 'resume'));
+    if (a?.ok) announce(t('pm.resumed'));
+    else if (!a) nativeAlert(t('pm.resumeNoAnswer'), view);
+    else nativeAlert(a.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, a), view);
+  } catch {
+    nativeAlert(t('pm.resumeNoAnswer'), view);
   }
-  const running = role !== 'idle';
+}
+
+/** For the one menu builder. Nothing for a session that is not a PM, and nothing on another AI, where main could only refuse. */
+export function pmMenuItems(s: { id: string; providerId?: string }, t: Translate, view?: Window): RailGroupMenuItem[] {
+  if (s.providerId !== CLAUDE_PROVIDER_ID) return [];
+  if (!openJobs(pmRecordFor(s.id)).some((j) => j.state === 'paused')) return [];
   return [
-    // on another AI main could only refuse
-    ...(role === 'paused' && claude
-      ? [
-          {
-            id: 'pm-resume',
-            label: t('pmJob.menu.resume'),
-            can: true,
-            title: t('pmJob.menu.resumeHint'),
-            run: () => act.resume(s.id, view),
-          },
-        ]
-      : []),
-    ...(running && claude
-      ? [
-          {
-            id: 'pm-edit',
-            label: t('pmJob.menu.edit'),
-            can: true,
-            title: t('pmJob.menu.editHint'),
-            run: () => act.editJob(s.id, view),
-          },
-        ]
-      : []),
-    ...(running || !claude ? [] : [form('pm-job', 'pmJob.menu.startJob')]),
     {
-      id: 'pm-off',
-      label: t('pmJob.menu.off'),
-      can: !running,
-      title: t(running ? 'pmJob.menu.offRunning' : 'pmJob.menu.offHint'),
-      run: () => act.turnOff(s.id, view),
+      id: 'pm-resume',
+      label: t('pm.menu.resume'),
+      can: true,
+      title: t('pm.menu.resumeHint'),
+      run: () => void resume(s.id, view),
     },
   ];
 }
@@ -142,44 +47,26 @@ export function pmMenuItems(
 /**
  * Main's refusal, in the window's words. A `Record` over every code, so a new
  * one does not compile until it has a sentence. `bad-request` stands for
- * several things (too long, control characters, an unreadable choice), and
- * main's own sentence says which.
+ * several things (too long, control characters), and main's own sentence says
+ * which.
  */
 const REFUSED: Record<PmRefusal, string> = {
-  'bad-request': 'pmJob.refused.badRequest',
-  'unknown-session': 'pmJob.refused.unknownSession',
-  'not-claude': 'pmJob.refused.notClaude',
-  'started-session': 'pmJob.refused.startedSession',
-  'not-a-pm': 'pmJob.refused.notAPm',
-  'no-job': 'pmJob.refused.noJob',
-  'job-running': 'pmJob.refused.jobRunning',
-  'not-running': 'pmJob.refused.notRunning',
-  'no-tools': 'pmJob.refused.noTools',
-  'no-text': 'pmJob.refused.noText',
-  'unknown-template': 'pmJob.refused.unknownTemplate',
-  'bad-command': 'pmJob.refused.badCommand',
-  'rules-locked': 'pmJob.refused.rulesLocked',
-  'not-a-folder': 'pmJob.refused.notAFolder',
-  'not-sent': 'pmJob.refused.notSent',
-  'folder-gone': 'pmJob.refused.folderGone',
-  'not-opened': 'pmJob.refused.notOpened',
-  'paused-again': 'pmJob.refused.pausedAgain',
-  'job-finished': 'pmJob.refused.jobFinished',
+  'bad-request': 'pm.refused.badRequest',
+  'not-a-pm': 'pm.refused.notAPm',
+  'no-job': 'pm.refused.noJob',
+  'not-running': 'pm.refused.notRunning',
+  'no-text': 'pm.refused.noText',
+  'already-started': 'pm.refused.alreadyStarted',
+  'folder-gone': 'pm.refused.folderGone',
+  'not-opened': 'pm.refused.notOpened',
+  'paused-again': 'pm.refused.pausedAgain',
+  'job-finished': 'pm.refused.jobFinished',
 };
 export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];
 
 /** `null`: no answer came back at all. */
-export function pmRefusalWords(
-  t: Translate,
-  refusal: { reason: PmRefusal; message?: string } | null
-): string {
-  if (!refusal) return t('pmJob.refused.noAnswer');
+export function pmRefusalWords(t: Translate, refusal: { reason: PmRefusal; message?: string } | null): string {
+  if (!refusal) return t('pm.refused.noAnswer');
   if (refusal.reason === 'bad-request' && refusal.message) return refusal.message;
-  return t(REFUSED[refusal.reason] ?? 'pmJob.refused.noAnswer');
-}
-
-export function resetPmRolesForTest(): void {
-  roles = new Map();
-  pushed = new Set();
-  actions = null;
+  return t(REFUSED[refusal.reason] ?? 'pm.refused.noAnswer');
 }

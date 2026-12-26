@@ -1,16 +1,16 @@
 // The parts of the board around the items (issue 2147): Pause, Resume and Stop
-// in its header, why the job is paused, and under the items what was not closed
-// after an item ended, and the jobs this PM session ran before.
+// in its header, why the work is paused, and under the items what was not closed
+// after an item ended, and the jobs of this project that are over.
 //
 // Main holds every rule. The buttons ask (`pm:control`) and the record that is
 // pushed back is what the board draws, so a refusal changes nothing here.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import { ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem } from '../../../shared/pm';
+import { openJobs, ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem, type PmRecord } from '../../../shared/pm';
 import { jobCounts, type WaitingOf } from '../../../shared/pm-board';
 import { resetWhen } from '../lib/plan-limit-view';
-import { openPmEdit, pmRefusalWords } from '../lib/pm-role';
+import { pmRefusalWords } from '../lib/pm-role';
 import { summaryWords } from '../lib/pm-view';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
@@ -20,21 +20,25 @@ const FOLD = '\u25BE';
 
 const time = (iso: string | undefined, now: number): string => (iso ? resetWhen(Date.parse(iso), now) : '');
 
-/** Edit, and Pause and Stop for a job that runs or Resume (and Stop) for one that is paused; nothing once it has finished. */
-export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: string) => void }): React.JSX.Element | null {
+/** Pause and Stop for work that goes on, Resume (and Stop) for work that is paused; nothing when no job is open. */
+export function JobButtons(props: { record: PmRecord; onSaid: (words: string) => void }): React.JSX.Element | null {
   const { t } = useTranslation();
   const [busy, setBusy] = React.useState(false);
-  const { job } = props;
-  if (job.state === 'finished') return null;
-  const stopped = job.paused?.why === 'stop';
-  const shown: JobControl[] = job.state === 'paused' ? ['resume', ...(stopped ? [] : ['stop' as const])] : ['pause', 'stop'];
+  const { cardId } = props.record;
+  const open = openJobs(props.record);
+  if (open.length === 0) return null;
+  // the pause is the project's: its jobs are paused together
+  const paused = open.every((j) => j.state === 'paused');
+  const stopped = open.every((j) => j.paused?.why === 'stop');
+  const items = open.some((j) => j.items.length > 0);
+  const shown: JobControl[] = paused ? ['resume', ...(stopped ? [] : ['stop' as const])] : ['pause', 'stop'];
   const ask = async (what: JobControl): Promise<void> => {
     setBusy(true);
     try {
-      const r = answered(await window.switchboard?.pm?.control?.(props.cardId, what));
+      const r = answered(await window.switchboard?.pm?.control?.(cardId, what));
       if (!r) props.onSaid(t('pmBoard.control.noAnswer'));
       else if (!r.ok) props.onSaid(r.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, r));
-      else props.onSaid(what === 'stop' && r.asked !== undefined && job.items.length > 0 ? t('pmBoard.control.asked', { n: r.asked }) : '');
+      else props.onSaid(what === 'stop' && r.asked !== undefined && items ? t('pmBoard.control.asked', { n: r.asked }) : '');
     } catch {
       props.onSaid(t('pmBoard.control.noAnswer'));
     } finally {
@@ -43,14 +47,6 @@ export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: st
   };
   return (
     <div role="group" aria-label={t('pmBoard.control.label')} className="pmb-control">
-      <button
-        type="button"
-        data-pm-edit-job
-        title={t('pmBoard.control.editHint')}
-        onClick={(e) => openPmEdit(props.cardId, e.currentTarget.ownerDocument.defaultView ?? undefined)}
-      >
-        {t('pmBoard.control.edit')}
-      </button>
       {shown.map((what) => (
         <button
           key={what}
@@ -68,10 +64,10 @@ export function JobButtons(props: { cardId: string; job: Job; onSaid: (words: st
 }
 
 /** Why nothing new is started, and what ends that. */
-export function PausedLine(props: { job: Job; now: number }): React.JSX.Element | null {
+export function PausedLine(props: { record: PmRecord; now: number }): React.JSX.Element | null {
   const { t } = useTranslation();
-  const p = props.job.paused;
-  if (props.job.state !== 'paused' || !p) return null;
+  const p = openJobs(props.record).find((j) => j.state === 'paused')?.paused;
+  if (!p) return null;
   return (
     <p className="pmb-paused" data-pm-paused={p.why}>
       {t(`pmBoard.paused.${p.why}`, {

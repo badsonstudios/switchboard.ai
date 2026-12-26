@@ -1,5 +1,5 @@
-// "The user is working in this session", for the project + PM starts at (issue
-// 2193). A click in the Sessions list counts until the user is in a session
+// "The user is working in this session", for the project Ctrl+Shift+N makes a
+// worktree in (issue 2237). A click in the Sessions list counts until the user is in a session
 // again, also in the one that was in front all along, where nothing in the
 // store changes.
 //
@@ -9,7 +9,7 @@
 // its tab, or focus that arrives there right after a key that goes places (Tab,
 // a shortcut).
 import { sessionStore } from '../store/session-store';
-import type { Clicked } from './pm-project';
+import type { Clicked } from './clicked-place';
 import { getPopoutWindows, subscribePopoutWindows } from './popout-windows';
 
 /** How long after such a key the focus it moved may arrive. */

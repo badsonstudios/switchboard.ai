@@ -73,10 +73,14 @@ export interface WorkspaceHooks {
   swapped: (api: DockviewApi, trigger: 'switch' | 'react') => void;
   /** only what is kept changed */
   changed: () => void;
+  /** is a card on its way in or out at this moment? */
+  moving: () => boolean;
+  /** main has no such card any more: take it out of everything here */
+  gone: (cardId: string) => void;
   /** start the session of a card that is not on screen, from what its card would be made of */
   start: (cardId: string, title: string | undefined, params: Record<string, unknown>) => Promise<unknown>;
 }
-const NO_HOOKS: WorkspaceHooks = { swapped: () => {}, changed: () => {}, start: () => Promise.resolve() };
+const NO_HOOKS: WorkspaceHooks = { swapped: () => {}, changed: () => {}, moving: () => false, gone: () => {}, start: () => Promise.resolve() };
 let hooks = NO_HOOKS;
 
 /** The sessions of the projects that are not on screen, after a relaunch. */
@@ -98,12 +102,16 @@ export function startWorkspaces(next: WorkspaceHooks): void {
   lastDocked = null;
   clearTimeout(retry);
   retries = 0;
+  clearTimeout(viewTimer);
+  noView = null;
+  pms.clear();
   stopStarts();
 }
 
 /** The grid is gone, and nothing may still be waiting for it. */
 export function stopWorkspaces(): void {
   clearTimeout(retry);
+  clearTimeout(viewTimer);
   stopStarts();
   hooks = NO_HOOKS;
 }
@@ -587,7 +595,10 @@ export function showWorkspace(api: DockviewApi | null, to: WorkspaceId, goingTo?
   split = true;
   lastDocked = null;
   noteInFront(api.activePanel);
+  // somebody is on the way in, and brings a card of their own
+  noView = goingTo !== undefined && !api.getPanel(sessionPanelId(goingTo)) ? to : null;
   didSwap(api, trigger);
+  checkStartView(api);
   return true;
 }
 
@@ -612,6 +623,88 @@ function gather(ws: WorkspaceId): Arrangement {
     a = withoutPanels(a, (x) => x === id);
   }
   return a;
+}
+
+// ── a project with nothing in it: its PM's card ─────────────────────────────
+
+/** The project whose starting view does not come now: its PM was put away there, or a card is on its way in. */
+let noView: WorkspaceId | null = null;
+let viewTimer: ReturnType<typeof setTimeout> | undefined;
+/** Long enough for a card that comes back when another one goes. */
+export const START_VIEW_AFTER_MS = 120;
+/** The PMs there have been in this run. */
+const pms = new Set<string>();
+
+/**
+ * What is on screen may have changed. A project that shows nothing shows its
+ * PM's card, alone and so at full size (issue 2254): one that was never
+ * arranged, and one where the user put away the last card. Showing it does not
+ * start the PM.
+ */
+export function checkStartView(api: DockviewApi | null): void {
+  // at once, and not when the screen has settled: a project can be gone by then
+  for (const p of sessionStore.getState().projects) if (p.pm) pms.add(p.pm);
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => startView(api), START_VIEW_AFTER_MS);
+}
+
+/**
+ * A card was closed or folded away here. When it is the PM's own, it does not
+ * come straight back. Any other had arrived, however short it was here, so
+ * nobody is on the way in any more.
+ */
+export function notePutAway(cardId: string): void {
+  const { showing } = sessionStore.getState();
+  if (isSwapping() || placeOf(cardId) !== showing) return;
+  noView = sessionStore.isProjectPm(cardId) ? showing : null;
+}
+
+function startView(api: DockviewApi | null): void {
+  if (!api || sessionStore.isTearingDown() || isSwapping()) return;
+  dropGonePms();
+  // not sorted yet, or a card is just being moved: look again
+  if (sortedBy === null || hooks.moving() || isOpening(api)) return checkStartView(api);
+  putNewPmsAway(api);
+  const { projects, sessions, showing } = sessionStore.getState();
+  if (api.groups.some((g) => inWorkspace(g) && g.api.isVisible && g.panels.length > 0)) {
+    noView = null;
+    return;
+  }
+  const cardId = projects.find((p) => p.id === showing)?.pm;
+  if (cardId === undefined || noView === showing) return;
+  // a Queue with nothing waiting is empty on purpose
+  if (sessionStore.getLayout().mode === 'queue') return;
+  // one of its cards is in a window of its own: that is where the user has it
+  const apart = [...sessionStore.getWorkspaces()].some(([id, ws]) => ws === showing && api.getPanel(sessionPanelId(id)));
+  if (apart || !sessions.some((s) => s.id === cardId)) return;
+  sessionStore.setPresentation(cardId, { ladder: 'expanded', unopened: false });
+  addStored(api, sessionPanelId(cardId), undefined, anyPane(api))?.api.setActive();
+}
+
+/**
+ * A PM that main made has a row and no card. A card nobody has put anywhere
+ * counts as on screen, so the layout modes would give it one: it is put away
+ * until the user opens it, as a session another session starts is (issue 1892).
+ */
+function putNewPmsAway(api: DockviewApi): void {
+  const { projects, sessions } = sessionStore.getState();
+  for (const { pm } of projects) {
+    if (pm === undefined || sessions.find((s) => s.id === pm)?.status !== 'not-started') continue;
+    if (sessionStore.getPresentation(pm).ladder !== 'expanded') continue;
+    const id = sessionPanelId(pm);
+    if (api.getPanel(id) || [...kept.values()].some((a) => panelsIn(a).includes(id))) continue;
+    sessionStore.setPresentation(pm, { ladder: 'hidden', slot: null, unopened: true });
+  }
+}
+
+/** A project was taken out of the list, and main took its PM with it because nobody had written to it. */
+function dropGonePms(): void {
+  const { sessions } = sessionStore.getState();
+  for (const cardId of pms) {
+    if (sessionStore.isProjectPm(cardId) || sessions.some((s) => s.id === cardId)) continue;
+    pms.delete(cardId);
+    hooks.gone(cardId);
+  }
 }
 
 // ── going to a session, and what may not move the screen ────────────────────

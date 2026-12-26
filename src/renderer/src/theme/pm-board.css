@@ -809,3 +809,101 @@
   border-color: var(--status-needs-input);
   box-shadow: inset 3px 0 0 var(--status-needs-input);
 }
+
+/* ── a PM that has not started (issue 2254): what it is, and its first message ── */
+.pm-first {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 640px;
+  margin: 0 auto;
+  padding: 28px 18px 18px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-align: start;
+}
+.pm-first > h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pm-first p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.pm-first > textarea {
+  box-sizing: border-box;
+  display: block;
+  inline-size: 100%;
+  min-block-size: 64px;
+  margin-block: 14px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: 6px;
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.pm-first > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pm-first > div > p {
+  flex: 1;
+  color: var(--text);
+}
+.pm-first button {
+  padding: 4px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  font: inherit;
+  cursor: pointer;
+}
+.pm-first button:disabled {
+  background: var(--panel);
+  color: var(--muted);
+  cursor: default;
+}
+
+/* ── several jobs on one board (issue 2254) ── */
+.pmb-job-line > .pmb-facts {
+  flex: 1;
+  margin: 2px 0 0;
+}
+.pmb-one {
+  margin-block-start: 14px;
+}
+.pmb-one + .pmb-one {
+  margin-block-start: 26px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border);
+}
+.pmb-job-head {
+  margin-block-end: 6px;
+}
+.pmb-job-no {
+  /* a block, so that its frame is inside the line the title is cut off at */
+  display: inline-block;
+  line-height: 1.3;
+  margin-inline-end: 8px;
+  padding: 1px 7px;
+  border: 1px solid var(--pm-accent);
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.pmb-instruction {
+  margin: 6px 0 0;
+  padding: 4px 10px;
+  border-inline-start: 3px solid var(--pm-accent);
+  background: var(--panel2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}

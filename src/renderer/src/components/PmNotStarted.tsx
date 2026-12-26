@@ -1,0 +1,82 @@
+// The card of a project's PM that has not started (issue 2254): what it is, and
+// the box for its first message, which is what starts it. Looking at it costs
+// nothing.
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { JOB_TEXT_MAX } from '../../../shared/pm';
+import { loadDraft, saveDraft } from '../lib/composer-draft';
+import { registerDraftBox } from '../lib/draft-port';
+import { sendFirstMessage } from '../lib/pm-first';
+import { pmRefusalWords } from '../lib/pm-role';
+import '../theme/pm-board.css';
+
+export function PmNotStarted(props: {
+  cardId: string;
+  /** the PM's own name */
+  name: string;
+  /** main holds a start for it: begin it */
+  onStart: (startId: string) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const { cardId } = props;
+  const [text, setText] = React.useState(() => loadDraft(cardId));
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const now = React.useRef(text);
+  const change = (next: string): void => {
+    now.current = next;
+    setText(next);
+    saveDraft(cardId, next);
+  };
+  React.useEffect(() => {
+    return registerDraftBox(cardId, (f) => change(f(now.current)));
+  }, [cardId]);
+
+  const send = async (): Promise<void> => {
+    if (busy || text.trim() === '') return;
+    setBusy(true);
+    setError('');
+    const said = await sendFirstMessage(cardId, text);
+    // busy to the end: the card starts now and this view goes
+    if (said.ok) return props.onStart(said.startId);
+    setBusy(false);
+    setError(pmRefusalWords(t, said.refusal));
+  };
+
+  return (
+    <form
+      className="pm-first"
+      data-pm-first={cardId}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <h2>{t('pm.first.title')}</h2>
+      <p>{t('pm.first.body')}</p>
+      <textarea
+        data-pm-first-text
+        aria-label={t('feedView.composerLabel', { name: props.name, lists: 'off' })}
+        placeholder={t('pm.first.placeholder')}
+        maxLength={JOB_TEXT_MAX}
+        rows={5}
+        value={text}
+        readOnly={busy}
+        onChange={(e) => change(e.target.value)}
+        onKeyDown={(e) => {
+          // the message box's own keys: Enter sends, Shift+Enter is a new line
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key !== 'Enter' || e.shiftKey) return;
+          e.preventDefault();
+          if (!e.repeat) void send();
+        }}
+      />
+      <div>
+        <p role="alert">{error}</p>
+        <button type="submit" data-pm-first-send disabled={busy || text.trim() === ''}>
+          {t(busy ? 'pm.first.sending' : 'pm.first.send')}
+        </button>
+      </div>
+    </form>
+  );
+}

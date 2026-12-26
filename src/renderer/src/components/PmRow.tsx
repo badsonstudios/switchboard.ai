@@ -10,7 +10,8 @@
 // not the Sessions list around them.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { boardRow, jobCounts, needsYouOf, pmState, stageWord, type CountPart, type Tone } from '../../../shared/pm-board';
+import { currentJobs, openJobs } from '../../../shared/pm';
+import { boardRow, countsOf, needsYouOf, pmState, stageWord, workOfSession, type CountPart, type Tone } from '../../../shared/pm-board';
 import { useItemOfWorker, usePmRecord, useWaiting } from '../lib/pm-records';
 import { chipWord, summaryWords } from '../lib/pm-view';
 import '../theme/pm-board.css';
@@ -110,14 +111,24 @@ export function PmSummary(props: {
     ) : null;
   }
   const state = pmState(record);
-  const job = record.job;
-  const counts = job && jobCounts(job, waiting);
-  const lead = state === 'finished' ? t('pmBoard.row.finished') : job?.state === 'paused' ? t('pmBoard.row.paused') : undefined;
-  const lifted = new Set(job?.items.flatMap((i) => (needsYouOf(i, waiting) ? i.sessions.map((s) => s.cardId) : [])));
+  const jobs = currentJobs(record);
+  const open = openJobs(record);
+  const counts = jobs.length > 0 ? countsOf(jobs, waiting) : undefined;
+  const lead =
+    state === 'finished'
+      ? t('pmBoard.row.finished')
+      : open.some((j) => j.state === 'paused')
+        ? t('pmBoard.row.paused')
+        : open.length > 1
+          ? t('pmBoard.row.jobs', { n: open.length })
+          : undefined;
+  const lifted = new Set(
+    jobs.flatMap((j) => j.items.flatMap((i) => (needsYouOf(i, waiting) ? i.sessions.map((s) => s.cardId) : [])))
+  );
   const more = (props.hiddenNeeding ?? []).filter((c) => !lifted.has(c)).length;
-  const plain = !job ? t('pmBoard.row.noJob') : counts?.total === 0 ? t('pmBoard.row.noItems') : undefined;
+  const plain = !counts ? t('pmBoard.row.noJob') : counts.total === 0 ? t('pmBoard.row.noItems') : undefined;
   return (
-    <span id={props.id} className="pm-summary" data-pm-summary={props.cardId} data-pm-state={state} title={job?.text}>
+    <span id={props.id} className="pm-summary" data-pm-summary={props.cardId} data-pm-state={state} title={jobs.map((j) => j.text).join('\n\n') || undefined}>
       <span className="pm-counts">
         {props.tag}
         {/* the row's name says this already: not twice to a screen reader */}
@@ -175,12 +186,11 @@ export function useItemWord(
   status: string | undefined
 ): { tone: Tone; word: string; /** the word is the stage's own name */ stage: boolean } | undefined {
   const { t } = useTranslation();
-  const item = useItemOfWorker(pmCard, cardId);
-  const job = usePmRecord(pmCard)?.job;
-  if (!item || !job) return undefined;
+  const on = workOfSession(usePmRecord(pmCard), cardId);
+  if (!on) return undefined;
   if (!['working', 'starting', 'idle', 'done', 'background'].includes(status ?? '')) return undefined;
   // its own state, not a sibling's: the other session on this item says its own
-  const row = boardRow(job, item, () => undefined);
+  const row = boardRow(on.job, on.item, () => undefined);
   const word = chipWord(t, row);
   const stage = !row.item.ending && !row.needsYou;
   return { tone: row.tone, word: stage ? stageWord(word) : word.toLowerCase(), stage };

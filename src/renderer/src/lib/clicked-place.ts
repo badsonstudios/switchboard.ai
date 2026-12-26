@@ -1,9 +1,9 @@
-// Which project a new PM session is for (issue 2193), and a new worktree made
-// with Ctrl+Shift+N (issue 2237): one rule, so the two cannot disagree.
+// Which project the user means when they ask for something without naming one:
+// a new worktree made with Ctrl+Shift+N (issue 2237).
 //
-// The form used to look only at the active session, and else took the first
-// project there was. So a user who had just clicked a project in the Sessions
-// list got a PM session in another one, already filled in and easy to miss.
+// Not only the session in front: a user who has just clicked a project in the
+// Sessions list means that one, and a dialog that is already filled in with
+// another is easy to miss (issue 2193).
 import React from 'react';
 import { pathKey } from '../../../shared/projects';
 import type { RailProject, RailSession } from '../model/types';
@@ -21,12 +21,6 @@ function projectOfSession(
   s: SessionPlace | undefined
 ): RailProject | undefined {
   return s?.repoKey ? projects.find((p) => pathKey(p.commonDir) === s.repoKey) : undefined;
-}
-
-/** Whether a job for this folder is a job for this project. */
-export function inProject(p: RailProject, folder: string | undefined): boolean {
-  if (!folder) return false;
-  return [p.primaryPath, ...(p.worktrees ?? []).map((w) => w.path)].some((x) => pathKey(x) === pathKey(folder));
 }
 
 /** Anything in the list that a press on does something of its own. */
@@ -91,37 +85,15 @@ export interface WhereNow {
 }
 
 /**
- * What the user means: what was clicked or worked in last, else the session in
- * front. A session in no project is its own folder. Only when nothing is meant
- * at all does a single project count, and of several none is taken, on
+ * The project Ctrl+Shift+N makes a worktree in; `undefined` and its dialog asks.
+ *
+ * What was clicked or worked in last, else the session in front. When neither
+ * is in a project, a single project counts, and of several none is taken, on
  * purpose: a wrong one that is already filled in reads as right.
  */
-function placeMeant({ projects, sessions, activeCard, clicked }: WhereNow): { project?: RailProject; folder?: string } {
+export function newWorktreeProject({ projects, sessions, activeCard, clicked }: WhereNow): RailProject | undefined {
   const byId = (id: string | null | undefined): SessionPlace | undefined => sessions.find((s) => s.id === id);
   const project = clicked && 'project' in clicked ? projects.find((p) => p.id === clicked.project) : undefined;
   const session = (clicked && 'session' in clicked ? byId(clicked.session) : undefined) ?? byId(activeCard);
-  const meant = project ?? projectOfSession(projects, session);
-  if (!meant && session?.folder) return { folder: session.folder };
-  return { project: meant ?? (projects.length === 1 ? projects[0] : undefined) };
-}
-
-/** The folder the top + PM starts at; `undefined` and its form asks. */
-export function newPmFolder(w: WhereNow): string | undefined {
-  const { project, folder } = placeMeant(w);
-  return project?.primaryPath ?? folder;
-}
-
-/**
- * The project Ctrl+Shift+N makes a worktree in; `undefined` and its dialog asks.
- * A session's own folder is no answer here, because a worktree is made in a
- * project: then it asks too, unless there is only one project to pick.
- */
-export function newWorktreeProject(w: WhereNow): RailProject | undefined {
-  return placeMeant(w).project ?? (w.projects.length === 1 ? w.projects[0] : undefined);
-}
-
-/** The folder of the session in front, when it is in no project: always on offer in the form. */
-export function looseFolder(w: Pick<WhereNow, 'projects' | 'sessions' | 'activeCard'>): string | undefined {
-  const here = w.sessions.find((s) => s.id === w.activeCard);
-  return projectOfSession(w.projects, here) ? undefined : here?.folder;
+  return project ?? projectOfSession(projects, session) ?? (projects.length === 1 ? projects[0] : undefined);
 }
