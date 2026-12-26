@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -121,8 +122,8 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const w = a.window;
     await expect(w.getByText('job-repo').first()).toBeVisible({ timeout: 25_000 });
     const pm = await cardOf('job-repo');
-    const begun = await w.evaluate((id) => window.switchboard.pm.startJob(id, { text: 'Three tickets', templateId: 'code' }), pm.cardId);
-    expect(begun).toMatchObject({ ok: true });
+    await makePm(a, pm.cardId);
+    await startJob(a, pm, { words: 'Three tickets', typed: true });
     await must('addItems', pm.liveId, { items: ['1', '2', '3'].map((id) => ({ id, title: `Ticket ${id}` })) });
     for (const id of ['1', '2']) {
       await must('start', pm.liveId, { folder: at(id), prompt: `Do ${id}`, name: `W-${id}`, item: id });
@@ -161,7 +162,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const pm = await cardOf('job-repo');
     expect((await cards()).find((c) => c.title === 'W-2')?.liveId).toBeUndefined();
     await openChat(w);
-    await expect(w.getByText('Pick the job up where it stands').first()).toBeVisible({ timeout: 40_000 });
+    await expect(w.getByText('Pick it up where it stands').first()).toBeVisible({ timeout: 40_000 });
     await expect(w.getByText('"W-2" ended by itself without a report. REPLACE IT').first()).toBeVisible();
     await expect(w.getByText('1 file not committed').first()).toBeVisible();
     await openBoard(w);
@@ -225,7 +226,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await expect(w.locator('.dv-tab').filter({ hasText: 'job-repo' })).toHaveCount(0);
     // ...and there it is, told, in the session that was opened by itself
     await openChat(w);
-    await expect(w.getByText('Pick the job up where it stands').first()).toBeVisible({ timeout: 40_000 });
+    await expect(w.getByText('Pick it up where it stands').first()).toBeVisible({ timeout: 40_000 });
     expect(await cardOf('job-repo')).toEqual(pm);
   });
 
@@ -270,7 +271,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await hang('W-1');
     // running: nothing to resume
     await pmRow(a!.window).click({ button: 'right' });
-    await expect(a!.window.locator('[data-rail-menu-item="pm-off"]')).toBeVisible();
+    await expect(a!.window.locator('[data-rail-menu-item]').first()).toBeVisible();
     await expect(resume(a!.window)).toHaveCount(0);
     await a!.window.keyboard.press('Escape');
     // another session is the one on screen, so a relaunch does not open the PM session
@@ -311,7 +312,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const told = () => a!.app.evaluate(() => (globalThis as unknown as { __told: { to: string; text: string }[] }).__told);
 
     await pmRow(w).click({ button: 'right' });
-    await expect(resume(w)).toHaveText('Resume the job');
+    await expect(resume(w)).toHaveText('Resume the work');
     await resume(w).click();
     // the PM session and the one that was cut off open by themselves
     await cardOf('job-repo');
@@ -319,7 +320,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const state = () => w.evaluate(async () => (await window.switchboard.pm.all())[0].job?.state);
     await expect.poll(state).toBe('running');
     await pmRow(w).click({ button: 'right' });
-    await expect(w.locator('[data-rail-menu-item="pm-off"]')).toBeVisible();
+    await expect(w.locator('[data-rail-menu-item]').first()).toBeVisible();
     await expect(resume(w)).toHaveCount(0);
     await w.keyboard.press('Escape');
 
@@ -334,7 +335,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await cardOf('W-3');
     const all = await told();
     expect(all.map((m) => m.to).sort()).toEqual([pm.cardId, one.cardId].sort());
-    expect(all.find((m) => m.to === pm.cardId)?.text).toContain('the user has resumed this job');
+    expect(all.find((m) => m.to === pm.cardId)?.text).toContain('the user has resumed the work on this project');
   });
 
   test('Resume with the PM session on screen and its process ended: its card takes the new session over (issue 2172)', async () => {
@@ -360,7 +361,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     expect(now.cardId).toBe(before.cardId);
     // the card on screen shows that session: its message is there, and nothing offers to restart it
     await expect(over).toHaveCount(0);
-    await expect(w.getByText('the user has resumed this job').first()).toBeVisible({ timeout: 40_000 });
+    await expect(w.getByText('the user has resumed the work on this project').first()).toBeVisible({ timeout: 40_000 });
     await expect(w.getByRole('button', { name: 'Restart', exact: true })).toHaveCount(0);
     // it is the one main started, and stays so: no third one
     await must('start', now.liveId, { folder: at('2'), prompt: 'Do 3', name: 'W-3', item: '3' });
@@ -388,7 +389,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const w = await relaunch(home);
     for (const s of ['W-1', 'W-2']) await cardOf(s);
     await openChat(w);
-    await expect(w.getByText('Pick the job up where it stands').first()).toBeVisible({ timeout: 40_000 });
+    await expect(w.getByText('Pick it up where it stands').first()).toBeVisible({ timeout: 40_000 });
     const now = await cards();
     expect(now.map((c) => c.title).sort()).toEqual(['W-1', 'W-2', 'job-repo']);
     const live = now.map((c) => c.liveId);

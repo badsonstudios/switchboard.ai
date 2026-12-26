@@ -28,7 +28,7 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 const row = (within: Page | Locator, title: string): Locator => {
   const page = 'page' in within ? within.page() : within;
-  return within.locator('.rail-row').filter({ has: page.locator('[data-rail-title]', { hasText: title }) });
+  return within.locator('.rail-row:not([data-pm])').filter({ has: page.locator('[data-rail-title]', { hasText: title }) });
 };
 
 const TITLE = 'Work done in the removed worktree';
@@ -111,14 +111,15 @@ test.describe('reopening a conversation whose folder is gone (#1643)', () => {
       await expect(w.locator('[data-history-dialog]')).toHaveCount(0);
 
       // ── a second card, in the main folder, carrying the conversation on ──
-      await expect(w.locator('nav .rail-row')).toHaveCount(2, { timeout: 25_000 });
+      // (and the project's PM, which has not started)
+      await expect(w.locator('nav .rail-row')).toHaveCount(3, { timeout: 25_000 });
       await expect(w.getByText(ASK).first()).toBeVisible({ timeout: 25_000 });
 
       // ── and again after a restart, from the card alone ──
       await w.waitForTimeout(900); // debounced store save
       await first.close();
       a = await launchApp({ home: first.home, env: DIRECT });
-      await expect(a.window.locator('nav .rail-row')).toHaveCount(2, { timeout: 25_000 });
+      await expect(a.window.locator('nav .rail-row')).toHaveCount(3, { timeout: 25_000 });
       await expect(a.window.getByText(ASK).first()).toBeVisible({ timeout: 30_000 });
     });
   }

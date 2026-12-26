@@ -54,7 +54,9 @@ test.describe('a workspace for each project (issue 2252)', () => {
     await expect.poll(() => tabsOn(w), { timeout: 25_000 }).toEqual(['three*', 'four*']);
     await expect(focused(w)).toHaveText(/three/);
     // nobody was closed, and the old file is kept
-    await expect(w.locator('nav .rail-row')).toHaveCount(5);
+    // (each of the two projects has its PM besides, which has not started)
+    await expect(w.locator('nav .rail-row:not([data-pm])')).toHaveCount(5);
+    await expect(w.locator('nav .rail-row[data-pm]')).toHaveCount(2);
     expect(fs.readFileSync(beforePath(old.home), 'utf8')).toBe(old.file);
     // the marker: on beta, and nowhere else
     await expect(project(w, 'beta').locator('[data-showing-mark]')).toHaveCount(1);
@@ -97,13 +99,13 @@ test.describe('a workspace for each project (issue 2252)', () => {
     await palette(w, 'Go to three');
     await expect.poll(() => screen(w)).toEqual(beta);
 
-    // ── the number keys count beta's two, and never leave it ──
-    await w.keyboard.press(`${MOD}+2`);
-    await expect(focused(w)).toHaveText(/four/);
+    // ── the number keys count beta's own, its PM first, and never leave it ──
     await w.keyboard.press(`${MOD}+3`);
-    await w.keyboard.press(`${MOD}+5`);
     await expect(focused(w)).toHaveText(/four/);
-    await w.keyboard.press(`${MOD}+1`);
+    await w.keyboard.press(`${MOD}+4`);
+    await w.keyboard.press(`${MOD}+6`);
+    await expect(focused(w)).toHaveText(/four/);
+    await w.keyboard.press(`${MOD}+2`);
     await expect(focused(w)).toHaveText(/three/);
     expect(await screen(w)).toEqual(beta);
 

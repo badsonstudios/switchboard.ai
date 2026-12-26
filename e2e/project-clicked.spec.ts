@@ -1,12 +1,11 @@
-// Which project a new PM session is made in (issue 2193), in the real app.
+// Which project Ctrl+Shift+N makes a new worktree in (issue 2237), in the real app.
 //
 // Two repositories opened as projects, with a session in the first. The units
-// hold the rules (`pm-project.test.ts`), the form (`PmJobHost.test.tsx`) and
-// the button (`SessionsRail.new-pm.test.tsx`). What only the real app can show:
-// that a press on a project ends in a real PM session in THAT repository, that
-// a click in the list reaches the form at the top, and that the header still
-// has room for its name and its buttons at every width of the list. And that
-// Ctrl+Shift+N, a new worktree, goes by the same rule (issue 2237).
+// hold the rules (`clicked-place.test.ts`) and what a click in the list says
+// (`SessionsRail.clicked.test.tsx`). What only the real app can show: that a
+// click in the list, on a tab, in a session or in a window of its own reaches
+// the command; and that a project's header has room for its name and its buttons
+// at every width of the list.
 //
 // Set SB_SHOT_2193=<folder> to keep pictures of the header at each width.
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -15,24 +14,26 @@ import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, setTheme, skipPopoutOnLinux } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { palette, row } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
 const ENV = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' };
-const WAIT = 'I will tell you what to work on here, and you will manage it. Wait for my first instruction.';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const FIRST = 'Switchboard.ai';
 const SECOND = 'Ashenfall';
 
-const form = (w: Page): Locator => w.getByTestId('pm-job-dialog');
-const folderBox = (w: Page): Locator => form(w).locator('[data-pm-job-folder]');
-const start = (w: Page): Locator => form(w).locator('[data-pm-job-start]');
+const dialog = (w: Page): Locator => w.getByTestId('new-worktree-dialog');
+/** Which project a new worktree is for; cancelled again. */
+async function makesIn(w: Page, name: string, why: string): Promise<void> {
+  // by the palette: a message box keeps the shortcut's keys to itself
+  await palette(w, 'New worktree');
+  await expect(dialog(w), why).toHaveAttribute('aria-label', `New worktree in ${name}`, { timeout: 15_000 });
+  await dialog(w).locator('[data-new-worktree-cancel]').click();
+  await expect(dialog(w)).toHaveCount(0);
+}
 const card = (w: Page, name: string): Locator =>
   w.locator('nav [data-project-card]', { has: w.locator('[data-project-name]', { hasText: name }) });
-// the temp folder can have a second, short name (RUNNER~1 on CI), and the app may say either
-const real = (p: string): string => (p ? fs.realpathSync.native(p).toLowerCase() : '');
-const same = (a: string, b: string): boolean => real(a) === real(b);
-
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
 };
@@ -51,7 +52,7 @@ async function twoProjects(): Promise<{ a: LaunchedApp; repos: string[] }> {
   });
   const a = await launchApp({ seedFolder: repos[0], env: ENV });
   const w = a.window;
-  await expect(w.locator('nav .rail-row')).toHaveCount(1, { timeout: 25_000 });
+  await expect(row(w, FIRST)).toBeVisible({ timeout: 25_000 });
   for (const repo of repos) {
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
@@ -67,30 +68,7 @@ async function twoProjects(): Promise<{ a: LaunchedApp; repos: string[] }> {
   return { a, repos };
 }
 
-/** the folder the form is set to, as the app spells it */
-const chosen = (w: Page): Promise<string> => folderBox(w).inputValue();
-/** the one PM session there is, with its card */
-async function theOnlyPm(w: Page): Promise<{ title: string; folder: string; text?: string; items?: number }> {
-  let found: { title: string; folder: string; text?: string; items?: number } | undefined;
-  await expect
-    .poll(
-      async () => {
-        const [records, cards] = await w.evaluate(async () => [
-          await window.switchboard.pm.all(),
-          (await window.switchboard.sessions.cards()) as Array<{ cardId: string; title: string; folder: string }>,
-        ] as const);
-        const c = cards.find((x) => x.cardId === records[0]?.cardId);
-        if (records.length !== 1 || !c || !records[0].job) return false;
-        found = { title: c.title, folder: c.folder, text: records[0].job.text, items: records[0].job.items.length };
-        return true;
-      },
-      { timeout: 25_000 }
-    )
-    .toBe(true);
-  return found!;
-}
-
-test.describe('which project + PM is for (issue 2193)', () => {
+test.describe('which project a new worktree is for (issue 2237)', () => {
   let a: LaunchedApp | undefined;
   test.afterEach(async () => {
     const launched = a;
@@ -98,95 +76,12 @@ test.describe('which project + PM is for (issue 2193)', () => {
     await teardown(launched);
   });
 
-  test('+ PM on a project: one press and Start give a PM session in it, waiting for you', async () => {
-    test.setTimeout(150_000);
-    const two = await twoProjects();
-    a = two.a;
-    const w = a.window;
-    // the other project has the active session, and was the last one clicked
-    await card(w, FIRST).locator('.rail-row').click();
-    await card(w, SECOND).getByRole('button', { name: `Start a PM session in ${SECOND}` }).click();
-    await expect(form(w).locator('[data-pm-job-only]')).toHaveText(SECOND, { timeout: 15_000 });
-    await expect(folderBox(w)).toHaveCount(0);
-    await expect(form(w).locator('[data-pm-job-text]')).toHaveValue(WAIT);
-    // the press was only that: the project is as open as it was
-    await expect(card(w, SECOND).locator('[data-project-toggle]')).toHaveAttribute('aria-expanded', 'true');
-    await start(w).click();
-    await expect(form(w)).toHaveCount(0, { timeout: 15_000 });
-
-    const pm = await theOnlyPm(w);
-    expect(same(pm.folder, two.repos[1])).toBe(true);
-    expect(pm).toMatchObject({ title: `${SECOND} PM`, text: WAIT, items: 0 });
-    // it stands in that project, and says how things are rather than "splitting"
-    const row = card(w, SECOND).locator('.rail-row').filter({ hasText: `${SECOND} PM` });
-    await expect(row).toBeVisible({ timeout: 25_000 });
-    await expect(row.locator('[data-pm-summary]')).toHaveText('No items yet');
-    await w.getByTestId('view-tabs').getByRole('tab', { name: 'Board' }).click();
-    await expect(w.locator('[data-pm-board] [data-pm-empty="no-items"]')).toContainText('No items yet', { timeout: 15_000 });
-  });
-
-  test('the top + PM: the project clicked, not the active session’s and not an old draft’s', async () => {
-    test.setTimeout(150_000);
-    const two = await twoProjects();
-    a = two.a;
-    const w = a.window;
-    const top = w.locator('[data-rail-add-pm]');
-
-    // ── a draft is left behind in the first project ──
-    await card(w, FIRST).locator('.rail-row').click();
-    await top.click();
-    await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
-    expect(same(await chosen(w), two.repos[0])).toBe(true);
-    // the text it came with is selected, so typing replaces it
-    await w.keyboard.type('Left from the first');
-    await expect(form(w).locator('[data-pm-job-text]')).toHaveValue('Left from the first');
-    await w.keyboard.press('Escape');
-    await expect(form(w)).toHaveCount(0);
-
-    // ── the second project's header is clicked: its words come along, its project does not ──
-    await card(w, SECOND).locator('[data-project-name]').click();
-    await top.click();
-    await expect(form(w).locator('[data-pm-job-text]')).toHaveValue('Left from the first', { timeout: 15_000 });
-    expect(same(await chosen(w), two.repos[1])).toBe(true);
-    await start(w).click();
-    await expect(form(w)).toHaveCount(0, { timeout: 15_000 });
-    const pm = await theOnlyPm(w);
-    expect(same(pm.folder, two.repos[1])).toBe(true);
-    expect(pm.text).toBe('Left from the first');
-
-    // ── gone to another session by its tab: the click before that is over ──
-    // (a second session in this project: only its own cards have a tab on
-    // screen, since each project has its own workspace, issue 2252)
-    await a.app.evaluate(({ dialog }, d) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-    }, two.repos[1]);
-    await w.getByRole('button', { name: '+ session' }).click();
-    await w.getByTestId('busy-folder-dialog').locator('[data-busy-folder-share]').click();
-    const tab = (title: string): Locator => w.locator('.dv-tab', { hasText: title }).first();
-    await expect(tab(SECOND)).toBeVisible({ timeout: 25_000 });
-    await card(w, FIRST).locator('[data-project-name]').click();
-    await tab('Left from the first').click();
-    await expect(w.locator('nav .rail-row[data-selected="true"]')).toContainText('Left from the first');
-    await top.click();
-    await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
-    expect(same(await chosen(w), two.repos[1])).toBe(true);
-  });
-
-  test('the top + PM: working in the session in front is later than a click on another project', async () => {
+  test('working in the session in front is later than a click on another project', async () => {
     test.setTimeout(150_000);
     const two = await twoProjects();
     a = two.a;
     const w = a.window;
     const header = card(w, SECOND).locator('[data-project-name]');
-    const starts = async (repo: number, why: string): Promise<void> => {
-      await w.locator('[data-rail-add-pm]').click();
-      await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
-      expect(same(await chosen(w), two.repos[repo]), why).toBe(true);
-      await w.keyboard.press('Escape');
-      await expect(form(w)).toHaveCount(0);
-      // the form hands the keyboard back a frame later: before that, what is typed next would press the button
-      await expect(w.locator('[data-rail-add-pm]')).toBeFocused();
-    };
     const tab = w.locator('.dv-tab', { hasText: FIRST }).first();
     const box = w.locator('.dv-content-container textarea').first();
     await tab.click();
@@ -194,27 +89,27 @@ test.describe('which project + PM is for (issue 2193)', () => {
 
     // the keyboard is in the session as the header is clicked, and the app may put it back there
     await header.click();
-    await starts(1, 'the project clicked');
-    // the form came and went, and nobody has been in the session since
-    await starts(1, 'the project clicked, asked again');
+    await makesIn(w, SECOND, 'the project clicked');
+    // the dialog came and went, and nobody has been in the session since
+    await makesIn(w, SECOND, 'the project clicked, asked again');
 
     // its tab, which is in front already
     await tab.click();
-    await starts(0, 'a click on the tab in front');
+    await makesIn(w, FIRST, 'a click on the tab in front');
     await header.click();
-    await starts(1, 'the project clicked again');
+    await makesIn(w, SECOND, 'the project clicked again');
     await box.click();
-    await starts(0, 'a click in the session');
+    await makesIn(w, FIRST, 'a click in the session');
     await header.click();
     await box.focus();
-    await starts(1, 'focus that nobody asked for');
+    await makesIn(w, SECOND, 'focus that nobody asked for');
     await box.focus();
     await w.keyboard.type('on we go');
     await expect(box).toHaveValue('on we go');
-    await starts(0, 'typing in the session');
+    await makesIn(w, FIRST, 'typing in the session');
   });
 
-  test('the top + PM: a session in a window of its own counts as well', async () => {
+  test('a session in a window of its own counts as well', async () => {
     skipPopoutOnLinux();
     test.setTimeout(150_000);
     const two = await twoProjects();
@@ -226,33 +121,11 @@ test.describe('which project + PM is for (issue 2193)', () => {
     await expect(popout.locator('.dv-tabs-container .dv-tab')).toHaveCount(1, { timeout: 15_000 });
     await card(w, SECOND).locator('[data-project-name]').click();
     await popout.locator('.dv-content-container textarea').first().click();
-    await w.locator('[data-rail-add-pm]').click();
-    await expect(folderBox(w)).toBeVisible({ timeout: 15_000 });
-    expect(same(await chosen(w), two.repos[0])).toBe(true);
+    await palette(w, 'New worktree');
+    await expect(dialog(w)).toHaveAttribute('aria-label', `New worktree in ${FIRST}`, { timeout: 15_000 });
   });
 
-  test('nothing selected and two projects: none is picked, and Start waits for one', async () => {
-    test.setTimeout(150_000);
-    const two = await twoProjects();
-    a = two.a;
-    const w = a.window;
-    // no session at all, and nothing clicked since the app opened
-    const ids = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{ cardId: string }>;
-    expect(ids).toHaveLength(1);
-    w.on('dialog', (d) => void d.accept());
-    await w.locator('.dv-tab .identity-tab').first().click({ button: 'middle' });
-    await expect(w.locator('nav .rail-row')).toHaveCount(0, { timeout: 15_000 });
-
-    await w.locator('[data-rail-add-pm]').click();
-    await expect(folderBox(w)).toHaveValue('', { timeout: 15_000 });
-    await expect(folderBox(w).locator('option:checked')).toHaveText('Pick a project or a folder');
-    await expect(start(w)).toBeDisabled();
-    await folderBox(w).selectOption({ label: SECOND });
-    await expect(start(w)).toBeEnabled();
-    expect(same(await chosen(w), two.repos[1])).toBe(true);
-  });
-
-  test('Ctrl+Shift+N: the project + PM would take, and with nothing to go by it asks (issue 2237)', async () => {
+  test('the project clicked, and with nothing to go by it asks', async () => {
     test.setTimeout(150_000);
     const two = await twoProjects();
     a = two.a;
@@ -266,7 +139,7 @@ test.describe('which project + PM is for (issue 2193)', () => {
     const press = (): Promise<void> => w.keyboard.press(`${MOD}+Shift+N`);
 
     // ── the project clicked, before the one of the session in front ──
-    await card(w, FIRST).locator('.rail-row').click();
+    await row(w, FIRST).click();
     await press();
     await expect(dlg).toHaveAttribute('aria-label', `New worktree in ${FIRST}`, { timeout: 15_000 });
     await expect(ask).toHaveCount(0);
@@ -278,10 +151,14 @@ test.describe('which project + PM is for (issue 2193)', () => {
 
     // ── no session, and nothing clicked that is still there: it asks ──
     // (the session is clicked last, and then closed)
-    await card(w, FIRST).locator('.rail-row').click();
+    await row(w, FIRST).click();
     w.on('dialog', (d) => void d.accept());
     await w.locator('.dv-tab .identity-tab').first().click({ button: 'middle' });
-    await expect(w.locator('nav .rail-row')).toHaveCount(0, { timeout: 15_000 });
+    await expect(row(w, FIRST)).toHaveCount(0, { timeout: 15_000 });
+    // the project's PM comes up in its place, and is put away too: nothing is in front
+    await expect(w.locator('.dv-tab').filter({ hasText: `PM: ${FIRST}` })).toBeVisible({ timeout: 15_000 });
+    await w.locator('.dv-tab .identity-tab').first().click({ button: 'middle' });
+    await expect(w.locator('.dv-tab')).toHaveCount(0);
     await press();
     await expect(ask.locator('option:checked')).toHaveText('Pick a project', { timeout: 15_000 });
     await dlg.locator('[data-new-worktree-purpose]').fill('which one');
@@ -335,7 +212,6 @@ test.describe('which project + PM is for (issue 2193)', () => {
             overflows: head.scrollWidth > head.clientWidth,
             name: box('[data-project-name]'),
             wants: label.scrollWidth,
-            pm: box('[data-project-new-pm]'),
             plus: box('[data-project-new-worktree]'),
             menu: box('[data-project-menu]'),
           };
@@ -361,8 +237,8 @@ test.describe('which project + PM is for (issue 2193)', () => {
           });
           const onScreen = [...row].sort((p, q) => (Math.abs(p.y - q.y) > 4 ? p.y - q.y : p.x - q.x));
           const where = `the top row at ${px} px, text x${wider}, ${theme}`;
-          expect(onScreen.map((b) => b.says), where).toEqual(['+ project', '+ PM', '+ session', '+ group']);
-          expect(row.map((b) => b.inside), where).toEqual([true, true, true, true]);
+          expect(onScreen.map((b) => b.says), where).toEqual(['+ project', '+ session', '+ group']);
+          expect(row.map((b) => b.inside), where).toEqual([true, true, true]);
           expect(Math.max(...row.map((b) => b.height)) - Math.min(...row.map((b) => b.height)), where).toBeLessThan(1);
           for (const name of [FIRST, SECOND]) {
             const m = await measure(name);
@@ -370,15 +246,12 @@ test.describe('which project + PM is for (issue 2193)', () => {
             expect(m.overflows, `${at}: nothing runs out of the header`).toBe(false);
             // the name: whole, or at least most of a long one
             expect(m.name.width, `${at}: the name can be read`).toBeGreaterThanOrEqual(Math.min(m.wants, 58));
-            for (const [what, b] of Object.entries({ pm: m.pm, plus: m.plus, menu: m.menu })) {
+            for (const [what, b] of Object.entries({ plus: m.plus, menu: m.menu })) {
               expect(b.width, `${at}: ${what} is drawn`).toBeGreaterThan(10);
               expect(b.left, `${at}: ${what} is in the header`).toBeGreaterThanOrEqual(m.head.left);
               expect(b.right, `${at}: ${what} is in the header`).toBeLessThanOrEqual(m.head.right);
             }
             expect(m.plus.right, `${at}: + is left of ⋯`).toBeLessThanOrEqual(m.menu.left);
-            // beside the name in a wide list, on a line below it in a narrow one
-            if (px === 286) expect(m.pm.right, `${at}: + PM is before +`).toBeLessThanOrEqual(m.plus.left);
-            else expect(m.pm.top, `${at}: + PM is under the name`).toBeGreaterThanOrEqual(m.name.bottom - 1);
           }
           if (shots) {
             const b = (await nav.boundingBox())!;

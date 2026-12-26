@@ -10,6 +10,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
+import { startJob } from './fixtures/pm-job';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -86,24 +87,21 @@ test.describe('names in the phone’s list (issue 2251)', () => {
     );
     expect(project?.name).toBe('ClaudeMon');
 
-    // ── a new PM session ──
-    const pmLive = await w.evaluate(async (folder) => {
-      const made = await window.switchboard.pm.create({ folder, text: 'Fix the footer', templateId: 'simple', title: 'My run' });
-      if (!made.ok) throw new Error(made.message);
-      const rec = (await window.switchboard.sessions.create({
-        cardId: 'pm-card',
-        folder,
-        title: 'My run',
-        startId: made.startId,
-      })) as { id: string };
-      return rec.id;
-    }, repo);
-    await expect.poll(() => listedAs('pm-card'), { timeout: 25_000 }).toBe('PM: ClaudeMon');
-    await expect
-      .poll(async () => (await w.evaluate(() => window.switchboard.pm.all())).find((r) => r.cardId === 'pm-card')?.job?.state)
-      .toBe('running');
+    // ── the project's PM, started by its first message ──
+    const pmCard = project!.pm!;
+    const pmLive = await w.evaluate(
+      async ([cardId, folder]) => {
+        const said = await window.switchboard.pm.firstMessage(cardId, 'Fix the footer');
+        if (!said.ok) throw new Error(said.message);
+        const rec = (await window.switchboard.sessions.create({ cardId, folder, title: 'My run', startId: said.startId })) as { id: string };
+        return rec.id;
+      },
+      [pmCard, project!.primaryPath] as const
+    );
+    await expect.poll(() => listedAs(pmCard), { timeout: 25_000 }).toBe('PM: ClaudeMon');
+    await startJob(a, { cardId: pmCard, liveId: pmLive }, { words: 'Fix the footer', templateId: 'simple' });
 
-    // ── its worker session, whatever the PM session named it ──
+    // ── its worker session, whatever the PM named it ──
     expect(await tool('addItems', pmLive, { items: [{ id: '14', title: 'footer fix' }] })).toMatchObject({ ok: true });
     const started = await app.evaluate(
       (_e, [caller, input]) =>
@@ -133,7 +131,7 @@ test.describe('names in the phone’s list (issue 2251)', () => {
       }, liveId);
     }
     expect(await listedAs(worker.cardId)).toBe('Monitor · 14 · header fix');
-    expect(await listedAs('pm-card')).toBe('PM: Monitor');
+    expect(await listedAs(pmCard)).toBe('PM: Monitor');
     expect(await listedAs(plain.cardId)).toBe('claudemon-repo');
   });
 });

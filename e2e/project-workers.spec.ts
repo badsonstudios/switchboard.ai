@@ -26,7 +26,7 @@ const git = (cwd: string, ...args: string[]): void => {
 
 const row = (within: Page | Locator, title: string): Locator => {
   const page = 'page' in within ? within.page() : within;
-  return within.locator('.rail-row').filter({ has: page.locator('[data-rail-title]', { hasText: title }) });
+  return within.locator('.rail-row:not([data-pm])').filter({ has: page.locator('[data-rail-title]', { hasText: title }) });
 };
 
 test.describe('project workers (#1776)', () => {

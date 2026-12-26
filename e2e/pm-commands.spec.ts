@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -95,6 +96,7 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
     a = await launchApp({ seedFolder: repo, env: ENV });
     const w = a.window;
     const pm = await cardOf('cmd-repo');
+    await makePm(a, pm.cardId);
     // rules belong to a project, so the folder is opened as one
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
@@ -106,11 +108,7 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
     await open.locator('[data-open-project-ok]').click();
     await expect(w.locator('nav [data-project-card]')).toBeVisible({ timeout: 20_000 });
 
-    const begun = await w.evaluate(
-      (id) => window.switchboard.pm.startJob(id, { text: 'Do tickets 12 and 13', templateId: 'simple' }),
-      pm.cardId
-    );
-    expect(begun).toMatchObject({ ok: true });
+    await startJob(a, pm, { words: 'Do tickets 12 and 13', templateId: 'simple' });
     await must('addItems', pm.liveId, { items: ['12', '13'].map((id) => ({ id, title: `Ticket ${id}` })) });
     const workers: Record<string, Live & { folder: string }> = {};
     for (const id of ['12', '13']) {
@@ -164,7 +162,7 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
     // ── the wrap-up command, once, and the report is asked for after it ──────
     const wrapped = runner.getByText('LOCAL-OUTPUT for /wrap-up', { exact: true });
     await expect(wrapped).toBeVisible({ timeout: 25_000 });
-    const asked = runner.getByText(/Write the final report for the user now/).last();
+    const asked = runner.getByText(/Write its final report for the user now/).last();
     await expect(asked).toBeVisible({ timeout: 25_000 });
     await expect(wrapped).toHaveCount(1);
     const [first, then] = [await wrapped.boundingBox(), await asked.boundingBox()];

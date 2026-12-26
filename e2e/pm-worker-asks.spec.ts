@@ -17,6 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -91,11 +92,8 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
     await size(w, 1008, 900);
     await expect(w.getByText('asks-repo').first()).toBeVisible({ timeout: 25_000 });
     const pm = await cardOf('asks-repo');
-    const began = await w.evaluate(
-      (cardId) => window.switchboard.pm.startJob(cardId, { text: 'Do the tickets', templateId: 'code' }),
-      pm.cardId
-    );
-    expect(began).toMatchObject({ ok: true });
+    await makePm(a, pm.cardId);
+    await startJob(a, pm, { words: 'Do the tickets', typed: true });
     const added = await a.app.evaluate(
       (_e, caller) =>
         (

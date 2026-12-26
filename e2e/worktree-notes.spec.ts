@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { makePm, startJob } from './fixtures/pm-job';
 
 test.afterAll(async () => teardown());
 
@@ -60,7 +61,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
     );
 
   /** a repo open as a project, its copy list naming a file that is not there */
-  const openProject = async (name: string): Promise<{ card: Locator; boss: { cardId: string; liveId: string } }> => {
+  const openProject = async (name: string, pm = false): Promise<{ card: Locator; boss: { cardId: string; liveId: string } }> => {
     const repo = path.join(tempProjectFolder(), name);
     fs.mkdirSync(repo);
     fs.writeFileSync(path.join(repo, 'README.md'), '# repo\n');
@@ -74,6 +75,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
     const w = a.window;
     await expect(w.getByText(name).first()).toBeVisible({ timeout: 25_000 });
     const boss = await cardOf(name);
+    if (pm) await makePm(a, boss.cardId);
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
     }, repo);
@@ -234,13 +236,9 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
 
   test('a PM session’s workers are its rows and nothing else; the note is on the row, then once on the project', async () => {
     test.setTimeout(150_000);
-    const { card, boss } = await openProject('noted-pm');
+    const { card, boss } = await openProject('noted-pm', true);
     const w = a!.window;
-    const began = await w.evaluate(
-      (id) => window.switchboard.pm.startJob(id, { text: 'Do two tickets', templateId: 'code', atOnce: 3 }),
-      boss.cardId
-    );
-    expect(began).toMatchObject({ ok: true });
+    await startJob(a!, boss, { words: 'Do two tickets', atOnce: 3 });
     const added = await a!.app.evaluate(
       (_e, caller) =>
         (globalThis as unknown as Seams).__switchboardPm.addItems(caller, {
