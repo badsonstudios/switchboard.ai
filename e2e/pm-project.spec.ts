@@ -5,7 +5,8 @@
 // the button (`SessionsRail.new-pm.test.tsx`). What only the real app can show:
 // that a press on a project ends in a real PM session in THAT repository, that
 // a click in the list reaches the form at the top, and that the header still
-// has room for its name and its buttons at every width of the list.
+// has room for its name and its buttons at every width of the list. And that
+// Ctrl+Shift+N, a new worktree, goes by the same rule (issue 2237).
 //
 // Set SB_SHOT_2193=<folder> to keep pictures of the header at each width.
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -19,6 +20,7 @@ test.afterAll(async () => teardown());
 
 const ENV = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' };
 const WAIT = 'I will tell you what to work on here, and you will manage it. Wait for my first instruction.';
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const FIRST = 'Switchboard.ai';
 const SECOND = 'Ashenfall';
 
@@ -248,6 +250,59 @@ test.describe('which project + PM is for (issue 2193)', () => {
     await folderBox(w).selectOption({ label: SECOND });
     await expect(start(w)).toBeEnabled();
     expect(same(await chosen(w), two.repos[1])).toBe(true);
+  });
+
+  test('Ctrl+Shift+N: the project + PM would take, and with nothing to go by it asks (issue 2237)', async () => {
+    test.setTimeout(150_000);
+    const two = await twoProjects();
+    a = two.a;
+    const w = a.window;
+    const dlg = w.getByTestId('new-worktree-dialog');
+    const ask = dlg.locator('[data-new-worktree-project]');
+    const cancel = async (): Promise<void> => {
+      await dlg.locator('[data-new-worktree-cancel]').click();
+      await expect(dlg).toHaveCount(0);
+    };
+    const press = (): Promise<void> => w.keyboard.press(`${MOD}+Shift+N`);
+
+    // ── the project clicked, before the one of the session in front ──
+    await card(w, FIRST).locator('.rail-row').click();
+    await press();
+    await expect(dlg).toHaveAttribute('aria-label', `New worktree in ${FIRST}`, { timeout: 15_000 });
+    await expect(ask).toHaveCount(0);
+    await cancel();
+    await card(w, SECOND).locator('[data-project-name]').click();
+    await press();
+    await expect(dlg).toHaveAttribute('aria-label', `New worktree in ${SECOND}`, { timeout: 15_000 });
+    await cancel();
+
+    // ── no session, and nothing clicked that is still there: it asks ──
+    // (the session is clicked last, and then closed)
+    await card(w, FIRST).locator('.rail-row').click();
+    w.on('dialog', (d) => void d.accept());
+    await w.locator('.dv-tab .identity-tab').first().click({ button: 'middle' });
+    await expect(w.locator('nav .rail-row')).toHaveCount(0, { timeout: 15_000 });
+    await press();
+    await expect(ask.locator('option:checked')).toHaveText('Pick a project', { timeout: 15_000 });
+    await dlg.locator('[data-new-worktree-purpose]').fill('which one');
+    await expect(dlg.locator('[data-new-worktree-ok]')).toBeDisabled();
+    await cancel();
+    // the command palette's entry is the same command
+    await w.keyboard.press(`${MOD}+Shift+P`);
+    await w.getByPlaceholder('Type a command or a session name…').fill('New worktree');
+    await w.keyboard.press('Enter');
+    await expect(ask).toHaveValue('', { timeout: 15_000 });
+    await dlg.locator('[data-new-worktree-purpose]').fill('which one');
+    await ask.selectOption({ label: SECOND });
+    await expect(dlg).toHaveAttribute('aria-label', `New worktree in ${SECOND}`);
+    await expect(dlg.locator('[data-new-worktree-ok]')).toBeEnabled({ timeout: 15_000 });
+    await cancel();
+
+    // ── still no session, and a project clicked: that one, not the first ──
+    await card(w, SECOND).locator('[data-project-name]').click();
+    await press();
+    await expect(dlg).toHaveAttribute('aria-label', `New worktree in ${SECOND}`, { timeout: 15_000 });
+    await expect(ask).toHaveCount(0);
   });
 
   test('the header keeps its name and its buttons at every width, also with wider text', async () => {

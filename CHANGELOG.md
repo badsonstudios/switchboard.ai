@@ -206,6 +206,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   stacked in a low window, **Allow** could stand beside a command, or a change to a file,
   with no line of it showing. The card now says there is too little room, dims the buttons that allow it, and
   offers **Read all of it**, where you can answer. **Deny** always works. (Issue 2216)
+- **`Ctrl+Shift+N` makes the new worktree in the project you mean.** It ignored a click on
+  a project, and with no session in front it took your first project. It now goes by the
+  same rule as **+ PM** at the top: the project you last clicked, or that of the session you
+  last worked in. When nothing says which one, it asks. **New worktree…** in the command
+  palette does the same. (Issue 2237)
 
 ## 0.8.166 — 2026-12-25
 

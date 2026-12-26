@@ -130,6 +130,9 @@
     },
     "new": {
       "title": "New worktree in {name}",
+      "titleNoProject": "New worktree",
+      "project": "Project",
+      "noProject": "Pick a project",
       "blurb": "A branch in its own folder, with a session in it. It is built in the background; the session starts when it is ready.",
       "settingsLink": "Project settings…",
       "cancel": "Cancel",

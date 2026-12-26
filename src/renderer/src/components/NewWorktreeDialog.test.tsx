@@ -140,6 +140,65 @@ describe('NewWorktreeDialog', () => {
     expect(note).toContain('origin/main');
   });
 
+  it('with no project it asks, and nothing can be made before one is picked (issue 2237)', async () => {
+    const sent: NewWorktreeRequest[] = [];
+    const read: string[] = [];
+    const web = project({ id: 'p2', name: 'Web', commonDir: '/w/.git', primaryPath: '/w', worktrees: null });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <NewWorktreeDialog
+          projects={[project(), web]}
+          loadBranches={(id) => {
+            read.push(id);
+            return Promise.resolve(id === 'p2' ? { local: ['trunk'], remote: ['origin/trunk'], defaultBase: 'origin/trunk' } : BRANCHES);
+          }}
+          onCreate={(r) => sent.push(r)}
+          onCancel={() => {}}
+        />
+      );
+    });
+    const box = q<HTMLSelectElement>('[data-new-worktree-project]');
+    const ok = q<HTMLButtonElement>('[data-new-worktree-ok]');
+    const pick = (id: string): Promise<void> =>
+      act(async () => {
+        box.value = id;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    expect(box.selectedOptions[0].textContent).toBe('Pick a project');
+    expect(document.activeElement).toBe(box);
+    await type(q('[data-new-worktree-purpose]'), 'hotfix');
+    expect(ok.disabled).toBe(true);
+    // Ctrl+Enter is the button's other half
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    });
+    expect(sent).toEqual([]);
+    expect(read).toEqual([]);
+
+    await pick('p1');
+    expect(q<HTMLInputElement>('[data-new-worktree-base]').value).toBe('origin/main');
+    expect(q('[data-new-worktree-path]').textContent).toBe('/r');
+    await act(async () => q<HTMLInputElement>('[data-new-worktree-setup]').click());
+    // picked wrong: the words stay, and what was read or ticked for the first project goes
+    await pick('p2');
+    expect(read).toEqual(['p1', 'p2']);
+    expect(q('[role="dialog"]').getAttribute('aria-label')).toBe('New worktree in Web');
+    expect(q('[data-new-worktree-path]').textContent).toBe('/w');
+    await act(async () => ok.click());
+    expect(sent).toEqual([
+      { projectId: 'p2', branch: 'hotfix', newBranch: true, base: 'origin/trunk', title: 'hotfix', runSetup: true },
+    ]);
+  });
+
+  it('with a project it does not ask', async () => {
+    await mount(project(), []);
+    expect(document.querySelector('[data-new-worktree-project]')).toBeNull();
+    expect(document.activeElement).toBe(q('[data-new-worktree-purpose]'));
+  });
+
   it('has no setup box when the project has no setup command', async () => {
     await mount(project({ setupCommand: undefined }), []);
     expect(document.querySelector('[data-new-worktree-setup]')).toBeNull();

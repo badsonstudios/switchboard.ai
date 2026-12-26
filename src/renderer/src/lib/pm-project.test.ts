@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-// Which project + PM starts at (issue 2193): the rules in their order.
+// Which project + PM starts at (issue 2193), and Ctrl+Shift+N (issue 2237): the
+// rules in their order.
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import type { RailProject } from '../model/types';
-import { newPmFolder, placeClicked, useLastClicked, type Clicked, type SessionPlace, type WhereNow } from './pm-project';
+import { newPmFolder, newWorktreeProject, placeClicked, useLastClicked, type Clicked, type SessionPlace, type WhereNow } from './pm-project';
 
 const project = (id: string): RailProject => ({
   id,
@@ -23,9 +24,8 @@ const SESSIONS: SessionPlace[] = [
   { id: 'loose', folder: '/loose' },
 ];
 
-describe('the folder the top + PM starts at', () => {
-  const where = (over: Partial<WhereNow>): string | undefined =>
-    newPmFolder({ projects: BOTH, sessions: SESSIONS, activeCard: null, ...over });
+describe('the folder the top + PM starts at, and the project Ctrl+Shift+N does', () => {
+  const now = (over: Partial<WhereNow>): WhereNow => ({ projects: BOTH, sessions: SESSIONS, activeCard: null, ...over });
 
   it.each<[string, Partial<WhereNow>, string | undefined]>([
     ['the project clicked, before the session in front', { clicked: { project: 'web' }, activeCard: 'in-app' }, '/web'],
@@ -44,7 +44,22 @@ describe('the folder the top + PM starts at', () => {
     ['with no projects, the folder of the session in front', { projects: [], activeCard: 'loose' }, '/loose'],
     ['with nothing at all, nothing', { projects: [], sessions: [] }, undefined],
   ])('%s', (_what, over, folder) => {
-    expect(where(over)).toBe(folder);
+    expect(newPmFolder(now(over))).toBe(folder);
+    // the same project; and where + PM says "a folder in no project" or "none",
+    // there is no project to make a worktree in, unless there is only one
+    const { projects } = now(over);
+    const same = projects.find((p) => p.primaryPath === folder) ?? (projects.length === 1 ? projects[0] : undefined);
+    expect(newWorktreeProject(now(over))).toBe(same);
+  });
+
+  it.each<[string, Partial<WhereNow>, string | undefined]>([
+    ['not the first of several, when nothing points at one', {}, undefined],
+    ['not the first of several, for a session in no project', { activeCard: 'loose' }, undefined],
+    ['the project clicked, with no session in front', { clicked: { project: 'web' } }, 'web'],
+    ['the project clicked, before the session in front', { clicked: { project: 'web' }, activeCard: 'in-app' }, 'web'],
+    ['the only one there is, also for a session outside it', { projects: [project('app')], activeCard: 'loose' }, 'app'],
+  ])('Ctrl+Shift+N: %s', (_what, over, id) => {
+    expect(newWorktreeProject(now(over))?.id).toBe(id);
   });
 });
 
