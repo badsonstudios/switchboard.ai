@@ -3,6 +3,12 @@
 > Live state. Updated the moment an item starts, finishes, or hits a blocker.
 > A fresh session reads this file and knows exactly where things stand.
 
+> # ✅ RELEASE 0.8.167 (2026-12-26), cut by the PR this line came with. It carries everything the orchestration run below merged. Nothing is running
+>
+> **Dan (2026-12-26), after the run's final report:** *"Cut the release"*. The number is the one the plan and the open changelog section already named, 0.8.167. The cut: version and lock to 0.8.167, the changelog section dated and `## 0.8.168 — unreleased` opened, the twelve dogfood rows of the run moved from NOT RELEASED YET to RELEASED in 0.8.167. The tag `v0.8.167` is pushed from the merged commit; check `gh release list` before saying he has it.
+>
+> **Next:** Dan updates and hand-tests from the UNTESTED rows of `docs/plans/dogfood-testing.md`. Then E45 group 2 (steps 9 to 15, #2254 to #2260), started from a PM session, with **no release between step 9 and step 15**. Still waiting for his word: whether a repository's rules file may loosen the merge policy (#2248 as built: it may), whether prompt lists should leave numbers he typed himself alone (#2234 as built: they close up too), and the two places that still say "subagent" (#2269).
+
 > # 🏁 ORCHESTRATION RUN of 2026-12-25: ENDED 2026-12-26. E45 group 1 (all eight steps) and the five fixes for 0.8.167 are merged, with #2269 and #2231. NO RELEASE WAS CUT. The block under this one, still headed RUNNING, is the run's history
 >
 > **Where things stand.** Main is at `ea638f6c`. Nothing of the run is open: no pull request, no worker at work. Version on main is still 0.8.166 with `## 0.8.167 — unreleased` filling up in the changelog; **merged is not released**, and Dan has none of this until a release is cut. **Next:** cut 0.8.167 when Dan says so (the plan says before step 9), Dan hand-tests it from the UNTESTED rows of `docs/plans/dogfood-testing.md`, then E45 group 2 (steps 9 to 15, #2254 to #2260: no release between step 9 and step 15). The advice given to Dan: start group 2 from a PM session, so its work is on the board from the first item; step 13 (#2258) ends the `/orchestrate` skill.
