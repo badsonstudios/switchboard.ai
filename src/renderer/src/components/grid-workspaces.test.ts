@@ -11,8 +11,10 @@ import { restoredStarts } from '../lib/start-queue';
 import { sessionStore } from '../store/session-store';
 import { closeBuffer, openBuffer, type LoadedFile } from '../lib/edit-buffer';
 import {
+  START_VIEW_AFTER_MS,
   addElsewhere,
   bringPanel,
+  checkStartView,
   forgetInWorkspaces,
   goToWorkspaceOf,
   isDocked,
@@ -22,6 +24,7 @@ import {
   moveElsewhere,
   noteInFront,
   noteNewCard,
+  notePutAway,
   openWorkspaces,
   repaintElsewhere,
   savedWorkspaces,
@@ -59,6 +62,8 @@ let api: DockviewApi;
 let swaps: string[];
 let removedWhileNotSwapping: string[];
 let started: string[];
+let moving = false;
+let gone: string[];
 
 function grid(): DockviewApi {
   const el = document.createElement('div');
@@ -109,9 +114,13 @@ beforeEach(() => {
     if (!isSwapping()) removedWhileNotSwapping.push(p.id);
   });
   started = [];
+  moving = false;
+  gone = [];
   startWorkspaces({
     swapped: (_api, trigger) => swaps.push(trigger),
     changed: () => undefined,
+    moving: () => moving,
+    gone: (cardId) => gone.push(cardId),
     start: (cardId) => Promise.resolve(started.push(cardId)),
   });
 });
@@ -485,7 +494,7 @@ describe('a restart', () => {
     // a new run: a new dock, nothing known yet
     api = grid();
     sessionStore.setShowing(HOME);
-    startWorkspaces({ swapped: () => undefined, changed: () => undefined, start: () => Promise.resolve() });
+    startWorkspaces({ swapped: () => undefined, changed: () => undefined, moving: () => false, gone: () => undefined, start: () => Promise.resolve() });
     openWorkspaces(loadWorkspaces(file.workspaces, () => true));
     api.fromJSON(file.layout);
     settleProjects(api);
@@ -579,5 +588,178 @@ describe('after a restart, the sessions of the projects that are not on screen',
     stopWorkspaces();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(started).toEqual([]);
+  });
+});
+
+describe("a project with nothing in it shows its PM's card (issue 2254)", () => {
+  /** p has a PM, `pm`; nothing of p was ever put up */
+  const withPm = (): void => {
+    sessionStore.setSessions([...S, session('pm', '/code/p')]);
+    sessionStore.setProjects([{ ...P[0], pm: 'pm' }, P[1]]);
+    sessionStore.setPresentation('pm', { ladder: 'expanded', slot: null, home: null, unopened: false, poppedOut: false });
+    for (const id of ['a1', 'a2', 'a3']) sessionStore.setPresentation(id, { ladder: 'hidden' });
+    api.onDidLayoutChange(() => checkStartView(api));
+  };
+  /** the card goes, as closing or folding it does */
+  const putAway = (id: string): void => {
+    sessionStore.setPresentation(id, { ladder: 'hidden' });
+    api.removePanel(api.getPanel(`session-${id}`)!);
+    notePutAway(id);
+    checkStartView(api);
+  };
+  const settle = (): void => void vi.advanceTimersByTime(START_VIEW_AFTER_MS * 3);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    withPm();
+    settleProjects(api);
+  });
+  afterEach(() => {
+    stopWorkspaces();
+    vi.useRealTimers();
+    sessionStore.setLayout({ mode: 'grid', maximized: null, restore: {} });
+  });
+
+  it('one that was never arranged: the card alone, at full size, and in front', () => {
+    expect(sessionStore.getState().showing).toBe(HOME);
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+    expect(width('pm')).toBe(1000);
+    expect(api.activePanel?.id).toBe('session-pm');
+    // built from its row: the folder is what the card starts in
+    expect(api.getPanel('session-pm')!.params).toMatchObject({ cardId: 'pm', folder: '/code/p' });
+  });
+
+  it('Home has no PM, and neither has a project whose record names none', () => {
+    checkStartView(api);
+    settle();
+    expect(onScreen()).toEqual([]);
+    showWorkspace(api, 'q');
+    settle();
+    expect(onScreen()).toEqual([]);
+  });
+
+  it('a project with a card in it is shown as it was left', () => {
+    add('a1');
+    sessionStore.setPresentation('a1', { ladder: 'expanded' });
+    api.getPanel('session-a1')!.api.setActive();
+    sessionStore.setProjects([{ ...P[0], pm: 'pm' }]);
+    settleProjects(api);
+    settle();
+    expect(sessionStore.getState().showing).toBe('p');
+    expect(onScreen()).toEqual(['a1']);
+  });
+
+  it('the last card put away brings the PM up; the PM itself put away does not come straight back', () => {
+    showWorkspace(api, 'p');
+    settle();
+    add('a1', { at: 'pm' });
+    putAway('pm');
+    settle();
+    expect(onScreen()).toEqual(['a1']);
+    putAway('a1');
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+    putAway('pm');
+    settle();
+    expect(onScreen()).toEqual([]);
+    // the next time the project is shown it is there again
+    showWorkspace(api, HOME);
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+  });
+
+  it('a PM nobody has opened is put away and unopened, so no layout mode gives it a card; one with a card is left', () => {
+    const fresh = [...S, { ...session('pm', '/code/p'), status: 'not-started' as const }];
+    const rung = () => {
+      const { ladder, unopened } = sessionStore.getPresentation('pm');
+      return { ladder, unopened };
+    };
+    sessionStore.setSessions(fresh);
+    settle();
+    checkStartView(api);
+    settle();
+    expect(rung()).toEqual({ ladder: 'hidden', unopened: true });
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+    expect(rung()).toEqual({ ladder: 'expanded', unopened: false });
+    // with its project off the screen the card is kept there, and still open
+    showWorkspace(api, HOME);
+    settle();
+    expect(rung()).toEqual({ ladder: 'expanded', unopened: false });
+  });
+
+  it('a session gone to in it comes alone: the PM does not stand beside it', () => {
+    sessionStore.setPresentation('a2', { ladder: 'expanded' });
+    goToWorkspaceOf(api, 'a2');
+    settle();
+    expect(onScreen()).toEqual([]);
+    add('a2');
+    settle();
+    expect(onScreen()).toEqual(['a2']);
+  });
+
+  it('a session that came and was closed at once leaves the project to its PM', () => {
+    sessionStore.setPresentation('a2', { ladder: 'expanded' });
+    goToWorkspaceOf(api, 'a2');
+    add('a2');
+    putAway('a2');
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+  });
+
+  it('waits for a card that is on its way, and leaves an empty Queue empty', () => {
+    moving = true;
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual([]);
+    moving = false;
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+    showWorkspace(api, HOME);
+    sessionStore.setPresentation('pm', { ladder: 'hidden' });
+    sessionStore.setLayout({ mode: 'queue', maximized: null, restore: {} });
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual([]);
+  });
+
+  it('comes once the list names it, when the project was shown before that', () => {
+    sessionStore.setSessions(S);
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual([]);
+    sessionStore.setSessions([...S, session('pm', '/code/p')]);
+    checkStartView(api);
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+  });
+
+  it('a project that is gone again before the screen has settled takes its PM along too', () => {
+    checkStartView(api);
+    sessionStore.setProjects([P[1]]);
+    sessionStore.setSessions(S);
+    checkStartView(api);
+    settle();
+    expect(gone).toEqual(['pm']);
+  });
+
+  it('a PM that main took away with its project is taken out here; one that stays as a session is not', () => {
+    checkStartView(api);
+    settle();
+    sessionStore.setProjects([P[1]]);
+    checkStartView(api);
+    settle();
+    expect(gone).toEqual([]);
+    sessionStore.setSessions(S);
+    checkStartView(api);
+    settle();
+    expect(gone).toEqual(['pm']);
+    checkStartView(api);
+    settle();
+    expect(gone).toEqual(['pm']);
   });
 });

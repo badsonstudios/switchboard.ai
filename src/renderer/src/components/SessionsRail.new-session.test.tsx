@@ -20,8 +20,6 @@ declare global {
 let root: Root | null = null;
 const noop = (): void => {};
 
-/** the + PM presses (issue 2143); `null` = the list was not told how */
-let pmPresses: number | null = null;
 /** whether the list was told how to open a project */
 let withProjects = false;
 
@@ -42,7 +40,6 @@ async function mountRail(onNewSession?: () => void, groupsMade: string[] = []): 
         onClose={noop}
         onCreateGroup={(name) => groupsMade.push(name)}
         {...(onNewSession ? { onNewSession } : {})}
-        {...(pmPresses === null ? {} : { onNewPm: () => void (pmPresses = (pmPresses ?? 0) + 1) })}
         {...(withProjects
           ? {
               projectActions: {
@@ -76,7 +73,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  pmPresses = null;
   withProjects = false;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
@@ -91,20 +87,19 @@ afterEach(async () => {
   }
 });
 
-// Dan's order (issue 2193). It is the order in the page, so that Tab and a
+// Dan's order (issue 2193), without the + PM that was between the first two:
+// every project has its PM (issue 2254). It is the order in the page, so that Tab and a
 // screen reader go through them as the eye does.
 describe('the "+" buttons at the top of the list', () => {
-  const [project, pm, session, group] = ['projects.open', 'pmJob.add', 'rail.addSession', 'rail.addGroup'];
+  const [project, session, group] = ['projects.open', 'rail.addSession', 'rail.addGroup'];
 
-  it.each<[string, { projects: boolean; pm: boolean; session: boolean }, string[]]>([
-    ['all four: project, PM, session, group', { projects: true, pm: true, session: true }, [project, pm, session, group]],
-    ['without PM sessions', { projects: true, pm: false, session: true }, [project, session, group]],
-    ['without projects', { projects: false, pm: true, session: true }, [pm, session, group]],
-    ['without "+ session"', { projects: true, pm: true, session: false }, [project, pm, group]],
-    ['"+ group" alone', { projects: false, pm: false, session: false }, [group]],
+  it.each<[string, { projects: boolean; session: boolean }, string[]]>([
+    ['all three: project, session, group', { projects: true, session: true }, [project, session, group]],
+    ['without projects', { projects: false, session: true }, [session, group]],
+    ['without "+ session"', { projects: true, session: false }, [project, group]],
+    ['"+ group" alone', { projects: false, session: false }, [group]],
   ])('%s', async (_what, has, order) => {
     withProjects = has.projects;
-    pmPresses = has.pm ? 0 : null;
     const host = await mountRail(has.session ? noop : undefined);
     const buttons = Array.from(host.querySelector('[data-rail-add-buttons]')!.children) as HTMLElement[];
     expect(buttons.map((b) => b.textContent)).toEqual(order.map((k) => i18next.t(k)));
@@ -149,19 +144,5 @@ describe('"+ session" in the Sessions list (issue 1163)', () => {
   it('is not drawn for a list that was not told how to open one', async () => {
     const host = await mountRail();
     expect(host.querySelector('[data-rail-add-session]')).toBeNull();
-  });
-});
-
-describe('"+ PM" in the Sessions list (issue 2143)', () => {
-  it('opens the job form', async () => {
-    pmPresses = 0;
-    const host = await mountRail(noop);
-    await act(async () => host.querySelector<HTMLElement>('[data-rail-add-pm]')!.click());
-    expect(pmPresses).toBe(1);
-  });
-
-  it('is not drawn for a list that was not told how to open one', async () => {
-    const host = await mountRail(noop);
-    expect(host.querySelector('[data-rail-add-pm]')).toBeNull();
   });
 });

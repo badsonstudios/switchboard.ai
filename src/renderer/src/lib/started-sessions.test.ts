@@ -62,7 +62,7 @@ describe('finishedWorkersOf', () => {
   it('leaves one that ended without a report while its item is open: closing it would cancel the item (issue 2223)', () => {
     const on = (cardId: string, over: Partial<JobItem> = {}): JobItem =>
       ({ id: cardId, title: cardId, stage: 'Build', sessions: [{ cardId, purpose: 'work' }], ...over }) as JobItem;
-    const take = (...items: JobItem[]): string[] => finishedWorkersOf('orch', links, sessions, { items } as unknown as Job);
+    const take = (...items: JobItem[]): string[] => finishedWorkersOf('orch', links, sessions, [{ items: [] }, { items }] as unknown as Job[]);
     expect(take(on('suspended'), on('reported'))).toEqual(['reported', 'blocked-report']);
     // its item has ended, or another session has it by now
     expect(take(on('suspended', { ending: { kind: 'failed', reason: 'x', at: 'x' } }))).toContain('suspended');

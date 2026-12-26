@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '../store/session-store';
 import { addPopoutWindow, resetPopoutWindows } from './popout-windows';
-import type { Clicked } from './pm-project';
+import type { Clicked } from './clicked-place';
 import { watchSessionUse } from './session-use';
 
 const group = (card: string): string => `

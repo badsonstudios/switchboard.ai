@@ -103,7 +103,7 @@ beforeEach(() => {
   removed = [];
   layoutChanges = 0;
   startPinnedArea(api);
-  startWorkspaces({ swapped: () => undefined, changed: () => undefined, start: () => Promise.resolve() });
+  startWorkspaces({ swapped: () => undefined, changed: () => undefined, moving: () => false, gone: () => undefined, start: () => Promise.resolve() });
   // as the grid does it, in this order
   api.onDidLayoutChange(() => {
     if (++layoutChanges > 500) throw new Error('the layout never comes to rest');

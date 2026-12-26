@@ -1,26 +1,21 @@
-// The session menu's PM items and main's refusals in words (issue 2143, part B).
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+// @vitest-environment jsdom
+// The PM's item in the session menu, and main's refusals in words (issue 2143, part B).
+import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import i18next from 'i18next';
 import { initI18nForTests } from '../i18n/test-i18n';
 import type { Job, PmRecord } from '../../../shared/pm';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { sessionMenuItems, sessionTabMenuItems, type SessionMenuRuns } from './session-menu';
-import { resetStartedForTest, setStartedBy } from './started-sessions';
-import {
-  PM_REFUSALS,
-  applyPmChange,
-  initPmRoles,
-  pmMenuItems,
-  pmRefusalWords,
-  pmRoleOf,
-  resetPmRolesForTest,
-  setPmActions,
-} from './pm-role';
+import { resetPmRecordsForTest, setPmRecord } from './pm-records';
+import { PM_REFUSALS, pmMenuItems, pmRefusalWords } from './pm-role';
+
+const alerts = vi.hoisted(() => [] as unknown[][]);
+vi.mock('./native-dialog', () => ({ nativeAlert: (...a: unknown[]) => void alerts.push(a) }));
 
 const t = (key: string, vars?: Record<string, unknown>): string => String(i18next.t(key, vars));
 const S = { id: 'a', status: 'idle', providerId: CLAUDE_PROVIDER_ID };
-const job = (state: Job['state']): Job => ({
-  id: 'j',
+const job = (state: Job['state'], id = 'j'): Job => ({
+  id,
   text: 'x',
   folder: '/r',
   template: { id: 'code', name: 'Code', stages: ['Queued', 'Done'] },
@@ -30,136 +25,74 @@ const job = (state: Job['state']): Job => ({
   startedAt: '2026-12-22T10:00:00Z',
   items: [],
 });
-const record = (state?: Job['state']): PmRecord => ({ cardId: 'a', past: [], ...(state ? { job: job(state) } : {}) });
+const hold = (over: Partial<PmRecord>): void => setPmRecord({ cardId: 'a', record: { cardId: 'a', past: [], ...over } });
+const control = vi.fn<(card: string, what: string) => Promise<unknown>>();
+const ids = (s: Partial<typeof S> = {}): string[] => pmMenuItems({ ...S, ...s }, t).map((i) => i.id);
 
-let calls: unknown[][];
 beforeAll(async () => initI18nForTests());
 beforeEach(() => {
-  resetPmRolesForTest();
-  resetStartedForTest();
-  calls = [];
-  setPmActions({
-    openForm: (id, view) => calls.push(['open', id, view]),
-    turnOff: (id, view) => calls.push(['off', id, view]),
-    resume: (id, view) => calls.push(['resume', id, view]),
-    editJob: (id, view) => calls.push(['edit', id, view]),
-  });
+  resetPmRecordsForTest();
+  alerts.length = 0;
+  control.mockReset();
+  (window as unknown as { switchboard: unknown }).switchboard = { pm: { control } };
 });
-const ids = (s = S): string[] => pmMenuItems(s, t).map((i) => i.id);
+afterEach(() => void delete (window as unknown as { switchboard?: unknown }).switchboard);
 
-describe('the PM items on a session menu', () => {
-  it('offers an ordinary Claude session the role, in the window the menu was in', () => {
-    const view = {} as Window;
-    const items = pmMenuItems(S, t, view);
-    expect(items.map((i) => [i.id, i.label, i.can])).toEqual([['pm-make', 'Make this a PM session…', true]]);
-    items[0].run();
-    expect(calls).toEqual([['open', 'a', view]]);
-  });
-
-  it('is not offered on another AI, on one not known, or on a session another one started', () => {
-    expect(ids({ ...S, providerId: 'codex-acp' })).toEqual([]);
-    expect(pmMenuItems({ id: 'a', status: 'idle' }, t)).toEqual([]);
-    setStartedBy({ cardId: 'a', startedBy: { cardId: 'boss', name: 'boss', at: '2026-12-22T10:00:00Z' } });
+describe('the PM item on a session menu', () => {
+  it('an ordinary session is offered no role, and a PM neither a job form nor a way out of its role (issue 2254)', () => {
     expect(ids()).toEqual([]);
-  });
-
-  it('is dimmed, with the reason, on a session that never started', () => {
-    const [make] = pmMenuItems({ ...S, status: 'not-started' }, t);
-    expect(make.can).toBe(false);
-    expect(make.title).toBe('This session has not started yet.');
-  });
-
-  it('is not offered at all when nothing can do it', () => {
-    setPmActions(null);
-    expect(ids()).toEqual([]);
-  });
-
-  it('a PM session with no job, or a finished one, can take a job or drop the role', () => {
-    for (const r of [record(), record('finished')]) {
-      applyPmChange({ cardId: 'a', record: r });
-      expect(ids()).toEqual(['pm-job', 'pm-off']);
-    }
-    const [again, off] = pmMenuItems(S, t);
-    again.run();
-    off.run();
-    expect(off.can).toBe(true);
-    expect(calls).toEqual([['open', 'a', undefined], ['off', 'a', undefined]]);
-  });
-
-  it('while a job runs or is paused, off is there, dimmed, and says why', () => {
-    for (const state of ['running', 'paused'] as const) {
-      applyPmChange({ cardId: 'a', record: record(state) });
-      const off = pmMenuItems(S, t).find((i) => i.id === 'pm-off');
-      expect(off?.can).toBe(false);
-      expect(off?.title).toContain('The job is not finished');
+    for (const over of [{}, { job: job('running') }, { job: job('finished') }]) {
+      hold(over);
+      expect(ids()).toEqual([]);
     }
   });
 
-  it('Resume is there while the job is paused, with the session running or closed, and at no other time (issue 2172)', () => {
-    const view = {} as Window;
-    for (const state of [undefined, 'running', 'finished'] as const) {
-      applyPmChange({ cardId: 'a', record: record(state) });
-      expect(ids()).not.toContain('pm-resume');
-    }
-    applyPmChange({ cardId: 'a', record: record('paused') });
-    for (const status of ['idle', 'working', 'suspended', 'ended', 'not-started']) {
-      const [resume, ...rest] = pmMenuItems({ ...S, status }, t, view);
-      expect([resume.id, resume.label, resume.can]).toEqual(['pm-resume', 'Resume the job', true]);
-      expect(rest.map((i) => i.id)).toEqual(['pm-edit', 'pm-off']);
-    }
-    pmMenuItems(S, t, view)[0].run();
-    expect(calls).toEqual([['resume', 'a', view]]);
-    // known from the first pull too: after a restart nothing has been pushed yet
-    resetPmRolesForTest();
-    setPmActions({ openForm: () => {}, turnOff: () => {}, resume: () => {}, editJob: () => {} });
-    initPmRoles([record('paused')]);
-    expect(ids()).toEqual(['pm-resume', 'pm-edit', 'pm-off']);
+  it('Resume is there while the work is paused, with the PM running or closed (issue 2172), whichever job is first', () => {
+    hold({ job: job('paused') });
+    for (const status of ['idle', 'working', 'suspended', 'ended']) expect(ids({ status })).toEqual(['pm-resume']);
+    hold({ job: job('finished'), also: [job('paused', 'k')] });
+    expect(ids()).toEqual(['pm-resume']);
     // on another AI main could only refuse
-    expect(ids({ ...S, providerId: 'codex-acp' })).toEqual(['pm-off']);
+    expect(ids({ providerId: 'codex-acp' })).toEqual([]);
   });
 
-  it('Edit the job is there while a job runs or is paused, and not for a finished one (issue 2194)', () => {
+  it('asks main, and says in the window the menu was in what main would not do', async () => {
+    hold({ job: job('paused') });
     const view = {} as Window;
-    for (const state of ['running', 'paused'] as const) {
-      applyPmChange({ cardId: 'a', record: record(state) });
-      const edit = pmMenuItems({ ...S, status: 'suspended' }, t, view).find((i) => i.id === 'pm-edit');
-      expect([edit?.label, edit?.can]).toEqual(['Edit the job…', true]);
-      edit!.run();
-    }
-    expect(calls).toEqual([['edit', 'a', view], ['edit', 'a', view]]);
-    for (const state of [undefined, 'finished'] as const) {
-      applyPmChange({ cardId: 'a', record: record(state) });
-      expect(ids()).not.toContain('pm-edit');
-    }
+    const run = async (answer: unknown): Promise<void> => {
+      control.mockResolvedValueOnce(answer);
+      pmMenuItems(S, t, view)[0].run();
+      await vi.waitFor(() => expect(control).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await run({ ok: true });
+    expect(control.mock.calls).toEqual([['a', 'resume']]);
+    expect(alerts).toEqual([]);
+    await run({ ok: false, reason: 'folder-gone', message: 'x' });
+    await run(undefined);
+    expect(alerts.map((a) => [String(a[0]).split('.')[0], a[1]])).toEqual([
+      ['The work is still paused', view],
+      ['Switchboard did not answer, so the work may still be paused', view],
+    ]);
   });
 
-  it('a PM session switched to another AI can still drop the role, and is offered no job', () => {
-    applyPmChange({ cardId: 'a', record: record() });
-    expect(ids({ ...S, providerId: 'codex-acp' })).toEqual(['pm-off']);
-  });
-
-  it('is in the lists\' menu and in the tab\'s, and hands the keyboard back first', () => {
+  it("is in the lists' menu and in the tab's, and hands the keyboard back first", () => {
+    hold({ job: job('paused') });
+    const calls: string[] = [];
+    control.mockImplementation(async (_c, what) => (calls.push(what), { ok: true }));
     const noop = (): void => {};
     const runs: SessionMenuRuns = {
       diff: noop, rename: noop, pin: noop, close: noop, seen: noop, move: noop, copy: noop,
-      back: () => calls.push(['back']),
+      back: () => calls.push('back'),
     };
     const facts = { session: { ...S, title: 'a' }, groups: [], pinned: false, finished: false };
     const list = sessionMenuItems(facts, runs, t);
     const tab = sessionTabMenuItems(
       facts, runs, { popOut: { poppedOut: false, run: noop }, closeOthers: { can: false, run: noop } }, t
     );
-    expect(tab.some((i) => i.id === 'pm-make')).toBe(true);
-    list.find((i) => i.id === 'pm-make')!.run();
-    expect(calls).toEqual([['back'], ['open', 'a', undefined]]);
-  });
-});
-
-describe('which sessions are PM sessions', () => {
-  it('keeps a push that landed before the first pull', () => {
-    applyPmChange({ cardId: 'a' });
-    initPmRoles([record('running'), { cardId: 'b', past: [] }]);
-    expect([pmRoleOf('a'), pmRoleOf('b')]).toEqual(['none', 'idle']);
+    expect(tab.some((i) => i.id === 'pm-resume')).toBe(true);
+    list.find((i) => i.id === 'pm-resume')!.run();
+    expect(calls).toEqual(['back', 'resume']);
   });
 });
 
@@ -167,12 +100,12 @@ describe('main\'s refusals', () => {
   it('each has a sentence of its own', () => {
     const said = PM_REFUSALS.map((reason) => pmRefusalWords(t, { reason }));
     for (const s of said) expect(s).toMatch(/^[A-Z].+\.$/);
-    expect(said.filter((s) => s.startsWith('pmJob.'))).toEqual([]);
+    expect(said.filter((s) => s.startsWith('pm.'))).toEqual([]);
     expect(new Set(said).size).toBe(PM_REFUSALS.length);
   });
 
   it('a bad request says what main found, and no answer says that', () => {
-    expect(pmRefusalWords(t, { reason: 'bad-request', message: 'The job is too long.' })).toBe('The job is too long.');
+    expect(pmRefusalWords(t, { reason: 'bad-request', message: 'The message is too long.' })).toBe('The message is too long.');
     expect(pmRefusalWords(t, null)).toContain('did not answer');
   });
 });

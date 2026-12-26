@@ -75,7 +75,7 @@ describe('a session of a project that is not on screen, after a restart (issue 2
 
 describe('a session asked for in a project the user has left since (issue 2252)', () => {
   beforeEach(() => {
-    startWorkspaces({ swapped: () => undefined, changed: () => undefined, start: () => Promise.resolve() });
+    startWorkspaces({ swapped: () => undefined, changed: () => undefined, moving: () => false, gone: () => undefined, start: () => Promise.resolve() });
     openWorkspaces({ showing: 'here', kept: {} });
   });
 
