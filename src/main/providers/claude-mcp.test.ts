@@ -165,6 +165,8 @@ describe('claudeAdapter.buildSpawn — --mcp-config (P2-E11-03)', () => {
       'set_waiting_note',
       'report_to_orchestrator',
       'set_item_stage',
+      'start_job',
+      'update_job',
       'add_items',
       'update_item',
       'read_job',

@@ -34,7 +34,7 @@ describe('the readable copy', () => {
   it('says that it is a copy, and shows every item in one table', () => {
     const out = renderJob(job(), 'Runner');
     expect(out).toContain('edits made here are overwritten and never read back');
-    expect(out).toContain('- PM session: Runner');
+    expect(out).toContain('- PM: Runner');
     expect(out).toContain('1 of 2 items ended');
     expect(out).toContain('| 13 | Next | Failed: gave up |  |  |');
     // text of the user's cannot break the table or start HTML

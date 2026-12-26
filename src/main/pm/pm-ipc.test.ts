@@ -25,12 +25,9 @@ function harness(dir = tempDir('sb-pm-')) {
   const pushed: PmSettings[] = [];
   const pm = {
     all: vi.fn(() => []),
-    setRole: vi.fn(() => ({ ok: true })),
-    startJob: vi.fn(() => Promise.resolve({ ok: true, jobId: 'j' })),
-    create: vi.fn(() => Promise.resolve({ ok: true, startId: 's', folder: '/r', title: 't' })),
+    firstMessage: vi.fn(() => ({ ok: true, startId: 's' })),
     setAtOnce: vi.fn(() => ({ ok: true })),
     control: vi.fn(() => ({ ok: true })),
-    editJob: vi.fn(() => ({ ok: true, told: 'later' })),
   };
   const openFile = vi.fn((_file: string, where: string) => where === 'folder');
   registerPmIpc({
@@ -38,7 +35,6 @@ function harness(dir = tempDir('sb-pm-')) {
     pm: pm as unknown as PmSessions,
     texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
     rules: new PmRulesFiles(() => [{ id: 'p', name: 'Repo', primaryPath: path.join(dir, 'repo') }], log),
-    projectIdOf: (folder) => Promise.resolve(folder === path.join(dir, 'repo') ? 'p' : null),
     store,
     pushSettings: (s) => pushed.push(s),
     openFile,
@@ -128,18 +124,12 @@ it('a text is opened outside the app by its key, never by a path', () => {
 
 it('the asks go to the PM module as they came, and every channel has a capability', async () => {
   const h = harness();
-  h.call('pm:setRole', 'c', true);
-  expect(h.pm.setRole).toHaveBeenCalledWith('c', true);
-  await h.call('pm:startJob', 'c', { text: 'x' });
-  expect(h.pm.startJob).toHaveBeenCalledWith('c', { text: 'x' });
-  await h.call('pm:create', { folder: '/r' });
-  expect(h.pm.create).toHaveBeenCalledWith({ folder: '/r' });
+  expect(h.call('pm:firstMessage', 'c', 'Do it')).toEqual({ ok: true, startId: 's' });
+  expect(h.pm.firstMessage).toHaveBeenCalledWith('c', 'Do it');
   h.call('pm:setAtOnce', 'c', 3);
   h.call('pm:control', 'c', 'pause');
   expect(h.pm.setAtOnce).toHaveBeenCalledWith('c', 3);
   expect(h.pm.control).toHaveBeenCalledWith('c', 'pause');
-  expect(h.call('pm:editJob', 'c', 'j', { atOnce: 2 })).toEqual({ ok: true, told: 'later' });
-  expect(h.pm.editJob).toHaveBeenCalledWith('c', 'j', { atOnce: 2 });
   expect(h.call('pm:all')).toEqual([]);
   for (const channel of h.handlers.keys()) expect(CHANNEL_CAPABILITIES).toHaveProperty([channel]);
 });
@@ -169,6 +159,8 @@ describe('two kinds of held start, asked as one', () => {
       statusChanged: say('pm.status'),
       ended: say('pm.ended'),
       cardOpened: say('pm.opened'),
+      isIdle: (id: string) => id === 'idle',
+      standingFor: (id: string) => (id === 'c' ? 'You are the PM' : undefined),
       phoneNameOfStart: (held: { startId: string }) => (held.startId === 'mine' ? 'PM: Repo' : undefined),
     };
     return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }) };
@@ -177,7 +169,13 @@ describe('two kinds of held start, asked as one', () => {
   it('a session that has begun is said to whoever waits for it, and to the PM side', () => {
     const { calls, both } = pair();
     both.opened?.('c', 's', true);
-    expect(calls).toEqual(['waker.started c s true', 'started.opened c s', 'pm.opened c']);
+    expect(calls).toEqual(['waker.started c s true', 'started.opened c s', 'pm.opened c true']);
+  });
+
+  it('a PM nobody has written to, and what a PM is told, are its own to say (issue 2254)', () => {
+    const { both } = pair();
+    expect([both.isIdlePm?.('idle'), both.isIdlePm?.('c')]).toEqual([true, false]);
+    expect([both.pmStanding?.('c'), both.pmStanding?.('x')]).toEqual(['You are the PM', undefined]);
   });
 
   it('each start goes to the one that made it', () => {
@@ -223,7 +221,7 @@ describe('two kinds of held start, asked as one', () => {
 });
 
 describe("a project's rules", () => {
-  it('are read and written by project, and found by folder', async () => {
+  it('are read and written by project', () => {
     const h = harness();
     const repo = path.join(h.dir, 'repo');
     fs.mkdirSync(repo);
@@ -236,9 +234,6 @@ describe("a project's rules", () => {
     expect(fs.readdirSync(repo)).toEqual([]);
     const saved = h.call<PmRulesSave>('pm:setRules', 'p', { ...NO_RULES, startCommand: '/go {item}' }, none.text);
     expect(saved).toMatchObject({ saved: true, file: { exists: true, rules: { startCommand: '/go {item}' } } });
-    expect(await h.call('pm:rulesFor', repo)).toMatchObject({ rules: { startCommand: '/go {item}' } });
-    expect(await h.call('pm:rulesFor', '/elsewhere')).toBeNull();
-    expect(await h.call('pm:rulesFor', 7)).toBeNull();
     expect(h.call('pm:openRules', 'p', 'folder')).toBe('opened');
     expect(h.call('pm:openRules', 'p', 'editor')).toBe('no-editor');
     expect(h.openFile).toHaveBeenLastCalledWith(saved.file.path, 'editor');

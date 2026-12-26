@@ -152,6 +152,8 @@ function harness(
     streamPermissions?: ClaudeFedPermissions;
     /** the started-sessions policy (issue 1824); absent = the dep is not wired */
     startedSessions?: unknown;
+    /** which cards are a project's PM (issue 2254); absent = the dep is not wired */
+    isProjectPm?: (cardId: string) => boolean;
     /** what a session answers when asked for its commands (issue 2145) */
     commands?: unknown;
     /** the Feed built from typed messages (P2-E18-10) — the real class, again */
@@ -830,6 +832,7 @@ function harness(
     streamCommands: opts.streamCommands,
     streamPermissions: opts.streamPermissions,
     startedSessions: opts.startedSessions as never,
+    ...(opts.isProjectPm ? { isProjectPm: opts.isProjectPm } : {}),
     savedEffort: opts.savedEffort,
     grantInstructionFiles: opts.grantInstructionFiles,
     streamFeed: opts.streamFeed,
@@ -9185,6 +9188,78 @@ describe('sessions:cards carries the conversation the session menu copies (#1694
     const cards = (await h.call('sessions:cards')) as Array<{ cardId: string; conversation?: unknown }>;
     expect(cards.map((c) => c.cardId)).toEqual(['card-1']);
     expect(cards[0].conversation).toBeUndefined();
+  });
+});
+
+// Issue 2254: every project has one PM, which costs nothing until it is written to.
+describe("a project's PM (issue 2254)", () => {
+  let folder: string;
+  tempDirEach('sb-2254-ipc-', (d) => (folder = d));
+  const world = (over: Partial<PersistedSession> = {}) => {
+    const w = {
+      idle: true,
+      held: undefined as { standing?: string; prompt?: string } | undefined,
+      told: undefined as string | undefined,
+    };
+    const h = harness({ resume: { canResume: () => false } }, folder, {
+      prior: priorCard({ folder, pm: true, ...over }),
+      isProjectPm: (cardId) => cardId === 'card-1',
+      startedSessions: {
+        peek: (startId?: string) => (startId ? w.held : undefined),
+        claim: (startId?: string) => (startId ? w.held : undefined),
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: () => undefined,
+        isIdlePm: () => w.idle,
+        pmStanding: () => w.told,
+      },
+    });
+    return Object.assign(w, { h, start: (startId?: string) => h.call('sessions:create', { cardId: 'card-1', folder, title: 't', ...(startId ? { startId } : {}) }) });
+  };
+  const listed = async (h: { call: (c: string) => unknown }) => (await h.call('sessions:cards')) as { cardId: string; notStarted?: true; status: string }[];
+
+  it('showing the card of one nobody wrote to starts nothing, and the list says it has not started', async () => {
+    const w = world();
+    expect(w.start()).toEqual({ notStarted: { reason: 'pm-idle' } });
+    expect(w.h.created).toHaveLength(0);
+    expect(w.h.upserted).toEqual([]);
+    expect((await listed(w.h))[0]).toMatchObject({ cardId: 'card-1', notStarted: true });
+  });
+
+  it('its first message starts it, and from then on it is a session like any other', async () => {
+    const w = world();
+    w.held = {};
+    expect(w.start('st-1')).toMatchObject({ id: expect.any(String) as string });
+    expect(w.h.created).toHaveLength(1);
+    w.idle = false;
+    expect((await listed(w.h))[0]).not.toHaveProperty('notStarted');
+  });
+
+  it('its playbook goes in at every start, and is not written to the card: a later version has a newer one', () => {
+    const w = world();
+    w.held = {};
+    w.told = 'THE PLAYBOOK';
+    w.start('st-1');
+    expect(w.h.created[0]).toMatchObject({ appendSystemPrompt: 'THE PLAYBOOK' });
+    expect(w.h.upserted.length).toBeGreaterThan(0);
+    expect(JSON.stringify(w.h.upserted)).not.toContain('PLAYBOOK');
+  });
+
+  it('closing it ends its process and leaves the card and all it holds', async () => {
+    const w = world();
+    w.held = {};
+    const rec = w.start('st-1') as { id: string };
+    w.idle = false;
+    w.h.call('sessions:closeCard', 'card-1');
+    expect(w.h.removed).toContain(rec.id);
+    expect(w.h.removedCards).toEqual([]);
+    expect((await listed(w.h)).map((c) => c.cardId)).toEqual(['card-1']);
+  });
+
+  it('any other session with the role is closed as every session is', () => {
+    const w = world({ id: 'card-2' });
+    w.h.call('sessions:closeCard', 'card-2');
+    expect(w.h.removedCards).toEqual(['card-2']);
   });
 });
 

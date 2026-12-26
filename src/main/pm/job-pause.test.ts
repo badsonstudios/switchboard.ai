@@ -36,15 +36,12 @@ async function world(items = ['a', 'b']) {
               ? { providerId: 'claude-code', name: id, folder: w.cards.get(id)!, startedBy: { cardId: 'pm' } }
               : undefined,
         pmCards: () => ['pm'],
-        setPm: () => {},
         record: (id) => structuredClone(w.records.get(id)),
         setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
         settings: () => w.settings,
       },
       cardIdFor: (live) => live.replace(/^s-/, ''),
       runningFor: (id) => (w.pmRuns ? `s-${id}` : null),
-      hasTools: () => true,
-      submit: () => true,
       tell: (cardId, say, onSent, _onLost, wanted) => {
         const text = typeof say === 'string' ? say : (say() ?? '');
         const wait = w.later.get(cardId);
@@ -71,8 +68,8 @@ async function world(items = ['a', 'b']) {
       now: () => Date.now(),
     });
   w.pm = make();
-  const r = await w.pm.startJob('pm', { text: 'Do it', templateId: 'code' });
-  if (!r.ok) throw new Error(r.message);
+  const r = await w.pm.startJob('s-pm', { words: 'Do it' });
+  if (!r.ok) throw new Error(r.reason);
   if (items.length > 0) w.pm.addItems('s-pm', { items: items.map((id) => ({ id, title: id })) });
   /** Quit and open again: what is on disk is read back, and nothing in memory is. */
   const relaunch = (): void => {
@@ -106,7 +103,7 @@ describe('Pause and Resume', () => {
     const { w } = await world();
     expect(w.pm.control('pm', 'pause')).toEqual({ ok: true });
     expect(job(w)).toMatchObject({ state: 'paused', paused: { why: 'user' } });
-    expect(why(start(w))).toContain('the user has PAUSED this job');
+    expect(why(start(w))).toContain('the user has PAUSED the work on this project');
     expect(why(start(w, 'a', { purpose: 'review' }))).toContain('PAUSED');
     expect(w.told).toEqual([]);
     // the record can still be kept
@@ -117,7 +114,7 @@ describe('Pause and Resume', () => {
     expect(job(w).state).toBe('running');
     expect(job(w).paused).toBeUndefined();
     expect(w.told).toMatchObject([{ cardId: 'pm' }]);
-    expect(w.told[0].text).toContain('resumed this job');
+    expect(w.told[0].text).toContain('resumed the work on this project');
     expect(start(w).ok).toBe(true);
   });
 
@@ -241,7 +238,7 @@ describe('Stop', () => {
     expect(why(w.pm.addItems('s-pm', { items: [{ title: 'x' }] }))).toContain('it is over');
     expect(job(w).state).toBe('finished');
     // so the role can go off, and a new job can come
-    expect((await w.pm.startJob('pm', { text: 'Next', templateId: 'code' })).ok).toBe(true);
+    expect((await w.pm.startJob('s-pm', { words: 'Next' })).ok).toBe(true);
     expect(w.records.get('pm')?.past).toHaveLength(1);
   });
 });
@@ -305,7 +302,7 @@ describe('the pause for the week', () => {
     expect(job(w).state).toBe('paused');
     await vi.advanceTimersByTimeAsync(HOUR + 2_000);
     expect(job(w).state).toBe('running');
-    expect(w.told).toMatchObject([{ cardId: 'pm', text: expect.stringContaining('no longer holds this job up') as string }]);
+    expect(w.told).toMatchObject([{ cardId: 'pm', text: expect.stringContaining('no longer holds the work up') as string }]);
   });
 
   it('a PM session that is not running at the reset goes on when it is back', async () => {

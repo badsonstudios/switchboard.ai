@@ -1,7 +1,7 @@
-// What a change to a running job may be, and the words the PM session gets for
-// it (issue 2194). The moments it is told at are in `job-resume.test`.
+// The settings a job goes by, what it remembers of a change that its PM has not
+// heard of, and the words for that (issue 2194). The moments are in `job-resume.test`.
 import { describe, expect, it } from 'vitest';
-import { editedSettings, sameSettings, saidCommands, settingsTold, withSettings } from './job-edit';
+import { sameSettings, settingsTold, withSettings } from './job-edit';
 import { changedLines, editWords } from './job-edit-news';
 import { addItems, linkSession, newJob, noCommandReason, pauseJob, takenUp } from './job-record';
 import { jobOf, jobSettings, pmDefaults, ranInOwnTree, type Job, type JobSettings } from '../../shared/pm';
@@ -14,84 +14,26 @@ const job = (over: Partial<Job> = {}): Job => ({
 });
 const commanded = (over: Partial<Job> = {}): Job =>
   job({ start: { command: '/start {item}' }, finish: '/finish {item}', wrapUp: '/wrap-up', ...over });
-const edited = (j: Job, edit: unknown): JobSettings => {
-  const r = editedSettings(j, edit);
-  if (!r.ok) throw new Error(r.message);
-  return r.settings;
+interface Edit {
+  startCommand?: string;
+  finishCommand?: string;
+  wrapUpCommand?: string;
+  atOnce?: number;
+  overrides?: JobSettings['overrides'];
+}
+/** The settings of a job with this change in them, as version 0.8.167 made them; '' takes a command away. */
+const edited = (j: Job, e: Edit): JobSettings => {
+  const { start, finish, wrapUp, ...rest } = jobSettings(j);
+  const [s, f, w] = [e.startCommand ?? start?.command, e.finishCommand ?? finish, e.wrapUpCommand ?? wrapUp];
+  return {
+    ...rest,
+    ...(e.atOnce !== undefined ? { atOnce: e.atOnce } : {}),
+    overrides: { ...rest.overrides, ...e.overrides },
+    ...(s ? { start: { ...start, command: s } } : {}),
+    ...(f ? { finish: f } : {}),
+    ...(w ? { wrapUp: w } : {}),
+  };
 };
-const refused = (j: Job, edit: unknown): string => {
-  const r = editedSettings(j, edit);
-  return r.ok ? 'taken' : `${r.reason}: ${r.message}`;
-};
-
-describe('what a change does', () => {
-  it('only what it names; everything else is exactly what it was', () => {
-    const j = commanded({ overrides: { qa: { mode: 'self', maxRounds: 2 } } });
-    expect(edited(j, { startCommand: ' /other {item} ' })).toEqual({ ...jobSettings(j), start: { command: '/other {item}' } });
-    expect(edited(j, { atOnce: 2 })).toEqual({ ...jobSettings(j), atOnce: 2 });
-    expect(edited(j, {})).toEqual(jobSettings(j));
-  });
-
-  it('a choice that follows Settings goes on following it when another is made, and can be handed back', () => {
-    const j = job({ overrides: { mergePolicy: 'open-pr' } });
-    const one = edited(j, { overrides: { whenDone: 'keep' } });
-    expect(one.overrides).toEqual({ mergePolicy: 'open-pr', whenDone: 'keep' });
-    expect(edited(j, { overrides: { mergePolicy: null } }).overrides).toEqual({});
-  });
-
-  it("'' takes a command away; whether it makes its own worktree stays unless that is said", () => {
-    const j = commanded({ start: { command: '/start', ownBranch: true } });
-    expect(edited(j, { startCommand: '/other' }).start).toEqual({ command: '/other', ownBranch: true });
-    expect(edited(j, { startCommand: '/other', ownBranch: false }).start).toEqual({ command: '/other' });
-    expect(edited(j, { ownBranch: false }).start).toEqual({ command: '/start' });
-    const none = edited(j, { startCommand: '', finishCommand: '', wrapUpCommand: '' });
-    expect(none).toEqual({ atOnce: 5, overrides: {} });
-    // there is no command for it to be about
-    expect(edited(job(), { ownBranch: true })).not.toHaveProperty('start');
-  });
-
-  it('one that can not be read any more is not taken for "none" by a change of something else', () => {
-    const j = job({ start: { command: '' }, finish: '' });
-    expect(edited(j, { atOnce: 1 })).toEqual({ atOnce: 1, overrides: {}, start: { command: '' }, finish: '' });
-    expect(edited(j, { startCommand: '/new' }).start).toEqual({ command: '/new' });
-  });
-
-  it('...and can be taken away, or replaced, one by one', () => {
-    const j = job({ start: { command: '' }, finish: '', unread: { start: '7', finish: '8' } });
-    const next = withSettings(j, edited(j, { startCommand: '' }));
-    expect(next).not.toHaveProperty('start');
-    expect(next).toMatchObject({ finish: '', unread: { finish: '8' } });
-    const both = withSettings(next, edited(next, { finishCommand: '/tidy' }));
-    expect(both.finish).toBe('/tidy');
-    expect(both).not.toHaveProperty('unread');
-  });
-
-  it('what can not be changed, or not be read, is refused by name, and nothing of it is taken', () => {
-    expect(refused(job(), { template: TEMPLATE })).toContain('template');
-    expect(refused(job(), { templateId: 'code', atOnce: 1 })).toContain('templateId');
-    expect(refused(job(), { text: 'Something else' })).toContain('text');
-    expect(refused(job(), { overrides: { mergePolicy: 'yolo' } })).toContain('mergePolicy');
-    expect(refused(job(), { overrides: { slowDown: { on: false } } })).toContain('slowDown');
-    expect(refused(job(), { overrides: 7 })).toContain('overrides');
-    expect(refused(job(), { atOnce: 'many' })).toContain('atOnce');
-    expect(refused(job(), { ownBranch: 'yes' })).toContain('ownBranch');
-    expect(refused(job(), null)).toContain('could not be read');
-  });
-
-  it.each([
-    { startCommand: 'no slash' },
-    { startCommand: '/config x' },
-    { startCommand: `/${'a'.repeat(500)}` },
-    { startCommand: '/a\n/b' },
-    { startCommand: 7 },
-    { finishCommand: '/permissions' },
-    { wrapUpCommand: '/wrap {item}' },
-  ])('an unusable command is refused in the words a start of a job uses: %j', (said) => {
-    const atStart = saidCommands(said);
-    expect(atStart).toMatchObject({ ok: false, reason: 'bad-command' });
-    expect(editedSettings(commanded(), said)).toEqual(atStart);
-  });
-});
 
 describe('what the job remembers until the PM session has been told', () => {
   it('the first of several changes, across a save, and not after it was told', () => {
@@ -135,7 +77,7 @@ describe('what the job remembers until the PM session has been told', () => {
 
 describe('the words', () => {
   const settings = pmDefaults();
-  const after = (j: Job, edit: object): Job => withSettings(j, edited(j, edit));
+  const after = (j: Job, edit: Edit): Job => withSettings(j, edited(j, edit));
 
   it('names the old and the new of each thing, and nothing that is the same', () => {
     const j = commanded();
@@ -181,7 +123,7 @@ describe('the words', () => {
 
   it('a paused job: it takes this in and starts nothing', () => {
     const j = pauseJob(commanded(), { why: 'user', at: AT });
-    expect(editWords(settings, j, after(j, { startCommand: '/other' }))).toContain('start nothing yet: the user has PAUSED this job');
+    expect(editWords(settings, j, after(j, { startCommand: '/other' }))).toContain('start nothing yet: the user has PAUSED the work on this project');
   });
 });
 
@@ -196,7 +138,7 @@ describe('an item that waits for a command Claude does not have', () => {
   };
 
   it('its reason says that the command can be changed', () => {
-    expect(noCommandReason('typo')).toContain('Edit the job');
+    expect(noCommandReason('typo')).toContain('Project settings');
     expect(noCommandReason('typo')).not.toContain('start a new job');
   });
 

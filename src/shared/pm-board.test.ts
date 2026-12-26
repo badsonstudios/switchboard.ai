@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, JobItem } from './pm';
-import { boardColumns, boardRows, jobCounts, needsYouOf, pmState, stageTone, stageWord, type WaitingOf } from './pm-board';
+import { boardColumns, boardRows, countsOf, jobCounts, needsYouOf, pmState, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
 
 const AT = '2026-12-22T10:00:00.000Z';
 const CODE = ['Queued', 'Working', 'QA', 'PR', 'Done'];
@@ -135,4 +135,29 @@ it('what a PM session has to show', () => {
   expect(pmState(undefined)).toBe('no-job');
   expect(pmState({ cardId: 'c', past: [], job: job([]) })).toBe('running');
   expect(pmState({ cardId: 'c', past: [], job: { ...job([]), state: 'finished' } })).toBe('finished');
+});
+
+describe('several jobs (issue 2254)', () => {
+  it('are counted together: a stage of the same name once, and what has not started last', () => {
+    const c = countsOf(
+      [
+        job([item('1', 'Working'), item('2', 'Queued'), item('3', 'Done', { ending: { kind: 'done', at: AT } })]),
+        job([item('4', 'working'), item('5', 'Draft'), item('6', 'Draft', { needsYou: { reason: 'x', at: AT } })], ['Queued', 'working', 'Draft', 'Done']),
+      ],
+      nobody
+    );
+    expect(said(c)).toBe('2 working · 1 draft · 1 needs · 1 queued · 1 done of 6');
+    expect(c.bar.reduce((n, p) => n + p.count, 0)).toBe(6);
+    expect([c.bar[0].tone, c.bar.at(-1)!.tone]).toEqual(['done', 'queued']);
+  });
+
+  it('a session’s item is found in any of them, and an open one before one that has ended', () => {
+    const over = item('1', 'Done', { ending: { kind: 'done', at: AT }, sessions: [work('w'), work('x')] });
+    const record = { cardId: 'pm', past: [], job: job([over]), also: [{ ...job([item('2', 'Working', { sessions: [work('w')] })]), id: 'k' }] };
+    const at = (card: string): (string | undefined)[] => [workOfSession(record, card)?.job.id, workOfSession(record, card)?.item.id];
+    expect(at('w')).toEqual(['k', '2']);
+    expect(at('x')).toEqual(['j', '1']);
+    expect(at('nobody')).toEqual([undefined, undefined]);
+    expect(workOfSession(undefined, 'w')).toBeUndefined();
+  });
 });

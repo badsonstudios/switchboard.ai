@@ -7,7 +7,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { registerProjectIpc, type ProjectGit } from './project-ipc';
+import { registerProjectIpc, type ProjectGit, type ProjectIpcExtras } from './project-ipc';
 import { WorkspaceStore } from './store';
 import { GROUP_PALETTE } from '../../shared/group-palette';
 import { IpcBroker } from '../ipc/broker';
@@ -482,5 +482,52 @@ describe('project groups (#1801)', () => {
     // every project is still there, each group's members together
     expect(ids(again).slice().sort()).toEqual(['common', 'managed', 'native', 'sb']);
     expect(ids(again)).toEqual(['sb', 'native', 'common', 'managed']);
+  });
+});
+
+// Issue 2254: a project has its PM from the moment it is there. Which session
+// that is, is `pm/project-pm.test.ts`; this is when it is asked for.
+describe("a project's PM", () => {
+  const withPms = () => {
+    const h = harness();
+    const said: unknown[][] = [];
+    const handlers = new Map<string, Handler>();
+    const log: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, child: () => log };
+    const git: ProjectGit = { commonDir: async () => path.join(repo, '.git'), worktreeList: async () => h.worktrees };
+    const pms: ProjectIpcExtras['pms'] = {
+      ensure: async (id) => {
+        said.push(['ensure', id]);
+        store.upsertProject({ ...store.listProjects().find((p) => p.id === id)!, pm: 'card-pm' });
+        return 'card-pm';
+      },
+      renamed: (before, after) => void said.push(['renamed', before.name, after.name]),
+      removed: (p) => void said.push(['removed', p.id, p.pm]),
+    };
+    const broker = { handle: (c: string, fn: Handler) => handlers.set(c, fn) } as unknown as IpcBroker;
+    registerProjectIpc(store, git, broker, log, { pms } as ProjectIpcExtras);
+    return { said, call: (c: string, ...a: unknown[]) => handlers.get(c)!({}, ...a) };
+  };
+
+  it('is there in the answer to opening one, and is not made again when the same repo is opened twice', async () => {
+    const h = withPms();
+    const p = (await h.call('projects:open', { folder: repo })) as ProjectRecord;
+    expect(p.pm).toBe('card-pm');
+    expect(h.said).toEqual([['ensure', p.id]]);
+    await h.call('projects:open', { folder: repo });
+    expect(store.listProjects()).toHaveLength(1);
+  });
+
+  it('hears of a new name and of the project going, with what the record held', async () => {
+    const h = withPms();
+    const p = (await h.call('projects:open', { folder: repo })) as ProjectRecord;
+    h.said.length = 0;
+    await h.call('projects:update', p.id, { name: 'Shop' });
+    expect(h.said).toEqual([['renamed', p.name, 'Shop']]);
+    // the window cannot say which session it is
+    await h.call('projects:update', p.id, { pm: 'another' });
+    expect(store.listProjects()[0].pm).toBe('card-pm');
+    h.said.length = 0;
+    await h.call('projects:remove', p.id);
+    expect(h.said).toEqual([['removed', p.id, 'card-pm']]);
   });
 });

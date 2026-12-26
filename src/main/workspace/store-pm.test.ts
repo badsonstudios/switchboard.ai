@@ -57,9 +57,8 @@ function damage(change: (raw: Record<string, unknown>) => void): void {
 describe('across a relaunch', () => {
   it('the role and the whole job come back', () => {
     const a = open();
-    a.upsertSession(sess('pm'));
-    a.upsertSession(sess('other'));
-    a.setCardPm('pm', true);
+    a.upsertSession({ ...sess('pm'), pm: true });
+    a.upsertSession({ ...sess('other') });
     a.setPmRecord(record('pm'));
     const saved = a.pmRecord('pm');
     a.save();
@@ -67,16 +66,11 @@ describe('across a relaunch', () => {
     expect(b.pmCards()).toEqual(['pm']);
     expect(b.pmRecord('pm')).toEqual(saved);
     expect(b.pmRecord('other')).toBeUndefined();
-    b.setCardPm('pm', false);
-    b.save();
-    expect(open().pmCards()).toEqual([]);
-    expect(fs.readFileSync(file, 'utf8')).not.toContain('"pm": false');
   });
 
   it('a card saved again by its session keeps the role', () => {
     const a = open();
-    a.upsertSession(sess('pm'));
-    a.setCardPm('pm', true);
+    a.upsertSession({ ...sess('pm'), pm: true });
     // what `sessions:create` does on every resume: the record it read, written back
     a.upsertSession({ ...a.listSessions()[0], suspendedAt: '2026-12-23T00:00:00.000Z' });
     expect(a.pmCards()).toEqual(['pm']);
@@ -126,10 +120,8 @@ describe('a card that closes', () => {
 describe('bad data on disk', () => {
   it('costs the bad part only: the sessions, the good jobs and the good settings stay', () => {
     const a = open();
-    a.upsertSession(sess('pm'));
-    a.upsertSession(sess('two'));
-    a.setCardPm('pm', true);
-    a.setCardPm('two', true);
+    a.upsertSession({ ...sess('pm'), pm: true });
+    a.upsertSession({ ...sess('two'), pm: true });
     a.setPmRecord(record('pm'));
     a.save();
     damage((raw) => {

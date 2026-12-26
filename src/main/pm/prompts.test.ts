@@ -6,10 +6,8 @@ import { addItems, newJob } from './job-record';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL } from '../../shared/pm-tools';
 import { BUS_SERVER_NAME } from '../bus/bus-paths';
 import { TOOLS } from '../bus/bus-tools';
-import en from '../../shared/i18n/locales/en.json';
-import { BUILT_IN_PLAYBOOK } from './built-in-texts';
 import { pickUpText } from './resume-words';
-import { commandInstructions, describeJob, pmBriefing, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
+import { EMPTY_BOARD, commandInstructions, describeBoard, describeJob, jobName, jobOnBoard, pmCatchUp, pmStanding, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
 
 const settings = (over: Partial<PmSettings> = {}): PmSettings => ({ ...pmDefaults(), ...over });
 
@@ -28,11 +26,11 @@ function job(over: object = {}) {
   return v.job;
 }
 
-// The text + PM starts with (issue 2193). A PM session given it must not look
-// for work of its own, so none of the texts it reads may tell it to.
+// A job + PM could start in version 0.8.167 (issue 2193). A PM that takes it up
+// again must not look for work of its own, so none of what it reads may tell it to.
 describe('a job that says to wait for the user', () => {
   const waiting = newJob({
-    text: en.pmJob.defaultText,
+    text: 'I will tell you what to work on here, and you will manage it. Wait for my first instruction.',
     folder: '/repo',
     template: { id: 'simple', name: 'Simple', stages: ['Queued', 'Done'] },
     atOnce: 3,
@@ -40,8 +38,9 @@ describe('a job that says to wait for the user', () => {
     startedAt: '2026-12-24T10:00:00.000Z',
   });
 
-  const words = (s: string): string => s.replace(/\s+/g, ' ');
-  const pickUp = (j: Job, briefing = false): string =>
+  const board = (j: Job): string => describeBoard({ jobs: [j], settings: settings(), atOnce: 3, stateOf: () => 'closed' });
+  /** After a relaunch. `lost`: the conversation is gone, so it is given the whole board. */
+  const pickUp = (j: Job, lost = false): string =>
     pickUpText({
       head: 'x',
       job: j,
@@ -50,56 +49,23 @@ describe('a job that says to wait for the user', () => {
       moreReports: 0,
       stuck: [],
       strays: [],
-      ...(briefing ? { briefing: { settings: settings(), playbook: 'my own playbook' } } : {}),
+      ...(lost ? { briefing: board(j) } : {}),
     });
 
-  it('the first message says so itself, also to a PM session whose playbook the user has changed', () => {
-    const out = pmBriefing(waiting, settings(), 'my own playbook');
-    expect(out.startsWith('I will tell you what to work on here')).toBe(true);
-    expect(out).toContain('add no items, start no worker session');
-    expect(out).toContain('What the user writes next is the job');
-    // an ordinary job still starts at once
-    expect(out).toContain('Start now; nobody will approve a plan first.');
-  });
-
-  // the sentence kept with tickets under it is what most people will do
+  // the sentence kept with tickets under it is what most people will have done
   it.each<[string, () => string]>([
-    ['the first message', () => pmBriefing(waiting, settings(), 'my own playbook')],
-    ['read_job', () => describeJob(waiting, () => 'closed')],
+    ['read_job', () => board(waiting)],
     ['the message after a relaunch', () => pickUp(waiting)],
-    ['the playbook: what it never does', () => BUILT_IN_PLAYBOOK.slice(0, BUILT_IN_PLAYBOOK.indexOf('## 1.'))],
-    ['the playbook: splitting the job', () => BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.'))],
+    ['...also when the conversation is gone', () => pickUp(waiting, true)],
   ])('%s says that a job that names any work is started, also with the waiting sentence in it', (_what, text) => {
-    expect(words(text()).toLowerCase()).toContain('if the job names any work, start on it, also when it still says to wait for the first instruction');
-    expect(words(text())).toContain('names no work');
+    expect(text()).toContain('If the job names any work, start on it, also when it still says to wait for the first instruction');
+    expect(text().match(/names no work, what/g)).toHaveLength(1);
   });
 
-  it('the playbook says it before it says how to split a job, and asks for no item in its place', () => {
-    const split = words(BUILT_IN_PLAYBOOK.slice(BUILT_IN_PLAYBOOK.indexOf('## 1.'), BUILT_IN_PLAYBOOK.indexOf('## 2.')));
-    expect(split.indexOf('add no items, start no worker session')).toBeGreaterThan(0);
-    expect(split.indexOf('add no items')).toBeLessThan(split.indexOf('1. Read the job'));
-    expect(split).toContain('If the job names work and none of it can be done, add one item');
-  });
-
-  it('with items it is under way: the job given again after a relaunch says that the waiting is over', () => {
-    const v = addItems(waiting, [{ id: '12', title: 'Fix it' }], waiting.startedAt);
-    if (!v.ok) throw new Error(v.reason);
-    const out = pickUp(v.job, true);
-    expect(out).toContain('Wait for my first instruction.');
-    expect(out).toContain('out of date');
-    expect(out).not.toContain('add no items');
-    expect(out).not.toContain('end your turn. What the user writes next');
-    expect(out).toContain('its items are in the job record already');
-    // with none yet, it still waits
-    const none = pickUp(waiting, true);
-    expect(none).toContain('add no items, start no worker session');
-    expect(none).not.toContain('out of date');
-  });
-
-  it('without items, a relaunch that lost the conversation says what is gone, and speaks of no items in the record', () => {
+  it('without items, a relaunch that lost the conversation says what is gone, and speaks of no items', () => {
     const out = pickUp(waiting, true);
-    expect(out).not.toContain('items are in the job record');
-    expect(out).toContain('Anything the user told you in it is gone. Say so, and if the job above names no work, ask them for it again.');
+    expect(out).toContain('Wait for my first instruction.');
+    expect(out).toContain('Anything else the user told you in it is gone. Say so, and if the board above names no work, ask them for it again.');
     // asking is what it is for, so nothing below may forbid it
     expect(out).not.toContain('without asking the user');
     expect(pickUp(waiting)).toContain('without asking the user');
@@ -115,7 +81,7 @@ describe('the settings, as a PM session reads them', () => {
   it('says each one that applies', () => {
     const out = settingsBlock(settings(), job());
     expect(out).toContain('Stages (template "Simple"): Queued > Working > Done');
-    expect(out).toContain('Worker sessions at once: 3.');
+    expect(out).toContain('Worker sessions at once, for all jobs together: 3.');
     expect(out).toContain('Worker default: model opus, effort high.');
     expect(out).toContain('Light option, for routine items: model sonnet, effort medium.');
     expect(out).toContain('merges it once its CI checks are green');
@@ -146,11 +112,54 @@ describe('the settings, as a PM session reads them', () => {
   });
 });
 
-it('the briefing: the job, then the playbook, then the settings', () => {
-  const out = pmBriefing(job(), settings(), '# Playbook\n\nWords\n');
-  expect(out.indexOf('Do the job')).toBe(0);
-  expect(out.indexOf('# Playbook')).toBeLessThan(out.indexOf('## The settings for this job'));
-  expect(out).toContain('this session is now a PM session');
+describe('what a PM is told (issue 2254)', () => {
+  it('in its system prompt: who it is, what a message is, to read the board back, and then the playbook', () => {
+    const out = pmStanding('Repo', '# Playbook\n\nWords\n');
+    expect(out).toContain('the one PM of this project');
+    expect(out).toContain('call the switchboard tool start_job');
+    expect(out).toContain('asks something, starts no job');
+    expect(out).toContain('call read_job before you do or answer anything else');
+    expect(out.endsWith('# Playbook\n\nWords')).toBe(true);
+  });
+
+  it('a conversation from before that hears the same rules, and where the new playbook is', () => {
+    const out = pmCatchUp('Repo');
+    expect(out).toContain('there is no job form any more');
+    expect(out).toContain('call the switchboard tool start_job');
+    expect(out).toContain('playbook set to true');
+  });
+
+  it('every tool those name exists', () => {
+    const names = TOOLS.map((x) => x.name);
+    const named = (s: string): string[] => [...s.matchAll(/\b(?:[a-z]+_)+(?:jobs?|items?|sessions?)\b/g)].map((m) => m[0]);
+    for (const tool of [pmStanding('R', ''), pmCatchUp('R'), EMPTY_BOARD, jobOnBoard({ ...job(), no: 1 }, [], settings(), 3)].flatMap(named)) {
+      expect(names).toContain(tool);
+    }
+  });
+
+  it('the board: each job with its words, its own instruction and its items, and the settings once when they are the same', () => {
+    const one = { ...job(), no: 4, instruction: 'show me first' };
+    const two = { ...job({ text: 'Another' }), no: 5 };
+    const say = (jobs: Job[]): string => describeBoard({ jobs, settings: settings(), atOnce: 3, stateOf: () => 'closed' });
+    const out = say([one, two]);
+    expect(out).toContain('2 of the 2 jobs on the board are open');
+    expect(out.indexOf('Job 4, running')).toBeLessThan(out.indexOf('One-off instruction, for this job only: show me first'));
+    expect(out.indexOf('show me first')).toBeLessThan(out.indexOf('Job 5, running'));
+    expect(out).toContain('Settings for every job:');
+    expect(out.match(/Stages \(template/g)).toHaveLength(1);
+    // one that began under others says its own
+    const apart = say([one, { ...two, overrides: { mergePolicy: 'leave-branch' } }]);
+    expect(apart).toContain('Settings for job 4:');
+    expect(apart).toContain('Settings for job 5:');
+    // alone it is told as it always was
+    expect(say([job()])).toContain('Settings for this job:');
+  });
+
+  it('a job is called by its number and how it begins', () => {
+    expect(jobName({ no: 2, text: 'Fix the footer\nand more' })).toContain('job 2 ("Fix the footer');
+    expect(jobName({ no: 2, text: 'x'.repeat(100) }).length).toBeLessThan(80);
+    expect(jobName({ text: 'From before' })).toBe('the job');
+  });
 });
 
 describe('a worker session', () => {
