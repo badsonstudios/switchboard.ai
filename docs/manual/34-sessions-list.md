@@ -15,6 +15,8 @@ projects with the work running in it, and the sessions you started yourself.
    You can answer right there. See
    [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place). Under it,
    **Awaiting PRs** has the open pull requests. With nothing waiting, neither is there.
+   Click the **Awaiting PRs** heading to fold that block to one line, and again to open it: see
+   [Folding Awaiting PRs](#folding-awaiting-prs).
 2. **Projects**: one row for each [project](26-projects.md) you opened, with its running work
    under it.
 3. **Plain sessions**: every session you started yourself, whichever folder it is in. Without
@@ -92,6 +94,20 @@ the session then says how many there are and how they are doing: **3 helpers: 2 
 1 done**. Click that line for a line of its own for each helper: what it is for, how it is
 doing and for how long. Click a helper to read its messages. See
 [Watching a session's helpers](26-projects.md#watching-a-sessions-helpers).
+
+## Folding Awaiting PRs
+
+With several open pull requests, **Awaiting PRs** takes room from the list below it. Click its
+heading and only that line is left. It still says how many there are: **Awaiting PRs · 4**.
+Click it again to see them.
+
+- It stays folded until you open it, also after a restart. A new pull request only makes the
+  number go up.
+- When the last one is merged or closed the block goes, as always. The next time it is there, it
+  is folded or open as you left it.
+- **Collapse everything** and **Expand everything**, in the list's **⋯** menu, are about the list
+  under it and leave it as it is.
+- **Needs you** can't be folded: an approval in it can have a countdown.
 
 ## Putting things in order
 

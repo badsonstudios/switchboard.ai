@@ -181,6 +181,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   for them, **Worktrees**. (Issue 2257)
 - **Pause the work, Stop the work** are in a project's menu too, beside **Resume the work**.
   (Issue 2256)
+- **Awaiting PRs folds.** Click its heading at the top of the Sessions list and one line is left,
+  with the number of pull requests. It stays that way until you open it, also after a restart.
+  (Issue 2323)
 
 ### Changed
 

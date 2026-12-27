@@ -7742,7 +7742,9 @@ GitHub nothing of its own, so a line comes and goes when that label does. The pr
 app asks nothing for a project with no worktree on a branch of its own, so an item's pull
 request that is still open after the last such worktree went has no line. The two blocks
 share one limit of the list's height; Needs you has its room first, and Awaiting PRs keeps
-at least its heading and one line, and only that while a request is open.
+at least its heading and one line, and only that while a request is open. The user can fold
+it to its heading, which keeps the count (issue 2323, asked for by Dan 2026-12-27); that is one
+more of the list's own folds, and "Collapse everything" leaves it alone. Needs you does not fold.
 
 Rejected: a full-screen queue that walks through one request at a time (it could
 come back as a "Go through them all" button on the Needs you heading), requests

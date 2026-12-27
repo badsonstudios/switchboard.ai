@@ -292,8 +292,10 @@ Good to know:
 - **When a project has no worktree left** on a branch of its own, Switchboard doesn't ask GitHub
   about it, so an item's open pull request has no line then. The same goes for one that is
   older than the repository's newest 200 pull requests.
+- **You can fold it** to one line with the number of them: click its heading. See
+  [Folding Awaiting PRs](34-sessions-list.md#folding-awaiting-prs).
 - **When there is a lot in both blocks**, the sessions keep about half of the list. Needs you
-  gets its room first, and Awaiting PRs always keeps at least one line. While you have a
+  gets its room first, and Awaiting PRs, unless you folded it, always keeps at least one line. While you have a
   request open in Needs you, one line is all it takes. Scroll in the block for the rest.
 
 ## Who needs you, in the Sessions list
