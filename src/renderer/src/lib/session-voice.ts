@@ -21,7 +21,7 @@
 // TWO RULES DECIDED THE SHAPE OF EVERY SENTENCE BELOW.
 //
 // 1. SAY THE OUTCOME, NOT THE GESTURE. "Moved up" is what the user asked for;
-//    "is now 2 of 5 in Work" is what happened. The rail's menu path settled this
+//    "is now 2 of 5" is what happened. The rail's menu path settled this
 //    already (`rail.reordered`) and it is the right answer for the ladder too: a
 //    rung is a state, and the state is the news.
 //
@@ -36,8 +36,6 @@ import { sessionStore } from '../store/session-store';
 import { stepDown, stepUp } from './ladder';
 import { announce } from './live-region';
 import type { Ladder } from './presentation';
-import { bucketLabel } from './rail-order';
-import { rollupParts, waitRollup } from './rail-view';
 
 /** The narrow slice of `t` these builders need — the same shape
  *  `McpManagerDialog` passes down, and trivially fakeable in a test. */
@@ -59,8 +57,6 @@ export function pinSaid(t: Translate, title: string, pinned: boolean): string {
 /** Everything a reorder announcement needs, as facts rather than a store. */
 export interface ReorderSaid {
   title: string;
-  /** what the bucket is called — from `bucketLabel`, so both paths agree */
-  group: string;
   /** 1-based, because it is spoken: "3 of 5", never "index 2" */
   position: number;
   count: number;
@@ -71,18 +67,14 @@ export interface ReorderSaid {
 /**
  * `Mod+Alt+Arrow` — #559's manual rail order.
  *
- * The moved case reuses `rail.reordered` VERBATIM: it is the sentence the menu
- * already speaks for the same state change, and §5.32's "never a parallel path
- * that can drift" applies to the words as much as to the write.
- *
- * The refused case covers more than the two ends of a group. `stepReorder` also
+ * The refused case covers more than the two ends of the list. `stepReorder` also
  * declines a move that would carry a session across §5.8's pinned/unpinned
  * boundary, and "is still 3 of 5" is the true and useful thing to say in all of
  * them — where a "that is not allowed" would have to explain a rule the user did
  * not ask about.
  */
 export function reorderSaid(t: Translate, f: ReorderSaid): string {
-  const vars = { title: f.title, position: f.position, count: f.count, group: f.group };
+  const vars = { title: f.title, position: f.position, count: f.count };
   return t(f.moved ? 'rail.reordered' : 'rail.announceReorderUnchanged', vars);
 }
 
@@ -172,55 +164,10 @@ export function sayPinToggled(cardId: string): void {
   announce(pinSaid(t, title, sessionStore.isPinned(cardId)));
 }
 
-/**
- * A "waiting" was dismissed (#1413): say so, and what the session's group now
- * reads — the roll-up the group's own header shows, from the same function, so
- * the sentence and the header cannot word the count two ways.
- */
-export function waitDismissedSaid(
-  t: Translate,
-  facts: { title: string; group?: string; summary?: string }
-): string {
-  return facts.group !== undefined && facts.summary !== undefined
-    ? t('rail.announceWaitDismissedIn', facts)
-    : t('rail.announceWaitDismissed', { title: facts.title });
-}
-
-/** The store write is synchronous, so the roll-up read here is the new one. */
+/** A "waiting" was dismissed (#1413): say so. */
 export function sayWaitDismissed(cardId: string): void {
   const title = titleOf(cardId);
-  if (!title) return;
-  const order = sessionStore.getRailOrder();
-  // a worker session is listed where its PM session is, and counted there (issue 2144)
-  const bucket = order.bucketOf.get(order.underPm.get(cardId)?.pm ?? cardId);
-  const own = bucket ? (order.buckets.get(bucket) ?? []) : [];
-  const ids = [...own, ...[...order.underPm].flatMap(([id, u]) => (own.includes(u.pm) ? [id] : []))];
-  if (!bucket || ids.length === 0) {
-    announce(waitDismissedSaid(t, { title }));
-    return;
-  }
-  const state = sessionStore.getState();
-  const members = ids
-    .map((id) => state.sessions.find((s) => s.id === id))
-    .filter((s): s is NonNullable<typeof s> => s !== undefined);
-  const needing = sessionStore.getNeedingCards();
-  const finished = sessionStore.getFinishedCards();
-  const rollup = waitRollup(
-    members,
-    (id) => needing.has(id) || finished.has(id),
-    (id) => sessionStore.hasHeldQuestion(id),
-    (id) => sessionStore.isWaitDismissed(id),
-    (id) => sessionStore.isInBackground(id)
-  );
-  announce(
-    waitDismissedSaid(t, {
-      title,
-      group: bucketLabel(bucket, state.groups, t('rail.ungrouped')),
-      summary: rollupParts(rollup)
-        .map((p) => (p.count === undefined ? t(p.key) : t(p.key, { count: p.count })))
-        .join(t('rail.rollupJoin')),
-    })
-  );
+  if (title) announce(t('rail.announceWaitDismissed', { title }));
 }
 
 /** `Mod+Alt+Arrow` has landed (also synchronous): say where the row sits now.
@@ -229,16 +176,13 @@ export function sayWaitDismissed(cardId: string): void {
 export function sayReordered(cardId: string, moved: boolean): void {
   const title = titleOf(cardId);
   if (!title) return;
-  const order = sessionStore.getRailOrder();
-  const bucket = order.bucketOf.get(cardId);
-  if (!bucket) return; // no bucket, no position to name
-  const ids = order.buckets.get(bucket) ?? [];
+  // the plain sessions: the ones that have a place the user gave them
+  const ids = sessionStore.getRailOrder().plainIds;
   const position = ids.indexOf(cardId) + 1;
-  if (position === 0) return; // derived order hasn't caught up; better silent than wrong
+  if (position === 0) return; // not one of them, or the order hasn't caught up; better silent than wrong
   announce(
     reorderSaid(t, {
       title,
-      group: bucketLabel(bucket, sessionStore.getState().groups, t('rail.ungrouped')),
       position,
       count: ids.length,
       moved,

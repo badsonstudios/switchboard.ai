@@ -151,33 +151,30 @@ describe('emptyWorktreeLine: the wording rule (issue 1884)', () => {
       emptyWorktreeLine({
         maker: { cardId: 'c1', name: ' Orchestrator ', at: now - 4 * 60_000 },
         lastTouched: now - 3 * 86_400_000,
-        found: true,
         now,
       })
     ).toEqual({ kind: 'maker', cardId: 'c1', name: 'Orchestrator', when: { unit: 'minutes', count: 4 } });
   });
 
   it('says how long since it was worked in when nobody in the app made it', () => {
-    expect(emptyWorktreeLine({ maker: null, lastTouched: now - 3 * 86_400_000, found: true, now })).toEqual({
+    expect(emptyWorktreeLine({ maker: null, lastTouched: now - 3 * 86_400_000, now })).toEqual({
       kind: 'idle',
-      found: true,
       when: { unit: 'days', count: 3 },
     });
-    expect(emptyWorktreeLine({ maker: null, lastTouched: now - 2 * 3_600_000, found: false, now })).toEqual({
+    expect(emptyWorktreeLine({ maker: null, lastTouched: now - 2 * 3_600_000, now })).toEqual({
       kind: 'idle',
-      found: false,
       when: { unit: 'hours', count: 2 },
     });
   });
 
   it('a maker with no name is no maker', () => {
     expect(
-      emptyWorktreeLine({ maker: { cardId: 'c1', name: '  ', at: now }, lastTouched: now - 120_000, found: false, now })
-    ).toEqual({ kind: 'idle', found: false, when: { unit: 'minutes', count: 2 } });
+      emptyWorktreeLine({ maker: { cardId: 'c1', name: '  ', at: now }, lastTouched: now - 120_000, now })
+    ).toEqual({ kind: 'idle', when: { unit: 'minutes', count: 2 } });
   });
 
   it('keeps the old words when nothing is known', () => {
-    expect(emptyWorktreeLine({ maker: null, lastTouched: null, found: true, now })).toEqual({ kind: 'empty' });
-    expect(emptyWorktreeLine({ maker: null, found: false, now })).toEqual({ kind: 'empty' });
+    expect(emptyWorktreeLine({ maker: null, lastTouched: null, now })).toEqual({ kind: 'empty' });
+    expect(emptyWorktreeLine({ maker: null, now })).toEqual({ kind: 'empty' });
   });
 });

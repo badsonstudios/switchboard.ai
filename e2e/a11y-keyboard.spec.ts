@@ -16,6 +16,7 @@ import {
   openEventsDrawer,
   permissionHolder,
 } from './fixtures/app';
+import { makeRepo, openProject } from './fixtures/two-projects';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -54,41 +55,26 @@ async function tabUntil(w: Page, selector: string, max = 12): Promise<number> {
   throw new Error(`Tab never reached ${selector} in ${max} presses`);
 }
 
-/** the same, for a menu's own arrow ring — proves the walk, not just the DOM */
-async function arrowUntil(w: Page, selector: string, max = 10): Promise<number> {
-  for (let i = 1; i <= max; i++) {
-    await w.keyboard.press('ArrowDown');
-    const hit = await w.evaluate(
-      (sel) => !!(document.activeElement as HTMLElement | null)?.matches(sel),
-      selector
-    );
-    if (hit) return i;
-  }
-  throw new Error(`ArrowDown never reached ${selector} in ${max} presses`);
-}
-
 test.describe('keyboard paths swept by #197', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
   test('the sessions rail is walkable, operable and visibly focused', async () => {
-    const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder });
+    const { repo } = makeRepo('walkable', ['own']);
+    a = await launchApp({ seedFolder: repo });
     const w = a.window;
-    const title = path.basename(folder);
+    const title = 'walkable';
     await expect(w.getByText(title).first()).toBeVisible({ timeout: 25_000 });
+    // a project, so a disclosure is on screen too
+    await openProject(a, repo);
+    // "+ session" is a real button right above the list: the honest place to start
+    await w.locator('[data-rail-add-session]').focus();
 
-    // A group, so the header disclosure is on screen too. "+ group" is a real
-    // button and sits immediately above the list, which makes it the honest
-    // place to start Tabbing from.
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('New group', { exact: true })).toBeVisible();
-
-    // 1. Tab on from the header's buttons reaches the group's disclosure, and it says so
-    await tabUntil(w, '[data-rail-group-toggle]');
+    // 1. Tab on from the header's buttons reaches the project's disclosure, and it says so
+    await tabUntil(w, '[data-project-toggle]');
     let f = await focused(w);
     expect(f.tag).toBe('BUTTON');
-    expect(f.label).toBe('New group');
+    expect(f.label).toContain(title);
     expect(f.expanded).toBe('true');
     // a keyboard path nobody can SEE is not a keyboard path
     expect(f.ring).not.toBe('0px');
@@ -97,14 +83,13 @@ test.describe('keyboard paths swept by #197', () => {
     //    it is a real button and not a div pretending
     await w.keyboard.press('Enter');
     expect((await focused(w)).expanded).toBe('false');
-    await expect(w.getByText('empty', { exact: true })).toHaveCount(0);
+    await expect(w.locator('[data-project-body]')).toBeHidden();
     await w.keyboard.press('Enter');
     expect((await focused(w)).expanded).toBe('true');
-    await expect(w.getByText('empty', { exact: true })).toBeVisible();
 
     // 3. Tab reaches the session row's own button, which announces the session
     //    AND its state — the state used to live only in a decorative glyph
-    await tabUntil(w, '[data-rail-open]');
+    await tabUntil(w, '.rail-row [data-rail-open]');
     f = await focused(w);
     expect(f.tag).toBe('BUTTON');
     expect(f.label).toContain(title);
@@ -127,62 +112,6 @@ test.describe('keyboard paths swept by #197', () => {
     expect((await focused(w)).label).toBe('Open folder in editor');
     await w.keyboard.press('Escape');
     await expect(w.locator('[role="menu"]')).toHaveCount(0);
-    expect((await focused(w)).cls).toBe('rail-row-open');
-  });
-
-  test('a session changes group from the keyboard, and says so (#253)', async () => {
-    // The one interaction #197's sweep could not reach: a session's group was
-    // reachable by dragging its row onto a group card and NO other way, which
-    // fails WCAG 2.1.1 for the whole feature. The unit tests hold the shape of
-    // the menu; what only a real window proves is that the keys arrive, that
-    // the membership really lands in the store, and that the keyboard is not
-    // dropped on <body> when the row is re-parented under the answer.
-    const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder });
-    const w = a.window;
-    const title = path.basename(folder);
-    await expect(w.getByText(title).first()).toBeVisible({ timeout: 25_000 });
-
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('empty', { exact: true })).toBeVisible();
-
-    // stand on the session's row and summon its menu the keyboard's way
-    await tabUntil(w, '[data-rail-open]');
-    expect((await focused(w)).label).toContain(title);
-    await w.keyboard.press('Shift+F10');
-    await expect(w.locator('[role="menu"]')).toBeVisible();
-
-    // the move choices are in the SAME arrow ring as the commands above them —
-    // no second keyboard mode, which is how menus grow traps
-    await arrowUntil(w, '[data-move-item]:not([data-move-item="ungrouped"])');
-    const f = await focused(w);
-    expect(f.role).toBe('menuitemradio');
-    expect(f.label).toContain('New group');
-    expect(f.ring).not.toBe('0px');
-
-    await w.keyboard.press('Enter');
-    // it landed in the store: the group is no longer empty
-    await expect(w.locator('[role="menu"]')).toHaveCount(0);
-    await expect(w.getByText('empty', { exact: true })).toHaveCount(0);
-    // ...it was said out loud...
-    await expect(w.locator('nav [role="status"]')).toHaveText(`${title} moved to New group`);
-    // ...and the keyboard is on the row where it now lives, not on <body>
-    expect((await focused(w)).cls).toBe('rail-row-open');
-    expect(
-      await w.evaluate(() =>
-        document.activeElement?.closest('[data-group-card]')?.getAttribute('data-group-card')
-      )
-    ).not.toBe('ungrouped');
-
-    // and back out again — the keyboard equivalent of a drop on the rail
-    await w.keyboard.press('Shift+F10');
-    await arrowUntil(w, '[data-move-item="ungrouped"]');
-    expect((await focused(w)).label).toContain('No group'); // the menu's word for it since #1168; the LIST's heading is still "Ungrouped"
-    await w.keyboard.press('Enter');
-    await expect(w.getByText('empty', { exact: true })).toBeVisible();
-    await expect(w.locator('nav [role="status"]')).toHaveText(
-      `${title} is no longer in a group`
-    );
     expect((await focused(w)).cls).toBe('rail-row-open');
   });
 
@@ -351,10 +280,9 @@ test.describe('keyboard paths swept by #197', () => {
     // A lone session is already 1 of 1, and announcing THAT is the whole point:
     // a chord cannot look unavailable the way the menu's dimmed item does.
     await w.keyboard.press(`${MOD}+Alt+ArrowUp`);
-    await expect.poll(spoken).toBe(`${names[0]} is still 1 of 1 in Ungrouped`);
+    await expect.poll(spoken).toBe(`${names[0]} is still 1 of 1`);
 
-    // ...and with somewhere to go. A second session in its own folder, so nothing
-    // auto-groups and both land in the loose bucket.
+    // ...and with somewhere to go. A second session.
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
     }, folders[1]);
@@ -365,7 +293,7 @@ test.describe('keyboard paths swept by #197', () => {
 
     // it arrived at the bottom, so up is a real move
     await w.keyboard.press(`${MOD}+Alt+ArrowUp`);
-    await expect.poll(spoken).toBe(`${names[1]} is now 1 of 2 in Ungrouped`);
+    await expect.poll(spoken).toBe(`${names[1]} is now 1 of 2`);
 
     // ── Mod+Shift+Arrow: the rung is the news ───────────────────────────────
     // UP FIRST, and that ordering is not incidental. An expanded card is at the

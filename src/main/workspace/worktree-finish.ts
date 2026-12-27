@@ -355,7 +355,7 @@ export class WorktreeFinisher {
         if (one && 'prs' in one) say(b, labelPr(one.prs.filter((p) => isPullRequestUrl(p.url)), tips.get(b) ?? null));
       })
     );
-    return { branches: out, open: found.open };
+    return { branches: out, open: found.open, settled: found.settled };
   }
 
   // ── update from main ───────────────────────────────────────────────────────
@@ -824,9 +824,7 @@ export class WorktreeFinisher {
     if (!project) return list;
     const listed = new Set(list.map((w) => pathKey(w.path)));
     const snap = before ?? project;
-    // ...and a place in the user's order (issue 1869), which a worktree made
-    // outside the app can have too
-    const recorded = [...(snap.made ?? []), ...Object.keys(snap.purposes ?? {}), ...(snap.worktreeOrder ?? [])];
+    const recorded = [...(snap.made ?? []), ...Object.keys(snap.purposes ?? {})];
     const gone = [...new Set(recorded.map(pathKey))].filter((k) => !listed.has(k));
     if (gone.length > 0) {
       let next = project;

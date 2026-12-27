@@ -30,7 +30,7 @@ import { announce, resetAnnouncementsForTest, subscribeAnnouncements } from './l
 import { LADDER_ORDER } from './ladder';
 import type { Ladder } from './presentation';
 import { sessionStore } from '../store/session-store';
-import type { RailGroup, RailSession } from '../model/types';
+import type { RailSession } from '../model/types';
 
 const t: Translate = (key, vars) => String(i18next.t(key, vars));
 
@@ -60,47 +60,15 @@ beforeEach(async () => {
   heard = [];
   subscribeAnnouncements((text) => heard.push(text));
   sessionStore.setSessions([]);
-  sessionStore.setGroups([]);
 });
 
-describe('a dismissed "waiting" says what its group now reads (#1413)', () => {
-  it('names the session and the new roll-up, in the header\'s own words', () => {
-    const [a, b, c] = [card(), card(), card()];
-    const g: RailGroup = { id: 'g-1413', name: 'Work', color: 'var(--accent-1)' };
-    sessionStore.setGroups([g]);
-    sessionStore.setSessions([
-      session(a, 'alpha', { status: 'done', groupId: g.id }),
-      session(b, 'beta', { status: 'done', groupId: g.id }),
-      session(c, 'gamma', { status: 'done', groupId: g.id }),
-    ]);
+describe('a dismissed "waiting" is said (#1413)', () => {
+  it('names the session', () => {
+    const [a, b] = [card(), card()];
+    sessionStore.setSessions([session(a, 'alpha', { status: 'done' }), session(b, 'beta', { status: 'done' })]);
     sessionStore.dismissWait(a);
     sayWaitDismissed(a);
-    expect(heard).toEqual(['alpha is no longer marked waiting. Work: 2 waiting']);
-    sessionStore.dismissWait(b);
-    sessionStore.dismissWait(c);
-    sayWaitDismissed(c);
-    expect(heard[1]).toBe('gamma is no longer marked waiting. Work: calm');
-  });
-
-  it('counts the worker sessions under a PM session in the group, as its header does (issue 2144)', () => {
-    const [pm, w1, w2] = [card(), card(), card()];
-    const g = { id: `g-${pm}`, name: 'Work', color: 'var(--status-working)' };
-    sessionStore.setGroups([g]);
-    sessionStore.setSessions([
-      session(pm, 'lead', { groupId: g.id }),
-      session(w1, 'one', { status: 'done' }),
-      session(w2, 'two', { status: 'done' }),
-    ]);
-    sessionStore.setStarters(new Map([[w1, pm], [w2, pm]]));
-    sessionStore.setPmCards(new Set([pm]));
-    try {
-      sessionStore.dismissWait(w1);
-      sayWaitDismissed(w1);
-      expect(heard).toEqual(['one is no longer marked waiting. Work: 1 waiting']);
-    } finally {
-      sessionStore.setStarters(new Map());
-      sessionStore.setPmCards(new Set());
-    }
+    expect(heard).toEqual(['alpha is no longer marked waiting']);
   });
 });
 
@@ -116,14 +84,13 @@ describe('the words, through the real ICU chain', () => {
     // speaking this one since #559
     const said = reorderSaid(t, {
       title: 'switchboard',
-      group: 'Work',
       position: 2,
       count: 5,
       moved: true,
     });
-    expect(said).toBe('switchboard is now 2 of 5 in Work');
+    expect(said).toBe('switchboard is now 2 of 5');
     expect(said).toBe(
-      t('rail.reordered', { title: 'switchboard', position: 2, count: 5, group: 'Work' })
+      t('rail.reordered', { title: 'switchboard', position: 2, count: 5 })
     );
   });
 
@@ -132,8 +99,8 @@ describe('the words, through the real ICU chain', () => {
     // unavailable (#559). A chord has no such affordance, so silence at the top
     // of a list is indistinguishable from a dead keybinding.
     expect(
-      reorderSaid(t, { title: 'switchboard', group: 'Work', position: 1, count: 5, moved: false })
-    ).toBe('switchboard is still 1 of 5 in Work');
+      reorderSaid(t, { title: 'switchboard', position: 1, count: 5, moved: false })
+    ).toBe('switchboard is still 1 of 5');
   });
 
   it('gives every rung words a person would use', () => {
@@ -191,8 +158,8 @@ describe('the words, through the real ICU chain', () => {
     const all = [
       pinSaid(t, 'x', true),
       pinSaid(t, 'x', false),
-      reorderSaid(t, { title: 'x', group: 'g', position: 1, count: 2, moved: true }),
-      reorderSaid(t, { title: 'x', group: 'g', position: 1, count: 2, moved: false }),
+      reorderSaid(t, { title: 'x', position: 1, count: 2, moved: true }),
+      reorderSaid(t, { title: 'x', position: 1, count: 2, moved: false }),
       ladderSaid(t, 'x', 'expanded'),
       ladderSaid(t, 'x', 'collapsed'),
       ladderSaid(t, 'x', 'tabbed'),
@@ -232,59 +199,49 @@ describe('Mod+Alt+P — the pin', () => {
 });
 
 describe('Mod+Alt+Arrow — the rail order', () => {
-  const group: RailGroup = { id: 'g1', name: 'Work', color: 'var(--faint)' };
-
   it('announces the position the store settled on', () => {
     const [a, b, c] = [card(), card(), card()];
-    sessionStore.setGroups([group]);
     sessionStore.setSessions([
-      session(a, 'alpha', { groupId: 'g1' }),
-      session(b, 'bravo', { groupId: 'g1' }),
-      session(c, 'charlie', { groupId: 'g1' }),
+      session(a, 'alpha'),
+      session(b, 'bravo'),
+      session(c, 'charlie'),
     ]);
 
     const moved = sessionStore.reorderSession(a, 1);
     sayReordered(a, moved);
 
     expect(moved).toBe(true);
-    expect(heard).toEqual(['alpha is now 2 of 3 in Work']);
+    expect(heard).toEqual(['alpha is now 2 of 3']);
   });
 
   it('announces the position it is STILL in when the step was refused', () => {
     const [a, b] = [card(), card()];
-    sessionStore.setGroups([group]);
     sessionStore.setSessions([
-      session(a, 'alpha', { groupId: 'g1' }),
-      session(b, 'bravo', { groupId: 'g1' }),
+      session(a, 'alpha'),
+      session(b, 'bravo'),
     ]);
 
     const moved = sessionStore.reorderSession(a, -1); // already first
     sayReordered(a, moved);
 
     expect(moved).toBe(false);
-    expect(heard).toEqual(['alpha is still 1 of 2 in Work']);
+    expect(heard).toEqual(['alpha is still 1 of 2']);
   });
 
-  it('calls the loose bucket what the rail calls it', () => {
-    const [a, b] = [card(), card()];
-    sessionStore.setSessions([session(a, 'alpha'), session(b, 'bravo')]);
-
-    sayReordered(a, sessionStore.reorderSession(a, 1));
-    expect(heard).toEqual(['alpha is now 2 of 2 in Ungrouped']);
-  });
-
-  it('names an auto-group by its leaf, the way its own card header does', () => {
-    // two sessions in one folder cluster on their own (E12-05), and the bucket key
-    // is the whole path — reading that out would be a sentence nobody can follow
-    const [a, b] = [card(), card()];
-    const folder = 'C:/Projects/shared-repo';
-    sessionStore.setSessions([
-      session(a, 'alpha', { folder }),
-      session(b, 'bravo', { folder }),
-    ]);
-
-    sayReordered(a, sessionStore.reorderSession(a, 1));
-    expect(heard).toEqual(['alpha is now 2 of 2 in shared-repo']);
+  it('says nothing about one the app places: a session its PM started', () => {
+    const [pm, w] = [card(), card()];
+    sessionStore.setSessions([session(pm, 'lead'), session(w, 'worker')]);
+    sessionStore.setStarters(new Map([[w, pm]]));
+    sessionStore.setPmCards(new Set([pm]));
+    try {
+      const moved = sessionStore.reorderSession(w, -1);
+      sayReordered(w, moved);
+      expect(moved).toBe(false);
+      expect(heard).toEqual([]);
+    } finally {
+      sessionStore.setStarters(new Map());
+      sessionStore.setPmCards(new Set());
+    }
   });
 
   it('stays silent about a card that has left the rail', () => {

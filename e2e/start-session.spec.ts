@@ -20,7 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
-import { openWorktrees, worksIn } from './fixtures/two-projects';
+import { closeWorktrees, openWorktrees, worksOn, worktreeGone } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -357,8 +357,8 @@ test.describe('sessions started by sessions (#1800)', () => {
     await expect(dlg).toBeHidden();
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await openWorktrees(card);
-    await expect(card.locator('[data-project-worktree]')).toHaveCount(1);
+    await expect((await openWorktrees(w)).locator('[data-worktree]')).toHaveCount(1);
+    await closeWorktrees(w);
 
     const TASK = `task-${Date.now()}: ticket thirteen`;
     const asked = await start(chief.liveId, { branch: 'feat/t-13', prompt: TASK, name: 'T-13' });
@@ -366,11 +366,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     expect(asked.value).toMatchObject({ state: 'building', branch: 'feat/t-13', running: 1 });
 
     // the worktree is built, and its session starts in it by itself
-    const section = card
-      .locator('[data-project-worktree]')
-      .filter({ has: w.locator('[data-worktree-branch]', { hasText: 'feat/t-13' }) });
-    await expect(section).toBeVisible({ timeout: 30_000 });
-    await worksIn(section, 1, 'T-13');
+    await worksOn(w, 'feat/t-13', 1, 'T-13');
     // its row is one step in under the chief's
     const workerRow = row(w, 'T-13');
     await expect(workerRow).toBeVisible({ timeout: 30_000 });
@@ -584,9 +580,6 @@ test.describe('sessions started by sessions (#1800)', () => {
     await expect(card).toBeVisible({ timeout: 15_000 });
 
     // two workers, each in a worktree switchboard builds for it
-    await openWorktrees(card);
-    const section = (branch: string): Locator =>
-      card.locator('[data-project-worktree]').filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
     const folders: Record<string, string> = {};
     for (const [name, branch] of [
       ['T-21', 'feat/t-21'],
@@ -595,8 +588,7 @@ test.describe('sessions started by sessions (#1800)', () => {
       const asked = await start(lead.liveId, { branch, prompt: `do ${name}`, name });
       expect(asked.ok, asked.reason).toBe(true);
       folders[name] = String(asked.value?.folder);
-      await expect(section(branch)).toBeVisible({ timeout: 30_000 });
-      await worksIn(section(branch), 1, name);
+      await worksOn(w, branch, 1, name);
       await expect(row(w, name)).toBeVisible({ timeout: 30_000 });
     }
     const one = await cardOf('T-21');
@@ -629,7 +621,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     expect(closed.ok, closed.reason).toBe(true);
     expect(closed.value).toMatchObject({ name: 'T-21', left: 1 });
     await expect(row(w, 'T-21')).toHaveCount(0, { timeout: 15_000 });
-    await expect(section('feat/t-21')).toHaveCount(0, { timeout: 30_000 });
+    await worktreeGone(w, 'feat/t-21');
     await expect.poll(() => fs.existsSync(folders['T-21']), { timeout: 30_000 }).toBe(false);
     await expect(rollup).toContainText('1 session started:');
     // closing a card asks nothing of the user when its starter does it
@@ -649,7 +641,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     await dlg.locator('[data-bulk-close-confirm]').click();
     await expect(dlg).toBeHidden();
     await expect(row(w, 'T-22')).toHaveCount(0, { timeout: 15_000 });
-    await expect(section('feat/t-22')).toHaveCount(0, { timeout: 30_000 });
+    await worktreeGone(w, 'feat/t-22');
     await expect.poll(() => fs.existsSync(folders['T-22']), { timeout: 30_000 }).toBe(false);
 
     // ── the starter's line is gone with the cards, and the starter is still there ──

@@ -297,8 +297,6 @@ export interface CardParams {
   cardId: string;
   folder: string;
   title?: string;
-  /** persistent-group membership at creation (E12); undefined = ungrouped */
-  groupId?: string;
   /**
    * A past conversation this card was opened ON (P2-E20-01, §5.33).
    *
@@ -1155,20 +1153,16 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
     return sessionTabMenuItems(
       {
         // a card main has no record of yet is "not started" for the rules'
-        // purpose (#687): renaming or regrouping it is a write main declines
+        // purpose (#687): renaming it is a write main declines
         session: {
           id: cardId,
           title,
           status: rec ? rec.status : 'not-started',
           providerId: rec?.providerId,
-          groupId: rec?.groupId,
           conversation: rec?.conversation,
         },
-        groups: state.groups,
         pinned: sessionStore.isPinned(cardId),
         ...(tabWindow ? { view: tabWindow } : {}),
-        // a project's PM, or under another session: the app says where it is listed (issue 2256)
-        inProject: sessionStore.isProjectPm(cardId) || sessionStore.getRailOrder().parentOf.has(cardId),
         // ...or a "waiting" to dismiss: the same action since #1413
         finished: sessionStore.getFinishedCards().has(cardId) || sessionStore.canDismissWait(cardId),
       },
@@ -1187,10 +1181,6 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
           dismissWaiting(cardId);
           back();
         },
-        move: (gid, here) => {
-          if (!here) actions?.moveToGroup(cardId, gid);
-          back();
-        },
         back: () => tabEl()?.focus(),
         // the TAB's window, as Copy folder path below: a popped-out tab's
         // document is the focused one, and the only one allowed to write
@@ -1200,14 +1190,13 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         },
       },
       {
-        // A FRESH session in the same folder and the same group, beside this
+        // A FRESH session in the same folder, beside this
         // one — `addSessionCardTo` without `forkFrom`, through the naming
         // dialog every human start goes through (#1282)
         duplicate: folder
           ? () =>
               void actions?.askName?.(folder, {
                 into: group,
-                ...(rec?.groupId ? { groupId: rec.groupId } : {}),
                 // starts at ask, not at Settings' new-session mode (#1804)
                 duplicate: true,
               })
@@ -1523,7 +1512,6 @@ function startOf(params: CardParams, title: string): StartRequest {
     // brand-new card's answer. The `autonomy` key the removed title-bar chip
     // wrote to the ui blob (#1434) is deliberately not read.
     autonomy: newSessionModeOf(params.startMode),
-    groupId: params.groupId,
     // The conversation this card was opened ON, when it came from the
     // history picker (P2-E20-01). Absent for every ordinary card, which is
     // the byte-identical pre-E20 start.
@@ -2359,7 +2347,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           // deliberately `undefined` — it is the row we are about to write.
           title: cardHeaderTitle(undefined, props.api.title, folder),
           folder,
-          ...(props.params?.groupId ? { groupId: props.params.groupId } : {}),
         });
       }
     };
@@ -2924,42 +2911,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       // taking that away in silence.
       .finally(() => decide('allow', false, undefined, undefined, head));
   };
-
-  // ── A DRAG IN THE GRID DOES NOT CHANGE A SESSION'S GROUP (#702) ───────────
-  //
-  // There used to be a listener here that was meant to make it: "membership
-  // follows the panel when the user drags it between dockview groups in the
-  // grid" (E12-04). On `onDidGroupChange` it looked the panel up, read its new
-  // neighbours, and wrote the first neighbour's persistent group onto the
-  // session, or `null` when the neighbours had none.
-  //
-  // IT NEVER RAN. dockview's `openPanel` sets the panel's group, which fires
-  // the event, BEFORE it registers the panel in that group; so the lookup the
-  // handler opened with (`containerApi.getPanel(id)`) answered `undefined` and
-  // it returned. Measured in the real app with a real mouse
-  // (`spike/findings/702-grid-drag-adoption.md`): on a tab dragged into a
-  // group, split off into a column, dragged onto an ungrouped tab, and popped
-  // out, the event fired, the panel was registered 0 times out of 5, and no
-  // decision was ever reached. A session's group has only ever been changed
-  // from the Sessions list, which is also the only way the manual describes.
-  //
-  // REMOVED RATHER THAN REPAIRED, and that is a decision about the product,
-  // not a shortcut:
-  //
-  //  - Repaired, it would have ERASED groups. Dropping a grouped session's
-  //    tab beside ungrouped ones adopts `null`. Arranging cards is something
-  //    people do all day; none of them has ever lost a group to it, because
-  //    this did not work.
-  //  - It is the wrong layer. Where a card SITS is presentation; which group a
-  //    session BELONGS to is the user's own data. Half a dozen guards around
-  //    this file (`isMoving`, the dock-back arming, the rail-drop flag) exist
-  //    to stop this one listener reading the app's own moves as a drag. They
-  //    still earn their keep for the popout listener below; several of their
-  //    comments describe "E12-04's adoption" as a hazard that could fire. It
-  //    could not, and now there is nothing to fire.
-  //
-  // `e2e/grid-drag-keeps-group.spec.ts` pins the behaviour that was always
-  // there: a drag in the grid moves the card and leaves its group alone.
 
   // Track popout location + implement the two dock-back semantics (E8-04):
   // the pop-out BUTTON toggling in keeps the session alive; the user closing
@@ -5435,7 +5386,6 @@ export interface NamingAsk {
   /** main's suggestion — the name it would get with no edits */
   initial: string;
   into: DockviewApi['groups'][number] | null;
-  groupId?: string;
   /** the ⋯ menu's Duplicate (#1804): starts at ask, as it did before the setting */
   duplicate?: boolean;
 }
@@ -5472,7 +5422,7 @@ const checkNewSessionTitle = async (name: string): Promise<string | null> =>
 export async function beginNaming(
   api: DockviewApi | null,
   folder: string,
-  place: { into: DockviewApi['groups'][number] | null; groupId?: string; duplicate?: boolean },
+  place: { into: DockviewApi['groups'][number] | null; duplicate?: boolean },
   show: (ask: NamingAsk) => void
 ): Promise<void> {
   const base = folderTitle(folder);
@@ -5480,7 +5430,6 @@ export async function beginNaming(
   if (suggested && !suggested.ask) {
     await addSessionCardTo(api, folder, {
       into: place.into,
-      groupId: place.groupId,
       ...(place.duplicate ? { duplicate: true } : {}),
     });
     return;
@@ -5489,7 +5438,6 @@ export async function beginNaming(
     folder,
     initial: suggested?.title ?? base,
     into: place.into,
-    ...(place.groupId === undefined ? {} : { groupId: place.groupId }),
     ...(place.duplicate ? { duplicate: true } : {}),
   });
 }
@@ -5540,7 +5488,6 @@ export function addNamedSessionCard(
 ): void {
   addSessionCardTo(api, ask.folder, {
     into: ask.into,
-    groupId: ask.groupId,
     title: name,
     ...(ask.duplicate ? { duplicate: true } : {}),
     ...(claudeExtraArgs ? { claudeExtraArgs } : {}),
@@ -5565,11 +5512,16 @@ export function addNamedSessionCard(
  * difference is that this destination was NAMED, not guessed from whichever
  * group dockview happened to have activated.
  */
-export async function addSessionCardTo(
+export function addSessionCardTo(...args: Parameters<typeof mintSessionCard>): Promise<string | null> {
+  // a promise, so that a layout that refuses is a rejection for its callers and
+  // never an exception thrown into a click handler
+  return new Promise((resolve) => resolve(mintSessionCard(...args)));
+}
+
+function mintSessionCard(
   api: DockviewApi | null,
   folder: string,
   opts: {
-    groupId?: string;
     into?: DockviewApi['groups'][number] | null;
     /** open the new card ON a conversation picked from history (P2-E20-01) */
     resumeConversationId?: string;
@@ -5603,9 +5555,9 @@ export async function addSessionCardTo(
     /** this new card's own Claude options (issue 1651); see `CardParams.claudeExtraArgs` */
     claudeExtraArgs?: string[];
   } = {}
-): Promise<string | null> {
+): string | null {
   if (!api) return null;
-  const { groupId, resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs } = opts;
+  const { resumeConversationId, filedUnder, forkFrom, dispatchId, dispatchedAs } = opts;
   // asked for from a pinned card's tab: a new session is not pinned, so it opens
   // in its project like any other
   const into = isPinnedArea(opts.into) ? null : opts.into;
@@ -5620,39 +5572,14 @@ export async function addSessionCardTo(
   // 2252). Not for one that lands in a popped-out window, which is part of no
   // workspace, and not for a dispatched one, which goes with its sender.
   if (!into && !dispatchId && !opts.stay) goToWorkspaceOfFolder(api, folder);
-  // A persistent-group member clusters with its siblings (E12-02): reuse the
-  // dockview group already holding another member, when one is in the grid.
-  let sibling: DockviewApi['groups'][number] | undefined;
-  if (groupId && !into) {
-    // #650: no card list means no siblings to cluster with, so the new card
-    // lands in the grid the ordinary way. `.filter` on the brand would throw
-    // and lose the card entirely, which is the opposite of fail-open.
-    const cards = answered(await window.switchboard.sessions.cards()) ?? [];
-    const siblings = new Set(
-      cards.filter((c) => c.groupId === groupId).map((c) => `session-${c.cardId}`)
-    );
-    // `isVisible` for the husk reason below — clustering is a reason to land
-    // BESIDE a sibling, never a reason to land somewhere invisible. The
-    // document-area rule is deliberately NOT applied here: a group holding a
-    // group-mate is a session's group whatever else was dragged into it, and
-    // an explicit group membership is the stronger of the two user intents.
-    sibling = api.panels.find(
-      (p) =>
-        siblings.has(p.id) &&
-        p.group.api.location.type === 'grid' &&
-        p.group.api.isVisible &&
-        !isPinnedArea(p.group)
-    )?.group;
-  }
   // A new session must land in the MAIN window, visibly, and not on top of the
   // document you are reading — `sessionCardHome` is all three rules (E8-04,
   // #462). It used to be a location-only `find`, which is blind to the hidden
   // dock-back husk a popout leaves in the grid.
   //
-  // Asked LAST, and only when the sibling lookup came up empty, because it is
-  // not a pure question: it can un-hide a group or mint one. Asked first (as
-  // the `find(...) ?? addGroup()` it replaces was) a sibling win would leave
-  // that brand new group behind in the grid, empty, for ever.
+  // Asked LAST, because it is not a pure question: it can un-hide a group or
+  // mint one, and asked first it would leave that brand new group behind in the
+  // grid, empty, for ever.
   // A NAMED destination still has to be ALIVE. `newSessionIn` checks this before
   // it calls us, but the naming dialog (#1282) can sit open for as long as the
   // user reads it, and a command or a layout mode driven from the main window
@@ -5661,7 +5588,7 @@ export async function addSessionCardTo(
   // that happened to think of it first — handing `addPanel` a disposed group is
   // the corpse `newSessionIn` already refuses to pass.
   const liveInto = into && api.groups.includes(into) ? into : null;
-  const refGroup = liveInto ?? sibling ?? sessionCardHome(api);
+  const refGroup = liveInto ?? sessionCardHome(api);
   noteNewCard(cardId);
   api.addPanel({
     id: `session-${cardId}`,
@@ -5671,7 +5598,6 @@ export async function addSessionCardTo(
       cardId,
       folder,
       title,
-      groupId,
       resumeConversationId,
       ...(filedUnder ? { filedUnder } : {}),
       forkFrom,
@@ -5762,7 +5688,7 @@ export async function startCardElsewhere(
 
 /** A session's start, made here because no card is up to make it. */
 async function startWithoutCard(request: StartRequest): Promise<boolean> {
-  const { cardId, folder, title, groupId } = request;
+  const { cardId, folder, title } = request;
   try {
     const answer = await window.switchboard.sessions.create(request);
     const record = answered(answer);
@@ -5779,7 +5705,7 @@ async function startWithoutCard(request: StartRequest): Promise<boolean> {
   // Not started. Main has told the starter (its start was never claimed, or
   // failed); the row is what tells the user, as it does for any card that never
   // started (#687), and a click on it builds the card to try again.
-  sessionStore.markCardNotStarted({ id: cardId, title, folder, ...(groupId ? { groupId } : {}) });
+  sessionStore.markCardNotStarted({ id: cardId, title, folder });
   return false;
 }
 
@@ -5807,75 +5733,11 @@ export async function startOffScreen(
   if (!params.folder || endedCards.has(cardId)) return;
   // its briefing is gone: no start, and a row that says it never did (#1378)
   if (params.dispatchExpired) {
-    const { folder, groupId } = params;
-    sessionStore.markCardNotStarted({ id: cardId, title: title ?? folder, folder, ...(groupId ? { groupId } : {}) });
+    const { folder } = params;
+    sessionStore.markCardNotStarted({ id: cardId, title: title ?? folder, folder });
     return;
   }
   await startWithoutCard(startOf(params, title ?? params.folder));
-}
-
-/**
- * Move an existing card's PANEL next to its persistent-group siblings (E12-04),
- * after a rail drop has already written the membership.
- *
- * Module-level, like `popOutCardPanel` and `setCardLadder`, and for the same
- * reason the file gives them: every imperative verb here takes the api, so it
- * can be driven from a command, from a panel dockview renders, and from a test
- * — a closure inside the controller effect can be reached from none of those.
- *
- * IT IS `addSessionCardTo`'S SIBLING LOOKUP, ONE PATH OVER, and #503 is the
- * story of the two copies disagreeing: #501 hardened that one and left this one
- * as it was. They now say the same thing in the same words. Two rules, and the
- * ORDER of them is the second half:
- *
- *  * a sibling's group must be VISIBLE as well as in the grid. Clustering is a
- *    reason to land BESIDE a group-mate, never a reason to land somewhere
- *    invisible — and a grid group can be invisible two ways `location` alone
- *    cannot see: the dock-back husk a popout leaves behind (#434/#462), and
- *    every other group while one is maximised (E9-07).
- *  * NO `sessionCardHome` FALLBACK. `addSessionCardTo` asks for one only AFTER
- *    this lookup fails, because it is not a pure question — it can un-hide a
- *    group or MINT one, and a group minted before a sibling wins is left in the
- *    grid, empty, for ever. Here there is nothing to fall back to at all: no
- *    group-mate on screen means the panel stays exactly where the user left it,
- *    which is the behaviour this has always had and the reason it cannot leak.
- *
- * `groupId` of `null` is UNGROUPING, and does nothing: taking a card out of a
- * group is not a reason to move it off the screen it is on.
- */
-export async function clusterCardWithGroup(
-  api: DockviewApi | null,
-  cardId: string,
-  groupId: string | null
-): Promise<void> {
-  if (!api || !groupId) return;
-  const panel = api.getPanel(`session-${cardId}`);
-  if (!panel || isPinnedArea(panel.group)) return; // a pinned card stays put
-  // #650: no card list means no siblings, so the panel stays where it sits —
-  // which is what this whole function already does when it finds none.
-  const cards = answered(await window.switchboard.sessions.cards()) ?? [];
-  const siblings = new Set(
-    cards
-      .filter((c) => c.groupId === groupId && c.cardId !== cardId)
-      .map((c) => `session-${c.cardId}`)
-  );
-  const sibling = api.panels.find(
-    (p) =>
-      siblings.has(p.id) &&
-      p.group.api.location.type === 'grid' &&
-      p.group.api.isVisible &&
-      !isPinnedArea(p.group)
-  );
-  if (!sibling || sibling.group === panel.group) return;
-  // OUR move, not a user drag (see setMoving). The rail drop has ALREADY
-  // written the membership; letting E12-04 adopt from the destination would let
-  // a group-mate's neighbours overwrite the group the user just chose.
-  sessionStore.setMoving(cardId, true);
-  try {
-    panel.api.moveTo({ group: sibling.group });
-  } finally {
-    sessionStore.setMoving(cardId, false);
-  }
 }
 
 /**
@@ -6633,8 +6495,8 @@ function dockviewTheme(colorScheme: 'light' | 'dark'): DockviewTheme {
  * synchronously (the unload is a later task), so there is no `finally` to
  * release it in. The settle is the ordinary release; the watchdog is for the
  * window that never comes back at all — a card left permanently `isMoving`
- * would silently stop adopting a group on a real drag AND stop suspending when
- * its window is closed, which is a worse bug than the one this fixes.
+ * would stop suspending when its window is closed, which is a worse bug than
+ * the one this fixes.
  */
 const armedDockBacks = new Map<string, ReturnType<typeof setTimeout>>();
 /**
@@ -6655,7 +6517,7 @@ const armedDockBacks = new Map<string, ReturnType<typeof setTimeout>>();
  */
 const cameHomeFromPopout = new Map<string, SlotRef | null>();
 /** Long enough that a slow window teardown is never mistaken for a lost one,
- *  short enough that a card is not stuck un-adoptable for a working day. */
+ *  short enough that a card is not stuck in that state for a working day. */
 const DOCK_BACK_WATCHDOG_MS = 10_000;
 
 function armDockBack(cardId: string): void {
@@ -6683,7 +6545,7 @@ function disarmDockBack(cardId: string): void {
  * Drop every dock-back arm and note — the grid they belong to is going away.
  *
  * A `setMoving` flag that outlives its dockview instance is a card that will
- * never adopt a group on a drag and never suspend when its window is closed,
+ * never suspend when its window is closed,
  * and no gesture would ever clear it: the settle that normally does is driven
  * by an event that instance will not fire again.
  */
@@ -6889,10 +6751,7 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
         : { group: pinnedPane(api, cardId), index: -1, revived: false };
       // `setMoving`, which replaced E8-04's separate `markDockingBack` flag.
       // Both kept the session alive across the location change — the handler
-      // bails before the suspend either way. (It was also said to stop E12-04
-      // reading a dock-back as a user drag and erasing the session's group.
-      // That listener never ran and was removed in #702; docking a card back
-      // is a placement, and nothing regroups on a placement.)
+      // bails before the suspend either way.
       sessionStore.setMoving(cardId, true);
       try {
         panel.api.moveTo({ group: dest.group, ...(dest.index >= 0 ? { index: dest.index } : {}) });
@@ -6944,15 +6803,6 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
     // before the suspend either way); this one ALSO covers the settle's own
     // corrective move below.
     //
-    // #656 SAID THE UNFLAGGED RETURN ERASED THE SESSION'S GROUP. Measured on
-    // unfixed main (2026-08-21): it did not, because the listener that would
-    // have done it (E12-04's grid-drag adoption) never ran at all: dockview's
-    // `openPanel` fires `onDidGroupChange` BEFORE it registers the panel, so
-    // that listener's own panel lookup answered `undefined`. #702 measured
-    // the same on every path and REMOVED the listener, so there is no longer
-    // anything here that could rewrite a group. The e2e in
-    // `popout-dock-back.spec.ts` still pins that a returning card keeps its.
-    //
     // The flag is released by the settle, or by its watchdog if the window
     // never comes back at all.
     //
@@ -6964,7 +6814,7 @@ export function popOutCardPanel(api: DockviewApi | null, cardId: string): void {
     return;
   }
   // Drop a dock-back arm this card is still carrying — a window that never
-  // came home (see `armedDockBacks`) must not leave the card un-adoptable now
+  // came home (see `armedDockBacks`) must not leave the card flagged as moving now
   // that it is being popped out again.
   disarmDockBack(cardId);
   // same-origin popout.html; the terminal keeps running because its JS stays
@@ -8077,8 +7927,7 @@ async function toTabbed(api: DockviewApi, cardId: string): Promise<void> {
     const slot = slotToKeep(cardId, panel);
     const stack = tabStackGroup(api, cardId);
     if (stack && stack !== panel.group) {
-      // OUR move, not a user drag — see setMoving. Without the flag this would
-      // adopt the stack-mate's persistent group as this session's own.
+      // OUR move, not a user drag — see setMoving.
       sessionStore.setMoving(cardId, true);
       try {
         panel.api.moveTo({ group: stack });
@@ -8150,9 +7999,7 @@ function moveHome(
   const counts = slotCounts(cardId);
   // a pinned card that has its pane to itself is home (issue 2253)
   const target = counts ? stackHome(api, cardId) : panel.group.panels.length === 1 ? panel.group : undefined;
-  // OUR move, not a user drag — see setMoving. The fresh-group branch is the
-  // one that MUST be flagged: a group with no siblings adopts `null`, which
-  // would erase the session's persistent group outright.
+  // OUR move, not a user drag — see setMoving.
   sessionStore.setMoving(cardId, true);
   try {
     if (target && target !== panel.group) {
@@ -8312,7 +8159,7 @@ async function revealNow(api: DockviewApi, cardId: string, focus = true): Promis
   // Try again button unreachable behind it. That is a worse card than the
   // invisible one this issue started with.
   //
-  // The store's row carries exactly the three fields `CardParams` wants,
+  // The store's row carries exactly the fields `CardParams` wants,
   // because `markCardNotStarted` is fed from the panel's own params. A row with
   // no folder cannot be rebuilt into a card that could ever spawn, so it is not
   // a candidate — and cannot occur, since the spawn effect never runs without
@@ -8322,7 +8169,7 @@ async function revealNow(api: DockviewApi, cardId: string, focus = true): Promis
     : sessionStore
         .getState()
         .sessions.find((s) => s.id === cardId && s.status === 'not-started' && !!s.folder);
-  const card = known ?? (ghost && { title: ghost.title, folder: ghost.folder!, groupId: ghost.groupId });
+  const card = known ?? (ghost && { title: ghost.title, folder: ghost.folder! });
   if (!card) {
     // the record is gone — there is nothing to reveal. SAID OUT LOUD since
     // #687: this is the branch that eats a click, and it used to do it in
@@ -8400,7 +8247,6 @@ async function revealNow(api: DockviewApi, cardId: string, focus = true): Promis
       cardId,
       folder: card.folder,
       title: card.title,
-      groupId: card.groupId,
     } satisfies CardParams,
     position: { referenceGroup: refGroup },
     // dockview activates a newly added panel by default, which for an ATTENTION
@@ -8449,16 +8295,15 @@ async function revealNow(api: DockviewApi, cardId: string, focus = true): Promis
 }
 
 export interface GridController {
-  /** create a session in `folder` and add its card (drag-drop, rail actions);
-   *  groupId places it clustered with its persistent group (E12) */
-  addSessionCard: (folder: string, groupId?: string) => Promise<void>;
+  /** create a session in `folder` and add its card (drag-drop, rail actions) */
+  addSessionCard: (folder: string) => Promise<void>;
   /**
    * A PERSON starting a session in a folder that is already known - one dropped
-   * on the window, or picked from a group's header (#1282). The same card as
+   * on the window, or picked from a project's row (#1282). The same card as
    * `addSessionCard`, after the naming dialog. `addSessionCard` stays the
    * no-questions start for the seams with nobody at the keyboard.
    */
-  newSessionInFolder: (folder: string, groupId?: string) => Promise<void>;
+  newSessionInFolder: (folder: string) => Promise<void>;
   /**
    * Start a session with its name already given (#1506): a worktree the
    * new-worktree dialog asked for has finished building, and the dialog
@@ -8517,9 +8362,6 @@ export interface GridController {
    * line is edited and a policy refusal becomes readable — see `DispatchDialog`.
    */
   dispatchFrom: (templateId?: string) => void;
-  /** move an existing card's PANEL next to its persistent-group siblings
-   *  after a rail drop set its membership (E12-04) */
-  moveCardToGroup: (cardId: string, groupId: string | null) => void;
   /** focus an existing session's card */
   /** focus a card by card id or live session id; true if it raised ANOTHER
    *  OS window (the card was popped out) — see the popout key bridge in App.
@@ -8783,8 +8625,8 @@ export function SessionGrid(props: {
     // `GridController.addSessionCard` is the drag-drop and rail entry point and has
     // nothing to record about the card, and widening the controller's contract for
     // one caller that does would put the handle in every call site's way.
-    async (folder: string, groupId?: string): Promise<void> => {
-      await addSessionCardTo(apiRef.current, folder, { groupId });
+    async (folder: string): Promise<void> => {
+      await addSessionCardTo(apiRef.current, folder);
     },
     []
   );
@@ -8976,7 +8818,7 @@ export function SessionGrid(props: {
   const askName = useCallback(
     (
       folder: string,
-      place: { into: DockviewApi['groups'][number] | null; groupId?: string; duplicate?: boolean }
+      place: { into: DockviewApi['groups'][number] | null; duplicate?: boolean }
     ): Promise<void> => beginNaming(apiRef.current, folder, place, setNaming),
     []
   );
@@ -9009,10 +8851,10 @@ export function SessionGrid(props: {
   // (which is stamped with Settings' new-session mode like any plain start,
   // #1804; today only the seed seam calls it).
   const newSessionInFolder = useCallback(
-    async (folder: string, groupId?: string): Promise<void> => {
+    async (folder: string): Promise<void> => {
       setError(null); // a retry starts clean, as above
       try {
-        await askName(folder, { into: null, groupId });
+        await askName(folder, { into: null });
       } catch (e) {
         setError(errorText(e)); // fail-open, and visible
       }
@@ -9033,7 +8875,6 @@ export function SessionGrid(props: {
     () => ({
       rename: (cardId, name) => sessionMenuRef.current?.rename(cardId, name),
       diff: (s) => sessionMenuRef.current?.diff(s),
-      moveToGroup: (cardId, gid) => sessionMenuRef.current?.moveToGroup(cardId, gid),
       togglePin: (cardId) => sessionMenuRef.current?.togglePin(cardId),
       askToClose,
       askToCloseMany,
@@ -9432,7 +9273,6 @@ export function SessionGrid(props: {
           }
         );
       },
-      moveCardToGroup: (cardId, groupId) => void clusterCardWithGroup(apiRef.current, cardId, groupId),
       hideCard,
       revealCard: (cardId, focus) => revealCard(cardId, focus ?? true),
       hostWindowOf: (cardId) => {
@@ -10174,9 +10014,9 @@ export function SessionGrid(props: {
               // and E9-09's pins, keyed the same way and outliving their cards
               // the same way.
               sessionStore.prunePins(known);
-              // ...and #559's manual rail order, which names cards the same way
+              // ...and #559's order of the plain sessions, which names cards the same way
               // and would otherwise keep ranking sessions that no longer exist.
-              sessionStore.pruneManualOrder(known);
+              sessionStore.prunePlainOrder(known);
               // ...and #951's dispatch lineage, which names TWO cards per record
               // and so is dropped when either end is gone — a parentage pointing
               // at nothing is not a weaker version of one, it is a dangling

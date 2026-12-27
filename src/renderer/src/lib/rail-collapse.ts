@@ -1,12 +1,12 @@
 // What is folded in the Sessions list, and folding many things at once
 // (issue 1725).
 //
-// ONE SET, as it has always been: a group's id, `auto:<folder>`, `ungrouped`,
-// `project:<id>` for a project's row, `pm:<card>` and `tree:<card>` for what is
-// under another session. Two kinds of key read the other way round, because
-// what they stand for STARTS FOLDED (issue 2256): in the set, they mean the user
-// OPENED it. It is persisted whole as the `railCollapsed` ui key. Keys of an
-// older version (`worktree:…`, `worktree-open:…`) are left in it, unread.
+// ONE SET, as it has always been: `project:<id>` for a project's row, `pm:<card>`
+// and `tree:<card>` for what is under another session. One kind of key reads the
+// other way round, because what it stands for STARTS FOLDED (issue 2256): in the
+// set, `helpers-open:<card>` means the user OPENED it. It is persisted whole as
+// the `railCollapsed` ui key. Keys of an older version (a group's id,
+// `auto:<folder>`, `ungrouped`, `worktrees-open:…`) are left in it, unread.
 //
 // The bulk actions are bulk EDITS of that set, not a second kind of state:
 // after "collapse all", opening one card by hand is the same single toggle it
@@ -24,10 +24,7 @@ export const projectFoldKey = (projectId: string): string => `project:${projectI
 /** the lines of a session's helpers: folded until the user opens them */
 export const helpersKey = (cardId: string): string => `helpers-open:${cardId}`;
 
-/** a project's "Worktrees" line, folded until the user opens it. It goes with step 12 (issue 2257). */
-export const worktreesKey = (projectId: string): string => `worktrees-open:${projectId}`;
-
-const startsFolded = (key: string): boolean => key.startsWith('helpers-open:') || key.startsWith('worktrees-open:');
+const startsFolded = (key: string): boolean => key.startsWith('helpers-open:');
 
 /** Is the thing this key stands for folded? */
 export function foldedIn(key: string, collapsed: ReadonlySet<string>): boolean {

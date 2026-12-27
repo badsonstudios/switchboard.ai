@@ -1,27 +1,25 @@
 // @vitest-environment jsdom
-// #1137 — "1 need you" over a group where every row reads Done.
+// #1137 — "1 need you" over a list where every row reads Done.
 //
-// THE INVARIANT: when a group's header says N need you, exactly N of its rows
-// carry the needs-you treatment, so the count always leads to something you can
-// see. Before this, the header counted the Events window (`needing`) and the
-// rows painted the session's STATUS, and the two parted the moment you looked at
-// a finished session: looking relaxes its event from `done` to `ready`, which
+// THE INVARIANT: when the footer says N need you, exactly N rows carry the
+// needs-you treatment, so the count always leads to something you can see.
+// Before this, the count read the Events window (`needing`) and the rows
+// painted the session's STATUS, and the two parted the moment you looked at a
+// finished session: looking relaxes its event from `done` to `ready`, which
 // takes it out of the count, but the session's status is still `done` — so its
 // row stayed lit, identical to the one that really was waiting.
 //
-// SINCE #1351 THE HEADER SAYS WHAT IS INSIDE BY STATE ("1 approval · 2
-// waiting"), and every session in one of those states is WASHED, counted or
-// not, so the header still leads to rows you can see. The LIT treatment (the
-// bold name, the 4px bar, `data-needs-you`) is still the count's alone, and the
-// count is still read where it is said: the footer's "N need you".
+// SINCE #1351 a row says its state in a WORD ("waiting for you") whether it is
+// counted or not. The LIT treatment (the bold name, the 4px bar,
+// `data-needs-you`) is the count's alone. (What a CLOSED group said of the
+// sessions inside it is said by a folded project's row: ProjectCard.folded-summary.)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { sessionStore } from '../store/session-store';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailSession } from '../model/types';
+import { RailSession } from '../model/types';
 import type { RailCardStatus } from '../../../shared/sessions';
-import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 
 declare global {
@@ -33,14 +31,11 @@ const noop = (): void => {};
 let host: HTMLDivElement;
 let root: Root;
 
-const backend: RailGroup = { id: 'g1', name: 'Backend', color: 'var(--status-working)' };
-
 const session = (id: string, status: RailCardStatus): RailSession => ({
   id,
   title: id,
   status,
   folder: `C:\\p\\${id}`,
-  groupId: 'g1',
 });
 
 async function mount(
@@ -52,24 +47,17 @@ async function mount(
     root.render(
       <SessionsRail
         sessions={sessions}
-        groups={[backend]}
         needing={new Set<string>(needing)}
         finished={new Set<string>(finished)}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
       />
     );
@@ -83,10 +71,6 @@ const litRows = (): string[] =>
   Array.from(host.querySelectorAll<HTMLElement>('.rail-row[data-needs-you="true"]')).map(
     (r) => r.querySelector<HTMLElement>('[data-rail-open]')!.dataset.railOpen!
   );
-
-const headerText = (): string =>
-  host.querySelector<HTMLElement>('[data-rail-group-toggle="g1"]')!.closest('div')!.parentElement!
-    .textContent ?? '';
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -104,14 +88,13 @@ afterEach(async () => {
   host.remove();
 });
 
-describe('a group header and its rows agree about who needs you (#1137)', () => {
+describe('the count and the rows agree about who needs you (#1137)', () => {
   // THE REPORT. Three finished sessions; the user has looked at two of them.
   it('one finished session not yet looked at: ONE row is lit, and all three are waiting', async () => {
     await mount([session('a', 'done'), session('b', 'done'), session('c', 'done')], ['b']);
     expect(host.querySelector<HTMLElement>('[data-rail-need]')!.dataset.railNeed).toBe('1');
     expect(litRows()).toEqual(['b']);
     // #1351: every one of them is waiting for its next prompt, and says so
-    expect(headerText()).toContain('3 waiting');
     for (const id of ['a', 'b', 'c']) {
       expect(rowOf(id).dataset.waitState).toBe('waiting');
       const word = rowOf(id).querySelector<HTMLElement>('[data-rail-state]')!;
@@ -120,12 +103,12 @@ describe('a group header and its rows agree about who needs you (#1137)', () => 
     }
   });
 
-  it('everything looked at: the header is calm and so is every row', async () => {
+  it('everything looked at: no count, and every row is calm', async () => {
     await mount([session('a', 'done'), session('b', 'done')], []);
-    expect(headerText()).not.toContain('need');
+    expect(host.querySelector('[data-rail-need]')).toBeNull();
     expect(litRows()).toEqual([]);
     // ...but still waiting for their next prompts (#1351)
-    expect(headerText()).toContain('2 waiting');
+    expect([rowOf('a').dataset.waitState, rowOf('b').dataset.waitState]).toEqual(['waiting', 'waiting']);
   });
 
   // The #621 direction, held to the same rule: a dismissed ask leaves the count
@@ -134,8 +117,8 @@ describe('a group header and its rows agree about who needs you (#1137)', () => 
     await mount([session('a', 'needs-permission'), session('b', 'needs-input')], ['b']);
     expect(host.querySelector<HTMLElement>('[data-rail-need]')!.dataset.railNeed).toBe('1');
     expect(litRows()).toEqual(['b']);
-    // the header says what each is waiting for, the dismissed one included
-    expect(headerText()).toContain('1 approval · 1 question');
+    expect(rowOf('b').dataset.waitState).toBe('question');
+    // the dismissed one still says what it is waiting for
     expect(rowOf('a').dataset.waitState).toBe('approval');
     expect(rowOf('a').dataset.sessionStatus).toBe('needs-permission');
     // off the count, but the word keeps its colour: it is still asking
@@ -150,8 +133,6 @@ describe('a group header and its rows agree about who needs you (#1137)', () => 
     await mount([session('a', 'idle'), session('b', 'working')], ['a']);
     expect(host.querySelector<HTMLElement>('[data-rail-need]')!.dataset.railNeed).toBe('1');
     expect(litRows()).toEqual(['a']);
-    // washed in the waiting gold, so the header counts it there
-    expect(headerText()).toContain('1 waiting');
   });
 });
 
@@ -223,24 +204,34 @@ describe('a session waiting on an approval is marked, with its clock (#1202)', (
     expect(marked()).toEqual([]);
   });
 
-  it('a CLOSED group carries it on its header; an open one leaves it to the rows', async () => {
+  it('a row folded over the one that asks carries it; open, it leaves it to that row', async () => {
     hold('a', 30_000);
-    await mount([session('a', 'needs-permission'), session('b', 'idle')], ['a']);
-    // the HEADER: it is all a closed group shows, and where the pointer rests
-    const card = (): HTMLElement =>
-      host.querySelector<HTMLElement>('[data-group-card="g1"] .rail-head')!;
-    expect(card().dataset.needsApproval).toBeUndefined();
     await act(async () => {
-      host.querySelector<HTMLElement>('[data-rail-group-toggle="g1"]')!.click();
+      root.render(
+        <SessionsRail
+          sessions={[session('boss', 'idle'), session('a', 'needs-permission')]}
+          needing={new Set(['a'])}
+          palette={['var(--status-working)']}
+          pinned={new Set<string>()}
+          plainOrder={[]}
+          starters={new Map([['a', 'boss']])}
+          onReorder={noop}
+          onRename={noop}
+          onFocus={noop}
+          onDiff={noop}
+          onClose={noop}
+          onTogglePin={noop}
+        />
+      );
     });
-    expect(card().dataset.needsApproval).toBe('true');
-    expect(card().dataset.approvalUrgent).toBe('true');
-    expect(card().title).toContain('Waiting for your approval');
-    // open it again: which groups are closed is remembered, and would leak
-    // into every test after this one
-    await act(async () => {
-      host.querySelector<HTMLElement>('[data-rail-group-toggle="g1"]')!.click();
-    });
+    expect(marked()).toEqual(['a']);
+    const fold = (): Promise<void> => act(async () => rowOf('boss').querySelector<HTMLElement>('[data-row-fold]')!.click());
+    await fold();
+    expect(marked()).toEqual(['boss']);
+    expect(rowOf('boss').dataset.approvalUrgent).toBe('true');
+    // open it again: which rows are folded is remembered, and would leak into
+    // every test after this one
+    await fold();
   });
 });
 
@@ -256,8 +247,6 @@ describe('"N need you" and "N finished" are two counts (#1219)', () => {
 
   it('a finished session is in "finished", lit so it can be found, and NOT in "need you"', async () => {
     await mount([session('a', 'done'), session('b', 'idle')], [], ['a']);
-    expect(headerText()).toContain('1 waiting');
-    expect(headerText()).not.toContain('need');
     expect(finishedRows()).toEqual(['a']);
     // "needs you" is a demand, and this is not one
     expect(litRows()).toEqual([]);
@@ -272,7 +261,6 @@ describe('"N need you" and "N finished" are two counts (#1219)', () => {
       ['a'],
       ['b', 'c']
     );
-    expect(headerText()).toContain('1 approval · 2 waiting');
     expect(litRows()).toEqual(['a']);
     expect(finishedRows()).toEqual(['b', 'c']);
     expect(host.querySelector<HTMLElement>('[data-rail-need]')!.dataset.railNeed).toBe('1');
@@ -281,7 +269,6 @@ describe('"N need you" and "N finished" are two counts (#1219)', () => {
 
   it('looked at: neither count, and no button', async () => {
     await mount([session('a', 'done')], [], []);
-    expect(headerText()).not.toContain('finished');
     expect(finishedRows()).toEqual([]);
     expect(footer()).toBeNull();
   });
@@ -299,64 +286,5 @@ describe('"N need you" and "N finished" are two counts (#1219)', () => {
     await act(async () => footer()!.click());
     expect(ack.mock.calls).toEqual([['live-b']]);
     sessionStore.setEvents([]);
-  });
-});
-
-// #1351 / #1196 — a CLOSED group is the only thing on screen for the sessions
-// inside it, so it says what they are: "1 approval · 1 waiting", washed in the
-// most urgent one's colour with an edge in it; "N working" with the working
-// mark; and "calm" only when nothing inside is waiting or working.
-describe('a closed group says what is inside it (#1351, #1196)', () => {
-  const head = (): HTMLElement => host.querySelector<HTMLElement>('[data-group-card="g1"] .rail-head')!;
-  const summary = (): HTMLElement => host.querySelector<HTMLElement>('[data-rail-group-summary="g1"]')!;
-  const toggle = (): Promise<void> =>
-    act(async () => {
-      host.querySelector<HTMLElement>('[data-rail-group-toggle="g1"]')!.click();
-    });
-
-  it('waiting inside: the roll-up, washed in the most urgent colour, with an edge', async () => {
-    await mount([session('a', 'done'), session('b', 'needs-permission'), session('c', 'working')], []);
-    // open: the words, but the rows carry the colour
-    expect(summary().textContent).toBe('1 approval · 1 waiting');
-    expect(head().dataset.rollupLead).toBeUndefined();
-    await toggle();
-    try {
-      expect(summary().textContent).toBe('1 approval · 1 waiting');
-      expect(head().dataset.rollupLead).toBe('approval');
-      expect(summary().style.color).toBe('var(--status-needs-permission-ink)');
-      expect(summary().style.background).toContain('var(--status-needs-permission)');
-      expect(host.querySelector<HTMLElement>('[data-rail-group-edge]')!.style.background).toBe(
-        'var(--status-needs-permission)'
-      );
-      // waiting outranks working: no working look
-      expect(head().dataset.sessionStatus).toBeUndefined();
-    } finally {
-      await toggle();
-    }
-  });
-
-  it('working inside and nothing waiting: "N working", the mark, and the looks’ handle', async () => {
-    await mount([session('a', 'working'), session('b', 'working'), session('c', 'idle')], []);
-    await toggle();
-    try {
-      expect(summary().textContent).toBe('2 working');
-      expect(head().dataset.sessionStatus).toBe('working');
-      expect(head().querySelector('.status-ring')).not.toBeNull();
-      expect(host.querySelector('[data-rail-group-edge]')).toBeNull();
-    } finally {
-      await toggle();
-    }
-  });
-
-  it('nothing waiting or working: "calm", and nothing marked', async () => {
-    await mount([session('a', 'idle'), session('b', 'suspended')], []);
-    await toggle();
-    try {
-      expect(summary().textContent).toBe('calm');
-      expect(head().dataset.sessionStatus).toBeUndefined();
-      expect(head().dataset.rollupLead).toBeUndefined();
-    } finally {
-      await toggle();
-    }
   });
 });

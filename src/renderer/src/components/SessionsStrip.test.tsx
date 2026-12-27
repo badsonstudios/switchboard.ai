@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// The sessions strip across the top (#1143): the line above, and the groups.
+// The sessions strip across the top (#1143): the line above, and the projects.
 //
 // Driven through the real `railOrder`, never a hand-built order: the strip's
 // whole claim is that it draws from the one derivation the rail and `Ctrl+1..9`
-// use, so a test that invented its own grouping would be testing a strip that
+// use, so a test that invented its own order would be testing a strip that
 // does not exist.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import type React from 'react';
@@ -13,8 +13,8 @@ import i18next from 'i18next';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { listStart, SessionsStrip } from './SessionsStrip';
 import { sessionSpokenName } from './SessionRow';
-import { railOrder } from '../lib/groups';
-import { RailGroup, RailSession } from '../model/types';
+import { stripBox, stripOrder, type StripBox } from './test-strip-order';
+import { RailSession } from '../model/types';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -23,11 +23,9 @@ declare global {
 let root: Root | null = null;
 const noop = (): void => {};
 
-// Colours are tokens rather than the `#rrggbb` a real group carries: this file
-// is renderer TSX and the lint rule that bans raw hex cannot tell data from
-// styling. Nothing here asserts on a colour.
-const BACK: RailGroup = { id: 'g-back', name: 'Backend', color: 'var(--status-working)' };
-const DOCS: RailGroup = { id: 'g-docs', name: 'Docs', color: 'var(--status-done)' };
+const BACK = 'p-back';
+const DOCS = 'p-docs';
+const MON = 'p-mon';
 
 const s = (id: string, over: Partial<RailSession> = {}): RailSession => ({
   id,
@@ -40,7 +38,8 @@ type StripProps = React.ComponentProps<typeof SessionsStrip>;
 
 interface World {
   sessions: RailSession[];
-  groups: RailGroup[];
+  /** the projects and who is in them; the first of each is its PM */
+  boxes?: StripBox[];
   needing?: string[];
   pinned?: string[];
   /** collapsed or hidden: not on screen until asked for */
@@ -66,27 +65,19 @@ async function mount(world: World, over: Partial<StripProps> = {}): Promise<HTML
         shown
         folded={new Set(world.folded ?? [])}
         urgency={new Map(world.urgency ?? [])}
-        groups={world.groups}
-        order={railOrder(world.sessions, world.groups, pinned)}
+        projects={(world.boxes ?? []).map((b) => b.project)}
+        order={stripOrder(world.sessions, world.boxes ?? [], pinned)}
         needing={new Set(world.needing ?? [])}
         pinned={pinned}
-        onCreateGroup={noop}
         onNewSession={noop}
-        onOpenInGroup={noop}
         onFocus={noop}
         onClose={noop}
         onDiff={noop}
         onRename={noop}
         onTogglePin={noop}
-        onMoveToGroup={noop}
-        onRenameGroup={noop}
-        palette={[]}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
         onOpenAll={noop}
         onPlace={noop}
         onReorder={noop}
-        onMoveGroup={noop}
         {...over}
       />
     );
@@ -95,11 +86,11 @@ async function mount(world: World, over: Partial<StripProps> = {}): Promise<HTML
 }
 
 const entry = (host: HTMLElement, key: string): HTMLElement =>
-  Array.from(host.querySelectorAll<HTMLElement>('[data-strip-group]')).find(
-    (el) => el.dataset.stripGroup === key
+  Array.from(host.querySelectorAll<HTMLElement>('[data-strip-project]')).find(
+    (el) => el.dataset.stripProject === key
   )!;
 const opener = (host: HTMLElement, key: string): HTMLButtonElement =>
-  entry(host, key).querySelector<HTMLButtonElement>('[data-strip-group-open]')!;
+  entry(host, key).querySelector<HTMLButtonElement>('[data-strip-project-open]')!;
 const list = (host: HTMLElement): HTMLElement | null =>
   host.querySelector<HTMLElement>('[data-strip-list]');
 const text = (el: Element | null | undefined): string => el?.textContent ?? '';
@@ -115,16 +106,19 @@ async function click(el: HTMLElement): Promise<void> {
   });
 }
 
-/** two made groups, a folder the app grouped by itself, and one loose session */
+const backBox = (...members: string[]): StripBox => stripBox(BACK, 'Backend', 'var(--status-working)', members);
+const DOCS_BOX = stripBox(DOCS, 'Docs', 'var(--status-done)', ['manual']);
+
+/** three projects with a PM and what it started, and one plain session */
 const WORLD: World = {
-  groups: [BACK, DOCS],
+  boxes: [backBox('api', 'worker', 'db'), DOCS_BOX, stripBox(MON, 'PropaneMon', 'var(--status-idle)', ['mon-a', 'mon-b'])],
   sessions: [
-    s('api', { groupId: BACK.id }),
-    s('worker', { groupId: BACK.id }),
-    s('db', { groupId: BACK.id }),
-    s('manual', { groupId: DOCS.id }),
-    s('mon-a', { folder: 'C:/proj/PropaneMon' }),
-    s('mon-b', { folder: 'C:/proj/PropaneMon' }),
+    s('api'),
+    s('worker'),
+    s('db'),
+    s('manual'),
+    s('mon-a'),
+    s('mon-b'),
     s('scratch', { folder: 'C:/proj/scratch' }),
   ],
 };
@@ -152,11 +146,10 @@ describe('the line above the strip', () => {
     expect(host.innerHTML).toBe('');
   });
 
-  it('puts "+ group", "+ session" and then the total on the line, in that order', async () => {
+  it('puts "+ session" and then the total on the line, in that order', async () => {
     const host = await mount({ ...WORLD, needing: ['api', 'scratch'] });
     const line = host.querySelector('[data-strip-line]')!;
     expect(Array.from(line.children).map((c) => c.textContent)).toEqual([
-      i18next.t('rail.addGroup'),
       i18next.t('rail.addSession'),
       '2 need you',
     ]);
@@ -172,76 +165,62 @@ describe('the line above the strip', () => {
     expect(text(one.querySelector('[data-strip-need]'))).toBe('1 needs you');
   });
 
-  it('creates a group under the default name and asks for a new session', async () => {
-    const said: string[] = [];
-    const host = await mount(WORLD, {
-      onCreateGroup: (name) => said.push(`group:${name}`),
-      onNewSession: () => said.push('session'),
-    });
-    await click(host.querySelector<HTMLElement>('[data-strip-add-group]')!);
+  it('asks for a new session', async () => {
+    const onNewSession = vi.fn();
+    const host = await mount(WORLD, { onNewSession });
     await click(host.querySelector<HTMLElement>('[data-strip-add-session]')!);
-    expect(said).toEqual([`group:${i18next.t('rail.newGroup')}`, 'session']);
+    expect(onNewSession).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('the groups on the strip', () => {
-  it('lists your groups in their order, then the ones the app made', async () => {
+describe('the projects on the strip', () => {
+  it('lists them in their stored order', async () => {
     const host = await mount(WORLD);
     expect(
-      Array.from(host.querySelectorAll<HTMLElement>('[data-strip-group]')).map(
-        (el) => `${el.dataset.stripGroupKind}:${text(el.querySelector('[data-strip-group-name]'))}`
+      Array.from(host.querySelectorAll<HTMLElement>('[data-strip-project]')).map(
+        (el) => text(el.querySelector('[data-strip-project-name]'))
       )
-    ).toEqual(['group:Backend', 'group:Docs', 'auto:PropaneMon']);
+    ).toEqual(['Backend', 'Docs', 'PropaneMon']);
   });
 
   it('shows how many sessions each holds, and "calm" when none needs you', async () => {
     const host = await mount(WORLD);
-    const back = entry(host, BACK.id);
-    expect(text(back.querySelector('[data-strip-group-count]'))).toBe('3');
-    expect(text(back.querySelector('[data-strip-group-summary]'))).toBe(i18next.t('rail.calm'));
+    const back = entry(host, BACK);
+    expect(text(back.querySelector('[data-strip-project-count]'))).toBe('3');
+    expect(text(back.querySelector('[data-strip-project-summary]'))).toBe(i18next.t('rail.calm'));
     expect(back.dataset.needsYou).toBe('false');
   });
 
-  it('shows the Ctrl+N range each group holds, counted the way the rail counts', async () => {
-    // groups first, then automatic groups, then loose: 1-3, 4, 5-6, and the
-    // loose session is 7
+  it('shows the Ctrl+N range each project holds, counted the way the rail counts', async () => {
+    // projects first, then plain sessions: 1-3, 4, 5-6, and the plain one is 7
     const host = await mount(WORLD);
-    const range = (key: string): string => text(entry(host, key).querySelector('[data-strip-group-range]'));
-    expect(range(BACK.id)).toBe(i18next.t('strip.range', { from: 1, to: 3 }));
-    expect(range(DOCS.id)).toBe('4');
-    expect(range('auto:C:/proj/PropaneMon')).toBe(i18next.t('strip.range', { from: 5, to: 6 }));
+    const range = (key: string): string => text(entry(host, key).querySelector('[data-strip-project-range]'));
+    expect(range(BACK)).toBe(i18next.t('strip.range', { from: 1, to: 3 }));
+    expect(range(DOCS)).toBe('4');
+    expect(range(MON)).toBe(i18next.t('strip.range', { from: 5, to: 6 }));
   });
 
-  it('a made group can open a new session in itself; an automatic one cannot', async () => {
-    const opened: string[] = [];
-    const host = await mount(WORLD, { onOpenInGroup: (id) => opened.push(id) });
-    await click(entry(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-add]')!);
-    expect(opened).toEqual([BACK.id]);
-    // membership in an automatic group comes from the folder; it cannot be given
-    expect(entry(host, 'auto:C:/proj/PropaneMon').querySelector('[data-strip-group-add]')).toBeNull();
-  });
+  it('a project with no session says so, and its list says there are no sessions yet', async () => {
+    const host = await mount({ boxes: [backBox()], sessions: [s('loose')] });
+    const back = entry(host, BACK);
+    expect(text(back.querySelector('[data-strip-project-count]'))).toBe('0');
+    expect(text(back.querySelector('[data-strip-project-summary]'))).toBe(i18next.t('strip.projectEmpty'));
+    expect(back.querySelector('[data-strip-project-range]')).toBeNull();
 
-  it('an empty group says so, and its list says there are no sessions yet', async () => {
-    const host = await mount({ groups: [BACK], sessions: [s('loose')] });
-    const back = entry(host, BACK.id);
-    expect(text(back.querySelector('[data-strip-group-count]'))).toBe('0');
-    expect(text(back.querySelector('[data-strip-group-summary]'))).toBe(i18next.t('rail.groupEmpty'));
-    expect(back.querySelector('[data-strip-group-range]')).toBeNull();
-
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     expect(text(host.querySelector('[data-strip-list-empty]'))).toBe(i18next.t('rail.empty'));
   });
 
   it('says "No sessions yet" only when there is nothing at all', async () => {
-    const none = await mount({ groups: [], sessions: [] });
+    const none = await mount({ sessions: [] });
     expect(none.querySelector<HTMLElement>('[data-strip-empty]')!.dataset.stripEmpty).toBe('none');
     await act(async () => root!.unmount());
     root = null;
 
-    // one empty group is not "nothing": the entry is there to be seen
-    const oneGroup = await mount({ groups: [BACK], sessions: [] });
-    expect(oneGroup.querySelector('[data-strip-empty]')).toBeNull();
-    expect(entry(oneGroup, BACK.id)).toBeTruthy();
+    // one empty project is not "nothing": the entry is there to be seen
+    const one = await mount({ boxes: [backBox()], sessions: [] });
+    expect(one.querySelector('[data-strip-empty]')).toBeNull();
+    expect(entry(one, BACK)).toBeTruthy();
   });
 
   it('says nothing about sessions it is not showing, because it shows them all', async () => {
@@ -250,22 +229,22 @@ describe('the groups on the strip', () => {
   });
 });
 
-describe('sessions that are not in a group', () => {
-  it('are pills, after the groups, in the order Ctrl+N counts them', async () => {
+describe('the plain sessions', () => {
+  it('are pills, after the projects, in the order Ctrl+N counts them', async () => {
     const host = await mount({
-      groups: [BACK],
-      sessions: [s('loose-a'), s('api', { groupId: BACK.id }), s('loose-b')],
+      boxes: [backBox('api')],
+      sessions: [s('loose-a'), s('api'), s('loose-b')],
     });
     const row = Array.from(host.querySelectorAll<HTMLElement>('[data-strip-item-need]'));
-    expect(row.map((el) => el.dataset.stripGroup ?? el.dataset.stripPill)).toEqual([
-      BACK.id,
+    expect(row.map((el) => el.dataset.stripProject ?? el.dataset.stripPill)).toEqual([
+      BACK,
       'loose-a',
       'loose-b',
     ]);
   });
 
   it('carry the name, the state word, what it is working on, and the status mark', async () => {
-    const host = await mount({ groups: [], sessions: [s('scratch', { taskLabel: 'Sync the skills folder' })] });
+    const host = await mount({ sessions: [s('scratch', { taskLabel: 'Sync the skills folder' })] });
     const p = pill(host, 'scratch');
     expect(text(p.querySelector('[data-strip-pill-title]'))).toBe('scratch');
     expect(text(p.querySelector('[data-strip-pill-state]'))).toBe(i18next.t('status.idle'));
@@ -275,13 +254,13 @@ describe('sessions that are not in a group', () => {
   });
 
   it('hold the second line open with a dash when there is no label yet', async () => {
-    const host = await mount({ groups: [], sessions: [s('scratch')] });
+    const host = await mount({ sessions: [s('scratch')] });
     expect(text(pill(host, 'scratch').querySelector('[data-strip-pill-label]'))).toBe('—');
   });
 
   it('are filled in exactly when counted, whatever the status says', async () => {
     // #1137 at the pill: the total and the pills are read from one set
-    const host = await mount({ groups: [], sessions: [s('a'), s('b'), s('c')], needing: ['b'] });
+    const host = await mount({ sessions: [s('a'), s('b'), s('c')], needing: ['b'] });
     expect(text(host.querySelector('[data-strip-line] [data-strip-need]'))).toBe('1 needs you');
     expect(['a', 'b', 'c'].map((id) => pill(host, id).dataset.needsYou)).toEqual([
       'false',
@@ -292,19 +271,19 @@ describe('sessions that are not in a group', () => {
 
   it('go to their session on a click', async () => {
     const focused: string[] = [];
-    const host = await mount({ groups: [], sessions: [s('a'), s('b')] }, { onFocus: (id) => focused.push(id) });
+    const host = await mount({ sessions: [s('a'), s('b')] }, { onFocus: (id) => focused.push(id) });
     await click(pill(host, 'b'));
     expect(focused).toEqual(['b']);
   });
 
   it('mark the one the grid is showing', async () => {
-    const host = await mount({ groups: [], sessions: [s('a'), s('b')] }, { selectedId: 'a' });
+    const host = await mount({ sessions: [s('a'), s('b')] }, { selectedId: 'a' });
     expect(pill(host, 'a').getAttribute('aria-current')).toBe('true');
     expect(pill(host, 'b').getAttribute('aria-current')).toBeNull();
   });
 
   it('have a dashed edge when folded away, and say so', async () => {
-    const host = await mount({ groups: [], sessions: [s('a'), s('b')], folded: ['b'] });
+    const host = await mount({ sessions: [s('a'), s('b')], folded: ['b'] });
     expect(pill(host, 'a').dataset.folded).toBe('false');
     expect(pill(host, 'a').getAttribute('style')).toContain('solid');
     expect(pill(host, 'b').dataset.folded).toBe('true');
@@ -317,7 +296,7 @@ describe('sessions that are not in a group', () => {
     // there is no second gesture: going to a session is what unfolds it
     const focused: string[] = [];
     const host = await mount(
-      { groups: [], sessions: [s('a')], folded: ['a'] },
+      { sessions: [s('a')], folded: ['a'] },
       { onFocus: (id) => focused.push(id) }
     );
     await click(pill(host, 'a'));
@@ -325,7 +304,7 @@ describe('sessions that are not in a group', () => {
   });
 
   it('a folded-away pill that needs you is filled in all the same', async () => {
-    const host = await mount({ groups: [], sessions: [s('a')], folded: ['a'], needing: ['a'] });
+    const host = await mount({ sessions: [s('a')], folded: ['a'], needing: ['a'] });
     expect(pill(host, 'a').dataset.needsYou).toBe('true');
     const name = (id: string, h: HTMLElement = host): HTMLElement =>
       pill(h, id).querySelector<HTMLElement>('[data-strip-pill-title]')!;
@@ -336,7 +315,7 @@ describe('sessions that are not in a group', () => {
   });
 
   it('a folded-away pill that is CALM steps back by its name going grey, not by fading', async () => {
-    const host = await mount({ groups: [], sessions: [s('a'), s('b')], folded: ['a'] });
+    const host = await mount({ sessions: [s('a'), s('b')], folded: ['a'] });
     const name = (id: string): HTMLElement =>
       pill(host, id).querySelector<HTMLElement>('[data-strip-pill-title]')!;
     expect(name('a').style.color).toBe('var(--muted)');
@@ -346,7 +325,7 @@ describe('sessions that are not in a group', () => {
   });
 
   it('show a pin, and pinned ones come first', async () => {
-    const host = await mount({ groups: [], sessions: [s('a'), s('b'), s('c')], pinned: ['c'] });
+    const host = await mount({ sessions: [s('a'), s('b'), s('c')], pinned: ['c'] });
     expect(Array.from(host.querySelectorAll<HTMLElement>('[data-strip-pill]')).map((el) => el.dataset.stripPill)).toEqual([
       'c',
       'a',
@@ -356,14 +335,14 @@ describe('sessions that are not in a group', () => {
   });
 
   it('name the AI they run on, as the badge shows it (#1319)', async () => {
-    const host = await mount({ groups: [], sessions: [s('a', { providerId: 'gemini-x' })] });
+    const host = await mount({ sessions: [s('a', { providerId: 'gemini-x' })] });
     const label = pill(host, 'a').getAttribute('aria-label') ?? '';
     expect(label).toBe('a, gemini-x — calm');
     expect(label).toBe(sessionSpokenName(i18next.t.bind(i18next), s('a', { providerId: 'gemini-x' }), false, 0, 'gemini-x'));
   });
 
   it('are called what a row in the list is called', async () => {
-    const host = await mount({ groups: [], sessions: [s('a', { taskLabel: 'Tray icon redraw' })] });
+    const host = await mount({ sessions: [s('a', { taskLabel: 'Tray icon redraw' })] });
     const session = s('a', { taskLabel: 'Tray icon redraw' });
     expect(pill(host, 'a').getAttribute('aria-label')).toBe(
       sessionSpokenName(i18next.t.bind(i18next), session, false, 0)
@@ -373,29 +352,29 @@ describe('sessions that are not in a group', () => {
 
 describe('the highlight after a jump', () => {
   it('lights the pill the jump landed on, and only that one', async () => {
-    const host = await mount({ groups: [], sessions: [s('a'), s('b')], urgency: [['b', null]] });
+    const host = await mount({ sessions: [s('a'), s('b')], urgency: [['b', null]] });
     expect(pill(host, 'a').dataset.flash).toBeUndefined();
     expect(pill(host, 'b').dataset.flash).toBe('true');
   });
 
-  it('lights the GROUP when the session is inside one, and its row if the list is open', async () => {
+  it('lights the PROJECT when the session is inside one, and its row if the list is open', async () => {
     const host = await mount({ ...WORLD, urgency: [['worker', null]] });
-    expect(entry(host, BACK.id).dataset.flash).toBe('true');
-    expect(entry(host, DOCS.id).dataset.flash).toBeUndefined();
-    await click(opener(host, BACK.id));
+    expect(entry(host, BACK).dataset.flash).toBe('true');
+    expect(entry(host, DOCS).dataset.flash).toBeUndefined();
+    await click(opener(host, BACK));
     const rows = Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row'));
     expect(rows.map((r) => r.dataset.flash)).toEqual([undefined, 'true', undefined]);
   });
 
   it('is out once its beat has run out', async () => {
-    const host = await mount({ groups: [], sessions: [s('a')], urgency: [['a', Date.now() - 1]] });
+    const host = await mount({ sessions: [s('a')], urgency: [['a', Date.now() - 1]] });
     expect(pill(host, 'a').dataset.flash).toBeUndefined();
   });
 
   it('put away, it draws nothing at all', async () => {
     // …and runs nothing either: the highlight's timing is App's (#1164), so
     // there is no reason for a hidden strip to stay mounted
-    const host = await mount({ groups: [], sessions: [s('a')], urgency: [['a', null]] }, { shown: false });
+    const host = await mount({ sessions: [s('a')], urgency: [['a', null]] }, { shown: false });
     expect(host.innerHTML).toBe('');
   });
 
@@ -404,7 +383,7 @@ describe('the highlight after a jump', () => {
     // the grid is showing. Any other change of card closes the list; this one
     // is the list showing you where you landed.
     const host = await mount(WORLD, { selectedId: 'manual' });
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     await mount({ ...WORLD, urgency: [['worker', null]] }, { selectedId: 'worker' });
     expect(list(host)).not.toBeNull();
     const rows = Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row'));
@@ -412,18 +391,18 @@ describe('the highlight after a jump', () => {
   });
 });
 
-describe('a folded-away session inside a group', () => {
-  it('is counted on the group, since no collapsed row lists it any more', async () => {
+describe('a folded-away session inside a project', () => {
+  it('is counted on the project, since no collapsed row lists it any more', async () => {
     const host = await mount({ ...WORLD, folded: ['api', 'db', 'manual'] });
-    expect(text(entry(host, BACK.id).querySelector('[data-strip-group-folded]'))).toBe(
-      i18next.t('strip.groupFolded', { count: 2 })
+    expect(text(entry(host, BACK).querySelector('[data-strip-project-folded]'))).toBe(
+      i18next.t('strip.projectFolded', { count: 2 })
     );
-    expect(entry(host, 'auto:C:/proj/PropaneMon').querySelector('[data-strip-group-folded]')).toBeNull();
+    expect(entry(host, MON).querySelector('[data-strip-project-folded]')).toBeNull();
   });
 
   it('is marked on its row in the list, in looks and in words', async () => {
     const host = await mount({ ...WORLD, folded: ['worker'] });
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     const rows = Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row'));
     expect(rows.map((r) => r.dataset.folded)).toEqual([undefined, 'true', undefined]);
     expect(rows[1].getAttribute('style')).toContain('dashed');
@@ -457,15 +436,15 @@ describe('the cell at each end of the row', () => {
   });
 
   it('is not there at all when everything fits', async () => {
-    const host = await mount({ groups: [], sessions: [s('a'), s('b')] });
+    const host = await mount({ sessions: [s('a'), s('b')] });
     layOut(host);
-    await mount({ groups: [], sessions: [s('a'), s('b')] });
+    await mount({ sessions: [s('a'), s('b')] });
     expect(cell(host, 'start')).toBeNull();
     expect(cell(host, 'end')).toBeNull();
   });
 
   it('appears at both ends once something is cut off, quiet when nothing off-edge needs you', async () => {
-    const world: World = { groups: [], sessions: ['a', 'b', 'c', 'd'].map((id) => s(id)) };
+    const world: World = { sessions: ['a', 'b', 'c', 'd'].map((id) => s(id)) };
     const host = await mount(world);
     layOut(host);
     await mount(world);
@@ -478,7 +457,6 @@ describe('the cell at each end of the row', () => {
 
   it('turns amber with the number of waiting sessions that are off that end', async () => {
     const world: World = {
-      groups: [],
       sessions: ['a', 'b', 'c', 'd', 'e'].map((id) => s(id)),
       needing: ['a', 'd', 'e'],
     };
@@ -491,12 +469,12 @@ describe('the cell at each end of the row', () => {
     expect(cell(host, 'end')!.getAttribute('aria-label')).toBe(i18next.t('strip.edgeNeed', { count: 2 }));
   });
 
-  it('counts a group that is off the edge by its own number', async () => {
+  it('counts a project that is off the edge by its own number', async () => {
     const world: World = {
-      groups: [BACK],
+      boxes: [backBox('api', 'worker')],
       sessions: [
-        s('api', { groupId: BACK.id }),
-        s('worker', { groupId: BACK.id }),
+        s('api'),
+        s('worker'),
         s('l1'),
         s('l2'),
         s('l3'),
@@ -504,19 +482,20 @@ describe('the cell at each end of the row', () => {
       needing: ['api', 'worker'],
     };
     const host = await mount(world);
-    // scrolled 300px along: the group (0-150) is now wholly past the start
+    // scrolled 300px along: the project (0-150) is now wholly past the start
     layOut(host, 300);
     await mount(world);
     expect(cell(host, 'start')!.dataset.stripEdgeNeed).toBe('2');
   });
 });
-describe('a group’s drop-down list', () => {
-  it('opens on a click with the group’s sessions as full rows, numbered', async () => {
+
+describe('a project’s drop-down list', () => {
+  it('opens on a click with the project’s sessions as full rows, numbered', async () => {
     const host = await mount(WORLD);
     expect(list(host)).toBeNull();
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
 
-    expect(opener(host, BACK.id).getAttribute('aria-expanded')).toBe('true');
+    expect(opener(host, BACK).getAttribute('aria-expanded')).toBe('true');
     const rows = Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row'));
     expect(rows.map((r) => text(r.querySelector('[data-rail-title]')))).toEqual(['api', 'worker', 'db']);
     expect(rows.map((r) => text(r.querySelector('[data-rail-ordinal]')))).toEqual(['1', '2', '3']);
@@ -531,10 +510,10 @@ describe('a group’s drop-down list', () => {
     // read from one set, so they cannot disagree. Since #1351 the number is
     // said by state, and a counted idle session is washed as WAITING
     const host = await mount({ ...WORLD, needing: ['api', 'db', 'manual'] });
-    expect(text(entry(host, BACK.id).querySelector('[data-strip-group-summary]'))).toBe(
+    expect(text(entry(host, BACK).querySelector('[data-strip-project-summary]'))).toBe(
       i18next.t('rail.rollup.waiting', { count: 2 })
     );
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     const lit = Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row')).filter(
       (r) => r.dataset.needsYou === 'true'
     );
@@ -544,7 +523,7 @@ describe('a group’s drop-down list', () => {
   it('goes to the session that was clicked, and closes', async () => {
     const focused: string[] = [];
     const host = await mount(WORLD, { onFocus: (id) => focused.push(id) });
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     await click(list(host)!.querySelector<HTMLElement>('[data-rail-open="worker"]')!);
     expect(focused).toEqual(['worker']);
     expect(list(host)).toBeNull();
@@ -553,7 +532,7 @@ describe('a group’s drop-down list', () => {
   it('closing a session from the list leaves the list open', async () => {
     const closed: string[] = [];
     const host = await mount(WORLD, { onClose: (id) => closed.push(id) });
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     await click(list(host)!.querySelector<HTMLElement>('.rail-x')!);
     expect(closed).toEqual(['api']);
     expect(list(host)).not.toBeNull();
@@ -561,27 +540,27 @@ describe('a group’s drop-down list', () => {
 
   it('a second click on the entry closes it, and so does a click elsewhere', async () => {
     const host = await mount(WORLD);
-    await click(opener(host, BACK.id));
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
+    await click(opener(host, BACK));
     expect(list(host)).toBeNull();
 
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     await click(host.querySelector<HTMLElement>('[data-strip-line]')!);
     expect(list(host)).toBeNull();
   });
 
-  it('opening another group swaps the list rather than stacking a second', async () => {
+  it('opening another project swaps the list rather than stacking a second', async () => {
     const host = await mount(WORLD);
-    await click(opener(host, BACK.id));
-    await click(opener(host, DOCS.id));
+    await click(opener(host, BACK));
+    await click(opener(host, DOCS));
     expect(host.querySelectorAll('[data-strip-list]')).toHaveLength(1);
-    expect(list(host)!.dataset.stripList).toBe(DOCS.id);
-    expect(opener(host, BACK.id).getAttribute('aria-expanded')).toBe('false');
+    expect(list(host)!.dataset.stripList).toBe(DOCS);
+    expect(opener(host, BACK).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('Escape closes it and puts the keyboard back on the entry', async () => {
     const host = await mount(WORLD);
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     // opening put the keyboard on the first row
     expect((document.activeElement as HTMLElement | null)?.dataset.railOpen).toBe('api');
     await act(async () => {
@@ -590,17 +569,18 @@ describe('a group’s drop-down list', () => {
       );
     });
     expect(list(host)).toBeNull();
-    expect(document.activeElement).toBe(opener(host, BACK.id));
+    expect(document.activeElement).toBe(opener(host, BACK));
   });
 
-  it('keeps a pinned session first, in the block that does not scroll away', async () => {
+  it('a pinned session is straight after the PM; a pinned PM is in the block that does not scroll away', async () => {
     const host = await mount({ ...WORLD, pinned: ['db'] });
-    await click(opener(host, BACK.id));
-    const rows = Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row'));
-    expect(rows.map((r) => text(r.querySelector('[data-rail-title]')))).toEqual(['db', 'api', 'worker']);
-    expect(list(host)!.querySelector('[data-pinned-block] .rail-row [data-rail-title]')!.textContent).toBe(
-      'db'
-    );
+    await click(opener(host, BACK));
+    const titles = (): string[] =>
+      Array.from(list(host)!.querySelectorAll<HTMLElement>('.rail-row [data-rail-title]')).map(text);
+    expect(titles()).toEqual(['api', 'db', 'worker']);
+    await mount({ ...WORLD, pinned: ['api'] });
+    expect(titles()).toEqual(['api', 'worker', 'db']);
+    expect(text(list(host)!.querySelector('[data-pinned-block] .rail-row [data-rail-title]'))).toBe('api');
   });
 
   it('a double-click on a row is two clicks, not a rename', async () => {
@@ -611,7 +591,7 @@ describe('a group’s drop-down list', () => {
     // (click, click, dblclick) — a bare `dblclick` is not something a mouse does.
     const focused: string[] = [];
     const host = await mount(WORLD, { onFocus: (id) => focused.push(id) });
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     const first = list(host)!.querySelector<HTMLElement>('.rail-row')!;
     await click(first);
     expect(focused).toEqual(['api']);
@@ -619,42 +599,32 @@ describe('a group’s drop-down list', () => {
     expect(host.querySelector('.rail-row input')).toBeNull();
   });
 
-  it('rows in a list CAN be picked up: a drag reorders the group (#1178)', async () => {
-    // This said the opposite until #1178 ("nothing here says what a drag means
-    // yet"). It means something now: up and down within the group, which the
-    // owner could only do by switching the list to the left and back. What a
-    // drag does is held in SessionsStrip.row-drag.test.tsx.
+  it('rows in a list cannot be picked up: the app places them, under their PM', async () => {
     const host = await mount(WORLD);
-    await click(opener(host, BACK.id));
-    expect(list(host)!.querySelector<HTMLElement>('.rail-row')!.draggable).toBe(true);
+    await click(opener(host, BACK));
+    expect(list(host)!.querySelectorAll('[draggable="true"]')).toHaveLength(0);
   });
 
   it('closes by itself when you go somewhere another way', async () => {
     // Ctrl+N, the palette, a lamp: the grid is now showing a different card,
     // and a list left open would be sitting on top of it
     const host = await mount(WORLD, { selectedId: 'api' });
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     expect(list(host)).not.toBeNull();
     await mount(WORLD, { selectedId: 'manual' });
     expect(list(host)).toBeNull();
   });
 
-  it('closes when its group goes away, and follows its members while open', async () => {
+  it('closes when its project goes away, and follows its members while open', async () => {
     const host = await mount(WORLD);
-    await click(opener(host, BACK.id));
-    await mount({ ...WORLD, sessions: WORLD.sessions.filter((x) => x.id !== 'worker') });
+    await click(opener(host, BACK));
+    await mount({
+      boxes: [backBox('api', 'db'), DOCS_BOX],
+      sessions: WORLD.sessions.filter((x) => x.id !== 'worker'),
+    });
     expect(Array.from(list(host)!.querySelectorAll('[data-rail-title]')).map(text)).toEqual(['api', 'db']);
 
-    await mount({ groups: [DOCS], sessions: WORLD.sessions.filter((x) => x.groupId !== BACK.id) });
-    expect(list(host)).toBeNull();
-  });
-
-  it('opening a new session in the group puts its list away first', async () => {
-    const opened: string[] = [];
-    const host = await mount(WORLD, { onOpenInGroup: (id) => opened.push(id) });
-    await click(opener(host, BACK.id));
-    await click(entry(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-add]')!);
-    expect(opened).toEqual([BACK.id]);
+    await mount({ boxes: [DOCS_BOX], sessions: WORLD.sessions });
     expect(list(host)).toBeNull();
   });
 
@@ -663,7 +633,7 @@ describe('a group’s drop-down list', () => {
     // This listener sits on the document; if it stopped every Escape, that
     // dialog would be one that will not close.
     const host = await mount(WORLD);
-    await click(opener(host, BACK.id));
+    await click(opener(host, BACK));
     const elsewhere = document.createElement('button');
     document.body.appendChild(elsewhere);
     elsewhere.focus();
@@ -680,7 +650,7 @@ describe('a group’s drop-down list', () => {
 
   it('the arrow panel toggles the list and cannot hold the keyboard', async () => {
     const host = await mount(WORLD);
-    const arrow = entry(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-arrow]')!;
+    const arrow = entry(host, BACK).querySelector<HTMLElement>('[data-strip-project-arrow]')!;
     expect(arrow.tagName).toBe('SPAN');
     expect(arrow.getAttribute('aria-hidden')).toBe('true');
     await click(arrow);
@@ -715,22 +685,15 @@ describe('where a list is put', () => {
   });
 });
 
-describe('what a screen reader is told about a group', () => {
+describe('what a screen reader is told about a project', () => {
   it('names it, counts it and gives its state in one sentence', async () => {
     const host = await mount({ ...WORLD, needing: ['api'] });
-    expect(opener(host, BACK.id).getAttribute('aria-label')).toBe(
-      i18next.t('strip.groupLabel', {
+    expect(opener(host, BACK).getAttribute('aria-label')).toBe(
+      i18next.t('strip.projectLabel', {
         name: 'Backend',
         count: 3,
         summary: i18next.t('rail.rollup.waiting', { count: 1 }),
       })
-    );
-  });
-
-  it('says an automatic group is one, since its folder and "auto" are decoration', async () => {
-    const host = await mount(WORLD);
-    expect(opener(host, 'auto:C:/proj/PropaneMon').getAttribute('aria-label')).toContain(
-      i18next.t('strip.autoGroupName', { name: 'PropaneMon' })
     );
   });
 });

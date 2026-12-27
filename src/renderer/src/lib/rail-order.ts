@@ -1,149 +1,36 @@
-// MANUAL RAIL ORDER (#559, §5.8) — the order the user arranged by hand.
+// THE ORDER OF THE PLAIN SESSIONS (#559, §5.8): the one the user arranged by hand.
 //
-// Dan, dogfooding v0.6.0: dragging a session that is already in a group should
-// move it UP or DOWN inside that group, not only between groups. So the rail
-// gains a second, weaker authority over order — one the user writes, one that
-// survives relaunch, and one that has to say out loud how it sits beside the
-// two rules §5.8 already gave the rail.
+// Three layers, applied in this order (`railOrder` in lib/list-order):
 //
-// ── WHERE IT SITS, AND WHY (the decision #559 delegated) ────────────────────
+//   1. THE USER'S ORDER. The ids they arranged come first, in that order; a
+//      session opened after that follows, in arrival order. One list since issue
+//      2257: before that there was one per group, and `lib/plain-order` makes the
+//      first list out of those.
+//   2. PINNED FIRST, applied after it. A pinned session forms a leading block:
+//      you reorder freely among the pinned and freely among the others, and no
+//      drag moves a session across the boundary. Dragging an unpinned row ABOVE a
+//      pinned one lands it at the top of the UNPINNED block; when it is there
+//      already, `planReorder` answers `null` and no line is drawn: a drop that
+//      would snap back is never offered.
+//   3. NESTING (#951): a session started for another stands under it.
 //
-// Three layers, applied in this order, and only the middle one is new:
+// The list never sorts by attention. That is what Needs you and Ctrl+Space are.
 //
-//   1. BUCKET ORDER — persistent groups in their stored order, then the
-//      emergent auto-groups, then the loose sessions (lib/groups' railOrder).
-//      A manual order NEVER crosses a bucket: it is a list per group, exactly
-//      as the request was worded.
-//   2. MANUAL ORDER — this module. Within one bucket, the ids the user
-//      arranged come first in the order they arranged them; a session that
-//      arrived after the arrangement follows, in arrival order. That is what
-//      "plus the new one at the bottom" means in every list a human has ever
-//      dragged.
-//   3. PINNED FIRST — unchanged, and still applied LAST (lib/pinning's
-//      `sortPinnedFirst`, called by railOrder).
-//
-// (#951 added a FOURTH, after the pin sort: dispatch nesting, `lib/dispatch-
-// lineage`'s `nestWithin`. It reads as a fourth layer here and as one extra rule
-// in `planReorder` below; that module's header carries the decision and the
-// reason it goes last rather than anywhere else.)
-//
-// Layer 3 last is the whole of the interaction question, so: **§5.8's "a
-// pinned session sorts first in the rail" wins over a manual order.** A pinned
-// session forms a leading block inside its group; you reorder freely among the
-// pinned block and freely among the unpinned block, and no drag moves a session
-// across the boundary between them. Those are VS Code's pinned-tab
-// semantics, they are what §5.8's PROTECTION framing already promises ("pinning
-// protects existence and position"), and they are the only reading under which
-// the shipped pinning e2e stays true. The alternative — a drag beating a pin —
-// would have made "sorts first" mean "sorts first until someone drags", which
-// is a rule with an exception nobody wrote down.
-//
-// What that costs at the boundary is spelled out rather than left to the
-// arithmetic, because it is the one thing a user will do by accident: dragging
-// an unpinned row ABOVE a pinned one lands it at the top of the UNPINNED block
-// instead. The gesture still does the most it legally can — "drag it to the
-// top" keeps meaning something in a group that happens to hold a pin — and the
-// pin is not displaced. Only when that is already where the row was does
-// `planReorder` answer `null`, and the rail then draws no insertion line at
-// all: a drop that would visibly snap back is never offered.
-//
-// ── AND ATTENTION? ──────────────────────────────────────────────────────────
-//
-// It does not compete, and that is a fact about the app rather than a decision
-// taken here: **the rail has never sorted by attention.** §5.8's attention
-// ordering is two OTHER lists — the Ctrl+Space queue (lib/queue) and the
-// urgency strip — plus the loud row treatment (lib/rail-view's `needsYou`),
-// which changes how a row LOOKS and never where it is. A manual order therefore
-// takes nothing away from attention routing: a session that needs you is still
-// tinted, still barred, still next in the queue, wherever you filed it. If a
-// future item ever does sort the rail by attention, this module is the baseline
-// it should sort — not the other way round.
-//
-// ── WHAT IS PERSISTED, AND WHERE ────────────────────────────────────────────
-//
-// The ui blob (P2-E15-06 / §5.25), which is the WORKSPACE STORE over IPC and
-// deliberately not localStorage: the packaged renderer's loopback origin
-// changes port every launch, so a localStorage order would reset every run —
-// the exact bug E15-06 was filed for. Keyed by CARD id, like pins,
-// presentation, policies and layout, because a live session id churns on every
-// resume and an order keyed by one would shuffle itself on restart.
+// Stored in the ui blob (`plainOrder`), by CARD id: a live session id changes on
+// every resume.
 import { LineageMap, NestedIds, nestWithin, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet, sortPinnedFirst } from './pinning';
 import { withoutCircles } from './session-tree';
 import { insertIndex } from './strip-drag';
 
-/** bucket key -> the card ids in that bucket, in the order the user left them */
-export type ManualOrder = ReadonlyMap<string, readonly string[]>;
+/** Nothing arranged. SHARED: the store's first value must be ONE stable object. */
+export const NO_PLAIN_ORDER: readonly string[] = [];
+
+/** ui-blob key: an arrangement survives a relaunch */
+export const PLAIN_ORDER_KEY = 'plainOrder';
 
 /**
- * The empty order — SHARED, for the reason `NO_PINS` is: the store's initial
- * value must be ONE stable object or every `useSyncExternalStore` snapshot over
- * it re-renders for ever.
- */
-export const NO_ORDER: ManualOrder = new Map<string, readonly string[]>();
-
-/** ui-blob key (§5.25: an arrangement survives relaunch). */
-export const ORDER_KEY = 'railOrder';
-
-/**
- * The bucket key for the trailing "everything else" list.
- *
- * These three functions are the ONE definition of a bucket key, and they must
- * keep matching the `key` the rail hands `groupCard` — the order is stored
- * under it, the drop handler looks it up by it, and two spellings of the same
- * bucket would persist an arrangement the rail never reads back. `railOrder`
- * builds the keyed map from here for exactly that reason.
- */
-export const LOOSE_BUCKET = 'ungrouped';
-
-/** A persistent group's bucket key is its id — a function so the call sites
- *  read the same as the other two rather than reaching for `g.id` raw. */
-export const groupBucket = (groupId: string): string => groupId;
-
-/** An emergent repo/folder group's bucket key (E12-05). */
-const AUTO_PREFIX = 'auto:';
-export const autoBucket = (autoKey: string): string => `${AUTO_PREFIX}${autoKey}`;
-
-/**
- * What to call a bucket in a sentence somebody is going to read out loud.
- *
- * THE INVERSE OF THE THREE BUILDERS ABOVE, and it lives beside them for the same
- * reason they live together. The rail had this as a local `bucketName`, which was
- * fine while the rail's own menu was the only thing that spoke; #581 gave the
- * `Mod+Alt+Arrow` CHORD a voice from outside the rail, and a second copy of "what
- * is this bucket called" is exactly how two paths for one gesture end up
- * announcing different words for the same move. §5.32's rule (a) is about that
- * drift for the state change; this is the same rule applied to the sentence.
- *
- * `looseLabel` is passed in rather than resolved here so the module stays free of
- * i18next — the caller has a `t`, and this has the bucket rules.
- */
-export function bucketLabel(
-  bucket: string,
-  groups: ReadonlyArray<{ id: string; name: string }>,
-  looseLabel: string
-): string {
-  const g = groups.find((x) => x.id === bucket);
-  if (g) return g.name;
-  if (bucket.startsWith(AUTO_PREFIX)) {
-    // the same trim the auto-group's own header does, so the words in the
-    // announcement are the words on the card
-    const leaf = bucket
-      .slice(AUTO_PREFIX.length)
-      .replace(/[\\/]+$/, '')
-      .split(/[\\/]/)
-      .pop();
-    // `|| bucket` and not `?? bucket`: a session opened at a DRIVE ROOT has no
-    // leaf, and `pop()` hands back the empty string rather than undefined — so
-    // the nullish form would have announced a move into nothing at all. The key
-    // is ugly to read out; silence dressed as a sentence is worse.
-    return leaf || bucket;
-  }
-  return looseLabel;
-}
-
-/**
- * One bucket's members, in the order the user arranged.
+ * The sessions in the order the user arranged.
  *
  * Known ids first, in the stored order; anything the stored order has never
  * heard of — a session opened since — after them, in the order it arrived.
@@ -152,7 +39,7 @@ export function bucketLabel(
  * cost the user their arrangement.
  *
  * Returns the SAME array when there is nothing to do, so React and the store's
- * identity checks both see an untouched bucket as untouched.
+ * identity checks both see an untouched list as untouched.
  */
 export function applyManualOrder<T extends { id: string }>(
   members: T[],
@@ -161,7 +48,7 @@ export function applyManualOrder<T extends { id: string }>(
   if (!order || order.length === 0 || members.length < 2) return members;
   const rank = new Map<string, number>();
   order.forEach((id, i) => rank.set(id, i));
-  // nothing in this bucket was ever arranged: hand the very same array back
+  // none of these was ever arranged: hand the very same array back
   if (!members.some((m) => rank.has(m.id))) return members;
   const known: T[] = [];
   const fresh: T[] = [];
@@ -185,7 +72,7 @@ function pinnedFirstIds(ids: readonly string[], pins: PinSet, pms: ReadonlySet<s
 export const NO_PMS: ReadonlySet<string> = new Set<string>();
 
 /**
- * What stands at the front of a bucket whatever the user arranged: the pinned
+ * What stands first whatever the user arranged: the pinned
  * sessions, then the PM sessions (issue 2144: a PM session is first in its
  * project, because it speaks for the sessions listed under it). A pin is the
  * user's own word, so it still wins. Stable, and the same array when there is
@@ -205,7 +92,7 @@ export function sortFirst<T extends { id: string }>(members: T[], pins: PinSet, 
  * ⚠️ `ids` MUST ALREADY BE PIN-SORTED. The boundary is found as the first
  * unpinned id, which is only the boundary in a list `sortPinnedFirst` has been
  * through — the same precondition `SessionsRail`'s `bucketRows` rests on when it
- * lifts a bucket's pinned prefix into the sticky block. Both callers here sort
+ * lifts the pinned prefix into the sticky block. Both callers here sort
  * immediately before calling.
  *
  * Splitting first and nesting each side separately is what enforces §5.8 rather
@@ -215,7 +102,7 @@ export function sortFirst<T extends { id: string }>(members: T[], pins: PinSet, 
  * reported at depth 0 with no connector. There is no second check to keep in
  * step.
  *
- * `lib/groups`' `railOrder` and `planReorder` below both come through here, which
+ * `lib/list-order`' `railOrder` and `planReorder` below both come through here, which
  * is the property that matters: what the rail paints and what a drag is planned
  * against are the same function, so a drop can never be offered at a position the
  * rail would immediately undo.
@@ -254,7 +141,7 @@ export function nestPinAware(
 /** Nothing another session started. */
 export const NO_CARRIED: ReadonlySet<string> = new Set<string>();
 
-/** Shared for the identity reason `NO_ORDER` is shared. */
+/** Shared for the identity reason `NO_PLAIN_ORDER` is shared. */
 const EMPTY_DEPTH: ReadonlyMap<string, number> = new Map<string, number>();
 
 /**
@@ -270,7 +157,7 @@ const EMPTY_DEPTH: ReadonlyMap<string, number> = new Map<string, number>();
  * has dispatched one**, with no reason a user could see. Stepping over the
  * subtree is what "down one" means in every tree a human has ever reordered.
  *
- * `displayIds` must be the bucket AS PAINTED, `nestPinAware`'s own precondition —
+ * `displayIds` must be the list AS PAINTED, `nestPinAware`'s own precondition —
  * the span is read off the depths that pass computes, so a list in some other
  * order would measure a run that is not on screen.
  */
@@ -297,10 +184,10 @@ function same(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * What the bucket's order becomes when `cardId` is dropped at `toIndex`, or
+ * What the order becomes when `cardId` is dropped at `toIndex`, or
  * `null` when the answer is "nothing changes".
  *
- * `displayIds` is the bucket EXACTLY AS PAINTED — pins already promoted —
+ * `displayIds` is the list EXACTLY AS PAINTED — pins already promoted —
  * because that is the list the user is dragging in, and an operation computed
  * against a list nobody can see is an operation that lands somewhere else.
  *
@@ -343,7 +230,7 @@ export function planReorder(
   const moved = [...rest.slice(0, at), cardId, ...rest.slice(at)];
   const settled = nestPinAware(pinnedFirstIds(moved, pins, pms), pins, lineage, carried).ids;
   // Copied on the way out because `NestedIds.ids` is readonly and a plan is a list
-  // its caller persists: handing back the pass's own array would let a bucket order
+  // its caller persists: handing back the pass's own array would let an order
   // be mutated behind the function that computed it.
   return same(settled, displayIds) ? null : [...settled];
 }
@@ -356,7 +243,7 @@ export interface DropSpot {
 
 /**
  * What a dragged row does when it is let go on this side of `spot.rowId`: the
- * bucket's new order, and where to draw the line that says so. `null` when
+ * new order, and where to draw the line that says so. `null` when
  * nothing would change.
  *
  * ONE ANSWER FOR BOTH (issue 2188). A row lands among its own siblings, which
@@ -471,99 +358,8 @@ function siblingAbove(
   return (depth.get(displayIds[at]) ?? 0) < own ? from : at;
 }
 
-/**
- * Record one bucket's order.
- *
- * Returns the SAME map when nothing changed — identity is the store's change
- * signal, and a no-op write would re-derive rail order and re-render every row.
- * A bucket of fewer than two sessions stores nothing and DROPS what it had:
- * there is no arrangement to remember about a list of one, and a workspace must
- * not accrete a record per bucket it ever painted.
- */
-export function withBucketOrder(
-  order: ManualOrder,
-  bucket: string,
-  ids: readonly string[]
-): ManualOrder {
-  const prior = order.get(bucket);
-  if (ids.length < 2) {
-    if (!prior) return order;
-    const next = new Map(order);
-    next.delete(bucket);
-    return next;
-  }
-  if (prior && same(prior, ids)) return order;
-  const next = new Map(order);
-  next.set(bucket, [...ids]);
-  return next;
-}
-
-/**
- * Drop ids for cards that no longer exist, and buckets left with nothing worth
- * remembering.
- *
- * `null` when there is nothing to drop, so the caller can skip a pointless
- * write and re-render — the same contract `prunePins`, `prunePresentation` and
- * `pruneLayout` use, called from the same boot sweep.
- *
- * It prunes CARDS and not BUCKETS: a group can be empty and still be a group
- * (E12's "empty ≠ gone"), and an auto-group whose folder has no sessions open
- * right now is one folder away from having them again. Only the cards are
- * knowable here, so only the cards are retired.
- */
-export function pruneManualOrder(
-  order: ManualOrder,
-  knownCardIds: Iterable<string>
-): ManualOrder | null {
-  const known = new Set(knownCardIds);
-  let changed = false;
-  const next = new Map<string, readonly string[]>();
-  for (const [bucket, ids] of order) {
-    const kept = ids.filter((id) => known.has(id));
-    if (kept.length !== ids.length) changed = true;
-    // a bucket down to one remembered session has no order left to remember
-    if (kept.length < 2) changed = changed || kept.length !== ids.length;
-    else next.set(bucket, kept);
-  }
-  return changed ? next : null;
-}
-
-/**
- * One ui-blob record -> a manual order.
- *
- * Anything unrecognised is skipped rather than throwing: a blob outlives the
- * code that wrote it, and a stale value must never cost the user their
- * workspace (§4, fail-open). Buckets that survive the filter with fewer than
- * two ids are dropped for the reason `withBucketOrder` never writes them.
- */
-export function loadManualOrder(raw: unknown): ManualOrder {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return NO_ORDER;
-  const out = new Map<string, readonly string[]>();
-  for (const [bucket, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!bucket || !Array.isArray(value)) continue;
-    const seen = new Set<string>();
-    const ids: string[] = [];
-    for (const id of value) {
-      // duplicates would give one card two ranks; the first one wins
-      if (typeof id === 'string' && id && !seen.has(id)) {
-        seen.add(id);
-        ids.push(id);
-      }
-    }
-    if (ids.length >= 2) out.set(bucket, ids);
-  }
-  return out.size > 0 ? out : NO_ORDER;
-}
-
-/**
- * The order, reduced to what goes in the blob. A workspace nobody has arranged
- * writes nothing at all — `null` means "delete the key". Bucket keys are
- * sorted, so an unchanged order does not rewrite the file in a different order
- * each launch (the ids inside are the DATA and keep their order, obviously).
- */
-export function persistableManualOrder(order: ManualOrder): Record<string, string[]> | null {
-  if (order.size === 0) return null;
-  const out: Record<string, string[]> = {};
-  for (const bucket of [...order.keys()].sort()) out[bucket] = [...order.get(bucket)!];
-  return out;
+/** The stored order, made usable: card ids, each once (the first place wins). Anything else is skipped (§4, fail-open). */
+export function plainOrderFrom(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((id): id is string => typeof id === 'string' && id !== ''))];
 }

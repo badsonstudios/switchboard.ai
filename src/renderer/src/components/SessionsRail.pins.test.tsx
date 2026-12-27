@@ -25,12 +25,10 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
+import { RailSession } from '../model/types';
 import { initI18nForTests } from '../i18n/test-i18n';
 import en from '../../../shared/i18n/locales/en.json';
 import { uiDelete } from '../lib/ui-state';
-import { AVAILABLE_GROUP_STYLES, resetGroupStyleForTests } from '../lib/group-style';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -43,21 +41,16 @@ const noop = (): void => {};
 let host: HTMLDivElement;
 let root: Root;
 
-const backend: RailGroup = { id: 'g1', name: 'Backend', color: 'var(--status-working)' };
-const infra: RailGroup = { id: 'g2', name: 'Infra', color: 'var(--status-idle)' };
 
-const session = (id: string, groupId?: string): RailSession => ({
+const session = (id: string): RailSession => ({
   id,
   title: id,
   status: 'idle',
-  // a folder each, so nothing emergently auto-groups underneath the test
   folder: `C:\\p\\${id}`,
-  groupId,
 });
 
 async function mount(opts: {
   sessions: RailSession[];
-  groups?: RailGroup[];
   pinned?: string[];
   onTogglePin?: (cardId: string) => void;
 }): Promise<void> {
@@ -65,23 +58,16 @@ async function mount(opts: {
     root.render(
       <SessionsRail
         sessions={opts.sessions}
-        groups={opts.groups ?? []}
         needing={new Set<string>()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set(opts.pinned ?? [])}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={opts.onTogglePin ?? noop}
       />
     );
@@ -97,11 +83,11 @@ const painted = (): string[] =>
 const blocks = (): HTMLElement[] =>
   Array.from(host.querySelectorAll<HTMLElement>('[data-pinned-block]'));
 
-/** the ids sitting inside the sticky block of one bucket */
-const stuck = (bucket: string): string[] =>
-  Array.from(
-    host.querySelectorAll<HTMLElement>(`[data-pinned-block="${bucket}"] [data-rail-open]`)
-  ).map((el) => el.getAttribute('data-rail-open') ?? '');
+/** the ids sitting inside the sticky block */
+const stuck = (): string[] =>
+  Array.from(host.querySelectorAll<HTMLElement>('[data-pinned-block] [data-rail-open]')).map(
+    (el) => el.getAttribute('data-rail-open') ?? ''
+  );
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -120,14 +106,13 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  resetGroupStyleForTests();
 });
 
-describe('the pinned rows of a bucket become one sticky block (#295)', () => {
+describe('the pinned plain sessions become one sticky block (#295)', () => {
   it('lifts a pin out of the flow and leaves the unpinned rows in it', async () => {
     await mount({ sessions: [session('a'), session('b'), session('c')], pinned: ['b'] });
     expect(blocks()).toHaveLength(1);
-    expect(stuck('ungrouped')).toEqual(['b']);
+    expect(stuck()).toEqual(['b']);
     // ...and the rows that are NOT pinned are still ordinary children
     expect(painted()).toEqual(['b', 'a', 'c']);
   });
@@ -143,7 +128,7 @@ describe('the pinned rows of a bucket become one sticky block (#295)', () => {
     // same value the card paints" rather than as a token name, so the pair
     // cannot drift and the test is not a copy of the line it is checking.
     // (Whether that surface is OPAQUE is a token fact, not a component one -
-    // `--rail-card` and `--auto-surface` are, in every shipped theme.)
+    // `--rail-card` is, in every shipped theme.)
     let card = block.parentElement;
     while (card && !card.style.background) card = card.parentElement;
     expect(card).not.toBeNull();
@@ -156,7 +141,7 @@ describe('the pinned rows of a bucket become one sticky block (#295)', () => {
     await mount({ sessions: [session('a'), session('b'), session('c')], pinned: ['b', 'c'] });
     // one block, not two competing for the same top edge
     expect(blocks()).toHaveLength(1);
-    expect(stuck('ungrouped')).toEqual(['b', 'c']);
+    expect(stuck()).toEqual(['b', 'c']);
   });
 
   it('renders no block at all when nothing is pinned', async () => {
@@ -164,139 +149,31 @@ describe('the pinned rows of a bucket become one sticky block (#295)', () => {
     expect(blocks()).toHaveLength(0);
   });
 
-  it('gives every bucket that has a pin its own block', async () => {
+  it('is the same block whichever group an older version had them in (issue 2257)', async () => {
     await mount({
-      sessions: [session('a', 'g1'), session('b', 'g1'), session('c', 'g2'), session('d')],
-      groups: [backend, infra],
+      sessions: [{ ...session('a'), groupId: 'g1' }, { ...session('b'), groupId: 'g1' }, { ...session('c'), groupId: 'g2' }, session('d')],
       pinned: ['b', 'c'],
     });
-    expect(blocks()).toHaveLength(2);
-    expect(stuck('g1')).toEqual(['b']);
-    expect(stuck('g2')).toEqual(['c']);
-    // the ungrouped bucket has no pin, so it has no block
-    expect(painted()).toEqual(['b', 'a', 'c', 'd']);
-  });
-
-  it('paints an auto-group block on the auto surface, not the card one (Classic)', async () => {
-    resetGroupStyleForTests('classic');
-    // two sessions in ONE folder is what makes an emergent group (E12-05)
-    const shared = { ...session('a'), folder: 'C:\\p\\shared' };
-    const other = { ...session('b'), folder: 'C:\\p\\shared' };
-    await mount({ sessions: [shared, other], pinned: ['b'] });
     expect(blocks()).toHaveLength(1);
-    expect(blocks()[0].style.background).toBe('var(--auto-surface)');
-  });
-});
-
-describe('the card must not clip, or the sticky block is measured against nothing', () => {
-  it('leaves the group card unclipped and rounds the header instead (Classic)', async () => {
-    resetGroupStyleForTests('classic');
-    await mount({
-      sessions: [session('a', 'g1')],
-      groups: [backend],
-      pinned: ['a'],
-    });
-    const head = host.querySelector<HTMLElement>('.rail-head')!;
-    const card = head.parentElement!;
-    // `overflow: hidden` here would make the CARD the nearest scroll container,
-    // and a sticky box measured against a box that never scrolls never sticks.
-    expect(card.style.overflow).toBe('');
-    // the corners the clip used to round, rounded by the header itself
-    expect(head.style.borderStartStartRadius).toBe('7px');
-    expect(head.style.borderStartEndRadius).toBe('7px');
-  });
-});
-
-// Every style but Classic draws the card in CSS (#1556), so the block cannot
-// copy an inline value: it paints `var(--rail-surface, …)`, and each style's
-// rules name that surface for every kind of card. Read from the stylesheet,
-// for EVERY built style, so a style that forgets one kind fails here.
-describe('every group style keeps the sticky block opaque and the card unclipped (#1556)', () => {
-  const css = fs
-    .readFileSync(path.join(__dirname, '..', 'theme', 'tokens.css'), 'utf8')
-    .split(String.fromCharCode(13))
-    .join('');
-  const declared = (sel: string): string | undefined => {
-    const at = css.indexOf(sel);
-    if (at < 0) return undefined;
-    return /--rail-surface:\s*([^;]+);/.exec(css.slice(at, css.indexOf('}', at)))?.[1];
-  };
-  /** what --rail-surface comes to on a card of this kind: a kind's own rule
-   *  over the style's general one, the body's over the card's */
-  const surfaceOf = (style: string, kind: string): string | undefined => {
-    const s = `[data-group-style='${style}']`;
-    return (
-      declared(`${s} [data-group-kind='${kind}'] > [data-rail-body] {`) ??
-      declared(`${s} [data-group-kind='${kind}'] {`) ??
-      declared(`${s} [data-group-card] > [data-rail-body] {`) ??
-      declared(`${s} [data-group-card] {`)
-    );
-  };
-  const styles = AVAILABLE_GROUP_STYLES.filter((s) => s !== 'classic');
-
-  // what each style's block must paint, by kind of card: the surface that is
-  // really behind the rows there. An unfilled card's block paints the canvas.
-  const OUTLINE_TRAY = 'color-mix(in srgb, var(--g) 6%, var(--rail-canvas))';
-  const EXPECTED: Record<string, { group: string; auto: string; ungrouped: string }> = {
-    folder: { group: 'var(--rail-card)', auto: 'var(--auto-surface)', ungrouped: 'var(--rail-canvas)' },
-    frame: { group: 'var(--rail-card)', auto: 'var(--auto-surface)', ungrouped: 'var(--rail-canvas)' },
-    spine: { group: 'var(--rail-card)', auto: 'var(--auto-surface)', ungrouped: 'var(--rail-canvas)' },
-    // Ungrouped keeps a filled card on the solid header
-    solid: { group: 'var(--rail-card)', auto: 'var(--auto-surface)', ungrouped: 'var(--rail-card)' },
-    tree: { group: 'var(--rail-canvas)', auto: 'var(--rail-canvas)', ungrouped: 'var(--rail-canvas)' },
-    wells: { group: 'var(--rail-well)', auto: 'var(--rail-well)', ungrouped: 'var(--rail-canvas)' },
-    outlines: { group: OUTLINE_TRAY, auto: OUTLINE_TRAY, ungrouped: 'var(--rail-canvas)' },
-    heading: { group: 'var(--rail-card)', auto: 'var(--auto-surface)', ungrouped: 'var(--rail-card)' },
-  };
-
-  it('has an expectation for every built style', () => {
-    expect(Object.keys(EXPECTED).sort()).toEqual([...styles].sort());
+    expect(stuck()).toEqual(['b', 'c']);
+    expect(painted()).toEqual(['b', 'c', 'a', 'd']);
   });
 
-  it.each(styles)('%s: names the surface behind the rows, for every kind of card', (style) => {
-    const want = EXPECTED[style];
-    for (const kind of ['group', 'auto', 'ungrouped'] as const) {
-      expect(surfaceOf(style, kind), `${style} ${kind}`).toBe(want[kind]);
-    }
-  });
-
-  it.each(styles)('%s: the pinned blocks paint the named surface', async (style) => {
-    resetGroupStyleForTests(style);
-    // two sessions in ONE folder make an automatic group
-    const shared = { ...session('x'), folder: 'C:/p/shared' };
-    const other = { ...session('y'), folder: 'C:/p/shared' };
-    await mount({
-      sessions: [session('a', 'g1'), shared, other, session('d')],
-      groups: [backend],
-      pinned: ['a', 'y', 'd'],
-    });
-    expect(host.querySelector('nav')!.getAttribute('data-group-style')).toBe(style);
-    expect(blocks()).toHaveLength(3);
-    for (const b of blocks()) expect(b.style.background).toBe('var(--rail-surface, var(--rail-card))');
-  });
-
-  it('leaves the card unclipped, inline and in the stylesheet', async () => {
-    await mount({ sessions: [session('a', 'g1')], groups: [backend], pinned: ['a'] });
-    const card = host.querySelector<HTMLElement>('.rail-head')!.parentElement!;
-    expect(card.style.overflow).toBe('');
-    // the whole #1556 section, shared rules included
-    const start = css.indexOf('/* ---- Group styles in the sessions list (#1556)');
-    expect(start).toBeGreaterThan(-1);
-    const section = css.slice(start, css.indexOf('/* ----', start + 10));
-    for (const st of styles) expect(section).toContain(`[data-group-style='${st}']`);
-    // a declaration, not the word: the section's own comment explains why there is none
-    expect(section).not.toMatch(/overflow(-[xy])?\s*:/);
+  it('nothing round it clips: a sticky box in one that never scrolls never sticks', async () => {
+    await mount({ sessions: [session('a'), session('b')], pinned: ['a'] });
+    expect(host.querySelector<HTMLElement>('[data-rail-body]')!.style.overflow).toBe('');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'theme', 'tokens.css'), 'utf8');
+    expect(css).not.toMatch(/\[data-rail-body\][^{]*\{[^}]*overflow/);
   });
 });
 
 describe('sticky moves no session (decision 1)', () => {
   it('keeps rail order identical to the unpinned-render order', async () => {
     // the same four sessions, rendered with and without the lift: the ORDER is
-    // `railOrder`'s answer either way, because `bucketRows` only re-parents a
+    // `railOrder`'s answer either way, because the list only re-parents a
     // prefix it was already handed in that order
     await mount({
-      sessions: [session('a', 'g1'), session('b', 'g1'), session('c')],
-      groups: [backend],
+      sessions: [session('a'), session('b'), session('c')],
       pinned: ['b'],
     });
     expect(painted()).toEqual(['b', 'a', 'c']);

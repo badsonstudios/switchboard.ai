@@ -38,36 +38,26 @@
   /* Session frames need MORE contrast than --border: that one is tuned for
      hairlines inside a card, and at top level it disappeared entirely (Dan
      2026-07-26: "it's really hard to tell where the split is"). Strengthened
-     2026-07-26 (round 2) and now shared by BOTH containers — the grid's
-     session groups and the rail's group cards are the same kind of object, so
-     they get the same edge (Dan: "whatever we do here is what we're going to
-     want to do for the session windows too").
+     2026-07-26 (round 2) and shared by the grid's session windows and the
+     boxes of the Sessions list, which are the same kind of object.
      Strengthened a THIRD time in the same direction (#648, 2026-08-21), this
      time on a measurement rather than on a look: a frame is a meaningful
      non-text object, so WCAG 1.4.11 asks 3:1 of it against the surfaces it
-     borders, and this value cleared that against only two of the seven that
-     can be measured. A 1px line lives between two colours, and this one sits
-     between the workspace behind a card (--bg / --rail-canvas), the card body
-     inside it (--panel / --rail-card / --auto-surface), the dockview tab strip
-     along the top edge of a session group (--panel2) and the header strip along
-     the top of an auto-group card (--auto-head). Against those five it was
-     2.29-2.91:1, --auto-head tightest.
-     Was #6b7793; the value below is that colour lightened in HSL (same hue,
-     same saturation) until the tightest of the seven clears the bar, which is
-     --auto-head at 3.07:1. tokens.drift.test.ts asserts all seven, in all four
-     themes. The EIGHTH surface — a hand-made group's header, a 7% tint of a
-     colour the user picked from a stored palette — is runtime data and cannot
-     be measured from these files at all; that exemption is written down where
-     the assertion is. */
+     borders. A 1px line lives between two colours, and this one sits between
+     the workspace behind a card (--bg / --rail-canvas), the card body inside it
+     (--panel / --rail-card) and the dockview tab strip along the top edge of a
+     session window (--panel2). tokens.drift.test.ts asserts all five, in all
+     four themes. (It was picked against two more, the surface and the header of
+     the automatic groups, which left the list with issue 2257.) */
   --group-frame: #848ea5;
   /* the lift that separates a container from the surface behind it */
   --group-lift: 0 1px 3px rgba(0, 0, 0, 0.3);
   --chip: #39414f;
   --bar: #20252e;
   --text: #e5e9f0;
-  /* THE SECONDARY INK, and it clears AA (4.5:1) on the seven NEUTRAL surfaces
-     words are written on, in every theme: bg, panel, panel2, chip, rail-card
-     and the two auto-group fills (#685; pinned in tokens.drift.test.ts). Was
+  /* THE SECONDARY INK, and it clears AA (4.5:1) on the five NEUTRAL surfaces
+     words are written on, in every theme: bg, panel, panel2, chip and rail-card
+     (#685; pinned in tokens.drift.test.ts). Was
      #9aa4b8, which was 4.10:1 on `--chip`: every filled chip that wrote in it
      was under AA on this theme, and two of them had already been moved to
      `--text` one at a time to get away from it. Lifted 14% toward `--text`,
@@ -131,14 +121,6 @@
   --rail-close: #8a92a0;
   --rail-close-hover: #f85149;
 
-  /* Emergent auto-groups (E12-05). Deliberately NOT a group-palette hue and
-     not a status hue: an auto-group is a category, not an individual, and its
-     look has to say "the app made this, you can't drop into it".
-     #1573: lifted from #8b9bc4, same hue and saturation, so the group's name
-     and AUTO badge clear 4.5:1 on --auto-head, a tint of THIS ink and the
-     tightest surface it is written on (3.64:1 before, 4.58:1 now). Any
-     lighter and the head it tints fails --muted. */
-  --auto-ink: #9eacce;
 
   /* EACH AI'S ICON COLOUR (#1326), keyed by its catalog id. The icon is a CSS
      mask painted in this ink (`AiIcon.tsx`), so it is the AI's colour in every
@@ -213,12 +195,9 @@
   --panel: #ffffff;
   --panel2: #f4f6f9;
   --border: #dde1e7;
-  /* darkened for the same audit as nordic's (#648) — this one was under 3:1
-     against the workspace it is drawn ON (--bg, 2.76:1), against the tab strip
-     and the rail canvas (2.89:1), against the auto-group surface (2.86:1) and
-     against that group's header strip (2.66:1), and cleared it only against
-     pure white. Was #8593a6, darkened in HSL until --auto-head, the tightest
-     of the seven, is 3.08:1. */
+  /* darkened for the same audit as nordic's (#648): it was under 3:1 against
+     the workspace it is drawn ON (--bg, 2.76:1) and against the tab strip and
+     the rail canvas (2.89:1), and cleared it only against pure white */
   --group-frame: #74849a;
   --group-lift: 0 1px 3px rgba(20, 30, 50, 0.1);
   --chip: #e9edf2;
@@ -231,7 +210,7 @@
   --tab-lift: 0 -2px 6px -2px rgba(20, 30, 50, 0.18);
   --scrim: rgba(20, 30, 50, 0.28);
 
-  /* Darkened for >=4.5:1 on the white group card — the bright --status-* hues
+  /* Darkened for >=4.5:1 on the white card — the bright --status-* hues
      fail that at 9.5px. The hue still drives dots, rings and glyph backplates.
      These already cleared the grid's tinted status pill (#221, 4.6-5.2:1) and
      so are unchanged by it; the pill is the tightest of the two surfaces, which
@@ -254,8 +233,6 @@
      glyph is legible at rest and never needs a hover to be discoverable */
   --rail-close: #7d8695;
   --rail-close-hover: #b02722;
-
-  --auto-ink: #5a6a8f;
 
   /* the AI inks (#1326, see the nordic block): DARKENED here, same hue and
      saturation, until each clears 3:1 on the open tab's wash in pink, the
@@ -463,19 +440,14 @@
    * daylight `--text` is near black and the edge gets darker, which is the same
    * "stronger" said on a light ground. In high contrast and soft contrast the
    * frame already IS the text colour, so there only the 2px width changes.
-   * `--group-frame` itself is NOT retuned: the grid's session windows and the
-   * hand-made groups share it. tokens.drift.test.ts holds this one to 3:1 on the
+   * `--group-frame` itself is NOT retuned: the grid's session windows
+   * share it. tokens.drift.test.ts holds this one to 3:1 on the
    * rail and to "never fainter than `--group-frame`", in every built-in theme. */
   --project-frame: color-mix(in srgb, var(--group-frame) 60%, var(--text));
   --rail-row-selected: var(--panel2);
   --usage-track: var(--chip);
   --statusbar-bg: var(--bar);
   --titlebar-bg: var(--bar);
-  /* an auto-group's own surface, derived so it tracks both themes for free */
-  --auto-surface: color-mix(in srgb, var(--auto-ink) 7%, var(--rail-card));
-  /* 12%, was 16% (#1573): a colour on a tint of itself loses contrast, and at
-     16% no nordic --auto-ink cleared 4.5:1 on it while --muted still did */
-  --auto-head: color-mix(in srgb, var(--auto-ink) 12%, var(--rail-card));
   /* A SMALL CONTROL'S EDGE (#1009), and it is deliberately NOT `--border`.
    *
    * `--border` is a hairline: it measures 1.13:1 against the composer's own
@@ -565,9 +537,7 @@ body {
   [role='menuitemradio'],
   [role='menuitemcheckbox'],
   .rail-row,
-  .rail-head,
   [data-project-header],
-  [data-project-group-head],
   .dv-tabs-and-actions-container,
   [data-testid='composer-options'],
   [data-select='none']
@@ -1244,8 +1214,8 @@ mark[data-feed-match-current] {
 }
 
 /* The rest of the app's keyboard path (#197, §5.32). #174 fixed the feed; this
- * is the same ring on the four surfaces the sweep covered — rail rows and group
- * headers, the urgency lamps, the view tabs (data-vtab, so dockview’s own tabs keep theirs), and the Events rows — plus the
+ * is the same ring on the four surfaces the sweep covered — rail rows, the
+ * urgency lamps, the view tabs (data-vtab, so dockview’s own tabs keep theirs), and the Events rows — plus the
  * small controls that live inside them.
  *
  * Chromium already draws a default ring on a focused <button>, so this is not
@@ -1259,48 +1229,23 @@ mark[data-feed-match-current] {
  * constantly, and a ring painted on every click is noise that trains people to
  * stop seeing it. */
 .rail-row-open:focus-visible,
-.rail-head-toggle:focus-visible,
-.rail-dot:focus-visible,
 .rail-x:focus-visible,
-/* a worktree's pull-request label (issue 1667) */
-.worktree-pr-label:focus-visible,
-/* what was skipped when a worktree was made (issue 2175) */
 .worktree-notes-badge:focus-visible,
 .rail-menu-item:focus-visible,
-/* the footer model chip's quick-switch menu (#747) — the same rows in the same
- * shape as the rail's menu, so they get the same ring rather than Chromium's
- * guess at one */
 .model-menu-item:focus-visible,
-.rail-add-group:focus-visible,
-/* the activity bar's icons and the Explorer's header (E43) */
+.rail-add:focus-visible,
+/* a worktree in its window and in an item's details (issue 2257) */
+.wt-pr:focus-visible,
+.wt-menu:focus-visible,
+.wt-maker:focus-visible,
 .activity-btn:focus-visible,
 .doc-body:focus-visible,
 .event-open:focus-visible,
 .event-dismiss:focus-visible,
-/* the Events drawer's own ✕ (#556) — same ring as the Dismiss beside it */
 .events-close:focus-visible,
-/* ...and the rest of that drawer (#577). The EDGE TAB was never on this list,
- * so the one control that is on screen while the drawer is SHUT — and the
- * first thing a Tab walk over the workspace reaches — drew Chromium's default
- * outline while the ✕ two inches away drew ours. `.events-btn` is the drawer's
- * notice buttons (Restore layout, Update now, Got it, Not now, the
- * history-repair dismissals), which were stragglers of the same kind: they
- * appear ABOVE the rows, so a keyboard walk met them first.
- * `.events-body` is the drawer's own scroll container, which OPENING focuses,
- * and its case is the OPPOSITE of the tab's: it was not drawing the wrong
- * ring, it was drawing NONE — the component killed the UA's outline in its own
- * style attribute, so the keyboard user that focus() exists for saw nothing at
- * all. A style attribute beats any author rule whatever its specificity, so
- * the suppression had to come out of the component before this could paint; it
- * is the rule just past this group instead, which `:focus-visible` outranks.
- * Exactly the arrangement `[data-feed-region]` above uses, and for the same
- * reason: a scroll container should not wear a ring the mouse put there. */
 .events-tab:focus-visible,
 .events-btn:focus-visible,
 .events-body:focus-visible,
-/* the small chips in the document viewer's header and the Changes tab's
- * toolbar — both were taking Chromium's default ring, which is not "the same
- * ring" §5.32 rule 4 names (#532, drive-by for `.doc-btn`) */
 .doc-btn:focus-visible,
 .doc-status-btn:focus-visible,
 .diff-btn:focus-visible,
@@ -1367,9 +1312,6 @@ mark[data-feed-match-current] {
 }
 .rail-row {
   transition: background 0.11s;
-  cursor: pointer;
-}
-.rail-head {
   cursor: pointer;
 }
 /* The list of prompts you sent (#1203). A row is the prompt's first two lines
@@ -1606,7 +1548,7 @@ mark[data-feed-match-current] {
   color: var(--rail-close-hover);
   background: color-mix(in srgb, var(--rail-close-hover) 10%, transparent);
 }
-.rail-add-group:hover {
+.rail-add:hover {
   background: var(--rail-canvas);
 }
 /* the drag-to-resize edge — invisible until you reach for it */
@@ -1658,516 +1600,26 @@ mark[data-feed-match-current] {
 .model-menu-item:focus-visible {
   background: var(--rail-row-hover);
 }
-/* A group's color is DATA (user-picked from the stored palette). The design
- * darkens group colors "so the name is legible as text": raw, those mid-tones
- * are 2.2-3.1:1 on the white card, under AA for 11.5px. Measuring proved the
- * dark theme needs the mirror of it — #4a90d9 on the Nordic card is only
- * 3.9:1 — so each theme blends the color toward its own extreme. The vivid
- * original still drives the 7% header tint and the 12% chip backplate, where
- * a hue is all that is wanted. --g is set inline by the group header.
+/* ---- What is inside a project's card ---------------------------------------
  *
- * THE DARK BLEND WAS 78% AND THAT WAS NOT ENOUGH (#685, measured): on nordic
- * three of the eight palette colours were under AA for the name (4.04, 4.19
- * and 4.42:1 on the tinted header, a fourth exactly on the line) and seven
- * of the eight for the 9px count on its backplate (3.59 to 4.32:1). At 60%
- * the worst name is 5.39:1 and the worst count 4.78:1. The light blend
- * already cleared (5.55 and 5.06).
- *
- * THIS RULE IS THE MECHANISM for a colour that is data: not a clamp at
- * runtime, but an ink PAIRING per theme, held for every colour a group can
- * have. That set is `GROUP_PALETTE` and nothing else (main refuses any other
- * colour), which is what lets tokens.drift.test.ts measure all of it. */
-.rail-group-ink {
-  color: color-mix(in srgb, var(--g) 60%, #ffffff);
-}
-/* keyed on the light/dark VERDICT, not on the base preset: a theme is free to
-   invert the preset it builds on, and then `[data-theme='daylight']` would be
-   asking the wrong question (P2-E15-05) */
-:root[data-color-scheme='light'] .rail-group-ink {
-  color: color-mix(in srgb, var(--g) 55%, #0d1424);
-}
-
-/* ---- Group styles in the sessions list (#1556) -----------------------------
- *
- * Settings ▸ Appearance ▸ Group style. The rail puts the choice on its own
- * <nav> as `data-group-style`; each card carries its group's colour as `--g`
- * (an automatic group's is `--auto-ink`, "No group"'s is `--muted`). CLASSIC
- * IS NOT HERE: it is the rail's inline styles, applied only while it is on.
- * The numbers are the mockup's (`mockups/rail-groups.html`).
- *
- * THE FRAME COLOUR IS DATA, so it gets the same mechanism as the name ink
- * above: a blend per scheme, toward the theme's extreme, held for every colour
- * in GROUP_PALETTE. tokens.drift.test.ts measures all of them at 3:1 against
- * the canvas outside and the card inside (WCAG 1.4.11, the promise
- * `--group-frame` makes for Classic).
- *
- * Every style keeps the rules the rail's cues depend on: no `overflow` on the
- * card (#295, sticky pins), the cues on `.rail-head`, and a body that names
- * its surface `--rail-surface` so the pinned block can paint it. */
-[data-group-style]:not([data-group-style='classic']) [data-group-card] {
-  --g-frame: color-mix(in srgb, var(--g) 80%, #ffffff);
-  /* 3 · Solid header's fill, in every scheme: dark enough for white words */
-  --g-solid: color-mix(in srgb, var(--g) 52%, #0d1424);
-}
-:root[data-color-scheme='light'] [data-group-style]:not([data-group-style='classic']) [data-group-card] {
-  --g-frame: color-mix(in srgb, var(--g) 80%, #0d1424);
-}
-
-/* What every style but Classic starts from: Classic's own spacing, moved out
- * of the inline styles it keeps for itself. A style overrides what it needs. */
-[data-group-style]:not([data-group-style='classic']) [data-group-card] > .rail-head {
-  padding: 8px 9px 8px 10px;
-}
-[data-group-style]:not([data-group-style='classic']) [data-group-card] > [data-rail-body] {
-  padding: 5px;
-}
-
-/* 1 · Coloured frame. The whole card outlined in the group's colour, a
- * stronger header tint (14%, the ceiling the folder tab measured), and the
- * name in the text colour. */
-[data-group-style='frame'] [data-group-card] {
-  --rail-surface: var(--rail-card);
-  margin-block-end: 9px;
-  background: var(--rail-surface);
-  border: 2px solid var(--g-frame);
-  border-radius: 9px;
-}
-[data-group-style='frame'] [data-group-card] > .rail-head {
-  background: color-mix(in srgb, var(--g) 14%, var(--rail-card));
-  border-start-start-radius: 7px;
-  border-start-end-radius: 7px;
-}
-[data-group-style='frame'] [data-group-card][data-collapsed='true'] > .rail-head {
-  border-radius: 7px;
-}
-[data-group-style='frame'] [data-group-kind='group'] > .rail-head .rail-group-ink {
-  color: var(--text);
-}
-[data-group-style='frame'] [data-group-kind='auto'] {
-  --rail-surface: var(--auto-surface);
-}
-[data-group-style='frame'] [data-group-kind='auto'] > .rail-head {
-  background: var(--auto-head);
-}
-[data-group-style='frame'] [data-group-kind='ungrouped'] {
-  --rail-surface: var(--rail-canvas);
-  background: transparent;
-  border: 1px dashed var(--muted);
-}
-[data-group-style='frame'] [data-group-kind='ungrouped'] > .rail-head {
-  background: transparent;
-}
-
-/* 2 · Colour spine. No outline: a thick bar in the group's colour down the
- * card's start edge, the name in small capitals, the sessions indented. */
-[data-group-style='spine'] [data-group-card] {
-  --rail-surface: var(--rail-card);
-  margin-block-end: 14px;
-  background: var(--rail-surface);
-  border-inline-start: 5px solid var(--g-frame);
-  border-start-start-radius: 3px;
-  border-end-start-radius: 3px;
-  border-start-end-radius: 8px;
-  border-end-end-radius: 8px;
-}
-[data-group-style='spine'] [data-group-card] > .rail-head {
-  padding-inline-start: 8px;
-  /* invisible while the header is transparent; it matters when a working
-     look or the approval ring paints it. The start side meets the spine. */
-  border-start-end-radius: 8px;
-}
-[data-group-style='spine'] [data-group-card][data-collapsed='true'] > .rail-head {
-  border-end-end-radius: 8px;
-}
-[data-group-style='spine'] [data-group-card] > .rail-head .rail-head-toggle {
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-[data-group-style='spine'] [data-group-card] > [data-rail-body] {
-  padding-inline-start: 15px;
-}
-[data-group-style='spine'] [data-group-kind='auto'] {
-  --rail-surface: var(--auto-surface);
-}
-[data-group-style='spine'] [data-group-kind='ungrouped'] {
-  --rail-surface: var(--rail-canvas);
-  background: transparent;
-  border-inline-start-color: transparent;
-}
-
-/* 3 · Solid header. The header filled with the group's colour, darkened so
- * white words read on it in every theme (tokens.drift.test.ts measures every
- * palette colour), and a thin frame round the card. Ungrouped keeps a quiet
- * grey header: it is not a group.
- *
- * WHILE A CLOSED GROUP IS WORKING the header goes back to a light tint and its
- * words to their usual colours: three of the six working looks repaint the
- * header with a light wash (!important), and white words on that would vanish.
- * The waiting chip and a washed summary carry their own opaque backplates and
- * keep their own ink. */
-[data-group-style='solid'] [data-group-card] {
-  --rail-surface: var(--rail-card);
-  margin-block-end: 9px;
-  background: var(--rail-surface);
-  border: 1px solid var(--g-frame);
-  border-radius: 8px;
-}
-[data-group-style='solid'] [data-group-card] > .rail-head {
-  background: color-mix(in srgb, var(--g) 14%, var(--rail-card));
-  border-start-start-radius: 7px;
-  border-start-end-radius: 7px;
-}
-[data-group-style='solid'] [data-group-card][data-collapsed='true'] > .rail-head {
-  border-radius: 7px;
-}
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working']) {
-  background: var(--g-solid);
-}
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working']) :is(.rail-head-toggle, .rail-group-ink, .rail-x, [data-rail-group-count], [data-rail-group-folder], [data-rail-group-folded], [data-rail-group-chevron], [data-rail-group-auto], [data-rail-group-summary]:not([data-washed])) {
-  color: #ffffff !important;
-}
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working']) :is([data-rail-group-folded], [data-rail-group-auto]) {
-  border-color: #ffffff !important;
-}
-/* the count's backplate: darker than the header, never a tint of white */
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working']) [data-rail-group-count] {
-  background: color-mix(in srgb, #000000 22%, transparent) !important;
-}
-/* The cues drawn in their own colours would sink into the dark fill: the
- * focus ring (the working ink, 1.09:1 on daylight's teal), the closed group's
- * state edge and the approval ring. Each gets white, which the words already
- * prove at 4.5:1 on every fill. */
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working']) :is(.rail-head-toggle, .rail-dot, .rail-x):focus-visible {
-  outline-color: #ffffff;
-}
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped'])[data-collapsed='true'][data-flash='true'] {
-  outline-color: #ffffff !important;
-}
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working']) [data-rail-group-edge] {
-  box-shadow: 0 0 0 1px #ffffff;
-}
-[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head[data-needs-approval='true']::after {
-  box-shadow: inset 0 0 0 2px var(--status-needs-permission), inset 0 0 0 3px #ffffff;
-}
-/* the dot sits on its own colour: outline it so it is still there */
-[data-group-style='solid'] [data-group-kind='group'] > .rail-head:not([data-session-status='working']) .rail-dot {
-  box-shadow: 0 0 0 1.5px #ffffff;
-}
-[data-group-style='solid'] [data-group-kind='auto'] {
-  --rail-surface: var(--auto-surface);
-}
-[data-group-style='solid'] [data-group-kind='ungrouped'] {
-  border-color: var(--group-frame);
-}
-[data-group-style='solid'] [data-group-kind='ungrouped'] > .rail-head {
-  background: var(--rail-canvas);
-}
-
-/* 4 · Folder tab (the default). The header is a tab on top of a framed
- * folder: it overlaps the body's top edge by the frame's width, so the two
- * read as one shape. */
-[data-group-style='folder'] [data-group-card] {
-  margin-block-end: 12px;
-  /* so the drop ring and the after-jump outline, drawn on the card, round
-     their corners like the folder they surround */
-  border-radius: 8px;
-}
-[data-group-style='folder'] [data-group-card] > .rail-head {
-  inline-size: fit-content;
-  min-inline-size: 78%;
-  max-inline-size: 100%;
-  box-sizing: border-box;
-  padding: 4px 9px 4px 8px;
-  /* 14%, not the mockup's 28%: the header's second line is written in the
-     status inks. 14% is the strongest tint where all of them still clear
-     4.5:1; at 16% the crashed ink and --muted fail on nordic
-     (tokens.drift.test.ts measures every palette colour) */
-  background: color-mix(in srgb, var(--g) 14%, var(--rail-card));
-  border: 2px solid var(--g-frame);
-  border-block-end: 0;
-  border-start-start-radius: 7px;
-  border-start-end-radius: 7px;
-  inset-block-start: 2px;
-}
-[data-group-style='folder'] [data-group-card] > [data-rail-body] {
-  --rail-surface: var(--rail-card);
-  background: var(--rail-surface);
-  border: 2px solid var(--g-frame);
-  border-radius: 8px;
-  border-start-start-radius: 0;
-}
-/* closed: the tab is all there is, so it closes itself */
-[data-group-style='folder'] [data-group-card][data-collapsed='true'] > .rail-head {
-  /* the width only: the style and colour come from the rules above, so a
-     closed "No group" stays dashed grey all the way round */
-  border-block-end-width: 2px;
-  border-block-end-style: solid;
-  border-block-end-color: var(--g-frame);
-  border-radius: 7px;
-  inset-block-start: 0;
-}
-/* a group you made: its name and count in the text colour, on the stronger tint */
-[data-group-style='folder'] [data-group-kind='group'] > .rail-head .rail-group-ink {
-  color: var(--text);
-}
-/* an automatic group keeps the measured header and surface it has in Classic */
-[data-group-style='folder'] [data-group-kind='auto'] > .rail-head {
-  background: var(--auto-head);
-}
-[data-group-style='folder'] [data-group-kind='auto'] > [data-rail-body] {
-  --rail-surface: var(--auto-surface);
-}
-/* "No group" is an absence, not a group: dashed, grey, no fill */
-[data-group-style='folder'] [data-group-kind='ungrouped'] > :is(.rail-head, [data-rail-body]),
-[data-group-style='folder'] [data-group-kind='ungrouped'][data-collapsed='true'] > .rail-head {
-  border-style: dashed;
-  border-color: var(--muted);
-  background: transparent;
-}
-[data-group-style='folder'] [data-group-kind='ungrouped'] > [data-rail-body] {
-  --rail-surface: var(--rail-canvas);
-}
-
-/* 5 · Tree with guide line. No boxes, like a file tree: each group's sessions
- * hang off a line in its colour, and Ungrouped's sit flush left with no line
- * and no header. Everything sits on the canvas. */
-[data-group-style='tree'] [data-group-card] {
-  --rail-surface: var(--rail-canvas);
-  margin-block-end: 4px;
-  padding-block-end: 6px;
-  border-block-end: 1px solid var(--rail-divider);
-}
-[data-group-style='tree'] [data-group-card] > .rail-head {
-  padding: 6px 4px;
-  border-radius: 6px;
-}
-[data-group-style='tree'] [data-group-card] > [data-rail-body] {
-  margin-inline-start: 8px;
-  border-inline-start: 2px solid var(--g-frame);
-  padding: 0 0 0 6px;
-}
-[data-group-style='tree'] [data-group-kind='ungrouped'] {
-  border-block-end: 0;
-}
-[data-group-style='tree'] [data-group-kind='ungrouped'] > [data-rail-body] {
-  margin-inline-start: 0;
-  border-inline-start: 0;
-  padding: 4px 0 0;
-}
-
-/* 6 · Wells and raised sessions. Each group is a sunken tray, each session a
- * raised card inside one, so a group and a session can never be mistaken. */
-[data-group-style]:not([data-group-style='classic']) {
-  --rail-well: color-mix(in srgb, var(--rail-canvas) 92%, #000000);
-}
-:root[data-color-scheme='light'] [data-group-style]:not([data-group-style='classic']) {
-  --rail-well: color-mix(in srgb, var(--rail-canvas) 97%, #0d1424);
-}
-[data-group-style='wells'] [data-group-card] {
-  --rail-surface: var(--rail-well);
-  margin-block-end: 11px;
-  background: var(--rail-surface);
-  border: 1px solid var(--g-frame);
-  border-radius: 10px;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-:root[data-color-scheme='light'] [data-group-style='wells'] [data-group-card]:not([data-group-kind='ungrouped']) {
-  box-shadow: inset 0 2px 5px rgba(20, 30, 50, 0.12);
-}
-[data-group-style='wells'] [data-group-card] > .rail-head {
-  border-start-start-radius: 9px;
-  border-start-end-radius: 9px;
-}
-[data-group-style='wells'] [data-group-card][data-collapsed='true'] > .rail-head {
-  border-radius: 9px;
-}
-[data-group-style='wells'] [data-group-card] > [data-rail-body] {
-  padding: 0 6px 6px;
-}
-[data-group-style='wells'] [data-group-kind='ungrouped'] {
-  --rail-surface: var(--rail-canvas);
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-}
-[data-group-style='wells'] [data-group-kind='ungrouped'] > [data-rail-body] {
-  padding: 0;
-}
-
-/* Ungrouped in the tree and the wells: the mockup draws it with no header at
- * all, but the header holds its only fold control (and its count), so it
- * stays, as a quiet caption in small capitals. */
-:is([data-group-style='tree'], [data-group-style='wells']) [data-group-kind='ungrouped'] > .rail-head {
-  padding: 4px 2px;
-}
-:is([data-group-style='tree'], [data-group-style='wells']) [data-group-kind='ungrouped'] > .rail-head .rail-head-toggle {
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-}
-
-/* 7 · Two outline colours (Dan's idea). A thick outline in the group's colour
- * round the group, a thin neutral one round each session. Ungrouped keeps the
- * thin outlines under a plain caption. */
-[data-group-style='outlines'] [data-group-card] {
-  --rail-surface: color-mix(in srgb, var(--g) 6%, var(--rail-canvas));
-  margin-block-end: 12px;
-  background: var(--rail-surface);
-  border: 2px solid var(--g-frame);
-  border-radius: 10px;
-}
-[data-group-style='outlines'] [data-group-card] > .rail-head {
-  padding-block-end: 5px;
-  border-start-start-radius: 8px;
-  border-start-end-radius: 8px;
-}
-[data-group-style='outlines'] [data-group-card][data-collapsed='true'] > .rail-head {
-  border-radius: 8px;
-}
-[data-group-style='outlines'] [data-group-card] > [data-rail-body] {
-  padding: 0 6px 6px;
-}
-[data-group-style='outlines'] [data-group-kind='group'] > .rail-head .rail-group-ink {
-  color: var(--text);
-}
-[data-group-style='outlines'] [data-group-kind='ungrouped'] {
-  --rail-surface: var(--rail-canvas);
-  background: transparent;
-  border: 0;
-}
-[data-group-style='outlines'] [data-group-kind='ungrouped'] > .rail-head {
-  padding-inline-start: 2px;
-}
-[data-group-style='outlines'] [data-group-kind='ungrouped'] > .rail-head .rail-head-toggle {
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-}
-[data-group-style='outlines'] [data-group-kind='ungrouped'] > [data-rail-body] {
-  padding: 0;
-}
-
-/* The sessions as cards of their own, in the wells and the two outlines.
- * A row's fill, corner radius and gap are inline (SessionRow), so those three
- * are forced; the open session loses its tint and is said by an outline in
- * the focus accent instead. The working looks that repaint a row are more
- * specific, so they still win. */
-:is([data-group-style='wells'], [data-group-style='outlines']) [data-group-card] .rail-row {
-  background: var(--rail-card) !important;
-  border: 1px solid var(--control-edge);
-  border-radius: 6px !important;
-  margin-block-end: 4px !important;
-}
-[data-group-style='wells'] [data-group-card] .rail-row {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-/* ...but not during the post-jump beat, an inset ring in the same colour that
-   the outline would swallow */
-:is([data-group-style='wells'], [data-group-style='outlines']) [data-group-card] .rail-row[data-selected='true']:not([data-flash='true']) {
-  outline: 2px solid var(--status-working-ink);
-  outline-offset: -1px;
-}
-
-/* 8 · Heading bar, indented sessions. A heading with an underline in the
- * group's colour, over an indented panel of its sessions. Reads like an
- * outline. */
-[data-group-style='heading'] [data-group-card] {
-  margin-block-end: 14px;
-}
-[data-group-style='heading'] [data-group-card] > .rail-head {
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--g) 12%, var(--rail-card));
-  box-shadow: inset 0 -2px 0 var(--g-frame);
-}
-[data-group-style='heading'] [data-group-card] > [data-rail-body] {
-  --rail-surface: var(--rail-card);
-  margin-block-start: 4px;
-  margin-inline-start: 14px;
-  background: var(--rail-surface);
-  border: 1px solid var(--group-frame);
-  border-radius: 6px;
-}
-[data-group-style='heading'] [data-group-kind='group'] > .rail-head .rail-group-ink {
-  color: var(--text);
-}
-[data-group-style='heading'] [data-group-kind='auto'] > [data-rail-body] {
-  --rail-surface: var(--auto-surface);
-}
-/* an automatic group's bar is on the plain card: its folder ink on a tint of
-   itself is under 4.5:1 (3.87 on nordic), and on the card it clears */
-[data-group-style='heading'] [data-group-kind='auto'] > .rail-head {
-  background: var(--rail-card);
-}
-[data-group-style='heading'] [data-group-kind='ungrouped'] > .rail-head {
-  background: transparent;
-  box-shadow: inset 0 -1px 0 var(--rail-divider);
-}
-[data-group-style='heading'] [data-group-kind='ungrouped'] > .rail-head .rail-head-toggle {
-  font-weight: 500;
-}
-[data-group-style='heading'] [data-group-kind='ungrouped'] > [data-rail-body] {
-  margin-inline-start: 0;
-}
-
-/* ---- Worktree boxes inside a project card (issues 1730, 1725) --------------
- *
- * Each worktree is a box of its own inside the project card, "boxes inside a
- * box": a frame, a small inset and gap, and a faint header band that holds the
- * fold chevron, the branch, its tags and buttons. LIGHTER THAN THE CARD, so
- * the nesting reads: the card's frame is `--group-frame` with a 3px edge in
- * the project's colour; a box's is that frame blended halfway into the card.
- * The box's own start edge tells worktrees apart at a glance: the primary
- * checkout's is the project's colour (`--p`, set on the card), the others a
- * muted grey.
- *
- * The rules just below are the baseline (Classic's look, and every style's
- * starting point). The rest follow the group style on the rail's <nav>, each
- * a quieter echo of how that style draws a group. The project card itself is
- * the same in every style; only the boxes inside it follow the setting.
- *
- * As with the groups: no `overflow` on a box (#295, sticky pins), and the box
- * names its surface `--rail-surface` so a pinned block inside it paints it.
- * A worktree being built (`[data-worktree-job]`) gets the same box. */
+ * A worktree being built (`[data-worktree-job]`) is a box inside the box:
+ * LIGHTER THAN THE CARD, so the nesting reads. Its frame is the card's blended
+ * halfway into it, and its start edge a muted grey. */
 [data-project-body] {
   padding: 5px;
 }
 [data-project-body] > * + * {
   margin-block-start: 5px;
 }
-:is([data-project-worktree], [data-worktree-job]) {
-  --wt-frame: color-mix(in srgb, var(--group-frame) 55%, var(--rail-card));
-  --wt-band: color-mix(in srgb, var(--muted) 9%, var(--rail-card));
-  --wt-edge: color-mix(in srgb, var(--muted) 55%, var(--rail-card));
+[data-worktree-job] {
   --rail-surface: var(--rail-card);
   background: var(--rail-surface);
-  border: 1px solid var(--wt-frame);
-  border-inline-start: 3px solid var(--wt-edge);
+  border: 1px solid color-mix(in srgb, var(--group-frame) 55%, var(--rail-card));
+  border-inline-start: 3px solid color-mix(in srgb, var(--muted) 55%, var(--rail-card));
   border-radius: 6px;
 }
-[data-worktree-kind='primary'] {
-  --wt-edge: var(--p);
-}
-[data-worktree-head] {
-  background: var(--wt-band);
-  border-block-end: 1px solid var(--wt-frame);
-  border-start-start-radius: 3px;
-  border-start-end-radius: 5px;
-  user-select: none;
-}
-[data-worktree-line] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-block: 3px;
-  padding-inline: 4px 5px;
-  font-size: 11px;
-}
-/* issue 1667: the PR label is quiet until you reach for it */
-.worktree-pr-label:hover {
-  text-decoration: underline;
-}
 /* issue 2175: a skipped step is worth a look, not a demand, so the button is
-   drawn like the PRIMARY tag, in the muted ink */
+   drawn quietly, in the muted ink */
 .worktree-notes-badge {
   flex-shrink: 0;
   align-self: center;
@@ -2188,75 +1640,6 @@ mark[data-feed-match-current] {
   color: var(--text);
   border-color: var(--text);
 }
-/* the button on a worktree's box: the last line of its header, under the name */
-[data-worktree-notes-line] {
-  display: flex;
-  padding-block: 0 4px;
-  padding-inline: 20px 5px;
-  cursor: default;
-}
-[data-worktree-rows] {
-  padding: 2px 3px 3px;
-}
-
-/* 1 · Frame, 3 · Solid header, 4 · Folder tab, 7 · Two outlines: the group is
- * outlined in its colour, so the box is outlined in a tint of the project's
- * and its band takes a little of it. Solid's band is the strongest of them
- * (14%, the ceiling the group header measured for every status ink). */
-:is([data-group-style='frame'], [data-group-style='solid'], [data-group-style='folder'], [data-group-style='outlines']) :is([data-project-worktree], [data-worktree-job]) {
-  --wt-frame: color-mix(in srgb, var(--p) 45%, var(--rail-card));
-  --wt-band: color-mix(in srgb, var(--p) 8%, var(--rail-card));
-}
-[data-group-style='solid'] :is([data-project-worktree], [data-worktree-job]) {
-  --wt-band: color-mix(in srgb, var(--p) 14%, var(--rail-card));
-}
-[data-group-style='outlines'] :is([data-project-worktree], [data-worktree-job]) {
-  border-radius: 8px;
-}
-
-/* 2 · Colour spine: no outline, the start edge does the work */
-[data-group-style='spine'] :is([data-project-worktree], [data-worktree-job]) {
-  --wt-band: transparent;
-  border-block-width: 0;
-  border-inline-end-width: 0;
-  border-start-start-radius: 2px;
-  border-end-start-radius: 2px;
-}
-[data-group-style='spine'] [data-worktree-head] {
-  border-block-end-width: 0;
-}
-
-/* 5 · Tree: no boxes, the sessions hang off a guide line */
-[data-group-style='tree'] :is([data-project-worktree], [data-worktree-job]) {
-  --wt-band: transparent;
-  border-block-width: 0;
-  border-inline-end-width: 0;
-  border-inline-start-width: 2px;
-  border-radius: 0;
-}
-[data-group-style='tree'] [data-worktree-head] {
-  border-block-end-width: 0;
-}
-
-/* 6 · Wells: each box a shallow tray */
-[data-group-style='wells'] :is([data-project-worktree], [data-worktree-job]) {
-  --rail-surface: var(--rail-well);
-  --wt-band: transparent;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.3);
-}
-:root[data-color-scheme='light'] [data-group-style='wells'] :is([data-project-worktree], [data-worktree-job]) {
-  box-shadow: inset 0 1px 3px rgba(20, 30, 50, 0.1);
-}
-[data-group-style='wells'] [data-worktree-head] {
-  border-block-end-width: 0;
-}
-
-/* 8 · Heading bar: the band underlined in a tint of the project's colour */
-[data-group-style='heading'] [data-worktree-head] {
-  border-block-end-width: 0;
-  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--p) 60%, var(--rail-card));
-}
-
 /* ---- Events drawer rows (§5.12, #268) --------------------------------------
  *
  * A row you have already dealt with — kind `ready` — is the log tail rather
@@ -3906,13 +3289,13 @@ mark[data-feed-match-current] {
  * shows, never the whole pill going on and off.
  *
  * PAINTED ON ITS OWN LAYER, and only its opacity moves. The row, the pill and
- * the group's box each carry inline shadows that mean something (the outline
- * after a jump, the ring of a drop target), and an animation on the element
+ * a project's box each carry inline shadows that mean something (the outline
+ * after a jump), and an animation on the element
  * itself would outrank them and switch them off. A layer over the top does
  * not, shows over a header that has an opaque background of its own, and
  * costs the compositor nothing. (On a ROW the outline after a jump is an
  * inset ring in the same place, so the two overlap there for that second and
- * a half; on a pill and a group's box it is outside and both show.)
+ * a half; on a pill and a project's box it is outside and both show.)
  *
  * A RING AND NO FILL. The steady yellow tint the row already has stays as it
  * is. A second wash over the words took them below the readability bar at the
@@ -3925,10 +3308,10 @@ mark[data-feed-match-current] {
   0%, 100% { opacity: 0.2; }
   50% { opacity: 1; }
 }
-:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-project-group-head], [data-worktree-head])[data-needs-approval='true'] {
+:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true'] {
   position: relative;
 }
-:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-project-group-head], [data-worktree-head])[data-needs-approval='true']::after {
+:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true']::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -3937,17 +3320,17 @@ mark[data-feed-match-current] {
   box-shadow: inset 0 0 0 2px var(--status-needs-permission);
   animation: sb-approval-pulse 1.8s ease-in-out infinite;
 }
-:is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-project-group-head], [data-worktree-head])[data-needs-approval='true'][data-approval-urgent='true']::after {
+:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true'][data-approval-urgent='true']::after {
   animation-duration: 1s;
 }
 /* LESS MOTION: the same prominence, standing still. The loudest frame of the
  * pulse, held. The last minute cannot quicken, so its ring thickens. */
 @media (prefers-reduced-motion: reduce) {
-  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-project-group-head], [data-worktree-head])[data-needs-approval='true']::after {
+  :is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true']::after {
     animation: none;
     opacity: 1;
   }
-  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head, [data-project-header], [data-project-group-head], [data-worktree-head])[data-needs-approval='true'][data-approval-urgent='true']::after {
+  :is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true'][data-approval-urgent='true']::after {
     box-shadow: inset 0 0 0 3px var(--status-needs-permission);
   }
 }
@@ -4077,14 +3460,14 @@ mark[data-feed-match-current] {
 /* ---- 1 · BREATHING GLOW: an outline in the session's colour, and a soft glow
  * that fades in and out. The glow is a layer whose OPACITY moves; the shadow
  * itself never changes, so nothing is repainted. */
-[data-working-look='glow'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+[data-working-look='glow'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) {
   border-color: var(--work-accent) !important;
 }
 [data-working-look='glow'] .rail-row[data-session-status='working']:not([data-needs-you='true']) {
   outline: 1px solid var(--work-accent);
   outline-offset: -1px;
 }
-[data-working-look='glow'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+[data-working-look='glow'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -4096,11 +3479,11 @@ mark[data-feed-match-current] {
 
 /* ---- 2 · MARQUEE SWEEP: a bright light running round the edge, and a faint
  * tint. The owner's first sketch. */
-[data-working-look='marquee'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+[data-working-look='marquee'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) {
   background: color-mix(in srgb, var(--work-accent) 8%, var(--rail-card)) !important;
   border-color: color-mix(in srgb, var(--work-accent) 35%, transparent) !important;
 }
-[data-working-look='marquee'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+[data-working-look='marquee'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
   content: '';
   position: absolute;
   inset: -1px;
@@ -4126,18 +3509,18 @@ mark[data-feed-match-current] {
 /* ---- 3 · BRIGHTER, A BIGGER SPINNER, AND THE WORD. THE DEFAULT. The row
  * filled with the session's colour, the name bold, the ring larger, the state
  * in blue. No moving frame at all. */
-[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) {
   background: color-mix(in srgb, var(--work-accent) 20%, var(--rail-card)) !important;
   border-color: color-mix(in srgb, var(--work-accent) 70%, var(--group-frame)) !important;
 }
-[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) [data-accent-bar] {
+[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) [data-accent-bar] {
   inline-size: 4px !important;
   background: var(--work-accent) !important;
 }
-[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) :is([data-rail-title], [data-strip-pill-title], [data-strip-group-name]) {
+[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) :is([data-rail-title], [data-strip-pill-title], [data-strip-project-name]) {
   font-weight: 700 !important;
 }
-[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) .status-ring {
+[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) .status-ring {
   inline-size: 17px !important;
   block-size: 17px !important;
   border-width: 2.4px !important;
@@ -4145,15 +3528,15 @@ mark[data-feed-match-current] {
 /* The same "bigger spinner" round an AI's icon (#1293). That ring is 16px at
  * rest (it has to clear the 10px icon with a gap, #1326), so 17px would be no change at all; it
  * grows to 20px instead. It is absolutely placed and centred on its 16px box,
- * so nothing around it moves. A strip GROUP still draws the plain 12px
- * spinner (`StatusMark`), so this never matches inside one and the group keeps
+ * so nothing around it moves. A PROJECT on the strip still draws the plain 12px
+ * spinner (`StatusMark`), so this never matches inside one and it keeps
  * the 17px above; it is named here anyway because every rule that paints a
- * row or a pill names the group too (StripGroupEntry.working.test.tsx). */
-[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) .ai-badge .status-ring {
+ * row or a pill names it too (StripProjectEntry.working.test.tsx). */
+[data-working-look='fill'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) .ai-badge .status-ring {
   inline-size: 20px !important;
   block-size: 20px !important;
 }
-:is([data-working-look='fill'], [data-working-look='strip']) :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) :is([data-rail-state]:not([data-tone]), [data-strip-pill-state], [data-strip-group-summary]) {
+:is([data-working-look='fill'], [data-working-look='strip']) :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) :is([data-rail-state]:not([data-tone]), [data-strip-pill-state], [data-strip-project-summary]) {
   /* `data-tone`: a stage's word, not "working", and it has a colour of its own (pm-board.css) */
   color: var(--status-working-ink) !important;
 }
@@ -4161,13 +3544,13 @@ mark[data-feed-match-current] {
 /* ---- 4 · SHIMMER: a band of light sweeping across. `overflow: clip` keeps the
  * band inside the row; the clip MARGIN is so the line a drag draws just
  * outside a row (2px) is not cut off with it. */
-[data-working-look='shimmer'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+[data-working-look='shimmer'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) {
   overflow: clip;
   overflow-clip-margin: 3px;
   background: color-mix(in srgb, var(--work-accent) 10%, var(--rail-card)) !important;
   border-color: color-mix(in srgb, var(--work-accent) 55%, var(--group-frame)) !important;
 }
-[data-working-look='shimmer'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+[data-working-look='shimmer'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -4182,11 +3565,11 @@ mark[data-feed-match-current] {
 }
 
 /* ---- 5 · PROGRESS STRIP: a thin bar running along the bottom edge. */
-[data-working-look='strip'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+[data-working-look='strip'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) {
   overflow: clip;
   overflow-clip-margin: 3px;
 }
-[data-working-look='strip'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+[data-working-look='strip'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
   content: '';
   position: absolute;
   inset-inline-start: 0;
@@ -4199,39 +3582,31 @@ mark[data-feed-match-current] {
 }
 
 /* ---- 6 · DANCING BARS in place of the spinner, and a steady outline. */
-[data-working-look='bars'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) {
+[data-working-look='bars'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) {
   border-color: var(--work-accent) !important;
 }
 [data-working-look='bars'] .rail-row[data-session-status='working']:not([data-needs-you='true']) {
   outline: 1px solid color-mix(in srgb, var(--work-accent) 70%, transparent);
   outline-offset: -1px;
 }
-[data-working-look='bars'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) .status-ring {
+[data-working-look='bars'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) .status-ring {
   display: none !important;
 }
-[data-working-look='bars'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true']) .status-bars {
+[data-working-look='bars'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true']) .status-bars {
   display: flex;
 }
 
-/* ---- A GROUP ON THE STRIP (#1179) is painted by every rule above: it carries
- * `data-session-status='working'` while a session inside it is working and
- * none is waiting for you, and its `--work-accent` is the group's own colour.
- * Three things about a group are different from a pill, and are put right
- * here rather than by a second copy of the six looks:
- *   - its box clips what is inside it (the two buttons share its rounded
- *     corners), so a glow OUTSIDE it would be cut off: the glow is drawn
- *     inside instead, and the marquee's ring sits on the edge, not past it;
- *   - a session being dragged over it turns its edge blue to say "this will
- *     land here", and a look's `border-color !important` must not hide that;
- *   - it has no edge bar. */
-[data-working-look='glow'] [data-strip-group][data-session-status='working']:not([data-needs-you='true'])::after {
+/* ---- A PROJECT ON THE STRIP (#1179) is painted by every rule above: it
+ * carries `data-session-status='working'` while a session inside it is working
+ * and none is waiting for you, and its `--work-accent` is the project's own
+ * colour. Its box clips what is inside it (the two buttons share its rounded
+ * corners), so a glow OUTSIDE it would be cut off: the glow is drawn inside
+ * instead, and the marquee's ring sits on the edge, not past it. */
+[data-working-look='glow'] [data-strip-project][data-session-status='working']:not([data-needs-you='true'])::after {
   box-shadow: inset 0 0 9px 1px color-mix(in srgb, var(--work-accent) 70%, transparent);
 }
-[data-working-look='marquee'] [data-strip-group][data-session-status='working']:not([data-needs-you='true'])::after {
+[data-working-look='marquee'] [data-strip-project][data-session-status='working']:not([data-needs-you='true'])::after {
   inset: 0;
-}
-[data-working-look] [data-strip-group][data-drop-into='true'][data-session-status='working']:not([data-needs-you='true']) {
-  border-color: var(--status-working-ink) !important;
 }
 
 /* ---- THE ONE YOU HAVE OPEN, under every look (found in review). A row shows
@@ -4249,22 +3624,22 @@ mark[data-feed-match-current] {
  * outline, the tint and the fill stay (they are what says "working"); what
  * moved becomes a steady mark in the same place. */
 @media (prefers-reduced-motion: reduce) {
-  :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']::after,
-  .status-bars i {
+  :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']::after,
+.status-bars i {
     animation: none !important;
   }
-  [data-working-look='glow'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+  [data-working-look='glow'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
     opacity: 0.6;
   }
-  [data-working-look='marquee'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+  [data-working-look='marquee'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
     background: var(--work-accent);
   }
-  [data-working-look='shimmer'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+  [data-working-look='shimmer'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
     transform: none;
     border-radius: inherit;
     background: color-mix(in srgb, var(--work-accent) 14%, transparent);
   }
-  [data-working-look='strip'] :is(.rail-row, [data-strip-pill], [data-strip-group], .rail-head)[data-session-status='working']:not([data-needs-you='true'])::after {
+  [data-working-look='strip'] :is(.rail-row, [data-strip-pill], [data-strip-project])[data-session-status='working']:not([data-needs-you='true'])::after {
     /* inside the rounded corners, not across them */
     inset-inline: 7px;
     inline-size: auto;

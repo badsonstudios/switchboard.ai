@@ -59,7 +59,7 @@ async function palette(w: Page, title: string): Promise<void> {
   await w.keyboard.press('Enter');
 }
 
-/** open one more session, in its own folder (so nothing auto-groups) */
+/** open one more session, in its own folder */
 async function addSession(a: LaunchedApp): Promise<string> {
   const dir = tempProjectFolder();
   await a.app.evaluate(({ dialog }, d) => {

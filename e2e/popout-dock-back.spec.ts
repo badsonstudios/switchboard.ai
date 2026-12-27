@@ -41,7 +41,6 @@
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 
-const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 import {
   clickClosingItsWindow,
   LaunchedApp,
@@ -478,98 +477,5 @@ test.describe('a popout window emptied the other ways (#657)', () => {
     // session comes back when it is next asked for.
     await w.locator('.dv-tab', { hasText: nameC }).first().click();
     await expect(w.getByRole('button', { name: 'Resume' })).toBeVisible({ timeout: 25_000 });
-  });
-});
-
-// ── DOCKING BACK ALONE MUST NOT COST THE SESSION ITS GROUP (#656) ───────────
-//
-// One user gesture, ⤡, meant two different things for a session's PERSISTENT
-// group depending on whether its window had company: with company (#558) the
-// move is ours and is flagged, while alone dockview returned the card into its
-// own empty husk with nothing flagged at all. E12-04 would read that as the
-// user dropping the card among strangers, find no group-mate in an empty group,
-// and write `setSessionGroup(cardId, null)` — the group erased outright, with
-// nothing on screen to say so.
-//
-// #656 SAID THAT HAPPENS; IT DOES NOT, AND THIS TEST IS WHY IT IS STILL HERE.
-// Measured against unfixed `main` (2026-08-21): the adoption handler never runs
-// on this path at all, because dockview's `openPanel` calls
-// `updateParentGroup` — which fires `onDidGroupChange` — BEFORE `doAddPanel`
-// registers the panel in its new group (`dockviewGroupPanelModel.js`, "ensure
-// the group is updated before we fire any events"). So the handler's own
-// `containerApi.getPanel(id)` answers `undefined` and it returns. The group
-// survived by accident, one layer down, in code that has nothing to do with
-// popouts.
-//
-// So this is a GUARD, not a repro: it green on main and it must stay green. The
-// fix makes the same outcome deliberate — the lone ⤡ arms the same `setMoving`
-// the company branch does — and that matters the day the adoption handler is
-// repaired (see the hand-off's out-of-scope findings), because on that day this
-// path is exactly the one that would start erasing groups.
-test.describe('docking back alone keeps the persistent group (#656)', () => {
-  let a: LaunchedApp | undefined;
-  test.afterEach(async () => {
-    const launched = a;
-    a = undefined;
-    await launched?.cleanup();
-  });
-
-  test('a grouped session survives a lone pop-out round trip', async () => {
-    skipPopoutOnLinux();
-    test.setTimeout(240_000);
-    const folder = tempProjectFolder();
-    const app = await launchApp({ seedFolder: folder });
-    a = app;
-    const w = app.window;
-    await expect(w.getByText(path.basename(folder)).first()).toBeVisible({ timeout: 25_000 });
-
-    // a real persistent group with one session in it (the E12-03 door)
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('New group')).toBeVisible();
-    const dir = tempProjectFolder();
-    const member = path.basename(dir);
-    await answerFolderDialog(app, dir);
-    await w.getByTitle('New session in this group').click();
-    await expect(w.locator('nav').getByText(member).first()).toBeVisible({ timeout: 25_000 });
-
-    const groupOf = async (title: string): Promise<string | null> => {
-      const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
-        title: string;
-        groupId?: string | null;
-      }>;
-      return cards.find((c) => c.title === title)?.groupId ?? null;
-    };
-    const before = await groupOf(member);
-    expect(before, 'the fixture must actually be in a group').toBeTruthy();
-
-    // THE MEMBER HAS TO BE ALONE IN ITS DOCK GROUP, which is what makes the
-    // slot it leaves a HUSK and the group it comes home to EMPTY — the exact
-    // shape E12-04 mis-read as "the user dropped this card among strangers".
-    // Hiding the neighbour is the cheapest way there; it keeps running.
-    await w.locator('.dv-tab', { hasText: path.basename(folder) }).first().click();
-    await w.keyboard.press(`${MOD}+Shift+P`);
-    await w.getByPlaceholder('Type a command or a session name…').fill('Hide session');
-    await w.keyboard.press('Enter');
-    await expect(tabs(w)).toHaveCount(1, { timeout: 15_000 });
-
-    // out into a window of its own, and straight back — the LONE branch, which
-    // is dockview's window-close return and not a move of ours
-    await w.locator('.dv-tab', { hasText: member }).first().click();
-    await popButton(w, member, 'Pop out into its own window').click();
-    const popout = await popoutWindow(app);
-    await expect(tabs(popout)).toHaveCount(1, { timeout: 15_000 });
-    await clickClosingItsWindow(popout.getByTitle('Pop back into the main window'));
-    await expect.poll(() => app.app.windows().length, { timeout: 25_000 }).toBe(1);
-    // Deliberate negative window (issue 1677): the group must NOT be erased,
-    // and that is only a claim once an erasure has had time to land. Keep it.
-    await w.waitForTimeout(2_000);
-
-    expect(await groupOf(member), 'the lone dock-back erased the session’s group').toBe(before);
-    // ...and it is a card again, alive, in its own slot rather than a sliver
-    await expect(w.locator('.dv-tab', { hasText: member })).toHaveCount(1);
-    await expect(w.getByRole('button', { name: 'Resume' })).toHaveCount(0);
-    for (const grp of await groups(w)) {
-      expect(grp.width, 'a dead sliver of a group is still in the layout').toBeGreaterThan(40);
-    }
   });
 });

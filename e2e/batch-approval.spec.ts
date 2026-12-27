@@ -30,7 +30,7 @@ import {
 const row = (w: Page, title: string) =>
   w.locator('nav').locator('[draggable="true"]', { hasText: title }).first();
 
-/** open one more session, in its own folder (so nothing auto-groups) */
+/** open one more session, in its own folder */
 async function addSession(a: LaunchedApp): Promise<string> {
   const dir = tempProjectFolder();
   await a.app.evaluate(({ dialog }, d) => {

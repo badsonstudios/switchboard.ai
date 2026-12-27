@@ -88,9 +88,13 @@ const zeroOut = (target: string): void => {
  * has no backup to keep (nothing good was loaded), the second keeps the first.
  */
 function buildWorkspace(): void {
+  // a group can only come out of the file since issue 2257
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ version: 1, sessions: [], groups: [{ id: 'g1', name: 'Work', color: '#4a90d9' }], window: null })
+  );
   const st = makeStore();
   st.load();
-  st.upsertGroup({ id: 'g1', name: 'Work', color: '#4a90d9' });
   st.upsertSession({ ...sess('a'), groupId: 'g1' });
   st.setUi({ theme: 'nordic' });
   st.save();
@@ -109,7 +113,7 @@ describe('a workspace file the crash zeroed comes back from the backup (#1410)',
 
     expect(s.sessions.map((x) => x.id)).toEqual(['a']);
     expect(s.sessions[0].groupId).toBe('g1');
-    expect(s.groups.map((g) => g.name)).toEqual(['Work']);
+    expect(s.groups).toEqual([{ id: 'g1', name: 'Work', color: '#4a90d9' }]);
     expect(s.ui).toEqual({ theme: 'nordic' });
     expect(warns).toHaveLength(1);
     expect(warns[0].msg).toContain('restored the sessions, groups and settings from the last good backup');

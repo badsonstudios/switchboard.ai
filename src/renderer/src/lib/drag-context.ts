@@ -1,5 +1,4 @@
-// Bridges dockview-native tab drags to the rail's drop targets (E12-04 fix
-// from Dan's eyeball pass): a dockview tab drag carries dockview's own
+// Bridges dockview-native tab drags to the rail's drop targets (E12-04): a dockview tab drag carries dockview's own
 // dataTransfer payload, not our x-switchboard-card type, so the rail reads
 // the in-flight card from here instead.
 let draggedCardId: string | null = null;

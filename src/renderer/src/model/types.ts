@@ -46,16 +46,16 @@ export interface RailSession {
    * paint.
    */
   status?: RailCardStatus;
-  /** persistent-group membership (E12); undefined = ungrouped */
+  /** what 0.8.167 filed it in, off main's record: read once, for the order the plain sessions start in (issue 2257) */
   groupId?: string;
-  /** repo/folder auto-group key (E12-05); same key = same emergent group */
+  /** the top of the checkout its folder is in, as git prints it, or the folder */
   autoKey?: string;
   /** git common dir, `pathKey` form (E42, #1637): which project the card is in */
   repoKey?: string;
   /**
    * Where the card's agent works NOW, when its own `EnterWorktree` moved it
    * (#1616). `folder` stays where the card starts. Read through
-   * `workFolderOf` (`lib/groups.ts`), never directly.
+   * `workFolderOf` (`lib/list-order.ts`), never directly.
    */
   workFolder?: string;
   /** the live session under this card, when running (events map by this) */
@@ -86,13 +86,6 @@ export interface RailSession {
  */
 export interface RailProject extends ProjectRecord {
   worktrees: WorktreeInfo[] | null;
-}
-
-/** A persistent group (E12). */
-export interface RailGroup {
-  id: string;
-  name: string;
-  color: string;
 }
 
 /**

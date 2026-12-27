@@ -5,7 +5,7 @@
 //  aggregation, auto-collapse sweeps, and any future auto-eviction."
 //
 // The unit tests own the rules themselves — lib/pinning.test.ts (the state, the
-// sort, the bulk-close exemption), lib/groups.test.ts (sorts first),
+// sort, the bulk-close exemption), lib/list-order.test.ts (sorts first),
 // lib/ladder.test.ts (never aggregates), store/session-store.test.ts (derives +
 // persists).
 // This file owns the four claims those cannot make: a real pin taken with a
@@ -52,7 +52,7 @@ async function railTitles(w: Page): Promise<string[]> {
   );
 }
 
-/** open one more session, in its own folder (so nothing auto-groups) */
+/** open one more session, in its own folder */
 async function addSession(a: LaunchedApp): Promise<string> {
   const dir = tempProjectFolder();
   await a.app.evaluate(({ dialog }, d) => {

@@ -126,27 +126,4 @@ test.describe('naming a new session (#1282)', () => {
     expect(await titles(a)).toEqual(before);
     await expect(w.locator('[data-history-dialog]')).toHaveCount(0);
   });
-  test("a group's ⊕ asks too, and the named session lands in that group", async () => {
-    const folder = tempProjectFolder();
-    a = await launchApp({ env: { SWITCHBOARD_NO_NAME_PROMPT: '' } });
-    const w = a.window;
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('New group')).toBeVisible({ timeout: 25_000 });
-    await a.app.evaluate(({ dialog: d }, f) => {
-      d.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
-    }, folder);
-
-    // Cancel first: the group stays empty
-    await w.getByTitle('New session in this group').click();
-    await expect(field(w)).toHaveValue(path.basename(folder), { timeout: 15_000 });
-    await w.locator('[data-name-session-cancel]').click();
-    await expect(dialog(w)).toHaveCount(0);
-    await expect(w.getByText('empty', { exact: true })).toHaveCount(1);
-
-    await w.getByTitle('New session in this group').click();
-    await field(w).fill('grouped one');
-    await field(w).press('Enter');
-    await pollAsync(async () => ((await titles(a)).includes('grouped one') ? true : null), 'the grouped session');
-    await expect(w.getByText('empty', { exact: true })).toHaveCount(0);
-  });
 });

@@ -444,14 +444,8 @@ export const CHANNEL_CAPABILITIES = {
   // what changed inside one submodule (issue 1615): a status read of a
   // repository inside the folder `git:status` already reads, read-only
   'git:submodule': 'git.read',
-  'groups:create': 'groups.write',
-  'groups:createWithSessions': 'groups.write',
-  'groups:delete': 'groups.write',
   'groups:list': 'groups.read',
-  'groups:move': 'groups.write',
   'groups:palette': 'groups.read',
-  'groups:setSessionGroup': 'groups.write',
-  'groups:update': 'groups.write',
   // Projects (E42, #1637). The list and the record edits organise the rail,
   // the same power a group has; `inspect` and `worktrees` RUN GIT in the
   // repo, so they are `git.read` like `git:status`.
@@ -460,13 +454,6 @@ export const CHANNEL_CAPABILITIES = {
   'projects:update': 'groups.write',
   'projects:remove': 'groups.write',
   'projects:move': 'groups.write',
-  // project groups (#1801): how the Projects block is arranged, nothing more
-  'projectGroups:list': 'groups.read',
-  'projectGroups:create': 'groups.write',
-  'projectGroups:update': 'groups.write',
-  'projectGroups:remove': 'groups.write',
-  'projects:setGroup': 'groups.write',
-  'projects:arrange': 'groups.write',
   'projects:inspect': 'git.read',
   'projects:worktrees': 'git.read',
   // Step 2 (#1506). Making a worktree runs the project's setup command, and

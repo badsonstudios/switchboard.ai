@@ -226,7 +226,6 @@ const PAIRS: Array<[string, string, number]> = [
   ['--rail-divider', '--rail-card', 3],
   ['--rail-close', '--rail-card', 4.5],
   ['--rail-close-hover', '--rail-card', 4.5],
-  ['--auto-ink', '--rail-card', 4.5],
   ['--status-working-ink', '--rail-card', 4.5],
   ['--status-needs-input-ink', '--rail-card', 4.5],
   ['--status-needs-permission-ink', '--rail-card', 4.5],
@@ -815,36 +814,23 @@ describe.each(builtinThemes.map((t) => [t.id, t] as const))(
 // A 1px line lives between two colours and has to be seen against both, so the
 // list is every surface either side of it: the workspace behind a card
 // (`--bg`, `--rail-canvas`), the body inside one (`--panel` = `--card-bg`,
-// `--rail-card`, and the auto-group's own tinted fill), the dockview tab strip
-// that runs along the top edge inside a session group (`--panel2`), and the
-// header strip along the top of an auto-group card (`--auto-head`). Those last
-// two are the same shape and both are easy to miss, because "the surface
-// inside the frame" sounds like one thing and is two: a card is a strip and a
-// body, and the frame touches both.
+// `--rail-card`), and the dockview tab strip that runs along the top edge
+// inside a session window (`--panel2`). That last one is easy to miss, because
+// "the surface inside the frame" sounds like one thing and is two: a window is
+// a strip and a body, and the frame touches both.
 //
-// TWO THINGS ARE NOT ON THE LIST, and the reasons differ:
-//
-//   - the ACTIVE group's frame, which `.dv-groupview.dv-active-group` repaints
-//     in `--link`. A different token making a different promise; folding it in
-//     would measure a border this one never draws.
-//   - a HAND-MADE group's header strip, which is `color-mix(<the group's
-//     colour> 7%, transparent)` over `--rail-card` (`SessionsRail.tsx`). The
-//     colour is a user's pick out of a palette the main process persists, so it
-//     is runtime data and there is nothing in these files to read. An exemption
-//     by necessity rather than by choice, written down because an unstated
-//     omission from a list like this is exactly how the frame stayed unaudited
-//     on five surfaces in the first place.
+// NOT ON THE LIST: the ACTIVE window's frame, which
+// `.dv-groupview.dv-active-group` repaints in `--link`. A different token
+// making a different promise; folding it in would measure a border this one
+// never draws.
 
 const FRAME = '--group-frame';
 const FRAME_SURFACES = ['--bg', '--panel', '--panel2', '--rail-canvas', '--rail-card'];
 
-/** the derived surfaces the frame borders — layer-3 `color-mix` tokens */
-const FRAME_DERIVED = ['--auto-surface', '--auto-head'];
-
 /**
  * A layer-3 surface whose value is a color-mix of two theme tokens, resolved
  * for one theme — read out of the file rather than spelled here, so a retuned
- * auto-group fill is measured at its new value instead of at this test's
+ * one is measured at its new value instead of at this test's
  * memory of the old one.
  *
  * `block()` is called INSIDE rather than at module scope, for `pair()`'s stated
@@ -886,14 +872,6 @@ describe.each(builtinThemes.map((t) => [t.id, t] as const))(
       expect(
         ratio(frame(), tokens[surface]),
         `${id}: ${FRAME} on ${surface} (${tokens[FRAME]} on ${tokens[surface]})`
-      ).toBeGreaterThanOrEqual(3);
-    });
-
-    it.each(FRAME_DERIVED)(`${FRAME} on %s clears 3:1`, (surface) => {
-      const fill = derivedSurface(surface, id, tokens);
-      expect(
-        ratio(frame(), fill),
-        `${id}: ${FRAME} on ${surface} (${tokens[FRAME]} on ${fill})`
       ).toBeGreaterThanOrEqual(3);
     });
   }
@@ -1569,32 +1547,18 @@ describe('the secondary ink is readable wherever words are written in it (#685)'
   // two contrast themes only, and deliberately so.
   //
   // NOT A CLAIM ABOUT TINTED FILLS, and review caught the first draft making
-  // it: a fill mixed from a group's or a session's colour is a different
+  // it: a fill mixed from a project's or a session's colour is a different
   // surface for every colour. Those are measured where they are painted (the
-  // group header below; the status pills in TINTED_RULES).
+  // strip's count below; the status pills in TINTED_RULES).
   const SURFACES = ['--bg', '--panel', '--panel2', '--chip', '--rail-card', '--rail-row-hover'];
-  // the two auto-group fills are mixed from tokens, so they are resolved from
-  // the file per theme; `--auto-head` is the tight one (4.67:1 on nordic since #1573)
-  const DERIVED = ['--auto-surface', '--auto-head'];
 
-  describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s', (id, theme) => {
+  describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s', (_id, theme) => {
     const tokens = resolved(theme);
     it.each(SURFACES)('--muted on %s clears 4.5:1', (surface) => {
       for (const token of ['--muted', surface]) {
         expect(tokens[token], `${token} must be #rrggbb to be measured`).toMatch(/^#[0-9a-f]{6}$/i);
       }
       expect(ratio(tokens['--muted'], tokens[surface])).toBeGreaterThanOrEqual(4.5);
-    });
-    it.each(DERIVED)('--muted on %s clears 4.5:1', (surface) => {
-      expect(tokens['--muted'], '--muted must be #rrggbb to be measured').toMatch(/^#[0-9a-f]{6}$/i);
-      expect(ratio(tokens['--muted'], derivedSurface(surface, id, tokens))).toBeGreaterThanOrEqual(4.5);
-    });
-    // #1573: an automatic group writes its NAME, folder icon and AUTO badge in
-    // --auto-ink ON --auto-head, a tint of that same ink. A colour on a tint of
-    // itself loses contrast, and nordic measured about 3.7:1. --muted was
-    // measured here; the ink the header is actually written in never was.
-    it.each(DERIVED)('--auto-ink on %s clears 4.5:1', (surface) => {
-      expect(ratio(tokens['--auto-ink'], derivedSurface(surface, id, tokens))).toBeGreaterThanOrEqual(4.5);
     });
   });
 });
@@ -1713,417 +1677,30 @@ describe('--faint is the disabled and decorative ink, and every use of it is cou
   });
 });
 
-describe("a hand-made group's name and count are readable in every colour it can have (#685)", () => {
-  // DECISION 3: THE MECHANISM IS AN INK PAIRING PER THEME, not a clamp at
-  // runtime. A group's colour is data, so no token can be pinned for it; but
-  // the set it is drawn from is `GROUP_PALETTE` and nothing else (main refuses
-  // any other), and `.rail-group-ink` blends whichever one it is toward the
-  // theme's own extreme. So the whole space is eight colours by four themes
-  // and can simply be measured. It was, and it failed: at the old 78% blend,
-  // three names and seven of the eight counts were under AA on nordic.
-  //
-  // Read from the rules, never restated: change a percentage in tokens.css and
-  // this measures the new one.
-  // Called INSIDE each case, never at collection: a reworded rule should fail
-  // the cases that read it, not take the whole file down (`derivedSurface`'s
-  // stated reason, above).
-  const blend = (selector: string): { pct: number; toward: string } => {
-    const m = /color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(block(selector));
-    expect(m, `${selector} must blend var(--g) toward a #rrggbb`).not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  const ruleFor = (scheme: string): { pct: number; toward: string } =>
-    scheme === 'light'
-      ? blend(":root[data-color-scheme='light'] .rail-group-ink {")
-      : // the leading newline is what tells the base rule from the light one below it
-        blend('\n.rail-group-ink {');
-
-  // what SessionsRail paints: the header is the colour at 7% over the card,
-  // and the count's backplate is the colour at 12% over that header
-  const HEADER_PCT = 7;
-  const COUNT_PCT = 12;
+describe('the count on a project on the strip is readable in every colour it can have (#685)', () => {
+  // A project's colour is data, so no token can be pinned for it; but the set it
+  // is drawn from is `GROUP_PALETTE` and nothing else (main refuses any other),
+  // so the whole space is eight colours by four themes and can simply be
+  // measured. Its count sits on the colour at 18%: `--muted` there was 4.27:1
+  // for the teal on nordic, so the count is written in `--text`.
   const STRIP_COUNT_PCT = 18;
-  const HEADER_TINT = HEADER_PCT / 100;
-  const COUNT_TINT = COUNT_PCT / 100;
-
-  it('paints the tints this measures (SessionsRail.tsx)', () => {
-    const rail = fs.readFileSync(path.join(__dirname, '..', 'components', 'SessionsRail.tsx'), 'utf8');
-    expect(rail).toContain(`tint(color, ${HEADER_PCT})`);
-    expect(rail).toContain(`background: tint(color, ${COUNT_PCT})`);
-    expect(rail).toContain("'rail-group-ink'");
-  });
 
   describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s', (_id, theme) => {
     const tokens = resolved(theme);
-    const card = tokens['--rail-card'];
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the name clears 4.5:1 on its header', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const rule = ruleFor(theme.colorScheme);
-      const ink = mix(color, rule.toward, rule.pct);
-      const header = mix(color, card, HEADER_TINT);
-      expect(ratio(ink, header)).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the 9px count clears 4.5:1 on its backplate', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const rule = ruleFor(theme.colorScheme);
-      const ink = mix(color, rule.toward, rule.pct);
-      const backplate = mix(color, mix(color, card, HEADER_TINT), COUNT_TINT);
-      expect(ratio(ink, backplate)).toBeGreaterThanOrEqual(4.5);
-    });
-
-    // The SAME group, drawn on the strip across the top: its member count sits
-    // on the colour at 18%, a heavier tint than the header's. `--muted` there
-    // was 4.27:1 for the teal on nordic, so the count is written in `--text`.
     it.each([...GROUP_PALETTE, NEUTRAL])('%s: the strip count clears 4.5:1 on its 18% tint', (c) => {
       const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      expect(ratio(tokens['--text'], mix(color, card, STRIP_COUNT_PCT / 100))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tokens['--text'], mix(color, tokens['--rail-card'], STRIP_COUNT_PCT / 100))).toBeGreaterThanOrEqual(4.5);
     });
   });
 
-  it('paints the strip count the way this measures it (StripGroupEntry.tsx)', () => {
+  it('paints the strip count the way this measures it (StripProjectEntry.tsx)', () => {
     const strip = fs
-      .readFileSync(path.join(__dirname, '..', 'components', 'StripGroupEntry.tsx'), 'utf8')
+      .readFileSync(path.join(__dirname, '..', 'components', 'StripProjectEntry.tsx'), 'utf8')
       .replace(/\r\n/g, '\n')
       .replace(/^\s*\/\/.*\n/gm, '');
     expect(strip).toMatch(
       new RegExp(`color: 'var\\(--text\\)',\\s*background: tint\\(props\\.color, ${STRIP_COUNT_PCT}\\)`)
     );
-  });
-});
-
-// --- Group styles in the sessions list (#1556) -------------------------------
-//
-// Every style but Classic draws a group's frame in the GROUP'S colour, which is
-// data. It is held the way `.rail-group-ink` is: the colour can only come from
-// GROUP_PALETTE, and `--g-frame` blends it toward the theme's extreme, so the
-// whole space is eight colours by four themes and is simply measured. The bar
-// is the one `--group-frame` makes for Classic (WCAG 1.4.11, 3:1), against the
-// canvas outside the frame and the card inside it.
-describe('the group styles keep a group visible and its header readable in every colour (#1556)', () => {
-  // Called INSIDE each case, for the reason the #685 block gives.
-  const frameRule = (scheme: string): { pct: number; toward: string } => {
-    const selector =
-      scheme === 'light'
-        ? ":root[data-color-scheme='light'] [data-group-style]:not([data-group-style='classic']) [data-group-card] {"
-        : "\n[data-group-style]:not([data-group-style='classic']) [data-group-card] {";
-    const m = /--g-frame:\s*color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(
-      block(selector)
-    );
-    expect(m, `${selector} must blend var(--g) toward a #rrggbb`).not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  // the folder tab's fill, read from its rule: the colour at N% over the card
-  const tabPct = (): number => {
-    const m = /background:\s*color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*var\(--rail-card\)\)/.exec(
-      block("[data-group-style='folder'] [data-group-card] > .rail-head {")
-    );
-    expect(m, 'the folder tab must fill with var(--g) over var(--rail-card)').not.toBeNull();
-    return Number(m![1]) / 100;
-  };
-  // what the header's second line can be written in: quiet, or the roll-up
-  // lead's ink (rail-view's ROLLUP_TOKEN, plus working)
-  const SUMMARY_INKS = [
-    '--muted',
-    '--status-working-ink',
-    '--status-waiting-ink',
-    '--status-needs-input-ink',
-    '--status-needs-permission-ink',
-    '--status-crashed-ink',
-  ];
-
-  it('paints the waiting chip the way this measures it (SessionsRail.tsx)', () => {
-    const rail = fs.readFileSync(path.join(__dirname, '..', 'components', 'SessionsRail.tsx'), 'utf8');
-    expect(rail).toContain("background: 'color-mix(in srgb, var(--status-working) 14%, var(--rail-card))'");
-  });
-
-  it('writes a made group\'s name and count in the text colour on the tab', () => {
-    expect(block("[data-group-style='folder'] [data-group-kind='group'] > .rail-head .rail-group-ink {")).toMatch(
-      /color:\s*var\(--text\)/
-    );
-  });
-
-  describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s', (_id, theme) => {
-    const tokens = resolved(theme);
-    const card = tokens['--rail-card'];
-    const canvas = tokens['--rail-canvas'];
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the frame clears 3:1 on the canvas and the card', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const rule = frameRule(theme.colorScheme);
-      const frame = mix(color, rule.toward, rule.pct);
-      expect(ratio(frame, canvas), 'outside the frame').toBeGreaterThanOrEqual(3);
-      expect(ratio(frame, card), 'inside the frame').toBeGreaterThanOrEqual(3);
-    });
-
-    it('an automatic group\'s frame clears 3:1 on the canvas and on its own head and body', () => {
-      const rule = frameRule(theme.colorScheme);
-      const autoInk = tokens['--auto-ink'];
-      const frame = mix(autoInk, rule.toward, rule.pct);
-      // `--auto-head` / `--auto-surface` are derived in tokens.css: the auto
-      // ink at N% over the card. Read the N, never restate it.
-      const pctOf = (name: string): number => {
-        const m = new RegExp(`${name}:\\s*color-mix\\(in srgb,\\s*var\\(--auto-ink\\)\\s*([\\d.]+)%,\\s*var\\(--rail-card\\)\\)`).exec(css);
-        expect(m, `${name} must be the auto ink over the card`).not.toBeNull();
-        return Number(m![1]) / 100;
-      };
-      expect(ratio(frame, canvas), 'outside').toBeGreaterThanOrEqual(3);
-      expect(ratio(frame, mix(autoInk, card, pctOf('--auto-head'))), 'the tab').toBeGreaterThanOrEqual(3);
-      expect(ratio(frame, mix(autoInk, card, pctOf('--auto-surface'))), 'the body').toBeGreaterThanOrEqual(3);
-    });
-
-    // "Ungrouped" has no fill in the folder style, so its header sits straight
-    // on the canvas, where Classic had it on a tinted card
-    it("Ungrouped's dashed edge, name, count and summary read on the canvas", () => {
-      const muted = tokens['--muted'];
-      expect(ratio(muted, canvas), 'the dashed edge').toBeGreaterThanOrEqual(3);
-      expect(ratio(muted, canvas), 'the name').toBeGreaterThanOrEqual(4.5);
-      expect(ratio(muted, mix(muted, canvas, 0.12)), 'the count').toBeGreaterThanOrEqual(4.5);
-      for (const ink of SUMMARY_INKS) expect(ratio(tokens[ink], canvas), ink).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the folder tab\'s name, count and summary clear 4.5:1', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const tab = mix(color, card, tabPct());
-      expect(ratio(tokens['--text'], tab), 'the name').toBeGreaterThanOrEqual(4.5);
-      // the count's backplate is the colour at 12% over the tab (SessionsRail)
-      expect(ratio(tokens['--text'], mix(color, tab, 0.12)), 'the count').toBeGreaterThanOrEqual(4.5);
-      for (const ink of SUMMARY_INKS) {
-        expect(ratio(tokens[ink], tab), ink).toBeGreaterThanOrEqual(4.5);
-      }
-      // the waiting chip paints its own opaque backplate, whatever header it is on
-      expect(
-        ratio(tokens['--status-working-ink'], mix(tokens['--status-working'], card, 0.14)),
-        'the waiting chip'
-      ).toBeGreaterThanOrEqual(4.5);
-    });
-  });
-});
-
-// Part 2 of #1556: options 1-3. Same space (8 colours by 4 themes), read from
-// the rules, never restated.
-describe('options 1-3 keep every group readable in every colour (#1556 part 2)', () => {
-  const inkRule = (scheme: string): { pct: number; toward: string } => {
-    const sel = scheme === 'light' ? ":root[data-color-scheme='light'] .rail-group-ink {" : '\n.rail-group-ink {';
-    const m = /color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(block(sel));
-    expect(m).not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  const solidRule = (): { pct: number; toward: string } => {
-    const m = /--g-solid:\s*color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(
-      block("\n[data-group-style]:not([data-group-style='classic']) [data-group-card] {")
-    );
-    expect(m, '--g-solid must blend var(--g) toward a #rrggbb').not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  // a header's light tint, read from its style's rule
-  const headPct = (style: string): number => {
-    const m = /background:\s*color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*var\(--rail-card\)\)/.exec(
-      block(`[data-group-style='${style}'] [data-group-card] > .rail-head {`)
-    );
-    expect(m, `${style}: the header must tint var(--g) over var(--rail-card)`).not.toBeNull();
-    return Number(m![1]) / 100;
-  };
-  const SUMMARY = [
-    '--muted',
-    '--status-working-ink',
-    '--status-waiting-ink',
-    '--status-needs-input-ink',
-    '--status-needs-permission-ink',
-    '--status-crashed-ink',
-  ];
-
-  // the solid header's words and the count's backplate, read from the rules
-  const SOLID =
-    "[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped']) > .rail-head:not([data-session-status='working'])";
-  const solidInk = (): string => {
-    const at = css.indexOf(`${SOLID} :is(.rail-head-toggle,`);
-    expect(at, 'the solid header must recolour its words').toBeGreaterThan(-1);
-    const m = /color:\s*(#[0-9a-f]{6})\s*!important/i.exec(css.slice(at, css.indexOf('}', at)));
-    expect(m, 'the solid header words must be a #rrggbb').not.toBeNull();
-    return m![1];
-  };
-  const countPlate = (): { shade: string; pct: number } => {
-    const m = /color-mix\(in srgb,\s*(#[0-9a-f]{6})\s*([\d.]+)%,\s*transparent\)/i.exec(
-      block(`${SOLID} [data-rail-group-count] {`)
-    );
-    expect(m, "the count's backplate must be a #rrggbb over the header").not.toBeNull();
-    return { shade: m![1], pct: Number(m![2]) / 100 };
-  };
-
-  // The focus ring, the closed group's state edge and the approval ring are
-  // drawn in their own colours, which sink into the dark fill (the focus ring
-  // was 1.09:1 on daylight's teal). Each is lined in the words' own white,
-  // which the cases below hold at 4.5:1 on every fill.
-  it('lines the focus ring, the state edge and the approval ring in the words\' white', () => {
-    const white = solidInk().toLowerCase();
-    const kinds = "[data-group-style='solid'] [data-group-kind]:not([data-group-kind='ungrouped'])";
-    const rules = [
-      `${SOLID} :is(.rail-head-toggle, .rail-dot, .rail-x):focus-visible {`,
-      `${kinds}[data-collapsed='true'][data-flash='true'] {`,
-      `${SOLID} [data-rail-group-edge] {`,
-      `${kinds} > .rail-head[data-needs-approval='true']::after {`,
-    ];
-    for (const r of rules) expect(block(r).toLowerCase(), r).toContain(white);
-  });
-
-  it('fills the solid header with --g-solid', () => {
-    expect(block(`${SOLID} {`)).toMatch(/background:\s*var\(--g-solid\)/);
-  });
-
-  describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s', (_id, theme) => {
-    const tokens = resolved(theme);
-    const card = tokens['--rail-card'];
-
-    it.each([...GROUP_PALETTE, 'auto'])('%s: the words clear 4.5:1 on the solid header and its count', (c) => {
-      const color = c === 'auto' ? tokens['--auto-ink'] : c;
-      const r = solidRule();
-      const fill = mix(color, r.toward, r.pct);
-      const ink = solidInk();
-      const plate = countPlate();
-      expect(ratio(ink, fill), 'the header').toBeGreaterThanOrEqual(4.5);
-      expect(ratio(ink, mix(plate.shade, fill, plate.pct)), 'the count').toBeGreaterThanOrEqual(4.5);
-    });
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the frame and the working solid header read at their tint', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      for (const style of ['frame', 'solid']) {
-        const head = mix(color, card, headPct(style));
-        // frame writes the name in --text; a working solid header keeps the ink
-        const rule = inkRule(theme.colorScheme);
-        const name = style === 'frame' ? tokens['--text'] : mix(color, rule.toward, rule.pct);
-        expect(ratio(name, head), `${style}: the name`).toBeGreaterThanOrEqual(4.5);
-        for (const ink of SUMMARY) expect(ratio(tokens[ink], head), `${style}: ${ink}`).toBeGreaterThanOrEqual(4.5);
-      }
-    });
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the spine\'s name reads on the plain card', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const rule = inkRule(theme.colorScheme);
-      expect(ratio(mix(color, rule.toward, rule.pct), card)).toBeGreaterThanOrEqual(4.5);
-    });
-  });
-});
-
-// Part 3 of #1556: options 5-8. Their headers sit on the canvas or on a
-// surface mixed from it, not on the card, so every word is measured again on
-// the surface really behind it. Read from the rules.
-describe('options 5-8 keep every group readable in every colour (#1556 part 3)', () => {
-  const pctOver = (selector: string, prop: string, under: string): number => {
-    const m = new RegExp(
-      `${prop}:\\s*color-mix\\(in srgb,\\s*var\\(--g\\)\\s*([\\d.]+)%,\\s*var\\(${under}\\)\\)`
-    ).exec(block(selector));
-    expect(m, `${selector} must mix var(--g) over var(${under})`).not.toBeNull();
-    return Number(m![1]) / 100;
-  };
-  const wellRule = (scheme: string): { pct: number; toward: string } => {
-    const sel =
-      scheme === 'light'
-        ? ":root[data-color-scheme='light'] [data-group-style]:not([data-group-style='classic']) {"
-        : "\n[data-group-style]:not([data-group-style='classic']) {";
-    const m = /--rail-well:\s*color-mix\(in srgb,\s*var\(--rail-canvas\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(
-      block(sel)
-    );
-    expect(m, '--rail-well must mix the canvas toward a #rrggbb').not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  const inkRule = (scheme: string): { pct: number; toward: string } => {
-    const sel = scheme === 'light' ? ":root[data-color-scheme='light'] .rail-group-ink {" : '\n.rail-group-ink {';
-    const m = /color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(block(sel));
-    expect(m).not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  const frameRule = (scheme: string): { pct: number; toward: string } => {
-    const sel =
-      scheme === 'light'
-        ? ":root[data-color-scheme='light'] [data-group-style]:not([data-group-style='classic']) [data-group-card] {"
-        : "\n[data-group-style]:not([data-group-style='classic']) [data-group-card] {";
-    const m = /--g-frame:\s*color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(block(sel));
-    expect(m).not.toBeNull();
-    return { pct: Number(m![1]) / 100, toward: m![2] };
-  };
-  const WORDS = [
-    '--muted',
-    '--status-working-ink',
-    '--status-waiting-ink',
-    '--status-needs-input-ink',
-    '--status-needs-permission-ink',
-    '--status-crashed-ink',
-  ];
-
-  describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s', (_id, theme) => {
-    const tokens = resolved(theme);
-    const canvas = tokens['--rail-canvas'];
-    const well = (): string => {
-      const r = wellRule(theme.colorScheme);
-      return mix(canvas, r.toward, r.pct);
-    };
-    /** the surface behind each style's header, for one group colour */
-    const heads = (color: string): Record<string, string> => ({
-      tree: canvas,
-      wells: well(),
-      outlines: mix(
-        color,
-        canvas,
-        pctOver("[data-group-style='outlines'] [data-group-card] {", '--rail-surface', '--rail-canvas')
-      ),
-      heading: mix(
-        color,
-        tokens['--rail-card'],
-        pctOver("[data-group-style='heading'] [data-group-card] > .rail-head {", 'background', '--rail-card')
-      ),
-    });
-    // a made group's name: the text colour where its style says so, else the ink
-    const nameOn = (style: string, color: string): string => {
-      if (style === 'outlines' || style === 'heading') return tokens['--text'];
-      const r = inkRule(theme.colorScheme);
-      return mix(color, r.toward, r.pct);
-    };
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the name, count and summary read on every style\'s header', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      for (const [style, head] of Object.entries(heads(color))) {
-        expect(ratio(nameOn(style, color), head), `${style}: the name`).toBeGreaterThanOrEqual(4.5);
-        // the count: the name's ink on the colour at 12% over the header
-        expect(ratio(nameOn(style, color), mix(color, head, 0.12)), `${style}: the count`).toBeGreaterThanOrEqual(4.5);
-        for (const w of WORDS) expect(ratio(tokens[w], head), `${style}: ${w}`).toBeGreaterThanOrEqual(4.5);
-      }
-    });
-
-    // Only the NAME: an automatic group's count is its own ink on a 12% tint
-    // of itself, the same self-tint gap as its header in Classic, folder and
-    // frame. That is #1573, which covers the count in every style.
-    it("an automatic group's name reads on every style's header", () => {
-      const auto = tokens['--auto-ink'];
-      // the heading bar draws an automatic group's bar on the plain card
-      expect(block("[data-group-style='heading'] [data-group-kind='auto'] > .rail-head {")).toMatch(
-        /background:\s*var\(--rail-card\)/
-      );
-      const h = { ...heads(auto), heading: tokens['--rail-card'] };
-      for (const [style, head] of Object.entries(h)) {
-        expect(ratio(auto, head), style).toBeGreaterThanOrEqual(4.5);
-      }
-    });
-
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: the frame clears 3:1 on the well and the outlines tray', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const r = frameRule(theme.colorScheme);
-      const frame = mix(color, r.toward, r.pct);
-      const h = heads(color);
-      expect(ratio(frame, h.wells), 'wells').toBeGreaterThanOrEqual(3);
-      expect(ratio(frame, h.outlines), 'outlines').toBeGreaterThanOrEqual(3);
-    });
-
-    // the raised sessions: a row's card against the tray it sits in, so it
-    // reads as a separate thing (its 1px edge is decoration on top)
-    it.each([...GROUP_PALETTE, NEUTRAL])('%s: a session row stands apart from the well and the tray', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-      const h = heads(color);
-      const card = tokens['--rail-card'];
-      expect(ratio(card, h.wells), 'wells').toBeGreaterThan(1.05);
-      expect(card, 'outlines').not.toBe(h.outlines);
-    });
   });
 });
 
@@ -2264,24 +1841,18 @@ describe('fields and fill-less buttons do not wear the hairline (#1209)', () => 
 // you", in every theme. A finished turn is waiting on you, but it is the calm
 // one of the three, and the band is what tells the other two apart from it.
 //
-// The surfaces: a row's and a pill's (the rail card and canvas, the panels, an
-// automatic group's surface). A CLOSED GROUP'S HEADER washes its summary
-// OPAQUELY over the card rather than over the header's own fill — over an
-// automatic group's darker `--auto-head` a see-through wash measured 4.07:1 —
-// so it is the `--rail-card` case, and the last block below holds the
-// component to that. The tokens: the three waiting states, and `crashed`,
-// which a group's roll-up names in its own colour and a counted crashed row is
+// The surfaces: a row's and a pill's (the rail card and canvas, the panels).
+// The tokens: the three waiting states, and `crashed`,
+// which a project's roll-up names in its own colour and a counted crashed row is
 // washed in. The ring is drawn in the same ink as the word, so 4.5:1 here
 // covers its 3:1 too.
-const WASH_SURFACES = ['--rail-card', '--rail-canvas', '--panel', '--panel2', '--auto-surface'] as const;
+const WASH_SURFACES = ['--rail-card', '--rail-canvas', '--panel', '--panel2'] as const;
 const WASH_TOKENS = [...new Set(Object.values(ROLLUP_TOKEN))];
 
 describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s: words on the waiting wash (#1351)', (id, theme) => {
   const tokens = resolved(theme);
-  const surface = (name: string): string =>
-    name === '--auto-surface' ? derivedSurface(name, id, tokens) : tokens[name];
   const fills: Array<[string, () => string]> = WASH_SURFACES.map(
-    (f) => [f, () => surface(f)] as [string, () => string]
+    (f) => [f, () => tokens[f]] as [string, () => string]
   );
   const cases = WASH_TOKENS.flatMap((token) => fills.map(([name, under]) => [token, name, under] as const));
 
@@ -2295,24 +1866,6 @@ describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s: words on the wa
     const wash = mix(hue, under, WAIT_WASH / 100);
     expect(ratio(ink, wash), `${id}: --status-${token}-ink on ${WAIT_WASH}% over ${name} (${ink} on ${wash})`).toBeGreaterThanOrEqual(4.5);
     expect(ratio(tokens['--text'], wash), `${id}: --text on the ${token} wash over ${name}`).toBeGreaterThanOrEqual(4.5);
-  });
-
-  // A CLOSED GROUP with something working inside wears the working looks
-  // (#1196), and three of them repaint its header's background in the group's
-  // colour over the card. The name on it is `.rail-group-ink` (a hand-made
-  // group) or `--auto-ink`; both must still read, at the heaviest of the
-  // three (the default look's 20%).
-  it.each([...GROUP_PALETTE, NEUTRAL])('a %s group: its name on the default working look', (c) => {
-      const color = c === NEUTRAL ? tokens['--group-frame'] : c;
-    const rule = /color-mix\(in srgb,\s*var\(--g\)\s*([\d.]+)%,\s*(#[0-9a-f]{6})\)/i.exec(
-      theme.colorScheme === 'light'
-        ? block(":root[data-color-scheme='light'] .rail-group-ink {")
-        : block('\n.rail-group-ink {')
-    );
-    expect(rule).not.toBeNull();
-    const ink = mix(color, rule![2], Number(rule![1]) / 100);
-    const fill = mix(color, tokens['--rail-card'], 0.2);
-    expect(ratio(ink, fill), `${id}: group ink ${ink} on ${fill}`).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps the waiting gold outside the band reserved for "needs you"', () => {
@@ -2380,12 +1933,7 @@ describe('the waiting wash is painted at the strength this measures (#1351)', ()
   it.each(['components/SessionRow.tsx', 'components/StripPill.tsx'])('%s no longer washes for waiting (#1405)', (rel) => {
     expect(read(rel)).not.toContain('tint(hue, WAIT_WASH)');
   });
-  it("the strip's group box washes its summary at WAIT_WASH, over its own card", () => {
-    expect(read('components/StripGroupEntry.tsx')).toContain('background: tint(`var(--status-${leadToken})`, WAIT_WASH)');
-  });
-  it("the left list's closed group washes its summary OPAQUELY over the card", () => {
-    expect(read('components/SessionsRail.tsx')).toContain(
-      'background: `color-mix(in srgb, var(--status-${leadToken}) ${WAIT_WASH}%, var(--rail-card))`'
-    );
+  it("a project on the strip washes its summary at WAIT_WASH, over its own card", () => {
+    expect(read('components/StripProjectEntry.tsx')).toContain('background: tint(`var(--status-${leadToken})`, WAIT_WASH)');
   });
 });

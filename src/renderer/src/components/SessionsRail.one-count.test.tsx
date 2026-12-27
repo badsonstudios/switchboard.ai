@@ -16,7 +16,6 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { LIST_LOOKS, resetListLookForTests } from '../lib/list-look';
 import { needsYouLines } from '../lib/needs-you';
 import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
-import { NO_ORDER } from '../lib/rail-order';
 import { needCount } from '../lib/rail-view';
 import { uiDelete } from '../lib/ui-state';
 import type { EventDto, RailProject, RailSession } from '../model/types';
@@ -135,9 +134,8 @@ async function draw(): Promise<void> {
   const st = sessionStore;
   const state = st.getState();
   const shared = {
-    groups: [], needing: st.getNeedingCards(), finished: st.getFinishedCards(), pinned: st.getPins(), palette: [], projects: [SHOP],
-    onFocus: noop, onClose: noop, onDiff: noop, onRename: noop, onTogglePin: noop, onMoveToGroup: noop, onRenameGroup: noop,
-    onRecolorGroup: noop, onDeleteGroup: noop, onOpenInGroup: noop, onCreateGroup: noop, onReorder: noop, pms: st.getPmCards(),
+    needing: st.getNeedingCards(), finished: st.getFinishedCards(), pinned: st.getPins(), palette: [], projects: [SHOP],
+    onFocus: noop, onClose: noop, onDiff: noop, onRename: noop, onTogglePin: noop, onReorder: noop, pms: st.getPmCards(),
   };
   await act(async () =>
     root.render(
@@ -146,12 +144,12 @@ async function draw(): Promise<void> {
           {...shared}
           sessions={state.sessions}
           selectedId={null}
-          manualOrder={NO_ORDER}
+          plainOrder={[]}
           starters={st.getStarters()}
           reviews={st.getReviews()}
           work={st.getPmWork()}
           staying={st.getStaying()}
-          projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop }}
+          projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
         />
         <SessionsStrip
           {...shared}
@@ -162,7 +160,6 @@ async function draw(): Promise<void> {
           onNewSession={noop}
           onOpenAll={noop}
           onPlace={noop}
-          onMoveGroup={noop}
         />
       </>
     )

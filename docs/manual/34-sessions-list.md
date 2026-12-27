@@ -18,8 +18,7 @@ projects with the work running in it, and the sessions you started yourself.
 2. **Projects**: one row for each [project](26-projects.md) you opened, with its running work
    under it.
 3. **Plain sessions**: every session you started yourself, whichever folder it is in. Without
-   any projects this heading is not there, and the list is just your sessions. Your
-   [groups](07-workspace.md#groups) are here too.
+   any projects this heading is not there, and the list is just your sessions.
 
 ## A project's row
 
@@ -33,7 +32,7 @@ it. That goes for one whose card you had hidden or collapsed too.
 Beside the project's name are the icon of its AI, a **＋** for a new worktree, and **⋯** (or a
 right-click) for everything else: the project's settings, the PM's own entries such as **Show
 the board**, **Pause the work** and **Close session**, moving it up and down, and its
-[project group](26-projects.md#grouping-projects).
+[worktrees](35-worktrees.md#where-you-see-them).
 
 Under the name, a few words say how it stands:
 
@@ -66,9 +65,11 @@ away. Each line is one item of a job: its number, its title and its stage.
   in the background keeps it busy, and one that crashed needs you.
 - **A review** is one step further in, under the item it checks.
 
-At the end of a project is one more line, **Worktrees · 3**. Click it for the project's
-worktrees: their branches, their pull requests and their menus. See
-[Worktrees](26-projects.md#the-projects-worktrees).
+The branch, the pull request and the worktree of an item are on the
+[board](26-projects.md#its-branch-its-pull-request-and-its-worktree), not in the list. Only while a
+worktree is being made, or when making one went wrong, does the project have a line for it. When it
+was made with something left out, there is a small **notes** button on the project's row: see
+[Notes on a new worktree](35-worktrees.md#notes-on-a-new-worktree).
 
 ## A session that was started for another
 
@@ -82,8 +83,7 @@ Good to know:
 - **Fold them away** with the small arrow on the row above. If one of them then needs you, the
   row above says so: **1 session under it needs you**.
 - **Nothing gets lost.** Close the session above and the ones under it move up one level.
-- Moving a session takes what is under it along. A session under another one can't be put in a
-  group by itself.
+- Moving a session takes what is under it along.
 
 ## Helpers
 
@@ -133,8 +133,12 @@ You can also have your sessions
   the **plain sessions**, further down. Only the PM's work is under a project.
 - **An item is gone.** It is done, or it was ended another way. Open the project's board to see
   how it ended.
-- **I can't find a project's worktrees.** They are behind the line **Worktrees** at the end of
-  the project. If the project is folded, open it first.
+- **I can't find a project's worktrees.** Choose **Worktrees…** in the project's **⋯** menu, or
+  press **Details** on an item's row of the board. See [Worktrees](35-worktrees.md).
+- **My groups are gone.** Up to version 0.8.167 the list also had groups of sessions, which you made
+  or which made themselves, and groups of projects. Your sessions are all still there, under
+  **Plain sessions**, in the order they had. The groups themselves are still in your saved
+  workspace.
 - **A PM has a row of its own, outside every project.** It is from an earlier version, or you
   took its project out of the list. It still works, with its board and its worker sessions.
 

@@ -238,8 +238,8 @@ test.describe('which project a new worktree is for (issue 2237)', () => {
           });
           const onScreen = [...row].sort((p, q) => (Math.abs(p.y - q.y) > 4 ? p.y - q.y : p.x - q.x));
           const where = `the top row at ${px} px, text x${wider}, ${theme}`;
-          expect(onScreen.map((b) => b.says), where).toEqual(['+ project', '+ session', '+ group']);
-          expect(row.map((b) => b.inside), where).toEqual([true, true, true]);
+          expect(onScreen.map((b) => b.says), where).toEqual(['+ project', '+ session']);
+          expect(row.map((b) => b.inside), where).toEqual([true, true]);
           expect(Math.max(...row.map((b) => b.height)) - Math.min(...row.map((b) => b.height)), where).toBeLessThan(1);
           for (const name of [FIRST, SECOND]) {
             const m = await measure(name);

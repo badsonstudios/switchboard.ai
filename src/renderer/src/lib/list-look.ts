@@ -2,7 +2,7 @@
 // Sessions list look. Dan's pick off the mockups, 2026-12-24: "it'd be cool to
 // have options for that: A or C".
 //
-//   boxed    every worktree, group and busy session in a box or a tint of its
+//   boxed    every project and busy session in a box or a tint of its
 //            own. The look from before, and the default.
 //   tree     "Tree lines": thin grey lines join a row to what it is under, as
 //            in a file explorer. No box and no fill inside a project.
@@ -15,7 +15,7 @@
 // so the look reaches them through a context that the list alone provides:
 // anywhere else they are boxed, whatever is stored.
 //
-// Built like `lib/group-style.ts`: how the window draws, so a renderer store
+// How the window draws, so a renderer store
 // over the ui blob. The drawing is `theme/list-look.css`.
 import * as React from 'react';
 import { uiGet, uiSet } from './ui-state';

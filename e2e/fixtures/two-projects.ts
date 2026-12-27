@@ -51,19 +51,41 @@ export const opener = (w: Page, name: string): Locator => w.locator(`nav [data-r
 export const pmOpener = (w: Page): Locator =>
   w.locator('nav [data-project-header][data-pm] [data-project-name], nav .rail-row[data-pm="true"] [data-rail-title]');
 
-/** A project's worktrees are under one fold at the end of it, closed at first (issue 2256). Open after this, whatever it was. */
-export async function openWorktrees(card: Locator): Promise<void> {
-  const toggle = card.locator('[data-worktrees-toggle]');
-  await expect(toggle).toBeVisible({ timeout: 15_000 });
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await expect(card.locator('[data-worktrees-body]')).toBeVisible();
+/** The window with every worktree of a project, from its ⋯ menu (issue 2257). Open after this, whatever it was. */
+export async function openWorktrees(w: Page, card: Locator = w.locator('[data-project-card]').first()): Promise<Locator> {
+  const list = w.getByTestId('worktrees-dialog');
+  if (!(await list.isVisible())) {
+    await card.locator('[data-project-menu]').click({ timeout: 15_000 });
+    await w.locator('[data-group-menu-item="worktrees"]').click();
+  }
+  await expect(list).toBeVisible();
+  return list;
 }
+export async function closeWorktrees(w: Page): Promise<void> {
+  await w.locator('[data-worktrees-close]').click();
+  await expect(w.getByTestId('worktrees-dialog')).toHaveCount(0);
+}
+/** One worktree of that window, or of an item's details, by its branch. */
+export const worktreeOn = (within: Locator, branch: string): Locator =>
+  within.locator('[data-worktree]').filter({ has: within.page().locator('[data-worktree-branch]').getByText(branch, { exact: true }) });
 /** How many sessions are at work in this worktree, and the names of some of them. */
 export async function worksIn(worktree: Locator, count: number, ...names: string[]): Promise<void> {
   if (count === 0) return expect(worktree.locator('[data-worktree-empty]')).toBeVisible({ timeout: 25_000 });
   const said = worktree.locator('[data-worktree-sessions]');
   await expect(said).toHaveAttribute('data-worktree-sessions', String(count), { timeout: 30_000 });
   for (const name of names) await expect(said).toHaveAttribute('title', new RegExp(`(^|\\n)${name}(\\n|$)`));
+}
+/** The same of the worktree on this branch, read in the project's window of them, which is closed again. */
+export async function worksOn(w: Page, branch: string, count: number, ...names: string[]): Promise<void> {
+  await worksIn(worktreeOn(await openWorktrees(w), branch), count, ...names);
+  await closeWorktrees(w);
+}
+/** That worktree is not one of the project's any more. */
+export async function worktreeGone(w: Page, branch: string): Promise<void> {
+  const list = await openWorktrees(w);
+  await expect(list.locator('[data-worktree]').first()).toBeVisible();
+  await expect(worktreeOn(list, branch)).toHaveCount(0, { timeout: 30_000 });
+  await closeWorktrees(w);
 }
 
 /** What the main window shows: each pane's tabs, the one in front starred, and its width, left to right. */

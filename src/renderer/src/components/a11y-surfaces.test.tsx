@@ -25,8 +25,7 @@ import en from '../../../shared/i18n/locales/en.json';
 import { SessionsRail } from './SessionsRail';
 import { EventsPanel } from './EventsPanel';
 import { uiDelete } from '../lib/ui-state';
-import { RailGroup, RailSession, EventDto } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
+import { RailProject, RailSession, EventDto } from '../model/types';
 import { V2 } from './events-panel-test-props';
 
 declare global {
@@ -49,25 +48,40 @@ async function mount(tree: React.ReactNode): Promise<HTMLElement> {
 const noop = (): void => {};
 
 const sessions: RailSession[] = [
-  { id: 'c1', title: 'switchboard', status: 'working', groupId: 'g1' },
-  { id: 'c2', title: 'brainharbor', status: 'needs-permission', groupId: 'g1' },
+  { id: 'c1', title: 'switchboard', status: 'working' },
+  { id: 'c2', title: 'brainharbor', status: 'needs-permission' },
   { id: 'c3', title: 'loose one', status: 'idle', taskLabel: 'refactor the parser' },
 ];
-const groups: RailGroup[] = [{ id: 'g1', name: 'Work', color: 'var(--status-working)' }];
+/** a project with a PM session and one the PM started */
+const project: RailProject = {
+  id: 'p1',
+  name: 'Work',
+  color: 'var(--status-working)',
+  commonDir: '/work/.git',
+  primaryPath: '/work',
+  hiddenWorktrees: [],
+  worktrees: null,
+  pm: 'pm',
+};
+const inProject: RailSession[] = [
+  { id: 'pm', title: 'boss', status: 'idle' },
+  { id: 'w1', title: 'worker', status: 'idle' },
+];
 
 /** the rail with the shared fixture, overridable where a test needs it to be */
 function rail(
   over: {
     sessions?: RailSession[];
-    groups?: RailGroup[];
+    withProject?: boolean;
     selectedId?: string | null;
-    onMoveToGroup?: (cardId: string, groupId: string | null) => void;
   } = {}
 ): React.JSX.Element {
   return (
     <SessionsRail
-      sessions={over.sessions ?? sessions}
-      groups={over.groups ?? groups}
+      sessions={over.sessions ?? (over.withProject ? [...inProject, ...sessions] : sessions)}
+      projects={over.withProject ? [project] : []}
+      projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
+      starters={new Map(over.withProject ? [['w1', 'pm']] : [])}
       needing={new Set<string>()}
       selectedId={'selectedId' in over ? (over.selectedId ?? null) : 'c1'}
       palette={['var(--status-working)', 'var(--status-crashed)']}
@@ -75,15 +89,9 @@ function rail(
       onFocus={noop}
       onDiff={noop}
       onClose={noop}
-      onCreateGroup={noop}
-      onRenameGroup={noop}
-      onRecolorGroup={noop}
-      onDeleteGroup={noop}
-      onOpenInGroup={noop}
-      onMoveToGroup={over.onMoveToGroup ?? noop}
       pinned={new Set()}
       onTogglePin={noop}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
     />
   );
@@ -135,7 +143,7 @@ beforeAll(async () => {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '';
-  // the rail persists collapsed groups through ui-state, and the module-level
+  // the rail persists what is folded through ui-state, and the module-level
   // cache outlives a test — one collapse would silently reorder every row the
   // tests after it look at
   uiDelete(['railCollapsed', 'railWidth']);
@@ -209,37 +217,22 @@ describe('sessions rail rows (issue 197)', () => {
     expect(row.querySelector('.rail-row-open .ai-badge')).toBeNull();
   });
 
-  it('makes the group header a disclosure that says which body it opens', async () => {
-    const host = await mountRail();
-    const toggle = host.querySelector<HTMLElement>('[data-rail-group-toggle]')!;
+  it('makes a project’s arrow a disclosure that says which body it opens', async () => {
+    const host = await mount(rail({ withProject: true }));
+    const toggle = host.querySelector<HTMLElement>('[data-project-toggle]')!;
     expect(toggle.tagName).toBe('BUTTON');
-    expect(name(toggle)).toBe('Work');
+    expect(name(toggle)).toContain('Work');
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
     // the reference must resolve — a dangling aria-controls is worse than none
-    const bodyId = toggle.getAttribute('aria-controls')!;
-    expect(bodyId).toBeTruthy();
-    expect(host.querySelector(`[id="${bodyId}"]`)).not.toBeNull();
-  });
+    const body = (): HTMLElement | null => host.querySelector(`[id="${toggle.getAttribute('aria-controls')!}"]`);
+    expect(body()).not.toBeNull();
 
-  it('keeps aria-controls resolvable once the group is collapsed', async () => {
-    const host = await mountRail();
-    const toggle = host.querySelector<HTMLElement>('[data-rail-group-toggle]')!;
+    // ...and folded too, with nothing inside it a tab stop
     await act(async () => toggle.click());
-
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    const body = host.querySelector<HTMLElement>(`[id="${toggle.getAttribute('aria-controls')}"]`);
-    expect(body).not.toBeNull();
-    expect(body!.hidden).toBe(true);
-    // and nothing inside a collapsed group is still a tab stop
-    expect(focusables(body!)).toHaveLength(0);
-  });
-
-  it('makes the recolor dot a named button instead of a click-only span', async () => {
-    const host = await mountRail();
-    const dot = host.querySelector<HTMLElement>('.rail-dot')!;
-    expect(dot.tagName).toBe('BUTTON');
-    expect(name(dot)).toBe(en.rail.recolorGroup);
+    expect(body()!.hidden).toBe(true);
+    expect(focusables(body()!)).toHaveLength(0);
   });
 
   it('opens a walkable menu on contextmenu and puts focus in it', async () => {
@@ -259,25 +252,6 @@ describe('sessions rail rows (issue 197)', () => {
     expect(items.length).toBeGreaterThan(3);
     for (const i of items) expect(i.tagName).toBe('BUTTON'); // Enter/Space for free
     expect(document.activeElement).toBe(items[0]);
-  });
-
-  it('names its one set of choices, so it reads as one choice and not loose commands', async () => {
-    // The menu had four labelled sets once: order in the group, move to
-    // group, on submit, when it needs you. #1168 made it the same short menu
-    // the strip has, and move-to-group is the one set left. The two override
-    // sets are on the card's own menu now (CardPolicyRows, with its own tests).
-    const host = await mountRail();
-    const row = host.querySelector<HTMLElement>('.rail-row')!;
-    await act(async () => {
-      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    });
-    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
-    const groups = Array.from(menu.querySelectorAll<HTMLElement>('[role="group"]'));
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual([en.rail.menuMove]);
-    // one choice out of a known set: exactly one is ticked
-    const radios = Array.from(groups[0].querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
-    expect(radios.length).toBeGreaterThan(1);
-    expect(radios.filter((r) => r.getAttribute('aria-checked') === 'true')).toHaveLength(1);
   });
 
   it('walks the menu with the arrows and wraps at both ends', async () => {
@@ -323,115 +297,7 @@ describe('sessions rail rows (issue 197)', () => {
   });
 });
 
-describe('moving a session between groups from the keyboard (issue 253)', () => {
-  /** open the row's menu the way Shift+F10 does — from the row's own button, so
-   *  the menu records an anchor to hand focus back to */
-  async function openMenuOn(host: HTMLElement, index: number): Promise<HTMLElement> {
-    const opener = Array.from(host.querySelectorAll<HTMLElement>('[data-rail-open]'))[index];
-    opener.focus();
-    await act(async () => {
-      opener.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    });
-    return opener;
-  }
-
-  const moveItems = (): HTMLElement[] =>
-    Array.from(document.querySelectorAll<HTMLElement>('[data-move-item]'));
-
-  it('offers every group you made plus Ungrouped, as one labelled radio set', async () => {
-    const host = await mountRail();
-    await openMenuOn(host, 2); // "loose one"
-
-    const items = moveItems();
-    expect(items.map((i) => i.getAttribute('data-move-item'))).toEqual(['g1', 'ungrouped']);
-    for (const i of items) {
-      expect(i.tagName).toBe('BUTTON'); // Enter and Space from the platform
-      expect(i.getAttribute('role')).toBe('menuitemradio');
-    }
-    // one choice, announced as one choice — not two loose commands after the
-    // three above them
-    const set = items[0].closest('[role="group"]')!;
-    expect(set.getAttribute('aria-label')).toBe(en.rail.menuMove);
-    // and they are inside the ring the menu's arrows already walk
-    const walked = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')
-    );
-    for (const i of items) expect(walked).toContain(i);
-  });
-
-  it('checks the group the session is actually in', async () => {
-    const host = await mountRail();
-    await openMenuOn(host, 0); // "switchboard", in g1
-    expect(moveItems().map((i) => i.getAttribute('aria-checked'))).toEqual(['true', 'false']);
-
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    });
-    await openMenuOn(host, 2); // "loose one", in nothing
-    expect(moveItems().map((i) => i.getAttribute('aria-checked'))).toEqual(['false', 'true']);
-  });
-
-  it('commits through the same call the drop handler makes', async () => {
-    const moves: Array<[string, string | null]> = [];
-    const host = await mount(rail({ onMoveToGroup: (c, g) => moves.push([c, g]) }));
-    await openMenuOn(host, 2);
-
-    await act(async () => moveItems()[0].click()); // what Enter on a button does
-    expect(moves).toEqual([['c3', 'g1']]);
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-  });
-
-  it('sends a session to Ungrouped, which is what a drop on the rail does', async () => {
-    const moves: Array<[string, string | null]> = [];
-    const host = await mount(rail({ onMoveToGroup: (c, g) => moves.push([c, g]) }));
-    await openMenuOn(host, 0); // "switchboard", in g1
-
-    await act(async () => moveItems()[1].click());
-    expect(moves).toEqual([['c1', null]]);
-  });
-
-  it('treats "move it where it already is" as a no-op, not a round trip', async () => {
-    // the drop handler has exactly this guard; a keyboard path that skipped it
-    // would push an identical membership through IPC and reshuffle the grid
-    const moves: Array<[string, string | null]> = [];
-    const host = await mount(rail({ onMoveToGroup: (c, g) => moves.push([c, g]) }));
-    const opener = await openMenuOn(host, 0);
-
-    await act(async () => moveItems()[0].click()); // already in g1
-    expect(moves).toEqual([]);
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(document.activeElement).toBe(opener); // and it costs you your place
-  });
-
-  it('leaves the section out entirely when there is nowhere to move to', async () => {
-    const host = await mount(rail({ groups: [], sessions: [sessions[2]] }));
-    await openMenuOn(host, 0);
-    expect(moveItems()).toHaveLength(0);
-    // the rest of the menu is untouched
-    expect(
-      document.querySelectorAll('[role="menu"] [role^="menuitem"]').length
-    ).toBeGreaterThan(3);
-  });
-
-  it('never offers an automatic group — its membership is not a choice', async () => {
-    // two sessions in one folder cluster on their own (E12-05). Advertising one
-    // as a destination would be a command that does nothing, which is exactly
-    // what the drop handler refuses to do.
-    const folder = 'C:/Projects/shared';
-    const host = await mount(
-      rail({
-        sessions: [
-          ...sessions,
-          { id: 'c4', title: 'twin a', status: 'idle', folder },
-          { id: 'c5', title: 'twin b', status: 'idle', folder },
-        ],
-      })
-    );
-    expect(host.querySelector('[data-group-kind="auto"]')).not.toBeNull();
-    await openMenuOn(host, 2);
-    expect(moveItems().map((i) => i.getAttribute('data-move-item'))).toEqual(['g1', 'ungrouped']);
-  });
-
+describe('the live region of the list (issue 253)', () => {
   it('carries a live region from the first frame, empty until something moves', async () => {
     // one that is INSERTED already holding its text is announced by almost
     // nothing (#222) — so the region has to pre-date the words
@@ -441,52 +307,6 @@ describe('moving a session between groups from the keyboard (issue 253)', () => 
     expect(live!.textContent).toBe('');
   });
 
-  it('announces the move and puts the keyboard back on the row once it lands', async () => {
-    // The move is a round trip: React re-parents the row into the destination
-    // card when the answer arrives, so the button the menu was opened from is a
-    // detached node by then and focusing IT would strand the keyboard on <body>.
-    const host = await mount(rail());
-    const opener = await openMenuOn(host, 2); // "loose one"
-    await act(async () => moveItems()[0].click()); // -> Work
-
-    // nothing claimed yet: the store hasn't answered
-    expect(host.querySelector('[role="status"]')!.textContent).toBe('');
-
-    // the answer lands as new props, and the row is now inside the group
-    await act(async () => {
-      root!.render(
-        rail({ sessions: [sessions[0], sessions[1], { ...sessions[2], groupId: 'g1' }] })
-      );
-    });
-
-    expect(host.querySelector('[role="status"]')!.textContent).toBe('loose one moved to Work');
-    const landed = Array.from(host.querySelectorAll<HTMLElement>('[data-rail-open]')).find(
-      (r) => r.getAttribute('data-rail-open') === 'c3'
-    )!;
-    expect(landed).not.toBe(opener); // it really is a different element
-    expect(document.activeElement).toBe(landed);
-  });
-
-  it('lands on the destination group when that group is collapsed', async () => {
-    // focus() on a display:none element does nothing at all, so a row that
-    // moved into a folded group would leave the keyboard nowhere
-    const host = await mount(rail());
-    const toggle = host.querySelector<HTMLElement>('[data-rail-group-toggle]')!;
-    await act(async () => toggle.click()); // fold "Work"
-    await openMenuOn(host, 0); // the only row left on screen is "loose one"
-
-    await act(async () => moveItems()[0].click());
-    await act(async () => {
-      root!.render(
-        rail({ sessions: [sessions[0], sessions[1], { ...sessions[2], groupId: 'g1' }] })
-      );
-    });
-
-    expect(host.querySelector('[role="status"]')!.textContent).toBe('loose one moved to Work');
-    const dest = host.querySelector<HTMLElement>('[data-rail-group-toggle]')!;
-    expect(document.activeElement).toBe(dest);
-    expect(dest.getAttribute('aria-expanded')).toBe('false'); // and says why
-  });
 });
 
 describe('events panel rows (issue 197)', () => {

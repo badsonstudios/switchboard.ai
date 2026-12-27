@@ -124,10 +124,10 @@ describe('the PM item on a session menu', () => {
     control.mockImplementation(async (_c, what) => (calls.push(what), { ok: true }));
     const noop = (): void => {};
     const runs: SessionMenuRuns = {
-      diff: noop, rename: noop, pin: noop, close: noop, seen: noop, move: noop, copy: noop,
+      diff: noop, rename: noop, pin: noop, close: noop, seen: noop, copy: noop,
       back: () => calls.push('back'),
     };
-    const facts = { session: { ...S, title: 'a' }, groups: [], pinned: false, finished: false };
+    const facts = { session: { ...S, title: 'a' }, pinned: false, finished: false };
     const list = sessionMenuItems(facts, runs, t);
     const tab = sessionTabMenuItems(
       facts, runs, { popOut: { poppedOut: false, run: noop }, closeOthers: { can: false, run: noop } }, t

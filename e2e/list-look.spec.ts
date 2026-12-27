@@ -23,7 +23,7 @@ import {
   uiValue,
 } from './fixtures/app';
 import { makePm, startJob } from './fixtures/pm-job';
-import { openWorktrees, worksIn } from './fixtures/two-projects';
+import { FULL_ENV, savedPlainList } from './fixtures/full-list';
 
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
@@ -97,12 +97,12 @@ const over = (w: Page): Promise<string[]> =>
     const out: string[] = [];
     const list = document.querySelector('nav')!;
     const edge = list.getBoundingClientRect().right;
-    for (const el of list.querySelectorAll<HTMLElement>('[data-project-card] *, [data-group-card] *')) {
+    for (const el of list.querySelectorAll<HTMLElement>('[data-project-card] *, .rail-row *')) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || getComputedStyle(el).position === 'fixed') continue;
       const limit = el.closest('[data-project-card]')?.getBoundingClientRect().right ?? edge;
       // the end of a name that is cut with "…" is not on screen
-      const cut = (el.parentElement?.closest<HTMLElement>('[data-worktree-branch], [data-rail-title], [data-project-name]') ?? null) !== null;
+      const cut = (el.parentElement?.closest<HTMLElement>('[data-rail-title], [data-project-name]') ?? null) !== null;
       if (r.right > limit + 0.5 && !cut) out.push(`${el.tagName} "${(el.textContent ?? '').slice(0, 24)}" by ${(r.right - limit).toFixed(1)}`);
     }
     return out;
@@ -170,14 +170,6 @@ const nameRoom = (r: Locator): Promise<string[]> =>
     if (end - me.right > 7) out.push(`${(end - me.right).toFixed(1)} px beside it is empty`);
     return out;
   });
-/** where its words begin, whatever padding is in front of them */
-const textStart = (l: Locator): Promise<number> =>
-  l.evaluate((el) => {
-    const range = el.ownerDocument.createRange();
-    range.selectNodeContents(el);
-    return range.getBoundingClientRect().left;
-  });
-
 /** with the pointer on it: what in it can be clicked, and has any part under its buttons */
 async function underButtons(w: Page, scope: Locator, strip: string): Promise<string[]> {
   await w.mouse.move(700, 400);
@@ -193,7 +185,7 @@ async function underButtons(w: Page, scope: Locator, strip: string): Promise<str
       const hit = el.ownerDocument.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
       if (!b.contains(hit)) out.push(`the button "${b.getAttribute('aria-label')}" itself is covered`);
     }
-    const parts = '[data-dismiss-waiting], [data-started-by], [data-worktree-notes], button[data-worktree-pr]';
+    const parts = '[data-dismiss-waiting], [data-started-by]';
     for (const part of el.querySelectorAll<HTMLElement>(parts)) {
       const r = part.getBoundingClientRect();
       if (r.width === 0) continue;
@@ -219,13 +211,11 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
     const title = path.basename(folder);
     await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
     await expect(rail(w)).toHaveAttribute('data-list-look', 'boxed');
-    await expect(rail(w)).toHaveAttribute('data-group-style', /.+/);
     const radius = (): Promise<string> => row(w, title).evaluate((e) => getComputedStyle(e).borderTopLeftRadius);
     expect(await radius()).toBe('7px');
 
     await choose(w, 'tree');
     expect(await radius()).toBe('0px');
-    await expect(rail(w)).not.toHaveAttribute('data-group-style', /.*/);
     await choose(w, 'boxed');
     expect(await radius()).toBe('7px');
     await choose(w, 'column');
@@ -250,16 +240,6 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       const two = await addSession(a);
       await choose(w, look);
 
-      // ── a group, filled by the row's own menu ──────────────────────────────
-      await w.getByTitle('Create a persistent group').click();
-      await expect(w.getByText('New group')).toBeVisible();
-      for (const t of [one, two]) {
-        await row(w, t).click({ button: 'right' });
-        await w.locator('[data-move-item]:not([data-move-item="ungrouped"])').first().click();
-      }
-      const group = w.locator('nav [data-group-card][data-group-kind="group"]');
-      await expect(group.locator('.rail-row')).toHaveCount(2);
-
       // ── select ─────────────────────────────────────────────────────────────
       await row(w, one).click();
       await expect(row(w, one)).toHaveAttribute('data-selected', 'true');
@@ -275,9 +255,8 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(row(w, 'renamed')).toBeVisible();
 
       // ── a real drag: the line says where, and that is where it lands ────────
-      const names = async (): Promise<string[]> => group.locator('[data-rail-title]').allTextContents();
-      expect(await names()).toEqual([one, 'renamed']);
-      await group.scrollIntoViewIfNeeded();
+      expect(await titles(w)).toEqual(['looks', one, 'renamed']);
+      await row(w, 'renamed').scrollIntoViewIfNeeded();
       const from = (await row(w, 'renamed').boundingBox())!;
       await w.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
       await w.mouse.down();
@@ -291,7 +270,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       expect(drawn.height).toBe(2);
       expect(Math.abs(drawn.y - to.y)).toBeLessThan(3);
       await w.mouse.up();
-      await expect.poll(names).toEqual(['renamed', one]);
+      await expect.poll(() => titles(w)).toEqual(['looks', 'renamed', one]);
       await expect(w.locator('nav [data-drop-line]')).toHaveCount(0);
 
       // ── the row's buttons are out of sight, and there for pointer and key ───
@@ -307,21 +286,12 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await w.keyboard.press('Tab');
       await expect(actions).toHaveCSS('opacity', '1');
 
-      // ── the project's worktrees and a group, opened and folded ─────────────
+      // ── the project folds and unfolds; a plain session has no fold ─────────
       const card = w.locator('nav [data-project-card]');
-      const main = card.locator('[data-project-worktree]').first();
-      await expect(main).toBeHidden();
-      await openWorktrees(card);
-      await expect(main.locator('[data-worktree-line] [data-worktree-branch]')).toContainText('main');
-      await worksIn(main, 1, 'looks');
-      await card.locator('[data-worktrees-toggle]').click();
-      await expect(main).toBeHidden();
-      await openWorktrees(card); // and open for the widths below
-      await group.locator('[data-rail-group-chevron]').click();
-      await expect(row(w, one)).toBeHidden();
-      await group.locator('[data-rail-group-chevron]').click();
-      await expect(row(w, one)).toBeVisible();
-      expect(await titles(w)).toEqual(['renamed', one, 'looks']);
+      await card.locator('[data-project-toggle]').click();
+      await expect(card.locator('[data-project-body]')).toBeHidden();
+      await card.locator('[data-project-toggle]').click();
+      await expect(card.locator('[data-project-toggle]')).toHaveAttribute('aria-expanded', 'true');
 
       // ── nothing runs over an edge, at any width, with wider text too ────────
       const wider = await w.addStyleTag({ content: 'nav * { letter-spacing: 0.55px !important }' });
@@ -335,11 +305,12 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
 
     // The Boxed list has the whole gesture (`rail-drag-autoscroll`); this is that
     // the edges of the list still scroll it, and the line still says where.
-    test(`${look}: a drag that rests at the bottom edge scrolls the list, and lands on a group that was off screen`, async () => {
+    test(`${look}: a drag that rests at the bottom edge scrolls the list, and lands on a session that was off screen`, async () => {
       test.setTimeout(240_000);
-      a = await launchApp({ seedFolder: tempProjectFolder() });
+      const { home, titles: names } = await savedPlainList(30);
+      a = await launchApp({ home, env: FULL_ENV });
       const w = a.window;
-      await expect(w.locator('nav .rail-row').first()).toBeVisible({ timeout: 25_000 });
+      await expect.poll(() => titles(w), { timeout: 25_000 }).toEqual(names);
       await choose(w, look);
       await a.app.evaluate(({ BrowserWindow }) => {
         const win = BrowserWindow.getAllWindows()[0];
@@ -347,35 +318,26 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       });
       const list = w.locator('nav .rail-scroll');
       const left = (): Promise<number> => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
-      const heads = w.locator('nav [data-group-card][data-group-kind="group"] [data-group-head]');
-      const order = (): Promise<string[]> => heads.evaluateAll((els) => els.map((el) => el.getAttribute('data-group-head') ?? ''));
-      for (let made = 1; made <= 40; made++) {
-        await w.getByTitle('Create a persistent group').click();
-        await expect(heads).toHaveCount(made);
-        await list.evaluate((el) => (el.scrollTop = 0));
-        if ((await left()) >= 220) break;
-      }
-      expect(await left()).toBeGreaterThanOrEqual(220);
+      await list.evaluate((el) => (el.scrollTop = 0));
+      await expect.poll(left).toBeGreaterThanOrEqual(220);
 
-      const ids = await order();
-      const last = w.locator('nav [data-group-card][data-group-kind="group"]').last();
       const box = (await list.boundingBox())!;
       const x = box.x + box.width / 2;
-      const grip = (await w.locator(`nav [data-group-head="${ids[0]}"] [data-rail-group-toggle]`).boundingBox())!;
+      const grip = (await row(w, names[0]).boundingBox())!;
       await w.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
       await w.mouse.down();
       await w.mouse.move(grip.x + grip.width / 2 + 4, grip.y + grip.height / 2 + 8, { steps: 4 });
       await w.mouse.move(x, box.y + box.height - 3, { steps: 10 });
       // the pointer rests, and the list runs to its end
       await expect.poll(left, { timeout: 15_000 }).toBeLessThanOrEqual(1);
-      const to = (await last.boundingBox())!;
+      const to = (await row(w, names.at(-1)!).boundingBox())!;
       const y = to.y + to.height - Math.min(6, to.height / 4);
       await w.mouse.move(x, y, { steps: 6 });
       await w.mouse.move(x + 1, y);
-      await expect(last.locator('[data-group-drop-line="after"]')).toHaveCount(1);
+      await expect(w.locator('nav [data-drop-line="after"]')).toHaveCount(1);
       await w.mouse.up();
-      await expect.poll(order).toEqual([...ids.slice(1), ids[0]]);
-      await expect(w.locator('nav [data-group-drop-line]')).toHaveCount(0);
+      await expect.poll(() => titles(w)).toEqual([...names.slice(1), names[0]]);
+      await expect(w.locator('nav [data-drop-line]')).toHaveCount(0);
     });
 
     test(`${look}: "waiting for you" can be clicked to its last letter, with the buttons up and Remote Control on`, async () => {
@@ -669,7 +631,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(w.locator('[data-last-prompt-says]')).toContainText(new RegExp(`stage: ${stage}`, 'i'), { timeout: 5_000 });
     });
 
-    test(`${look}: the notes of a worktree are clear of the heading's buttons, and on the fold's line while it is folded, down to 200 px`, async () => {
+    test(`${look}: the notes of a new worktree are on the project's row, open and folded, down to 200 px`, async () => {
       test.setTimeout(150_000);
       const { repo } = makeRepo();
       a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' } });
@@ -683,94 +645,26 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await choose(w, look);
       const boss = await liveOf(a, 'looks');
       await start(a, boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one' });
-      const fold = w.locator('nav [data-worktrees-line]');
-      await expect(fold.locator('[data-worktree-notes]')).toBeVisible({ timeout: 30_000 });
-      await openWorktrees(w.locator('[data-project-card]'));
-      await expect(fold.locator('[data-worktree-notes]')).toHaveCount(0);
-      const box = w.locator('nav [data-project-worktree]').filter({ has: w.locator('[data-worktree-notes]') });
-      await expect(box).toHaveCount(1, { timeout: 30_000 });
-      const folder = (await box.getAttribute('data-project-worktree'))!;
-      await a.app.evaluate(
-        ({ ipcMain }, at) => {
-          const numbers = { path: at, base: 'main', ahead: 128, behind: 36, added: 13400, removed: 3380, unpushed: null };
-          const pr = { number: 7, url: 'https://github.com/o/r/pull/7', state: 'OPEN', draft: true };
-          ipcMain.removeHandler('projects:worktreeStats');
-          ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: [numbers] }));
-          ipcMain.removeHandler('projects:worktreePrs');
-          ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({ projectId, branches: { 'feature/one': pr } }));
-        },
-        folder
-      );
-      await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
-      await expect(box.locator('button[data-worktree-pr]')).toBeVisible({ timeout: 15_000 });
-      const head = box.locator('[data-worktree-head]');
+      const card = w.locator('nav [data-project-card]');
+      const notes = card.locator('[data-project-header] [data-worktree-notes]');
+      await expect(notes).toBeVisible({ timeout: 30_000 });
+      // nothing else in the list speaks of the worktree
+      await expect(card.locator('[data-worktree]')).toHaveCount(0);
+      const buttons = ['[data-project-new-worktree]', '[data-project-menu]'];
       for (const wide of WIDTHS) {
         const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {
           await widen(w, px);
-          const at = `${px} px${wide ? `, text ${wide}% wider` : ''}`;
-          expect(await underButtons(w, head, '[data-worktree-buttons]'), at).toEqual([]);
-          expect(await over(w), at).toEqual([]);
-          expect(await seen(box.locator('[data-worktree-notes]')), at).toBe(true);
-          await fold.locator('[data-worktrees-toggle]').click();
-          expect(await over(w), `${at}, folded`).toEqual([]);
-          expect(await seen(fold.locator('[data-worktree-notes]')), `${at}, folded`).toBe(true);
-          await fold.locator('[data-worktrees-toggle]').click();
+          for (const folded of [false, true]) {
+            const at = `${px} px${wide ? `, text ${wide}% wider` : ''}${folded ? ', folded' : ''}`;
+            await expect(card.locator('[data-project-toggle]')).toHaveAttribute('aria-expanded', String(!folded));
+            expect(await over(w), at).toEqual([]);
+            expect(await seen(notes), at).toBe(true);
+            for (const b of buttons) expect(await seen(card.locator(b)), `${at}: ${b}`).toBe(true);
+            await card.locator('[data-project-toggle]').click();
+          }
         }
         await style?.evaluate((el) => (el as Element).remove());
-      }
-    });
-
-    test(`${look}: a pull request's link is clear of the heading's buttons, and a removal says how it stands`, async () => {
-      test.setTimeout(180_000);
-      const { repo, tree } = makeRepo();
-      const half = path.join(path.dirname(repo), 'looks-wt-half');
-      git(repo, 'worktree', 'add', '-q', '-b', 'feat/half', half);
-      fs.unlinkSync(path.join(half, '.git'));
-      a = await launchApp({ seedFolder: repo });
-      const w = a.window;
-      await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
-      const draft = { number: 7, url: 'https://github.com/o/r/pull/7', state: 'OPEN', draft: true };
-      await a.app.evaluate(
-        ({ ipcMain }, [at, pr]) => {
-          const numbers = { path: at, base: 'main', ahead: 12, behind: 3, added: 5, removed: 1, unpushed: 1 };
-          ipcMain.removeHandler('projects:worktreeStats');
-          ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: [numbers] }));
-          ipcMain.removeHandler('projects:worktreePrs');
-          ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({ projectId, branches: { 'feat/one-with-a-name-longer-than-the-list-is-wide': pr } }));
-        },
-        [tree, draft] as const
-      );
-      await openProject(a, repo);
-      await choose(w, look);
-      await openWorktrees(w.locator('[data-project-card]'));
-      await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
-      const box = w.locator('nav [data-project-worktree]').filter({ has: w.locator('button[data-worktree-pr]') });
-      await expect(box).toHaveCount(1, { timeout: 15_000 });
-      const says = w.locator('nav [data-worktree-half]');
-      await expect(says).toBeVisible({ timeout: 15_000 });
-
-      const name = w.locator('nav [data-project-worktree]').filter({ has: w.locator('[data-worktree-half]') }).locator('[data-worktree-branch]');
-      for (const found of [true, false]) {
-        if (!found) {
-          // a worktree the app made has nothing after the link
-          await box.locator('[data-worktree-found]').evaluate((el) => {
-            (el as HTMLElement).style.display = 'none';
-            el.removeAttribute('data-worktree-found');
-          });
-        }
-        for (const wide of WIDTHS) {
-          const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
-          for (const px of [286, 240, 200]) {
-            const at = `${px} px${wide ? `, text ${wide}% wider` : ''}${found ? ', found' : ''}`;
-            await widen(w, px);
-            expect(await underButtons(w, box.locator('[data-worktree-head]'), '[data-worktree-buttons]'), at).toEqual([]);
-            expect(await over(w), at).toEqual([]);
-            // under its branch, not at the edge of the card
-            expect(Math.abs((await textStart(says)) - (await textStart(name))), at).toBeLessThan(look === 'tree' ? 22 : 3);
-          }
-          await style?.evaluate((el) => (el as Element).remove());
-        }
       }
     });
 

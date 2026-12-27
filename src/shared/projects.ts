@@ -78,9 +78,8 @@ export interface ProjectRecord {
    */
   purposes?: Record<string, string>;
   /**
-   * The order the user put the worktree sections in (issue 1869), `pathKey`
-   * form; unset = never reordered, and the card shows git's order. Only his own
-   * sections are named; `shared/worktree-order` derives the rest.
+   * The order the user put the worktrees in (issue 1869), `pathKey` form. Kept
+   * as it was and not used: they stand in git's order since issue 2257.
    */
   worktreeOrder?: string[];
   /**
@@ -208,6 +207,11 @@ export interface ProjectPullRequests {
    * `branches` can say then whether it is still open.
    */
   open?: PullRequestInfo[];
+  /**
+   * The merged and closed ones of that list (issue 2257). An item that is done
+   * has a merged pull request and, as a rule, no worktree any more.
+   */
+  settled?: PullRequestInfo[];
 }
 
 /**

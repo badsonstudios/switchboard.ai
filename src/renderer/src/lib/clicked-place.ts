@@ -12,7 +12,7 @@ export type SessionPlace = Pick<RailSession, 'id' | 'folder' | 'repoKey'>;
 
 /**
  * What was clicked in the Sessions list, or the session worked in since when it
- * is not the one in front; `null` is neither, or something in no one project.
+ * is not the one in front; `null` is neither.
  */
 export type Clicked = { project: string } | { session: string } | null;
 
@@ -25,9 +25,8 @@ function projectOfSession(
 
 /** Anything in the list that a press on does something of its own. */
 const CONTROL = 'button, a, input, select, textarea, [role="menuitem"]';
-/** The ones that ARE the header, the worktree box, the row or the group, for the keyboard. */
-const SELECTS =
-  '[data-rail-open], [data-project-toggle], [data-worktrees-toggle], [data-helpers-toggle], [data-rail-group-toggle], [data-project-group-toggle]';
+/** The ones that ARE the header or the row, for the keyboard. */
+const SELECTS = '[data-rail-open], [data-project-toggle], [data-helpers-toggle]';
 
 /**
  * What a click in the Sessions list points at; `undefined` for one that points
@@ -43,11 +42,10 @@ export function placeClicked(target: Element): Clicked | undefined {
   const session = target.closest('.rail-row')?.querySelector('[data-rail-open]')?.getAttribute('data-rail-open');
   if (session) return { session };
   const project = target
-    .closest('[data-project-header], [data-project-worktree]')
+    .closest('[data-project-header]')
     ?.closest('[data-project-card]')
     ?.getAttribute('data-project-card');
-  if (project) return { project };
-  return target.closest('[data-group-kind], [data-project-group]') ? null : undefined;
+  return project ? { project } : undefined;
 }
 
 /**

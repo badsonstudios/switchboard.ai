@@ -102,8 +102,7 @@ export interface CommandContext {
    * "Closable", not "open", and the difference is the whole point: a popped-out
    * viewer is deliberately spared (`lib/document-panels`' `closableDocuments`),
    * so counting it would leave `Close all documents` offered in the palette and
-   * silently inert — the exact failure mode `activeGroupId` above is resolved
-   * here to avoid.
+   * silently inert.
    *
    * OPTIONAL, like `activeDocumentId` and for the same reason: every command
    * that has nothing to do with documents, and every test that builds a
@@ -111,15 +110,6 @@ export interface CommandContext {
    * means zero, which is what a harness with no dockview honestly has.
    */
   closableDocumentCount?: number;
-  /**
-   * The persistent group the focused card belongs to, or null.
-   *
-   * Here rather than looked up inside a command because the palette and the
-   * dispatcher build this context at two different moments, and a command that
-   * resolved membership itself would be reading the store at a third — which is
-   * how an entry ends up enabled in the list and a no-op on the keyboard.
-   */
-  activeGroupId: string | null;
   /**
    * How many sessions are waiting on a human right now (lib/queue). Required
    * rather than optional so every dispatch site has to pass the LIVE depth —

@@ -22,7 +22,7 @@
 //    this ink could only break a promise about a colour it may not touch.
 //  - typography, radii and spacing — colors are what a theme is for today;
 //    widening the map later is additive and does not break a stored theme.
-//  - layer-3 component tokens (`--card-bg`, `--auto-surface`, …) — they are
+//  - layer-3 component tokens (`--card-bg`, `--project-frame`, …) — they are
 //    derived from the layers above, so overriding one is how you get a card
 //    that disagrees with its own panel.
 
@@ -123,7 +123,6 @@ export const TOKEN_GROUPS: readonly TokenGroup[] = [
       '--rail-divider',
       '--rail-close',
       '--rail-close-hover',
-      '--auto-ink',
     ],
   },
   {

@@ -8,9 +8,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import type { Clicked } from '../lib/clicked-place';
-import { NO_ORDER } from '../lib/rail-order';
-import { worktreesKey } from '../lib/rail-collapse';
-import { uiDelete, uiSet } from '../lib/ui-state';
+import { uiDelete } from '../lib/ui-state';
 import type { RailProject, RailSession } from '../model/types';
 import { SessionsRail } from './SessionsRail';
 
@@ -44,31 +42,22 @@ async function mount(): Promise<void> {
     root.render(
       <SessionsRail
         sessions={SESSIONS}
-        groups={[{ id: 'g', name: 'Mine', color: GROUP_PALETTE[1] }]}
         needing={new Set()}
         palette={[...GROUP_PALETTE]}
         pinned={new Set()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
         onPlaceClicked={clicked}
         projects={PROJECTS}
         projectActions={{
           open: noop,
-          newSessionIn: noop,
           rename: noop,
           recolor: noop,
-          setHidden: noop,
           remove: noop,
           move: noop,
           newWorktree: noop,
@@ -109,13 +98,9 @@ describe('the project clicked in the list', () => {
     ['a project’s header', () => card('ash').querySelector('[data-project-header]')!, { project: 'ash' }],
     // what Enter on it does: its own handler stops the click
     ['the header’s own button', () => card('ash').querySelector('[data-project-toggle]')!, { project: 'ash' }],
-    ['a worktree of it', () => card('sb').querySelector('[data-worktree-head]')!, { project: 'sb' }],
     ['a plain session', () => host.querySelector('[data-rail-open="two"]')!, { session: 'two' }],
-    ['a session in a group of the user’s', () => host.querySelector('[data-rail-open="own"]')!, { session: 'own' }],
-    ['that group', () => host.querySelector('[data-rail-group-toggle="g"]')!, null],
+    ['one an older version had in a group', () => host.querySelector('[data-rail-open="own"]')!, { session: 'own' }],
   ])('%s', async (_what, el, said) => {
-    // its worktrees are folded away until asked for (issue 2256)
-    uiSet('railCollapsed', [worktreesKey('sb')]);
     await mount();
     await press(el());
     expect(clicked.mock.calls).toEqual([[said]]);

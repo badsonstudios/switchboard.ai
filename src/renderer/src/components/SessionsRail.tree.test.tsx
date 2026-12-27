@@ -4,7 +4,7 @@
 // screen reader hears the levels.
 //
 // Who is under whom is `lib/session-tree`'s and where each stands is
-// `lib/groups`', both tested there. This file owns what only a mounted list
+// `lib/list-order`'s, both tested there. This file owns what only a mounted list
 // can answer.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
@@ -12,7 +12,6 @@ import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
 import { FOLD_ROOM, namesItem } from './PmRow';
 import { RailProject, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
@@ -28,7 +27,7 @@ declare global {
 const noop = (): void => {};
 let host: HTMLDivElement;
 let root: Root;
-let reorders: Array<[string, string[]]> = [];
+let reorders: string[][] = [];
 
 const wt = (path: string, branch: string, primary = false) => ({ path, primary, branch, head: 'a', detached: false });
 const P: RailProject = {
@@ -79,29 +78,22 @@ async function mount(g: Given): Promise<void> {
     root.render(
       <SessionsRail
         sessions={g.sessions}
-        groups={[]}
         needing={new Set(g.needing ?? [])}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set(g.pinned ?? [])}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         starters={by(g.starters)}
         reviews={by(g.reviews)}
         pms={new Set(g.pms ?? [])}
-        onReorder={(bucket, ids) => void reorders.push([bucket, ids])}
+        onReorder={(ids) => void reorders.push(ids)}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
         projects={g.project === false ? [] : [P]}
-        projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop, dismissJob: noop }}
+        projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop, dismissJob: noop }}
       />
     );
   });
@@ -265,7 +257,7 @@ describe('the rest of the list', () => {
     expect((await fire('dragover', row('a'))).defaultPrevented).toBe(true);
     expect($('[data-drop-line]', row('a'))).not.toBeNull();
     await fire('drop', row('a'));
-    expect(reorders).toEqual([['ungrouped', ['boss', 'b', 'a', 'x']]]);
+    expect(reorders).toEqual([['boss', 'b', 'a', 'x']]);
   });
 
   it('closing a starter moves its rows up one level, and closing the last one puts them at the top', async () => {

@@ -108,8 +108,8 @@ Home workspace on screen, they count the sessions that are in no project.
 To go to a session of another project, use `Ctrl+Space`, the command palette
 (`Ctrl+Shift+P`, then part of its name) or its row in the Sessions list.
 
-Collapsing a project or a group hides its rows but doesn't renumber anything: sessions inside
-a collapsed group still count, and jumping to one brings it up as usual.
+Collapsing a project hides its rows but doesn't renumber anything: the sessions inside
+still count, and jumping to one brings it up as usual.
 
 Next and previous wrap around: from the last session, `Ctrl+PageDown` takes you
 back to the first.
@@ -125,8 +125,8 @@ back to the first.
 | `Ctrl+Shift+↑` | Show more of the focused session — one rung up |
 | `Ctrl+Shift+M` | Maximize the focused session, or put the layout back |
 | `Ctrl+Alt+P` | Pin or unpin the focused session |
-| `Ctrl+Alt+↑` | Move the focused session up in its group |
-| `Ctrl+Alt+↓` | Move the focused session down in its group |
+| `Ctrl+Alt+↑` | Move the focused session up in the list (a plain session) |
+| `Ctrl+Alt+↓` | Move the focused session down in the list (a plain session) |
 | `Ctrl+Shift+L` | Switch the whole workspace to the next layout: Grid → Focus → Queue |
 | `Ctrl+Shift+P` | Open the command palette |
 | `Ctrl+,` | Open Settings — theme, language, quiet hours, phone push |
@@ -176,11 +176,11 @@ minimized behind your back, and it is skipped by **Close all sessions** — see
 It does not force the session to stay expanded; you can still collapse, tab or
 hide it yourself.
 
-`Ctrl+Alt+↑` and `Ctrl+Alt+↓` move the session you're in up and down the
-Sessions list, inside its own group — the keyboard version of dragging the row.
+`Ctrl+Alt+↑` and `Ctrl+Alt+↓` move the plain session you're in up and down the
+Sessions list — the keyboard version of dragging the row.
 The order is saved with your workspace, and since the list is what `Ctrl+1`…
 `Ctrl+9` counts against, arranging it is how you choose which session is
-`Ctrl+1`. A pinned session still sits above the rest of its group, so the
+`Ctrl+1`. A pinned session still sits above the rest, so the
 shortcut stops at the one above it rather than pushing past — see
 [Putting sessions in the order you want](02-sessions.md#putting-sessions-in-the-order-you-want).
 Note the modifier: `Ctrl+Shift+↑`/`↓` above resize the *card*, `Ctrl+Alt+↑`/`↓`
@@ -300,7 +300,7 @@ know it worked.
 |---|---|
 | `Ctrl+Alt+P` | *"trading-app pinned"*, or *"trading-app unpinned"* |
 | `Ctrl+Shift+↓` / `Ctrl+Shift+↑` | how much of it is showing now — *"trading-app collapsed"*, *"…stacked with the tabbed sessions"*, *"…expanded"* |
-| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | where the session sits in its group — *"trading-app is now 2 of 5 in Backend"* |
+| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | where the session sits among its neighbours — *"trading-app is now 2 of 5"* |
 
 **The four commands in the list that do the same thing say it too.** *Collapse
 session*, *Stack session with the tabbed sessions*, *Expand session to
@@ -315,8 +315,8 @@ Four things about these that are deliberate:
 - **You hear where it ended up, not what you asked for.** Press `Ctrl+Shift+↑`
   and you're told the size the session actually reached. If something else moved
   it in the same instant, what you hear is where it really is.
-- **A shortcut that couldn't do anything says so.** At the top of a group,
-  `Ctrl+Alt+↑` answers *"trading-app is still 1 of 5 in Backend"*; on a session
+- **A shortcut that couldn't do anything says so.** At the top of the list,
+  `Ctrl+Alt+↑` answers *"trading-app is still 1 of 5"*; on a session
   already at full size, `Ctrl+Shift+↑` answers *"trading-app is already
   expanded"*. Silence would be indistinguishable from a shortcut that has stopped
   working, which is the one thing worse than a shortcut that does nothing.
@@ -405,11 +405,10 @@ clicking would do.
 | A project's name | `Enter` opens its PM, with its board |
 | The words under a session, such as **3 helpers** | `Enter` shows or hides a line for each helper |
 | A line of a project's work | `Enter` opens the worker session, or the board when it has none |
-| A group's name | `Enter` folds the group shut, `Enter` again opens it |
-| The colored dot beside it | `Enter` changes the group's color, one step per press |
+| The colored dot beside it | `Enter` changes the project's color, one step per press |
 | A session's name | `Enter` brings that session up in the grid |
 | The **✕** at the end of a row | `Enter` ends the session (it asks first) |
-| **+ group** at the top | `Enter` makes a new group |
+| **+ project** at the top | `Enter` opens the window for opening a project |
 | **+ session** beside it | `Enter` opens the folder picker for a new session |
 
 A session row reads out as its name and its state together — *"trading-app —
@@ -439,24 +438,6 @@ menu. It is an ordinary drop-down, so `Tab` reaches it and the arrow keys
 change it. It is also in the command palette for the session you're in:
 search for *this session*. (**On submit** was there too until 0.8.134, when
 that setting was removed.)
-
-#### Moving a session into a group without dragging
-
-Keep walking that menu past **Close session** and you reach **Move to group** —
-every group you've made, then **No group**, with a tick beside the one the
-session is in now. `Enter` on any of them moves it, exactly as
-[dragging the row onto that group](07-workspace.md#groups) would;
-`Enter` on **No group** takes it out of its group, the same as dropping it on
-empty space.
-
-The move is read out when it happens — *"trading-app moved to Backend"* — and
-you're left standing on the row in its new home, ready to press `Shift+F10`
-again. If the group you moved it into happens to be folded shut, you land on
-that group's name instead, which tells you it's closed; `Enter` opens it.
-
-[Automatic groups](07-workspace.md#automatic-groups) aren't on the list. Their
-membership is worked out from the session's folder rather than chosen, so there
-is nothing there to pick — the same reason you can't drag a session into one.
 
 ### The tabs on a card
 
@@ -557,7 +538,7 @@ mouse, from anywhere.
   session's header or a tab first. The two that always work are
   `Ctrl+Shift+P` and `Ctrl+Space`.
 - **`Ctrl+1` went to the wrong session** — the numbers follow the Sessions list
-  from the top, including sessions nested inside groups (even collapsed ones),
+  from the top, including sessions inside a project (even a collapsed one),
   not the order the tabs happen to sit in. They count the pinned sessions (📌)
   first, then only the sessions of the project on screen.
 - **The Sessions list vanished** — you probably pressed `Ctrl+B`. Press it

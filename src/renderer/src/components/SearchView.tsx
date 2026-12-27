@@ -32,7 +32,7 @@ import {
   type SearchFolder,
   type SearchRow,
 } from '../lib/file-search';
-import { workFolderOf } from '../lib/groups';
+import { workFolderOf } from '../lib/list-order';
 import { placeOf } from '../lib/hit-place';
 import type { RailSession } from '../model/types';
 import { RefreshIcon } from './activity-icons';

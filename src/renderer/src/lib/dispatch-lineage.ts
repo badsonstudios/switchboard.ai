@@ -32,7 +32,7 @@
 //
 // ── THE NESTING IS A FOURTH LAYER OF ONE ORDER, NOT A SECOND ORDER ──────────
 //
-// `lib/groups`' `railOrder` is the single derivation of rail order, and Ctrl+1..9
+// `lib/list-order`' `railOrder` is the single derivation of rail order, and Ctrl+1..9
 // counts against the same call. A nesting pass beside it is how the rail and the
 // keyboard end up disagreeing about what is third. So `nestWithin` operates on
 // IDS and is called from inside `railOrder`'s per-bucket settle — and from
@@ -41,7 +41,7 @@
 //
 // Layering, four deep now, each applied in this order:
 //
-//   1. BUCKET ORDER    persistent groups, then auto-groups, then loose
+//   1. BUCKET ORDER    pinned, then the projects, then the plain sessions
 //   2. MANUAL ORDER    #559, per bucket
 //   3. PINNED FIRST    §5.8, per bucket
 //   4. NESTING         this module, per bucket, per PIN BLOCK

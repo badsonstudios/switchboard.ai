@@ -109,19 +109,16 @@ beforeEach(() => {
   actions = {
     rename: vi.fn(),
     diff: vi.fn(),
-    moveToGroup: vi.fn(),
     togglePin: vi.fn(),
     askName: vi.fn(() => Promise.resolve()),
   };
-  sessionStore.setSessions([{ id: 'c1', title: 'acme', folder: FOLDER, status: 'idle', groupId: 'g1' }]);
-  sessionStore.setGroups([{ id: 'g1', name: 'Backend', color: 'var(--status-working)' }]);
+  sessionStore.setSessions([{ id: 'c1', title: 'acme', folder: FOLDER, status: 'idle' }]);
 });
 
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   root = null;
   sessionStore.setSessions([]);
-  sessionStore.setGroups([]);
   vi.restoreAllMocks();
 });
 
@@ -211,13 +208,13 @@ describe('a session tab\'s menu (issue 1281)', () => {
     expect(dvTab.querySelector('[data-tab-rename]')).toBeNull();
   });
 
-  it('Duplicate asks for a name for a NEW session in the same folder, group and tab group', async () => {
+  it('Duplicate asks for a name for a NEW session in the same folder and tab group', async () => {
     const { group } = await mount({ id: 'session-c1', params: SESSION });
     await rightClick(dvTab.querySelector<HTMLElement>('.identity-tab')!);
     await choose(i18next.t('tabMenu.duplicate'));
     // ...marked as a Duplicate, which starts at ask whatever Settings ▸
     // Sessions ▸ New sessions start in says, as it did before that setting (#1804)
-    expect(actions.askName).toHaveBeenCalledWith(FOLDER, { into: group, groupId: 'g1', duplicate: true });
+    expect(actions.askName).toHaveBeenCalledWith(FOLDER, { into: group, duplicate: true });
   });
 
   it('offers no Fork while the card has no conversation to fork from', async () => {

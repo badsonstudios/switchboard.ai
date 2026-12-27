@@ -12,7 +12,7 @@ import { listThemes } from './extensibility/themes';
 import { LanguageChoice, loadLanguage, setLanguage } from './i18n';
 import i18next from 'i18next';
 import { TitleBar, StatusBar } from './components/chrome';
-import { SessionsRail, RailGroup, RailSession } from './components/SessionsRail';
+import { SessionsRail, RailSession } from './components/SessionsRail';
 import { OpenProjectDialog } from './components/OpenProjectDialog';
 import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
@@ -25,6 +25,7 @@ import { isPmCard, openPmOnly } from './lib/hand-to-pm';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
+import { WorktreesDialog } from './components/WorktreesDialog';
 import { CleanupWorktreesDialog, type CleanupRemoval } from './components/CleanupWorktreesDialog';
 import { submitPrompt } from './lib/composer';
 import { nativeAlert, nativeConfirm } from './lib/native-dialog';
@@ -76,7 +77,7 @@ import type { PlanLimitWindow } from '../../shared/usage-report';
 import { loadUiState, uiGet, uiSet } from './lib/ui-state';
 import { initNotePlacement } from './lib/session-notes';
 import { holdSiblingMessage } from './lib/sibling-hold';
-import { initPresentation } from './lib/presentation-boot';
+import { initPresentation, seedPlainOrder } from './lib/presentation-boot';
 import { boxOnAnyDisplay, type LostDispatch, RescuedPopout } from './lib/layout';
 import { rendererRegistry } from './extensibility/registry-instance';
 import { buildContributedCommands } from './extensibility/commands';
@@ -140,23 +141,11 @@ import {
   workingLookOf,
   type WorkingLook,
 } from './lib/working-look';
-import { initGroupColours } from './lib/group-colours';
+import { initProjectColours } from './lib/project-colours';
 import { initAppBadge, useAttentionBadge } from './lib/app-badge';
 import { refreshEditor, useEditorState } from './lib/editor';
 import { needCount } from './lib/rail-view';
-import { initGroupStyle } from './lib/group-style';
 import { initListLook } from './lib/list-look';
-import { initProjectGroupStyle } from './lib/project-group-style';
-import {
-  arrange,
-  flatten,
-  moveItem,
-  removeProjectGroup,
-  setProjectGroup,
-  type ProjectArrangement,
-  type ProjectMoveTarget,
-  type ProjectTopRef,
-} from '../../shared/project-groups';
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
 import { initNewSessionMode } from './lib/new-session-mode';
@@ -215,8 +204,9 @@ import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
 import { GuardedRefresh, latestWins } from './lib/latest-wins';
 import { TURN_END_REFRESH_MS, turnEndedInProject } from './lib/turn-ended-in-project';
-import { groupChangeLanded, workFolderOf } from './lib/groups';
-import { groupBucket } from './lib/rail-order';
+import { workFolderOf } from './lib/list-order';
+import { movedProjects } from './lib/project-order';
+import { setWorktreeActions, setWorktreeFacts } from './lib/worktree-facts';
 import { interpretPushAnswer } from './lib/push-answer';
 import {
   FocusPolicy,
@@ -364,12 +354,11 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     return watchSessionUse(lastClicked);
   }, [lastClicked]);
-  // sessions + groups live in the store: the rail renders from them, the
+  // sessions + projects live in the store: the rail renders from them, the
   // keyboard numbers from them, and one derivation means they cannot disagree
   const sessions = useSyncExternalStore(subscribeStore, () => sessionStore.getState().sessions);
-  const groups = useSyncExternalStore(subscribeStore, () => sessionStore.getState().groups);
   const projects = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projects);
-  const projectGroups = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projectGroups);
+  const projectsRead = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projectsRead);
   // the Open project dialog (E42, #1637)
   const [openingProject, setOpeningProject] = useState(false);
   // step 2 (#1506): the new-worktree dialog, project settings, the busy-folder prompt
@@ -377,6 +366,8 @@ export function App(): React.JSX.Element {
   const [newWorktreeFor, setNewWorktreeFor] = useState<{ project: string | null } | null>(null);
   /** the project whose Clean up finished worktrees dialog is open (#1666) */
   const [cleanupFor, setCleanupFor] = useState<string | null>(null);
+  /** the project whose Worktrees window is open (issue 2257) */
+  const [worktreesFor, setWorktreesFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
@@ -386,6 +377,10 @@ export function App(): React.JSX.Element {
   // each worktree branch's pull request (issue 1667), and when to ask again
   const [projectPrs, setProjectPrs] = useState<ReadonlyMap<string, ProjectPullRequests>>(() => new Map());
   const [prReads, setPrReads] = useState(0);
+  // for the places that draw a worktree: the board's details and the Worktrees window (issue 2257)
+  useEffect(() => {
+    setWorktreeFacts({ stats: projectStats, prs: projectPrs, removing: removingWorktrees });
+  }, [projectStats, projectPrs, removingWorktrees]);
   const [finishing, setFinishing] = useState<
     | { kind: 'remove' | 'pr'; projectId: string; folder: string }
     | {
@@ -630,15 +625,13 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     return installFrontCardReport(window.switchboard?.notifications);
   }, []);
-  // The whole derivation, for the strip (#1143): which sessions each group
-  // holds, which are loose, and the order `Ctrl+1..9` counts in — one object,
+  // The whole derivation, for the strip (#1143): which sessions each project
+  // holds, which are plain, and the order `Ctrl+1..9` counts in — one object,
   // so the strip draws from exactly what the keyboard jumps by. Its identity is
   // stable (it is derived again only when what it is made of changes), which is
   // what useSyncExternalStore requires.
   const railOrderNow = useSyncExternalStore(subscribeStore, () => sessionStore.getRailOrder());
   const railFlat = railOrderNow.flat;
-  // automatic groups being promoted right now (#1603), so a second drop waits
-  const promoting = React.useRef(new Set<string>());
   // #1605: the window's own "N need you", on the app icon too, over the sessions the list has a row for
   useAttentionBadge(needCount(railOrderNow.listed, needing), (n) => String(i18next.t('appBadge.label', { count: n })));
   const urgency = useSyncExternalStore(subscribeStore, () => sessionStore.getState().urgency);
@@ -667,14 +660,14 @@ export function App(): React.JSX.Element {
   // commit.
   const pinned = useSyncExternalStore(subscribeStore, () => sessionStore.getPins());
   const togglePin = React.useCallback((cardId: string) => sessionStore.togglePin(cardId), []);
-  // #559's manual rail order. From the store for the reasons the pin set is:
+  // #559's order of the plain sessions. From the store for the reasons the pin set is:
   // the rail RENDERS from it, rail order is DERIVED from it, and the reorder
   // commands read it synchronously from a keydown handler.
-  const manualOrder = useSyncExternalStore(subscribeStore, () => sessionStore.getManualOrder());
+  const plainOrder = useSyncExternalStore(subscribeStore, () => sessionStore.getState().plainOrder);
   // #951's dispatch lineage. From the store for the same three reasons, and the
   // rail nests from it — §5.15's "↳ Review of X".
   const lineage = useSyncExternalStore(subscribeStore, () => sessionStore.getLineage());
-  // who started whom (#1800): the order of a project's worktree sections reads it (issue 1869)
+  // who started whom (#1800)
   const starters = useSyncExternalStore(subscribeStore, () => sessionStore.getStarters());
   const pmCards = useSyncExternalStore(subscribeStore, () => sessionStore.getPmCards());
   const reviews = useSyncExternalStore(subscribeStore, () => sessionStore.getReviews());
@@ -686,10 +679,7 @@ export function App(): React.JSX.Element {
   const dispatchRetire = useSyncExternalStore(subscribeStore, () =>
     sessionStore.getDispatchRetire()
   );
-  const reorderBucket = React.useCallback(
-    (bucket: string, ids: string[]) => sessionStore.setBucketOrder(bucket, ids),
-    []
-  );
+  const reorderPlain = React.useCallback((ids: string[]) => sessionStore.setPlainOrder(ids), []);
   const reorderSession = React.useCallback(
     (cardId: string, dir: 'up' | 'down') => sessionStore.reorderSession(cardId, dir === 'up' ? -1 : 1),
     []
@@ -879,9 +869,7 @@ export function App(): React.JSX.Element {
       setWorkingLook(workingLookOf(uiGet<unknown>(WORKING_LOOK_KEY, undefined)));
       initNotePlacement(); // where every card draws its sticky note (#1544)
       initListLook(); // boxes, tree lines or a status column (#2198)
-      initGroupStyle(); // how groups look in the sessions list (#1556)
-      initProjectGroupStyle(); // and how project groups do (#1801)
-      initGroupColours(); // and whether they wear their colours (#1599)
+      initProjectColours(); // whether projects wear their colours (#1599)
       initBusyFolder(); // what a plain session in a busy checkout does (#1506)
       initNoteColours(); // the notes' picked colours (#1601)
       initQuickPhrases(); // the composer's one-click phrases (#1712)
@@ -1707,6 +1695,7 @@ export function App(): React.JSX.Element {
             providerId: c.providerId,
             // a PM nobody has written to: no process, and none that ended either (issue 2254)
             status: c.notStarted ? 'not-started' : c.status,
+            // what 0.8.167 filed it in: read once, for the order it starts in (issue 2257)
             groupId: c.groupId,
             autoKey: c.autoKey,
             repoKey: c.repoKey,
@@ -1723,17 +1712,25 @@ export function App(): React.JSX.Element {
     )
   );
 
-  const [refreshGroups] = useState<GuardedRefresh>(() =>
-    latestWins(
-      () => bridge.groups?.list?.(),
-      (list) => sessionStore.setGroups(list as RailGroup[])
-    )
-  );
+  // The first start without groups (issue 2257): the plain sessions stand in the
+  // order they had on screen. It needs the sessions, the projects (a session in
+  // one was in no folder group) and the old groups' order, and is done once.
+  const canSeedOrder = uiReady && projectsRead && sessions.length > 0;
+  useEffect(() => {
+    if (!canSeedOrder) return;
+    void bridge.groups
+      ?.list?.()
+      .then((list) => {
+        const old = answered(list); // no answer: asked again at the next start
+        if (old) seedPlainOrder(old.map((g) => g.id));
+      })
+      .catch(() => undefined);
+  }, [canSeedOrder]);
 
   // Projects (E42, #1637): the records, then each one's worktrees read fresh.
   // A project whose worktrees cannot be read still draws (worktrees: null),
   // so one broken repo never empties the others (P6).
-  // Bumped by every arrangement edit made here (#1801). A read that STARTED
+  // Bumped by every move of a project made here (#1801). A read that STARTED
   // before the edit is of the list as it was: landing it would put a card the
   // user just dropped back where it came from until the next read. Such a read
   // is thrown away; the edit's own re-read follows it.
@@ -1744,12 +1741,6 @@ export function App(): React.JSX.Element {
         const startedAt = projectEdits.n;
         const list = answered(await bridge.projects?.list?.());
         if (!list) return undefined;
-        // project groups (#1801) ride along: they name projects, so the two
-        // must land together or a header would be drawn over the wrong cards.
-        // A read of them that failed keeps the ones on screen.
-        const groups =
-          answered(await bridge.projects?.groups?.().catch(() => undefined)) ??
-          (bridge.projects?.groups ? [...sessionStore.getState().projectGroups] : []);
         const projects = await Promise.all(
           list.map(async (p) => {
             const wt = await bridge.projects?.worktrees?.(p.id).catch(() => null);
@@ -1757,12 +1748,9 @@ export function App(): React.JSX.Element {
           })
         );
         if (startedAt !== projectEdits.n) return undefined;
-        return { projects, groups };
+        return projects;
       },
-      (got) => {
-        sessionStore.setProjectGroups(got.groups);
-        sessionStore.setProjects(got.projects);
-      }
+      (got) => sessionStore.setProjects(got)
     )
   );
   useEffect(() => {
@@ -1843,7 +1831,7 @@ export function App(): React.JSX.Element {
   // and when a project is added. NOT on every list refresh (a turn ending is
   // not a reason to ask GitHub) and never polled. Its own read, so a slow or
   // missing `gh` never holds the card back; a project gh cannot answer for
-  // simply has no labels.
+  // simply has none.
   useEffect(() => {
     const onFocus = (): void => setPrReads((n) => n + 1);
     window.addEventListener('focus', onFocus);
@@ -1877,12 +1865,11 @@ export function App(): React.JSX.Element {
   }, [prProjectKey, prReads]);
 
   useEffect(() => {
-    void refreshGroups();
     // #440: a refusal is truthy, so it would become `palette: string[]` — and
     // the rail's recolour menu calls `.indexOf` on it, which is a TypeError in
     // a click handler rather than a missing colour.
     void bridge.groups?.palette?.().then((p) => setPalette(answered(p) ?? []));
-  }, [refreshGroups]);
+  }, []);
 
   // display reconnected: OFFER to restore rescued popouts — never automatic
   // (the new display might be a projector, E8-06/§7)
@@ -1999,15 +1986,6 @@ export function App(): React.JSX.Element {
     },
     [reloadHeld]
   );
-
-  // grid drags change membership in the main process (E12-04) — re-read
-  useEffect(() => {
-    const h = (): void => {
-      void refreshSessions();
-      void refreshGroups();
-    };
-    return sessionStore.subscribeMembership(h);
-  }, [refreshSessions, refreshGroups]);
 
   useEffect(() => {
     void refreshSessions();
@@ -2864,7 +2842,7 @@ export function App(): React.JSX.Element {
       // …and the third (#1054): a `gitdiff-` diff panel, by the same rule.
       activeDiffPanelId: grid.current?.activeDiffPanelId(sourceWindow) ?? null,
       // How many documents `Close all documents` would take (#543) — asked of
-      // the grid for the same reason `activeGroupId` is resolved here: the
+      // the grid HERE, once: the
       // palette's enabled state and the keyboard's come from ONE read, so an
       // entry can never be offered and then do nothing. Deliberately NOT
       // window-scoped by `sourceWindow`: the command closes docked viewers in
@@ -2875,11 +2853,6 @@ export function App(): React.JSX.Element {
       documentOutlineOffered: isOutlineOffered(),
       // ...and its Readable width chip by this one (#1408)
       documentMeasureOffered: isMeasureOffered(),
-      // resolved HERE, once, so the palette's enabled state and the keyboard's
-      // both come from the same read (for any command about the group)
-      activeGroupId: activeCardId
-        ? (sessionStore.getState().sessions.find((s) => s.id === activeCardId)?.groupId ?? null)
-        : null,
       attentionCount: sessionStore.getQueue().length,
     };
   }, []);
@@ -3194,26 +3167,10 @@ export function App(): React.JSX.Element {
   }, []);
   if (!uiReady) return <div style={{ blockSize: '100vh' }} />; // one-frame gate while UI state loads
 
-  // Shared by the rail and the strip (#1143): "+ group" is one gesture wherever
-  // the sessions are listed, so it is one function rather than two copies.
-  //
-  // It is one of the `groups:*` calls that come back with an ANSWER, and like
-  // every other bridge call in this file it is uncaught (#326). It no longer
-  // needs to be caught: main resolves `null` instead of throwing when it
-  // refuses a change, so a refusal is a value to read rather than a rejection
-  // nobody is listening for. `groupChangeLanded` reads it; the refresh runs
-  // either way, which is what makes a refused edit revert to the truth.
-  // …and so are these two: renaming a session and opening one inside a group
-  // are the same gestures from a row in the rail and a row in a strip list.
+  // Shared by the rail and the strip (#1143): a gesture means one thing
+  // whichever list it was made in, so it is one function rather than two copies.
   const renameCard = (cardId: string, title: string): void => {
     void bridge.sessions?.renameCard?.(cardId, title).then(() => refreshSessions());
-  };
-  const openInGroup = (gid: string): void => {
-    void bridge.sessions?.pickFolder?.().then((picked) => {
-      const folder = answered(picked); // #440: a refusal is truthy
-      // a person starting a session: it asks for the name (#1282)
-      if (folder) void grid.current?.newSessionInFolder(folder, gid);
-    });
   };
   const activityViewList = listActivityViews(rendererRegistry);
   // The left column: whichever contributed view is showing, or nothing. The
@@ -3229,41 +3186,9 @@ export function App(): React.JSX.Element {
   // #1143. The strip is what is on screen: the sessions are listed across the
   // top and the list has not been put away.
   const stripShown = left.placement === 'top' && listShown(left);
-  // The rest of what a list of sessions can ask for, each defined once for the
-  // reason `createGroup` is: the strip's menus (#1143) are the rail's gestures
-  // made somewhere else, so they are the rail's functions.
   const openChanges = (s: RailSession): void => {
     const at = workFolderOf(s);
     if (at) grid.current?.openDiff(s.id, at, s.title);
-  };
-  const renameGroup = (id: string, name: string): void => {
-    void bridge.groups?.update?.(id, { name }).then((next) => {
-      groupChangeLanded('rename', answered(next)); // #650, as `createGroup` below
-      return refreshGroups();
-    });
-  };
-  const recolorGroup = (id: string, color: string): void => {
-    void bridge.groups?.update?.(id, { color }).then((next) => {
-      groupChangeLanded('recolor', answered(next)); // #650, as `createGroup` below
-      return refreshGroups();
-    });
-  };
-  const moveToGroup = (cardId: string, gid: string | null): void => {
-    // it lands at the BOTTOM of the group it joins (#582). Written before the
-    // move is sent, from the order on screen; every way of moving a session
-    // (a drop in the list, a drop on the strip, the menu, the keyboard) comes
-    // through here, so they all land the same way.
-    sessionStore.landAtEndOf(cardId, gid);
-    void bridge.groups?.setSessionGroup?.(cardId, gid).then(() => {
-      grid.current?.moveCardToGroup(cardId, gid);
-      void refreshSessions();
-    });
-  };
-  // An AUTOMATIC folder group's two gestures (#1603). The ⊕ opens a session in
-  // its folder, with no picker: the new session is ungrouped and in that
-  // folder, so the folder rule puts it in the group by itself.
-  const openInFolder = (folder: string): void => {
-    void grid.current?.newSessionInFolder(folder);
   };
   // ── step 2 (#1506): make a worktree ──
   // Ctrl+Shift+N and the palette: the project clicked or worked in last (issue
@@ -3376,6 +3301,8 @@ export function App(): React.JSX.Element {
     setPrReads((n) => n + 1);
   };
   const tr = (k: string, o?: Record<string, unknown>): string => String(i18next.t(k, o));
+  const hideWorktrees = (id: string, hiddenWorktrees: string[]): void =>
+    void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects());
   const updateWorktree = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
     announce(tr('worktrees.finish.update.working', { branch, base: projectStats.get(projectId)?.base ?? 'main' }));
@@ -3409,6 +3336,7 @@ export function App(): React.JSX.Element {
   const askSessionToResolve = (projectId: string, folder: string, files: readonly string[], base: string): void => {
     const target = handOffSession(hereSessions(projectId, folder), grid.current?.activeCardId() ?? null);
     setFinishing(null);
+    setWorktreesFor(null);
     const liveId = target?.liveId;
     if (!target || !liveId) return;
     const text = tr('worktrees.finish.update.prompt', {
@@ -3627,33 +3555,18 @@ export function App(): React.JSX.Element {
       ).finally(() => afterFinish()),
   };
 
-  // Projects (E42, #1637). Every edit re-reads the list either way, so a
-  // refused one simply shows what is really there (the groups idiom, #650).
-  /**
-   * Show a project-group edit at once (#1801): the same rules main applies,
-   * run here on what the window holds, so a drop does not wait on git. Main's
-   * answer is re-read straight after, so a refused edit snaps back.
-   */
-  const applyArrangement = (edit: (a: ProjectArrangement) => ProjectArrangement | null): void => {
-    const now = sessionStore.getState();
-    const next = edit(arrange(now.projects.map((p) => p.id), now.projectGroups));
-    if (!next) return;
-    const byId = new Map(now.projects.map((p) => [p.id, p]));
-    const moved = flatten(next).flatMap((id) => {
-      const p = byId.get(id);
-      return p ? [p] : [];
-    });
-    if (moved.length !== now.projects.length) return;
-    projectEdits.n++;
-    sessionStore.setProjectGroups([...next.groups]);
-    sessionStore.setProjects(moved);
-  };
-  const projectActions = {
-    open: () => setOpeningProject(true),
-    newSessionIn: openInFolder,
-    newWorktree: (id: string) => setNewWorktreeFor({ project: id }),
-    ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
-    settings: openProjectSettings,
+  /** Close the Worktrees window, and only then do what was asked in it: that is somewhere else. */
+  const leavingWorktrees =
+    <A extends unknown[]>(run: (...a: A) => void) =>
+    (...a: A): void => {
+      setWorktreesFor(null);
+      run(...a);
+    };
+  // What can be done with a worktree, wherever one is drawn (issue 2257). Set
+  // while rendering, like the refs above: each closes over what this render knows.
+  setWorktreeActions({
+    // no picker: its folder is the answer
+    newSession: leavingWorktrees((folder: string) => void grid.current?.newSessionInFolder(folder)),
     ...(editorState?.resolved
       ? {
           openInEditor: (id: string, folder: string) =>
@@ -3662,6 +3575,26 @@ export function App(): React.JSX.Element {
             }),
         }
       : {}),
+    ...(bridge.projects?.update ? { setHidden: hideWorktrees } : {}),
+    ...(bridge.projects?.updateWorktree
+      ? {
+          update: updateWorktree,
+          mergeLocal,
+          openPr: (projectId: string, folder: string) => setFinishing({ kind: 'pr', projectId, folder }),
+          remove: (projectId: string, folder: string) => setFinishing({ kind: 'remove', projectId, folder }),
+        }
+      : {}),
+    goToSession: leavingWorktrees((cardId: string) => void focusSession(cardId, { via: 'worktrees' })),
+  });
+
+  // Projects (E42, #1637). Every edit re-reads the list either way, so a
+  // refused one simply shows what is really there (#650).
+  const projectActions = {
+    open: () => setOpeningProject(true),
+    newWorktree: (id: string) => setNewWorktreeFor({ project: id }),
+    ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
+    settings: openProjectSettings,
+    worktrees: (id: string) => setWorktreesFor(id),
     // Start it anyway, pressed on its project: going there on purpose (issue 2252)
     startJob: (jobId: string) => {
       const j = getJobs().find((x) => x.id === jobId);
@@ -3671,15 +3604,7 @@ export function App(): React.JSX.Element {
     dismissJob: (jobId: string, notes?: string[]) => void bridge.projects?.dismissJob?.(jobId, notes),
     discardJob: (jobId: string) =>
       void bridge.projects?.discardJob?.(jobId).then(() => refreshProjects()),
-    ...(bridge.projects?.updateWorktree
-      ? {
-          updateWorktree,
-          mergeLocal,
-          openPr: (projectId: string, folder: string) => setFinishing({ kind: 'pr', projectId, folder }),
-          removeWorktree: (projectId: string, folder: string) => setFinishing({ kind: 'remove', projectId, folder }),
-        }
-      : {}),
-    // issue 1667: the label's click. gh's answer is untrusted, so only a
+    // issue 1667: a click in Awaiting PRs. gh's answer is untrusted, so only a
     // GitHub PR page goes on to the house external-link path
     ...(bridge.files?.openExternal
       ? {
@@ -3692,68 +3617,20 @@ export function App(): React.JSX.Element {
       void bridge.projects?.update?.(id, { name }).then(() => refreshProjects()),
     recolor: (id: string, color: string) =>
       void bridge.projects?.update?.(id, { color }).then(() => refreshProjects()),
-    setHidden: (id: string, hiddenWorktrees: string[]) =>
-      void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects()),
-    // issue 1869: the worktree sections' order. The card moves at once, for
-    // the reason `move` gives below; main's answer is the record as kept, and
-    // a refused one is put right by the re-read that follows either way.
-    ...(bridge.projects?.update
-      ? {
-          setWorktreeOrder: (id: string, worktreeOrder: string[]) => {
-            const now = sessionStore.getState().projects;
-            if (!now.some((p) => p.id === id)) return;
-            projectEdits.n++;
-            sessionStore.setProjects(now.map((p) => (p.id === id ? { ...p, worktreeOrder } : p)));
-            void bridge.projects?.update?.(id, { worktreeOrder }).then(() => refreshProjects());
-          },
-        }
-      : {}),
-    // #1714: the order lives in main, like the groups'; the cards redraw from
-    // what main answers, so a refused move leaves them where they were.
-    // Main's answer IS the new order, so the cards move at once: the refresh
-    // after it runs git per project, and waiting on that made a drop look
-    // as if it had not taken.
+    // #1714: the order lives in main. The cards move AT ONCE, by the rule main
+    // applies: the refresh after it runs git per project, and waiting on that
+    // made a drop look as if it had not taken. Main's answer is re-read
+    // straight after, so a refused move puts them back.
     ...(bridge.projects?.move
       ? {
-          move: (id: string, beforeId: string | null) =>
-            void bridge.projects?.move?.(id, beforeId).then((order) => {
-              const ids = answered(order);
-              const now = sessionStore.getState().projects;
-              if (ids && ids.length === now.length) {
-                const byId = new Map(now.map((p) => [p.id, p]));
-                const moved = ids.flatMap((pid) => {
-                  const p = byId.get(pid);
-                  return p ? [p] : [];
-                });
-                // a project added or removed meanwhile: leave it to the refresh
-                if (moved.length === now.length) sessionStore.setProjects(moved);
-              }
-              return refreshProjects();
-            }),
-        }
-      : {}),
-    // Project groups (#1801). Each answer is followed by one re-read of both
-    // lists; `applyArrangement` moves the cards first, for the reason `move`
-    // gives.
-    ...(bridge.projects?.arrange
-      ? {
-          arrange: (item: ProjectTopRef, to: ProjectMoveTarget) => {
-            applyArrangement((a) => moveItem(a, item, to));
-            void bridge.projects?.arrange?.(item, to).then(() => refreshProjects());
-          },
-          setGroup: (projectId: string, groupId: string | null) => {
-            applyArrangement((a) => setProjectGroup(a, projectId, groupId));
-            void bridge.projects?.setGroup?.(projectId, groupId).then(() => refreshProjects());
-          },
-          createGroup: (name: string, projectId: string) =>
-            void bridge.projects?.createGroup?.(name, projectId).then(() => refreshProjects()),
-          renameGroup: (id: string, name: string) =>
-            void bridge.projects?.updateGroup?.(id, { name }).then(() => refreshProjects()),
-          recolorGroup: (id: string, color: string) =>
-            void bridge.projects?.updateGroup?.(id, { color }).then(() => refreshProjects()),
-          removeGroup: (id: string) => {
-            applyArrangement((a) => removeProjectGroup(a, id));
-            void bridge.projects?.removeGroup?.(id).then(() => refreshProjects());
+          move: (id: string, beforeId: string | null) => {
+            const now = sessionStore.getState().projects;
+            const ids = movedProjects(now.map((p) => p.id), { id, beforeId });
+            if (ids) {
+              projectEdits.n++;
+              sessionStore.setProjects(ids.map((pid) => now.find((p) => p.id === pid)!));
+            }
+            void bridge.projects?.move?.(id, beforeId).then(() => refreshProjects());
           },
         }
       : {}),
@@ -3769,54 +3646,6 @@ export function App(): React.JSX.Element {
     setOpeningProject(false);
     void bridge.projects?.open?.({ folder, name }).then(() => refreshProjects());
   };
-  // A session dropped on one turns it into a group you own (Dan, 2026-11-17):
-  // the folder's name, its members in their order, the dropped one last. One
-  // call to main, so a refusal leaves everything as it was.
-  const promoteAutoGroup = (name: string, memberIds: string[], cardId: string): void => {
-    // a second drop while the first is still on its way would make a second
-    // group of the same name; the members say which auto group this is
-    const key = [...memberIds].sort().join('|');
-    if (promoting.current.has(key)) return;
-    promoting.current.add(key);
-    const ids = [...memberIds.filter((id) => id !== cardId), cardId];
-    void bridge.groups?.createWithSessions?.({ name, cardIds: ids }).then((made) => {
-      const group = answered(made);
-      if (groupChangeLanded('promote', group) && group) {
-        // the order on screen survives: the new group's list is seeded with it
-        sessionStore.setBucketOrder(groupBucket(group.id), ids);
-        for (const id of ids) grid.current?.moveCardToGroup(id, group.id);
-        announce(String(i18next.t('rail.autoPromoted', { name: group.name })));
-      }
-      void refreshGroups();
-      void refreshSessions();
-    }).finally(() => promoting.current.delete(key));
-  };
-  const moveGroup = (id: string, beforeId: string | null): void => {
-    // #1144. The order lives in main; the list redraws from what main
-    // answers, so a refused move simply leaves it as it was.
-    void bridge.groups?.move?.(id, beforeId).then((order) => {
-      groupChangeLanded('move', answered(order)); // #650, as `createGroup` below
-      return refreshGroups();
-    });
-  };
-  const deleteGroup = (id: string): void => {
-    // members fall back to ungrouped, so the session list changes too
-    void bridge.groups?.remove?.(id).then(() => {
-      void refreshGroups();
-      void refreshSessions();
-    });
-  };
-  const createGroup = (name: string): void => {
-    void bridge.groups?.create?.({ name }).then((made) => {
-      // `answered` (#650): `groupChangeLanded` calls a change refused
-      // when its argument is null/undefined, and the brand is
-      // neither - so a broker refusal would log "created" for a group
-      // that is not there. The refresh below reverts the rail anyway.
-      groupChangeLanded('create', answered(made));
-      return refreshGroups();
-    });
-  };
-
   return (
     <div style={{ blockSize: '100vh', display: 'flex', flexDirection: 'column' }}>
       {/* #581 — the app's one live region outside any surface, so the window-scoped
@@ -4231,9 +4060,7 @@ export function App(): React.JSX.Element {
         shown={stripShown}
         folded={foldedCards}
         urgency={urgency}
-        groups={groups}
         projects={projects}
-        projectGroups={projectGroups}
         order={railOrderNow}
         pms={pmCards}
         needing={needing}
@@ -4241,21 +4068,12 @@ export function App(): React.JSX.Element {
         pinned={pinned}
         selectedId={activeCard}
         labelLines={LABEL_LINES[taskLabelSize]}
-        onCreateGroup={createGroup}
         onNewSession={() => void grid.current?.newSessionHere()}
-        onOpenInGroup={openInGroup}
-        onOpenInFolder={openInFolder}
-        onPromoteAutoGroup={promoteAutoGroup}
         onFocus={(cardId) => focusSession(cardId, { via: 'tabs' })}
         onClose={(cardId) => grid.current?.closeCard(cardId)}
         onDiff={openChanges}
         onRename={renameCard}
         onTogglePin={togglePin}
-        onMoveToGroup={moveToGroup}
-        onRenameGroup={renameGroup}
-        palette={palette}
-        onRecolorGroup={recolorGroup}
-        onDeleteGroup={deleteGroup}
         onOpenAll={(cardIds) => {
           // The strip sends only the cards that are folded away. Each goes back
           // to its full card in the slot it left — "undo the folding", not a
@@ -4272,8 +4090,7 @@ export function App(): React.JSX.Element {
           })();
         }}
         onPlace={(placement) => placeSessions(placement)}
-        onReorder={reorderBucket}
-        onMoveGroup={moveGroup}
+        onReorder={reorderPlain}
       />
       {/* §5.8's batch prompt (P2-E9-11). LAST in the stack of bands, directly
           above the workspace, on purpose: it is the only one of them that comes
@@ -4313,7 +4130,6 @@ export function App(): React.JSX.Element {
         {leftColumn(
           <SessionsRail
             sessions={sessions}
-            groups={groups}
             needing={needing}
             finished={finished}
             palette={palette}
@@ -4325,44 +4141,22 @@ export function App(): React.JSX.Element {
             onDiff={openChanges}
             onClose={(cardId) => grid.current?.closeCard(cardId)}
             selectedId={activeCard}
-            /* These three (`createGroup` is the first, above the return) are
-               the `groups:*` calls that come back with an
-               ANSWER, and like every other bridge call in this file they are
-               uncaught (#326). They no longer need to be caught: main resolves
-               `null` instead of throwing when it refuses a change, so a refusal
-               is a value to read rather than a rejection nobody is listening
-               for. `groupChangeLanded` reads it; the refresh runs either way,
-               which is what makes a refused edit revert to the truth.
-               `remove` and `setSessionGroup` below answer nothing and refuse
-               the same way — quietly, with a line in the log. */
             folded={foldedCards}
             urgency={urgency}
-            onCreateGroup={createGroup}
             onNewSession={() => void grid.current?.newSessionHere()}
             onPlaceClicked={lastClicked.note}
-            onRenameGroup={renameGroup}
-            onRecolorGroup={recolorGroup}
             pinned={pinned}
             onTogglePin={togglePin}
-            manualOrder={manualOrder}
+            plainOrder={plainOrder}
             lineage={lineage}
             starters={starters}
             pms={pmCards}
             reviews={reviews}
             work={pmWork}
             staying={staying}
-            onReorder={reorderBucket}
-            onMoveToGroup={moveToGroup}
-            onOpenInGroup={openInGroup}
-            onOpenInFolder={openInFolder}
-            onPromoteAutoGroup={promoteAutoGroup}
-            onMoveGroup={moveGroup}
-            onDeleteGroup={deleteGroup}
+            onReorder={reorderPlain}
             projects={projects}
-            projectGroups={projectGroups}
             projectActions={bridge.projects ? projectActions : undefined}
-            projectStats={projectStats}
-            removingWorktrees={removingWorktrees}
             projectPrs={projectPrs}
           />
         )}
@@ -4388,6 +4182,18 @@ export function App(): React.JSX.Element {
               onCreate={createWorktree}
               onCancel={() => setNewWorktreeFor(null)}
               onOpenSettings={openProjectSettings}
+            />
+          ) : null;
+        })()}
+        {(() => {
+          const p = worktreesFor ? projects.find((x) => x.id === worktreesFor) : undefined;
+          return p ? (
+            <WorktreesDialog
+              key={p.id}
+              project={p}
+              onNewWorktree={leavingWorktrees(() => setNewWorktreeFor({ project: p.id }))}
+              onShowHidden={() => hideWorktrees(p.id, [])}
+              onClose={() => setWorktreesFor(null)}
             />
           ) : null;
         })()}
@@ -4519,7 +4325,7 @@ export function App(): React.JSX.Element {
           onActiveCardChanged={(c) => sessionStore.setActiveCard(c)}
           controller={grid}
           // a tab's right-click menu (#1281): the lists' own gestures
-          sessionMenu={{ rename: renameCard, diff: openChanges, moveToGroup, togglePin }}
+          sessionMenu={{ rename: renameCard, diff: openChanges, togglePin }}
           onDispatchesLost={setLostDispatches}
           closeWorktree={closeWorktree}
         />

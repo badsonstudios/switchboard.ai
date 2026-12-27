@@ -17,7 +17,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { SessionRow } from './SessionRow';
 import { StripPill } from './StripPill';
-import { StripGroupEntry } from './StripGroupEntry';
+import { StripProjectEntry } from './StripProjectEntry';
 import { RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
 import { WAIT_WASH } from '../lib/rail-view';
@@ -276,18 +276,17 @@ describe('selection outranks waiting (#1405)', () => {
   });
 });
 
-describe("a group's box on the strip (#1196's twin)", () => {
+describe("a project's box on the strip (#1196's twin)", () => {
   const member = (id: string, status: string): RailSession => ({
     id,
     title: id,
     status: status as RailSession['status'],
     groupId: 'g1',
   });
-  const mountGroup = (members: RailSession[]): Promise<HTMLElement> =>
+  const mountProject = (members: RailSession[]): Promise<HTMLElement> =>
     render(
-      <StripGroupEntry
-        groupKey="g1"
-        kind="group"
+      <StripProjectEntry
+        projectId="p1"
         name="Backend"
         color="var(--accent-teal)"
         members={members}
@@ -295,14 +294,14 @@ describe("a group's box on the strip (#1196's twin)", () => {
         waiting={new Map()}
         ordinalOf={new Map()}
         open={false}
-        listId="list-g1"
+        listId="list-p1"
         onToggle={noop}
       />
-    ).then((h) => h.querySelector<HTMLElement>('[data-strip-group]')!);
+    ).then((h) => h.querySelector<HTMLElement>('[data-strip-project]')!);
 
   it('says what is inside, most urgent first, in that state’s colour and wash', async () => {
-    const box = await mountGroup([member('a', 'done'), member('b', 'needs-permission'), member('c', 'working')]);
-    const summary = box.querySelector<HTMLElement>('[data-strip-group-summary]')!;
+    const box = await mountProject([member('a', 'done'), member('b', 'needs-permission'), member('c', 'working')]);
+    const summary = box.querySelector<HTMLElement>('[data-strip-project-summary]')!;
     expect(summary.textContent).toBe('1 approval · 1 waiting');
     expect(summary.style.color).toBe('var(--status-needs-permission-ink)');
     expect(summary.style.background).toBe(
@@ -315,19 +314,19 @@ describe("a group's box on the strip (#1196's twin)", () => {
   });
 
   it('never counts an ended session as waiting (#1362)', async () => {
-    const box = await mountGroup([member('a', 'ended'), member('b', 'done'), member('c', 'ended')]);
-    expect(box.querySelector('[data-strip-group-summary]')!.textContent).toBe('1 waiting');
+    const box = await mountProject([member('a', 'ended'), member('b', 'done'), member('c', 'ended')]);
+    expect(box.querySelector('[data-strip-project-summary]')!.textContent).toBe('1 waiting');
   });
 
   it('a group of ended sessions is calm (#1362)', async () => {
-    const box = await mountGroup([member('a', 'ended'), member('b', 'idle')]);
-    expect(box.querySelector('[data-strip-group-summary]')!.textContent).toBe('calm');
+    const box = await mountProject([member('a', 'ended'), member('b', 'idle')]);
+    expect(box.querySelector('[data-strip-project-summary]')!.textContent).toBe('calm');
     expect(box.dataset.rollupLead).toBeUndefined();
   });
 
   it('plural, and the zeros left out', async () => {
-    const box = await mountGroup([member('a', 'needs-input'), member('b', 'needs-input'), member('c', 'idle')]);
-    expect(box.querySelector('[data-strip-group-summary]')!.textContent).toBe('2 questions');
+    const box = await mountProject([member('a', 'needs-input'), member('b', 'needs-input'), member('c', 'idle')]);
+    expect(box.querySelector('[data-strip-project-summary]')!.textContent).toBe('2 questions');
   });
 });
 

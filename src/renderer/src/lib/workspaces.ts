@@ -8,7 +8,7 @@
 // disagree about a session.
 import { isInside, pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
 import type { LineageMap } from './dispatch-lineage';
-import { workFolderOf } from './groups';
+import { workFolderOf } from './list-order';
 
 /** The workspace of everything that is in no project. */
 export const HOME = 'home';
@@ -50,7 +50,7 @@ export function workspaceOfFolder(
 }
 
 function ownWorkspace(s: WorkspaceSession, projects: readonly WorkspaceProject[]): WorkspaceId {
-  // the same rule as the project's card in the Sessions list (`lib/groups`)
+  // the same rule as the project's card in the Sessions list (`lib/list-order`)
   if (s.repoKey) return projects.find((p) => pathKey(p.commonDir) === s.repoKey)?.id ?? HOME;
   return workspaceOfFolder(workFolderOf(s), projects);
 }

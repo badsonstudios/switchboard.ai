@@ -1,0 +1,109 @@
+/* A worktree: in the Worktrees window, and in the details of an item on the
+ * board (issue 2257). Imported by `WorktreeRow`, the one thing that draws it. */
+.wt-row {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+/* the branch keeps the first line; what does not fit beside it goes under it */
+.wt-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 9px;
+  min-inline-size: 0;
+}
+.wt-branch {
+  min-inline-size: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wt-numbers {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.wt-pr {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+button.wt-pr {
+  color: var(--text);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+[data-worktree-pr-unpushed] {
+  margin-inline-start: 3px;
+}
+.wt-menu {
+  flex-shrink: 0;
+  align-self: center;
+  margin-inline-start: auto;
+  padding: 0 7px;
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 16px;
+  cursor: pointer;
+}
+.wt-menu:hover,
+.wt-menu[aria-expanded='true'] {
+  background: var(--chip);
+}
+.wt-path {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.wt-says {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.wt-maker {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* over the dialogs (51 and up): its menu can be opened from one */
+.wt-menu-layer {
+  position: relative;
+  z-index: 60;
+}
+.wt-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wt-list > li {
+  padding-block: 8px;
+}
+.wt-list > li + li {
+  border-block-start: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}

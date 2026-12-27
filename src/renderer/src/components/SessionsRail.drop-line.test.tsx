@@ -13,8 +13,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailProject, RailSession } from '../model/types';
-import { ManualOrder } from '../lib/rail-order';
+import { RailProject, RailSession } from '../model/types';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
@@ -40,8 +39,8 @@ const P: RailProject = {
   hiddenWorktrees: [],
   worktrees: [wt('/p', 'main', true), wt('/wt/1', 'feature/1')],
 };
-const GROUPS = [{ id: 'g', name: 'Research', color: GROUP_PALETTE[1] }] as RailGroup[];
 const at = (id: string, folder: string): RailSession => ({ id, title: id, status: 'idle', folder, autoKey: folder, repoKey: pathKey(P.commonDir) });
+/** an older version had it in a group (issue 2257): a plain session like any other */
 const inGroup = (id: string): RailSession => ({ id, title: id, status: 'idle', groupId: 'g' });
 const loose = (id: string): RailSession => ({ id, title: id, status: 'idle' });
 
@@ -67,11 +66,11 @@ const LISTS: Record<string, List> = {
     sessions: ['x', 'boss', 'a', 'a1', 'a2', 'b', 'two', 'c', 'c1'].map(loose),
     starters: { a: 'boss', b: 'boss', a1: 'a', a2: 'a', c: 'two', c1: 'c' },
   },
-  'groups, and sessions outside them': {
+  'sessions that were in a group once, and others': {
     sessions: [...['g1', 'g1a', 'g1b', 'g2'].map(inGroup), ...['x', 'xa', 'y'].map(loose)],
     starters: { g1a: 'g1', g1b: 'g1', xa: 'x' },
   },
-  'a PM session with workers and a reviewer, in a group and in none': {
+  'a PM session with workers and a reviewer, once in a group and never in one': {
     sessions: [...['gpm', 'g1', 'g2'].map(inGroup), ...['pm', 'w1', 'w2', 'r1', 'x', 'xa', 'y'].map(loose), loose('gw')],
     starters: { w1: 'pm', w2: 'pm', r1: 'pm', gw: 'gpm', xa: 'x' },
     reviews: { r1: 'w1' },
@@ -108,39 +107,32 @@ const LISTS: Record<string, List> = {
   },
 };
 
-let written: Map<string, string[]>;
+let written: string[] | null;
 let mounts = 0;
-async function draw(list: List, manual: ManualOrder): Promise<void> {
+async function draw(list: List, order: readonly string[] = []): Promise<void> {
   const by = (o: Record<string, string> = {}): Map<string, string> => new Map(Object.entries(o));
   await act(async () => {
     root.render(
       <SessionsRail
         key={mounts}
         sessions={list.sessions}
-        groups={list.sessions.some((s) => s.groupId) ? GROUPS : []}
         needing={new Set()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set(list.pinned ?? [])}
-        manualOrder={manual}
+        plainOrder={order}
         starters={by(list.starters)}
         reviews={by(list.reviews)}
         lineage={by(list.dispatched)}
         pms={new Set(list.pms ?? [])}
-        onReorder={(bucket, ids) => void written.set(bucket, ids)}
+        onReorder={(ids) => void (written = ids)}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
         projects={list.sessions.some((s) => s.repoKey) ? [P] : []}
-        projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop }}
+        projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
       />
     );
   });
@@ -176,13 +168,10 @@ const withIt = (id: string): Set<string> => {
 };
 const without = (gone: Set<string>): string[] => rowEls().map(idOf).filter((id) => !gone.has(id));
 
-/** the rows on screen that hang off the same one in the same group or folder, from the top: itself too */
-function siblings(list: List, id: string): string[] {
-  const bucket = (x: string): string => {
-    const s = list.sessions.find((one) => one.id === x)!;
-    return `${s.groupId ?? ''} ${s.folder ?? ''}`;
-  };
-  const ids = rowEls().map(idOf).filter((x) => bucket(x) === bucket(id));
+/** the rows on screen that hang off the same one, from the top: itself too */
+function siblings(id: string): string[] {
+  const inProject = (x: string): boolean => !!row(x).closest('[data-project-card]');
+  const ids = rowEls().map(idOf).filter((x) => inProject(x) === inProject(id));
   const starter = (x: string): string | undefined => ids.slice(0, ids.indexOf(x)).reverse().find((up) => depth(up) < depth(x));
   return ids.filter((x) => depth(x) === depth(id) && starter(x) === starter(id));
 }
@@ -190,7 +179,7 @@ function siblings(list: List, id: string): string[] {
  *  from the screen alone. Null where the list has a say of its own: a PM session
  *  is always first, its workers have an order, and pinned rows are above the rest */
 function wanted(list: List, id: string, on: string, half: 'upper' | 'lower'): string[] | null {
-  const now = siblings(list, id);
+  const now = siblings(id);
   const own = (x: string): boolean => (list.pinned ?? []).includes(x);
   const inPm = (x: string): boolean => {
     for (let at: string | undefined = x; at; at = list.starters?.[at]) if (list.pms?.includes(at)) return true;
@@ -222,7 +211,7 @@ beforeAll(async () => {
 beforeEach(() => {
   uiDelete(['railCollapsed', 'railWidth', LIST_LOOK_KEY]);
   resetListLookForTests();
-  written = new Map();
+  written = null;
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -240,7 +229,7 @@ describe('the line is where the row lands (issue 2188)', () => {
       const seen: string[] = [];
       for (const [dragged, on, half] of [['a', 'x', 'lower'], ['b', 'boss', 'upper']] as const) {
         mounts++;
-        await draw(TICKET, new Map());
+        await draw(TICKET);
         await fire('dragstart', row(dragged));
         await over(on, half);
         const [line] = lines();
@@ -254,14 +243,14 @@ describe('the line is where the row lands (issue 2188)', () => {
       const list = LISTS[name];
       if (list.folded) uiSet('railCollapsed', list.folded.map(treeFoldKey));
       mounts++;
-      await draw(list, new Map());
+      await draw(list);
       const ids = rowEls().map(idOf);
       const wrong: string[] = [];
       let moved = 0;
       for (const dragged of ids) {
         for (const on of ids) {
           for (const half of ['upper', 'lower'] as const) {
-            written = new Map();
+            written = null;
             const gone = withIt(dragged);
             const should = dragged === on ? null : wanted(list, dragged, on, half);
             await fire('dragstart', row(dragged));
@@ -271,7 +260,7 @@ describe('the line is where the row lands (issue 2188)', () => {
             await fire('dragend', row(dragged));
             const what = `${dragged} on the ${half} half of ${on}`;
             if (lines().length > 0) wrong.push(`${what}: the line stayed`);
-            if (written.size === 0) {
+            if (!written) {
               if (line) wrong.push(`${what}: a line, and nothing moved`);
               if (should) wrong.push(`${what}: nothing moved, and it should be ${should.join(' ')}`);
               continue;
@@ -287,10 +276,10 @@ describe('the line is where the row lands (issue 2188)', () => {
             const landed = { above: now.indexOf(dragged), depth: depth(dragged) };
             if (line.above !== landed.above || line.depth !== landed.depth)
               wrong.push(`${what}: the line had ${line.above} rows above it at level ${line.depth}, it landed under ${landed.above} at level ${landed.depth}`);
-            if (should && siblings(list, dragged).join() !== should.join())
-              wrong.push(`${what}: it is ${siblings(list, dragged).join(' ')}, and should be ${should.join(' ')}`);
+            if (should && siblings(dragged).join() !== should.join())
+              wrong.push(`${what}: it is ${siblings(dragged).join(' ')}, and should be ${should.join(' ')}`);
             moved++;
-            await draw(list, new Map());
+            await draw(list);
           }
         }
       }
@@ -302,7 +291,7 @@ describe('the line is where the row lands (issue 2188)', () => {
     it('a line goes when the pointer goes on to a place that takes no drop, or leaves the list', async () => {
       const list = LISTS['a project with a PM session, and sessions outside it'];
       mounts++;
-      await draw(list, new Map());
+      await draw(list);
       await fire('dragstart', row('here'));
       await over('there', 'lower');
       expect(lines()).toHaveLength(1);

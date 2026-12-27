@@ -58,22 +58,16 @@ thickens its edge bar. A screen reader hears the longer ask — *Asked you a
 question*, *Wants permission to run*, *Finished its turn — waiting for you*,
 *Crashed — needs restart*. Calm sessions stay plain and quiet, and so does
 a session that has **ended**: it is never tinted, never says "waiting", and a
-group never counts it as waiting. That contrast
+folded project never counts it as waiting. That contrast
 is the whole point: you should be able to spot the ones that need you from
 across the room. See [A session that is waiting on
 you](02-sessions.md#a-session-that-is-waiting-on-you). To put a **waiting for
 you** row back to normal without answering it, click the words **waiting for
-you** (see [Dismissing "waiting"](02-sessions.md#dismissing-waiting)); the
-group's count drops by one straight away.
+you** (see [Dismissing "waiting"](02-sessions.md#dismissing-waiting)); every
+count it was in drops by one straight away.
 
-Each group header says what is inside it: **"1 approval · 2 waiting"** (each
-of approval, question and waiting it has, most urgent first, and **crashed**
-if a session in it crashed), **"2 working"**
-when something is busy and nothing is waiting, or **"calm"**. A group that is
-**folded shut** is tinted behind those words in the most urgent state's
-colour and gets an edge in it, or, when something inside is working, the
-spinner and the working look in the group's own colour — so you never have to
-open a group to see what it is doing. The bar at
+A project that is **folded shut** still says how many sessions in it need you, and is
+marked as busy while one of them works, so you never have to open it to see that. The bar at
 the bottom of the list totals **N need you** and **N finished** for the whole
 workspace. When there is
 nothing to count, there is no total there at all. See [Which ones need you,
@@ -87,15 +81,13 @@ where it was. See [Getting a session out of the way](#getting-a-session-out-of-t
 
 Click a row to jump to that session. Double-click to rename it — `Esc`, or Enter
 on an empty box, leaves the name alone. Right-click for
-**Open changes**, **Rename…**, **Pin session**, **Close session**, **Mark as
-seen** (on a session that has finished and you have not looked at yet) and
-**Move to group**. The same menu, with a few more entries, is on the session's
+**Open changes**, **Rename…**, **Pin session**, **Close session** and **Mark as
+seen** (on a session that has finished and you have not looked at yet). The same menu, with a few more entries, is on the session's
 tab: see [Right-click a tab](#right-click-a-tab). (What a session does when it needs you is not on this menu
 any more; it is on the card's own **⋯** menu. See
 [When a session interrupts you](#when-a-session-interrupts-you).)
 
-A **pinned** session (📌) sorts to the top of the list — of its group, if it is
-in one — stays put at the top while the rest of the list scrolls underneath it,
+A **pinned** session (📌) sorts to the top of your plain sessions, stays put at the top while the rest of the list scrolls underneath it,
 and is skipped by everything that acts on sessions in bulk. Its card stays on
 screen in every project. See
 [Pinning a session](02-sessions.md#pinning-a-session-you-always-want-to-find).
@@ -111,16 +103,15 @@ Sessions that are suspended or not currently on screen still appear here. (Only 
 of finished work in a project leave the list; they are on the project's
 [board](26-projects.md#the-board).) That includes a card whose session
 [didn't start](11-troubleshooting.md#sessions): it shows as *not started*, and
-**Rename** and **Move to group** are the only two things it can't do.
+**Rename** is the only thing it can't do.
 
-At the top of the list are three buttons, in this order:
+At the top of the list are two buttons, in this order:
 
 - **+ project** opens a [project](26-projects.md);
 - **+ session** opens a new session: you pick a folder and its card appears in the
-  workspace. `Ctrl+N` does the same whenever you are not typing in a prompt box;
-- **+ group** makes a new group.
+  workspace. `Ctrl+N` does the same whenever you are not typing in a prompt box.
 
-In a narrow list the last ones go on a second line. While the list is hidden there
+In a very narrow list the second one goes on a second line. While the list is hidden there
 is no **+ session** button on screen: bring the list back, or use `Ctrl+N` or
 **▸ commands ▸ New session…**.
 
@@ -141,7 +132,7 @@ with the **last prompt** you sent it, so you can tell what it is doing without
 switching to it. It works in three places:
 
 - a session's row in the Sessions list,
-- its pill (or its row in a group's list) when the sessions are across the top,
+- its pill (or its row in a project's list) when the sessions are across the top,
 - its tab above the card.
 
 The box shows the first few lines of the prompt; a long one ends in "…". It
@@ -179,9 +170,51 @@ the menu under its button. It then opens **above** the button instead, and if
 the window is too short for it either way, the menu scrolls. Every entry is
 always reachable, and the menu never covers the **⋯** you opened it from.
 
+### Dragging to a place you can't see
+
+When your list is longer than the window, you can still drag something to a
+place that is off screen. While you drag a session or a project,
+**hold it near the bottom edge of the list and the list scrolls down**; hold it
+near the top edge and it scrolls up. You don't have to keep moving the mouse:
+holding still near the edge keeps it scrolling.
+
+- The closer to the edge you hold it, the faster it scrolls. The edge area is
+  a narrow band along the edge: at its inner side the list crawls, and right
+  at the edge it moves quickly.
+- It stops as soon as you move back toward the middle of the list, when the
+  list reaches its top or bottom, and when you let go or press `Esc`.
+- The line that shows where your drop will land keeps up as the list moves, so
+  what you see is where it lands.
+- If your computer is set to reduce motion, the list still scrolls (otherwise
+  you couldn't reach the spot) but at one steady speed instead of speeding up
+  near the edge.
+
+### Folding the whole list at once
+
+With several projects open, their work can push your own sessions out of
+sight. You can fold all of it at once instead of one by one.
+
+- **The ⋯ at the top of the Sessions list** (at the right end of the line
+  that says **SESSIONS**, above the **+** buttons) has three choices:
+  - **Collapse all projects** folds every project.
+  - **Collapse everything** folds the projects, and what is under other sessions.
+  - **Expand everything** opens all of them again.
+
+  Each choice is dimmed when there is nothing for it to do.
+- **The PROJECTS heading** above your projects (it only appears when a
+  project is open) folds or opens all of them with one click. If you
+  then open one by hand, the heading's arrow points half-way and it says
+  how many are folded, for example "1 of 2 collapsed". A click from there folds
+  the rest.
+
+Folding never hides that a session wants you: a folded
+project still shows how many of its sessions need you, and a session waiting
+for an approval rings its row. Everything you fold, one at a time or
+all at once, is kept when you restart.
+
 ### Listing sessions across the top instead
 
-![The sessions listed in a strip across the top of the window: three sessions as pills, one waiting, one waiting on an approval, one working, with the 1 needs you count beside + group and + session, and the open session below taking the full width](img/sessions-strip.png)
+![The sessions listed in a strip across the top of the window: three sessions as pills, one waiting, one waiting on an approval, one working, with the 1 needs you count beside + session, and the open session below taking the full width](img/sessions-strip.png)
 
 *Settings ▸ Appearance ▸ Sessions list ▸ Across the top.*
 
@@ -205,7 +238,6 @@ effect the moment you pick one, and it is remembered when you restart.
 
 Along the top of the strip, in this order:
 
-- **+ group** makes a new group, exactly as it does in the list on the left.
 - **+ session** opens a new session. It is the only "+ session" button there is.
 - **N need you** appears beside them when any session is waiting on you, and
   is the same number the list on the left shows at its foot.
@@ -215,35 +247,31 @@ Along the top of the strip, in this order:
   [Dismissing "waiting"](02-sessions.md#dismissing-waiting)), until its next
   turn finishes.
 
-Under those, your **groups**, in the same order as the list on the left: the
-ones you made first, then any [automatic groups](#automatic-groups). Each
-group is one box:
+Under those, your **projects**, in the same order as the list on the left. Each
+is one box:
 
-- a **coloured dot** (an automatic group has a **folder** instead, and the
-  word **auto** after its name),
+- a **coloured dot** in the project's colour,
 - a small number or range such as **1–4**: the `Ctrl+1` to `Ctrl+9` shortcuts
   that reach the sessions inside it. Only the sessions of the
   [project on screen](#a-workspace-for-each-project) have one. The counting is the same as with the list
   on the left, so a shortcut goes to the same session either way,
-- the group's name,
+- the project's name,
 - how many sessions it holds,
-- underneath, what is inside it — **1 approval · 2 waiting**, **2 working**,
-  **calm** or **empty** — the same words the list on the left uses,
-- **⊕** to open a new session in that group (on an automatic group, in its
-  folder),
+- underneath, what is inside it: **1 approval · 2 waiting**, **2 working**,
+  **calm**, or **nothing running**,
 - a tinted **▾** at the end.
 
-**Click a group** and a list of its sessions drops down. They are the same
+**Click a project** and a list of its sessions drops down. They are the same
 rows as in the list on the left: name, a word for what the session is doing,
 what it is working on, the AI's icon in its status ring and **✕** to close it, plus the
-shortcut number. When a group says **2 waiting**, two rows in its list are
+shortcut number. When a project says **2 waiting**, two rows in its list are
 tinted gold. Click a row to go to that session; the list closes.
-Click the group again, click anywhere else, or press `Esc` to close the list
+Click the project again, click anywhere else, or press `Esc` to close the list
 without going anywhere. A double-click does not rename a row here, as it does
 in the list on the left: the first click already goes to the session. Use
 **Rename…** on the right-click menu instead.
 
-After the groups come the sessions that are **not in a group**, each as a
+After the projects come your **plain sessions**, each as a
 two-line pill: its name and a word for what it is doing, what it is working
 on underneath, the AI's icon in its status ring at the end (see
 [Which AI a session is on](02-sessions.md#which-ai-a-session-is-on)), and its colour as a bar down the
@@ -254,25 +282,24 @@ colour with the word beside its name. Click a pill to go to that session.
 A pill with a **dashed** edge is a session that is folded away: collapsed or
 hidden, still running, but not in the workspace. Click it and it comes back.
 Each folded-away session keeps its own pill.
-A folded-away session that is **in a group** has no pill; its group says
-**· 2 folded away**, and its row in the group's list has the same dashed edge.
+A folded-away session **of a project** has no pill; its project says
+**· 2 folded away**, and its row in the project's list has the same dashed edge.
 Click the row to bring it back.
 
 A pinned session comes first among the pills and shows a 📌. A session that
 another session started sits straight after it, with a small **↳**. A number
 in a small bubble means that many messages from other sessions are waiting in
-it; on a group the same thing reads **· 3 messages**. Messages are separate
+it; on a project the same thing reads **· 3 messages**. Messages are separate
 from **need you** and are not counted in it.
 
-**A group tells you what is going on inside it**, without your having to open
+**A project tells you what is going on inside it**, without your having to open
 it. Where it would say **calm** it says **2 working**, it gets a spinner, and
-the whole box is marked the way a working session is, in the group's own
+the whole box is marked the way a working session is, in the project's own
 colour. Which way that is, is your choice:
 [How a working session looks](10-settings.md#how-a-working-session-looks).
-If any session in the group is waiting on you, the group says what for
+If any session in the project is waiting on you, the box says what for
 instead (**1 approval · 1 waiting**), in that state's colour, with its edge in
-it too, and is not marked as working: waiting on you always wins. The same
-goes for a group folded shut in the list on the left.
+it too, and is not marked as working: waiting on you always wins.
 
 **When there are too many to fit**, the strip scrolls sideways: use the mouse
 wheel over it, or the cell that appears at each end. A cell turns **amber and
@@ -293,224 +320,49 @@ you get by right-clicking a session in the list on the left:
   `Esc`, or clicking away, leaves the old one. An empty name is ignored.
 - **Pin session** / **Unpin session**.
 - **Close session** asks first, exactly as the ✕ does.
-- **Move to group** lists your groups, with a tick on the one the session is
-  in now, and **No group**. Pick one to move it. (Not there if you have no
-  groups yet, or for a session that never started.)
 
 What one session does when it needs you is not on this menu. It is on the
 session's own card, in its **⋯** menu: see
 [When a session interrupts you](#when-a-session-interrupts-you).
 
-**On a group:**
+**On a project:** **Open all in the workspace** brings back every session in it that
+is folded away, one after another; you end up on the last one. It is greyed
+out when none is folded away, and it leaves the others where they are. The rest of
+what you can do with a project is in its **⋯** menu in the list on the left.
 
-- **New session in this group** — the same as its ⊕.
-- **Open all in the workspace** brings back every session in the group that
-  is folded away, one after another; you end up on the last one. It is greyed
-  out when none is folded away, and it leaves the others where they are.
-- **Rename group…** works like renaming a session.
-- **Change colour** steps to the next colour.
-- **Delete group** removes the group. Its sessions are not closed; they are
-  simply no longer in a group.
-
-An automatic group only has **New session in this folder** and **Open all in
-the workspace**: it is a folder the app noticed, so there is nothing of it to
-rename, recolour or delete.
-
-**On an empty part of the strip** (including the line with **+ group** and
+**On an empty part of the strip** (including the line with
 **+ session**): **Sessions on the left** / **Sessions across the top**, with a
-tick on the one in use, then **+ New group** and **+ New session**.
+tick on the one in use, then **+ New session**.
 
 None of the menus has "Move up" or "Move down". Order is by dragging, or
 from the keyboard: see the end of the next section.
 
 #### Dragging on the strip
 
-- **Drag a group sideways** to put it somewhere else among your groups: press
-  on its name, carry it over another group, and let go. A line on that
-  group's left or right edge shows where it will land. Only groups you made
-  move, and only once you have two or more of them; a project's box and the
-  automatic groups stay where they are.
-- **Drag a pill sideways** to put that session somewhere else among the
-  pills. A pinned session stays in front: a pill dropped ahead of it lands
-  just after it. A session that another session started moves with the one
-  that started it.
-- **Drag a session up or down inside its group.** Open the group's list and
-  drag a row over another row: the top half of a row means "above it", the
-  bottom half "below it", and a line shows where it will land. The list
-  stays open while you do it, so you can move several. A pinned session
-  stays first.
-- **Drag a row from an open list onto another group** to move the session
-  to that group. (If the group you want is off the end of the strip and you
-  hold the row over the end cell to scroll to it, the list closes; keep
-  holding, and drop on the group when it comes into view.)
-- **Drag a pill onto a group** to put the session in that group. The group's
-  edge lights up while you hold it there. Dropping one on an automatic group
-  makes that group yours (see [Automatic groups](#automatic-groups)). You can
-  drag a session's tab up from
-  the workspace onto a group, too.
+**Drag a pill sideways** to put that session somewhere else among the
+pills. A line on another pill's left or right edge shows where it will land. A
+pinned session stays in front: a pill dropped ahead of it lands
+just after it. A session that another session started moves with the one
+that started it. A project's box stays where it is; put your projects in order in the
+list on the left.
 
-The line and the lit edge only appear where letting go would really change
-something. If neither shows, a drop there does nothing.
+The line only appears where letting go would really change
+something. If it doesn't show, a drop there does nothing.
 
 When the place you want is off the end of the strip, hold what you are
 dragging near that end of the row (or over the cell at that end) and the strip
 scrolls along. The closer to the end you hold it, the faster it goes.
 
-The order is the same one the list on the left uses. Put your groups in an
+The order is the same one the list on the left uses: put your sessions in an
 order here and that is their order there, and `Ctrl+1` to `Ctrl+9` follow it.
 
-To take a session **out** of a group altogether, **drag its row out of the
-group's list and let go anywhere on the strip that is not a group**: the line
-with **+ group** on it, the space between entries, or on top of a loose
-session. While you hold it there the strip gets a blue edge and says **Let go
-to take it out of its group**. It becomes a pill of its own among the loose
-sessions, in the place the order you have arranged gives it (drag it sideways
-from there if you want it elsewhere). Or use **No group** on its right-click menu, which does the
-same without dragging.
-
-**Without the mouse:** `Ctrl+Alt+↑` and `Ctrl+Alt+↓` move the session you are
-in earlier or later, as they do with the list on the left. To move a group,
-`Tab` to it on the strip and press `Ctrl+Alt+←` or `Ctrl+Alt+→`.
+**Without the mouse:** `Ctrl+Alt+↑` and `Ctrl+Alt+↓` move the plain session you are
+in earlier or later, as they do with the list on the left.
 
 When you press `Ctrl+Space` to go to the next session that needs you, its pill
 is outlined for a moment, and the strip scrolls so you can see it. For a
-session in a group, the group is outlined; if that group's list is open it
+session of a project, the project is outlined; if its list is open it
 stays open and the session's row is outlined too.
-
-## Groups
-
-Groups are folders for sessions, and they stay put even when empty. Each one is
-a card with its own color and a **colored dot** beside its name. Out of the box
-each group looks like a folder: its name on a tab, and the whole group outlined
-in its colour. **Settings ▸ Appearance ▸ Group style** has eight other looks;
-see [Which ones need you, and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished).
-
-- **Make one:** click **+ group**.
-- **Rename:** double-click its name. The same rules as a session's name: `Esc`
-  leaves it alone, and so does pressing Enter on an empty box — a group always
-  has a name, so clearing it counts as "never mind" rather than as a new, blank
-  one. Spaces at either end are trimmed off.
-- **Recolor:** click its colored dot to cycle through the palette.
-- **Collapse:** click the header. To collapse all of them at once, see
-  [Folding many cards at once](#folding-many-cards-at-once) below.
-- **Add sessions:** drag a session row **anywhere onto the group card** — the
-  header, a session already in it, or the empty space inside. The card lights
-  up in the group's color to show where the session will land. Its window moves
-  to sit alongside its new siblings. **The session joins at the bottom of the
-  group**, whichever way you moved it there (dragging, the menu, or the
-  keyboard); drag it up from there if you want it higher. A pinned session is
-  the one exception: it goes to the front, with the other pinned ones.
-- **Remove a session:** drag it onto empty space in the list, outside any group.
-- **Arranging cards never changes a group.** Dragging a session's tab around
-  the main area (beside another card, into a column of its own, into a stack
-  of tabs) moves where it sits and nothing else. A session's group only
-  changes when you move it in the Sessions list, with the menu, or with the
-  keyboard.
-- **Without dragging:** right-click a session row (or press `Shift+F10` on it)
-  and pick a group under **Move to group** — the same list, plus **No group**
-  to take it out. See
-  [Moving a session into a group without dragging](06-keyboard.md#moving-a-session-into-a-group-without-dragging).
-- **Start a session directly inside one:** click the **⊕** on the group header.
-- **Delete:** the **✕** on the header. The sessions inside are kept — they just
-  become ungrouped.
-- **Change the order of your groups:** right-click a group's header and choose
-  **Move group up** or **Move group down**. Or drag the group by its header:
-  a line appears between two groups to show where it will land, above or below
-  the one you are over. A folded group moves the same way as an open one. The
-  order is remembered when you restart, and the sessions inside a group are not
-  touched by moving it. From the keyboard, Tab to the group's name and press the
-  Menu key (or Shift+F10) for the same two choices.
-
-  Only groups you made can be moved, and only past each other. A
-  [project](26-projects.md) always stays above your sessions, and
-  [automatic groups](#automatic-groups) and **Ungrouped** always sit below your
-  groups.
-
-  A group holds **plain sessions**, also those in a project's folder. The work of a
-  project's PM stays under the project. Projects have a grouping of their own, a
-  [project group](26-projects.md#grouping-projects), which holds **projects**
-  and stays in the projects part of the list. The two never mix.
-
-  **If a group will not move:** you need at least **two** groups of your own.
-  With just one, there is nowhere for it to go: its header does not pick up
-  when you drag it, and **Move group up** and **Move group down** are both
-  greyed out. Make a second group with **+ group** (or drop a session on an
-  automatic group, which makes that group yours) and you can put them in any
-  order.
-
-### Dragging to a place you can't see
-
-When your list is longer than the window, you can still drag something to a
-place that is off screen. While you drag a group, a session or a project card,
-**hold it near the bottom edge of the list and the list scrolls down**; hold it
-near the top edge and it scrolls up. You don't have to keep moving the mouse:
-holding still near the edge keeps it scrolling.
-
-- The closer to the edge you hold it, the faster it scrolls. The edge area is
-  a narrow band along the edge: at its inner side the list crawls, and right
-  at the edge it moves quickly.
-- It stops as soon as you move back toward the middle of the list, when the
-  list reaches its top or bottom, and when you let go or press `Esc`.
-- The line that shows where your drop will land keeps up as the list moves, so
-  what you see is where it lands.
-- If your computer is set to reduce motion, the list still scrolls (otherwise
-  you couldn't reach the spot) but at one steady speed instead of speeding up
-  near the edge.
-
-### Folding many cards at once
-
-With several projects open, their work can push your own sessions out of
-sight. You can fold all of it at once instead of one by one.
-
-- **The ⋯ at the top of the Sessions list** (at the right end of the line
-  that says **SESSIONS**, above the **+** buttons) has four choices:
-  - **Collapse all projects** folds every project, and every
-    [project group](26-projects.md#grouping-projects). Your groups are left
-    as they are.
-  - **Collapse all groups** folds every group (the ones you made, the automatic
-    ones, and **Ungrouped**). Your projects are left as they are.
-  - **Collapse everything** folds the projects, their **Worktrees** lines, the
-    groups, and what is under other sessions.
-  - **Expand everything** opens all of them again.
-
-  Each choice is dimmed when there is nothing for it to do.
-- **The PROJECTS heading** above your projects (it only appears when a
-  project is open) folds or opens all of them with one click. If you
-  then open one by hand, the heading's arrow points half-way and it says
-  how many are folded, for example "1 of 2 collapsed". A click from there folds
-  the rest.
-
-Folding everything never hides that a session wants you: a folded group or
-project still shows how many of its sessions need you, and a session waiting
-for an approval rings the folded header. Everything you fold, one at a time or
-all at once, is kept when you restart.
-
-## Automatic groups
-
-Sessions in the same repository or folder also cluster on their own, with no
-setup. These look deliberately different from the groups you make: a **solid
-folder icon**, a tinted card, and the word **AUTO** in the header. No dot and
-no **✕**: there's nothing to configure.
-
-**The ⊕ starts a new session in that folder.** It doesn't ask you to pick a
-folder, because the group already is one, and the new session joins the group.
-
-**Drop a session on an automatic group and it becomes a group of your own.**
-It keeps the folder's name and the sessions it had, in the same order, takes
-the one you dropped, and loses its **AUTO** badge. From then on it's an
-ordinary group: rename it, recolour it, move it, or delete it. If the session
-you drop already belongs to that folder and is only sitting in another group,
-the drop just takes it out of that group, and it rejoins the automatic one.
-
-An automatic group disappears on its own when it's down to one session, and
-putting a session into a real group always wins over the automatic clustering. Sessions in
-a project's folders don't cluster, and neither do a session and the ones started for it.
-
-Anything else collects in **Ungrouped** at the bottom — no icon, because it's
-an absence rather than a thing. You *can* drop onto it, which ungroups.
-
-(If you haven't made any groups at all, there's no heading anywhere — the
-sessions are simply the list.)
 
 ## A workspace for each project
 
@@ -602,8 +454,7 @@ for a second monitor. The session keeps running throughout; nothing restarts.
 
 - Click **⤡** to dock it back into the main window. It goes back to the spot it
   came from — the space it left is held open while it is away — so a session you
-  pop out and put back does not shuffle your layout around. If you had put that
-  session in a **group**, it is still in that group when it comes back.
+  pop out and put back does not shuffle your layout around.
 - **Going to another project leaves pop-out windows alone.** They stay open,
   where they are, whichever [project](#a-workspace-for-each-project) the main
   window shows. Clicking a popped-out session in the Sessions list brings its
@@ -724,7 +575,7 @@ A folded-away session is marked in the Sessions list with a **dashed** edge on
 its row or pill, which still shows the session's color, its name and what it's
 doing. Click it to bring that session straight back. Each folded-away session
 keeps its own row or pill, however many there are. With the list across the
-top, a group also says how many of its sessions are folded away, such as
+top, a project also says how many of its sessions are folded away, such as
 **· 2 folded away**.
 
 ### Coming back
@@ -1040,7 +891,7 @@ list still shows what it's doing; nothing routes you there. It is
   has the same choices for the session you're in: search for *this session*.
 
 A session's own choice beats the global one, and both are remembered across
-restarts. There's no group level for this one.
+restarts. There's no project level for this one.
 
 ## Rearranging cards
 
@@ -1144,7 +995,7 @@ list has, plus a few things that are about the tab:
   and in the command list (`Ctrl+Shift+P`, type *editor*). It has no keyboard
   shortcut of its own. Greyed out when no editor is set up.
 - **Duplicate session** starts a **new, fresh** session in the same folder,
-  in the same group, as a tab next to this one. It asks for a name first,
+  as a tab next to this one. It asks for a name first,
   with the usual suggestion filled in (*myproject-2* and so on). It does not
   copy the conversation.
 - **Fork conversation** is only there if you have turned the experimental
@@ -1152,10 +1003,9 @@ list has, plus a few things that are about the tab:
   new session that **continues** this one's conversation: everything it knows
   so far, then the two go their own ways. It sits right under Duplicate so
   you can see which is which.
-- **Open changes**, **Pin session** / **Unpin session**, **Mark as seen** (only
+- **Open changes**, **Pin session** / **Unpin session** and **Mark as seen** (only
   when the session has finished and you have not looked, or still says
-  **waiting**; it does what clicking the word does), and **Move to
-  group** work exactly as they do in the Sessions list.
+  **waiting**; it does what clicking the word does) work exactly as they do in the Sessions list.
 - **Pop out to a new window** puts the session in a window of its own. On a
   popped-out tab it says **Return to main window** instead.
 - **Copy folder path** copies the session's folder to the clipboard.
@@ -1165,7 +1015,7 @@ list has, plus a few things that are about the tab:
   tabs. If any of them is a session it asks once first, because closing a
   session's tab ends it. Greyed out when the tab is on its own. If that would
   leave a project's worktree with no session, the question offers to remove it
-  too (see [Projects](26-projects.md#closing-many-sessions-at-once-close-all-close-others)).
+  too (see [Worktrees](35-worktrees.md#closing-many-sessions-at-once-close-all-close-others)).
 - **Close session** asks first, exactly as the ✕ does.
 
 **On a document or a Changes tab** the menu is short: **Close tab**, **Close
@@ -1207,9 +1057,9 @@ is still in front of you, rather than back in a window you can't see. The
 session below it shrinks to make room; nothing in the card is covered up.
 
 **What still works:** everything. Your sessions run normally, you can open new
-ones, rearrange cards, make groups — none of it is blocked.
+ones, rearrange cards, open projects — none of it is blocked.
 
-**What doesn't:** none of it survives. Not the layout, not new groups, not the
+**What doesn't:** none of it survives. Not the layout, not new projects, not the
 sessions you opened, not settings like the theme. When you quit, the file on
 disk is exactly as it was, so the next launch brings back the workspace from
 before, not the one you just built. That's the trade the banner is warning you
@@ -1274,7 +1124,7 @@ same reason as above.
 ## Good to know
 
 - Everything in this page persists across restarts: each project's workspace, the
-  strip of pinned cards and its width, groups, collapse
+  strip of pinned cards and its width, collapse
   state, the width of the sessions list, pop-out positions, where each session
   sits on the ladder, the layout mode, each card's view tab, and focus.
 - The only thing that moves in the sessions list is the working ring. Nothing

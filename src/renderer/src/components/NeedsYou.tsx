@@ -25,7 +25,7 @@ import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
 import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
 import { answerHeld } from '../lib/answer-held';
 import { allInSight } from '../lib/approval-room';
-import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
+import { drawnProjectColour, useProjectColours } from '../lib/project-colours';
 import { announce } from '../lib/live-region';
 import { LOOK_MS, MovedUnder } from '../lib/moved-under';
 import { useNeedsYou, type NeedsYouLine } from '../lib/needs-you';
@@ -156,7 +156,7 @@ interface LineProject {
 
 /** Whose it is: the project's colour and name, if it is in one, and which of the project's. */
 export function LineWho({ project, name }: { project?: LineProject; name: string }): React.JSX.Element {
-  const colour = drawnGroupColour('group', project?.color ?? 'transparent', useGroupColours());
+  const colour = drawnProjectColour(project?.color ?? 'transparent', useProjectColours());
   return (
     <>
       {project && <span aria-hidden className="ny-dot" data-needs-colour={project.color} style={{ background: colour }} />}

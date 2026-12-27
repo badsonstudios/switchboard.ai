@@ -5,12 +5,14 @@
 //
 // Call this ONCE, after loadUiState() and before anything can write: an early
 // setPresentation would persist an empty blob over the saved one.
+import { pathKey } from '../../../shared/projects';
 import { sessionStore } from '../store/session-store';
 import { loadPresentation, persistablePresentation, PRESENTATION_KEY } from './presentation';
 import { FOCUS_POLICY_KEY, loadFocusBook } from './focus-policy';
 import { LAYOUT_KEY, loadLayout } from './layout-mode';
 import { loadPins, PIN_KEY } from './pinning';
-import { loadManualOrder, ORDER_KEY } from './rail-order';
+import { PLAIN_ORDER_KEY, plainOrderFrom } from './rail-order';
+import { firstPlainOrder, OLD_ORDER_KEY } from './plain-order';
 import { LINEAGE_KEY, loadLineage } from './dispatch-lineage';
 import { DISPATCH_RETIRE_KEY } from './dispatch-ephemeral';
 import { uiAll, uiDelete, uiGet, uiSet } from './ui-state';
@@ -63,22 +65,14 @@ export function initPresentation(): void {
     if (blob) uiSet(PIN_KEY, blob);
     else uiDelete([PIN_KEY]);
   });
-  // #559's MANUAL RAIL ORDER rides the same edge, and is seeded here for the
-  // pin's reason exactly: rail order is derived from it, so an arrangement that
-  // arrived after the first session list would paint the rail — and number
-  // Ctrl+1..9 — in arrival order and reshuffle it in front of the user. The
-  // same honesty applies too: nothing ORDERS this against the first session
-  // refresh, and the real guarantee is the store's derive, which recomputes
-  // rail order on a `manualOrder` write as well as on a `sessions` one.
-  sessionStore.initManualOrder(loadManualOrder(uiGet<unknown>(ORDER_KEY, null)));
-  sessionStore.setManualOrderPersister((blob) => {
-    if (blob) uiSet(ORDER_KEY, blob);
-    else uiDelete([ORDER_KEY]);
-  });
+  // THE ORDER OF THE PLAIN SESSIONS (#559) rides the same edge, and is seeded
+  // here for the pin's reason exactly.
+  sessionStore.initPlainOrder(plainOrderFrom(uiGet<unknown>(PLAIN_ORDER_KEY, null)));
+  sessionStore.setPlainOrderPersister((ids) => uiSet(PLAIN_ORDER_KEY, ids));
   // #951's DISPATCH LINEAGE rides the same edge, and is seeded here for the pin's
   // reason a third time: the rail's nesting IS rail order, so a parentage that
   // arrived after the first session list would paint a reviewer at the bottom of
-  // its bucket and slide it under its author a moment later, in front of the user.
+  // the list and slide it under its author a moment later, in front of the user.
   // The real guarantee is the same one too — the store re-derives rail order on a
   // `lineage` write as well as on a `sessions` one, so whichever lands second, the
   // nesting is right.
@@ -102,4 +96,22 @@ export function initPresentation(): void {
     // and only then forget the old home: one fact, one place
     uiDelete(legacyKeys);
   }
+}
+
+/**
+ * The first start of a version without groups (issue 2257): put the plain
+ * sessions in the order they had on the screen, and keep that order. Once, and
+ * the key being there is what says it was done, so an empty list is written too.
+ * The old order is read and left alone.
+ */
+export function seedPlainOrder(groupIds: readonly string[]): void {
+  if (uiGet<unknown>(PLAIN_ORDER_KEY, null) !== null) return;
+  const { sessions, projects } = sessionStore.getState();
+  const ids = firstPlainOrder(sessions, {
+    groupIds,
+    order: uiGet<unknown>(OLD_ORDER_KEY, null),
+    repoKeys: new Set(projects.map((p) => pathKey(p.commonDir))),
+  });
+  sessionStore.initPlainOrder(ids);
+  uiSet(PLAIN_ORDER_KEY, ids);
 }

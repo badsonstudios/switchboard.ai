@@ -7102,13 +7102,15 @@ describe('AI task labels — the cadence (#758, §5.11)', () => {
       // the only thing that can tell the two apart.
       const streamFeed = new ClaudeFedFeed();
       const h = harness(resumingCaps(false), dir, {
-        prior: withConversation(),
+        prior: withConversation({ autonomy: undefined, groupId: 'group-7' }),
         transport: 'stream',
         streamFeed,
       });
-      h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't', groupId: 'group-7' });
+      h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't', autonomy: 'plan' });
 
       expect(stored(h).taskLabel).toBeUndefined();
+      expect(stored(h).autonomy).toBe('plan');
+      // and the group it was in, which nothing uses any more, is still written down (issue 2257)
       expect(stored(h).groupId).toBe('group-7');
     });
 

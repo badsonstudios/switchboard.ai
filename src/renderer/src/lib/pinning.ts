@@ -40,7 +40,7 @@
 // themselves live in the rule they exempt from, one line each, because that is
 // the only place a future reader of THAT rule will look:
 //
-//   sort first          lib/groups          `railOrder` pre-sorts its input
+//   sort first          lib/list-order          `railOrder` pre-sorts its input
 //   idle aggregation    lib/ladder          `foldableRow` — a pinned row never folds
 //   bulk-close          `closableCards` below, applied by the close-all command
 //
@@ -73,7 +73,7 @@
 // guarantee is unconditional. Inside a GROUP card it reads "while that card is
 // on screen" — scroll past the entire group and its pins go with it. Closing
 // that would mean hoisting pins out of the group the user filed them under,
-// which is the trade `lib/groups`' `railOrder` already refused.
+// which is the trade `lib/list-order`' `railOrder` already refused.
 //
 // ── THE AUTO-EVICTION SEAM ──────────────────────────────────────────────────
 //
@@ -157,7 +157,7 @@ export function prunePins(pins: PinSet, knownCardIds: Iterable<string>): PinSet 
  * every engine we ship on and would too, but it would also invite a comparator
  * that grows a second sort key later.
  *
- * Applied to ONE BUCKET at a time by its caller — see lib/groups' `railOrder`
+ * Applied to ONE BUCKET at a time by its caller — see lib/list-order' `railOrder`
  * for why sorting the whole list up front would break the promise above.
  */
 export function sortPinnedFirst<T extends { id: string }>(items: T[], pins: PinSet): T[] {

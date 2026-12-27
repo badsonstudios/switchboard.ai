@@ -1,5 +1,5 @@
 // Settings ▸ Appearance ▸ Sessions list look (issue 2198). Built like
-// GroupStyleSection beside it: the choice lives in the renderer's own store
+// ProjectColoursSection beside it: the choice lives in the renderer's own store
 // (`lib/list-look`), and the list behind the dialog changes at once.
 import React from 'react';
 import { useTranslation } from 'react-i18next';

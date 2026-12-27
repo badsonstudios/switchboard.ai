@@ -36,7 +36,6 @@ const key = (k: string, mods: Partial<Record<'ctrl' | 'meta' | 'shift' | 'alt', 
 const ctx: CommandContext = {
   sessions: [],
   activeCardId: null,
-  activeGroupId: null,
   attentionCount: 0,
 };
 

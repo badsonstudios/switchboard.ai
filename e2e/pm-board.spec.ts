@@ -241,8 +241,10 @@ test.describe('the PM board (issue 2144)', () => {
     await w.mouse.move(2, 2);
     await expect(trail).toHaveCount(0);
 
-    // ── and for the keyboard: from the item's title, one Tab ─────────────────
+    // ── and for the keyboard: from the item's title, past its Details (issue 2257) ──
     await w.locator('[data-pm-open="#2"]').focus();
+    await w.keyboard.press('Tab');
+    await expect(row(w, '#2').locator('[data-pm-details]')).toBeFocused();
     await w.keyboard.press('Tab');
     await expect(trail.locator('li > span')).toHaveText(['Ingest']);
     await w.keyboard.press('Escape');

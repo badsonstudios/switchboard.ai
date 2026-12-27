@@ -144,44 +144,16 @@
 .helpers-line:hover {
   text-decoration: underline;
 }
-:is([data-helpers-caret], [data-worktrees-caret]) {
+[data-helpers-caret] {
   display: inline-block;
   inline-size: 8px;
   font-size: 7px;
   text-align: center;
 }
-[aria-expanded='false'] > :is([data-helpers-caret], [data-worktrees-caret]) {
+[aria-expanded='false'] > [data-helpers-caret] {
   transform: rotate(-90deg);
 }
 
-/* the project's worktrees: goes with step 12 (issue 2257) */
-[data-worktrees-line] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-[data-worktrees-toggle] {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 2px 4px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  cursor: pointer;
-}
-[data-worktrees-toggle]:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-[data-worktrees-body] {
-  margin-block-start: 3px;
-}
-[data-worktrees-body] > * + * {
-  margin-block-start: 5px;
-}
 
 /* ── the plain sessions ───────────────────────────────────────────────────── */
 [data-plain-heading] {
@@ -200,15 +172,6 @@
   /* the first level hangs off the project's own row */
   --base: 0;
   --lvl: 1;
-}
-[data-plain-list] [data-worktrees-line] {
-  padding-block: 3px;
-}
-[data-plain-list] [data-worktrees-body] {
-  margin-block-start: 0;
-}
-[data-plain-list] [data-worktrees-body] > * + * {
-  margin-block-start: 0;
 }
 [data-plain-list] [data-row-helpers] {
   display: flex;

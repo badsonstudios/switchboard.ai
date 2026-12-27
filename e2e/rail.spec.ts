@@ -33,14 +33,9 @@ import {
   expectSaved,
   uiValue,
 } from './fixtures/app';
+import { makeRepo, openProject } from './fixtures/two-projects';
 
 const rail = (w: Page) => w.locator('nav');
-/** the group header's roll-up (#1351): "1 approval", "1 working", "calm" */
-const summaryOf = (w: Page, title: string) =>
-  rail(w)
-    .locator('[data-group-card]')
-    .filter({ has: w.locator('.rail-row', { hasText: title }) })
-    .locator('[data-rail-group-summary]');
 const row = (w: Page, title: string) =>
   rail(w).locator('[draggable="true"]', { hasText: title }).first();
 
@@ -48,37 +43,22 @@ test.describe('sessions rail', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
-  /**
-   * One session inside one real group — the design's actual shape, and the
-   * only arrangement that has a group header to summarize. (A workspace with
-   * no groups at all renders the loose sessions headerless on purpose; the
-   * footer is what carries the count there.)
-   */
-  async function oneSessionInAGroup(): Promise<{ w: Page; title: string }> {
+  async function oneSession(): Promise<{ w: Page; title: string }> {
     const folder = tempProjectFolder();
     a = await launchApp({ seedFolder: folder });
     const w = a.window;
     const title = path.basename(folder);
-    await expect(w.getByText(title).first()).toBeVisible({ timeout: 25_000 });
-
-    await w.getByTitle('Create a persistent group').click();
-    const header = w.getByText('New group', { exact: true });
-    await expect(header).toBeVisible();
-    const dt = await w.evaluateHandle(() => new DataTransfer());
-    await row(w, title).dispatchEvent('dragstart', { dataTransfer: dt });
-    await header.dispatchEvent('drop', { dataTransfer: dt });
-    await expect(rail(w).getByText('empty', { exact: true })).toHaveCount(0);
+    await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
     return { w, title };
   }
 
   test('a session that needs you is loud; a calm one stays plain', async () => {
-    const { w, title } = await oneSessionInAGroup();
+    const { w, title } = await oneSession();
 
-    // calm to start: no attention tint, and the header summary says so (the
-    // row says "calm" too since #1351 — a session that has not had a turn)
+    // calm to start: no attention tint, and the row says so (#1351: a session
+    // that has not had a turn)
     const r = row(w, title);
     await expect(r).toHaveAttribute('data-needs-you', 'false');
-    await expect(summaryOf(w, title)).toHaveText('calm');
     await expect(r.locator('[data-rail-state]')).toHaveText('calm');
     await expect(r).not.toHaveAttribute('data-wait-state', /./);
     await expect(rail(w).getByText('need you')).toHaveCount(0);
@@ -117,14 +97,12 @@ test.describe('sessions rail', () => {
       .poll(() => r.locator('span[aria-hidden]').first().evaluate((el) => getComputedStyle(el).width))
       .toBe('4px');
 
-    // ...and the footer counts it; the group's header says WHAT it is waiting
-    // for (#1351) rather than "need you"
+    // ...and the footer counts it
     await expect(rail(w).getByText('1 need you')).toHaveCount(1); // the footer
-    await expect(summaryOf(w, title)).toHaveText('1 approval');
   });
 
   test('answering the session puts the rail back to calm', async () => {
-    const { w, title } = await oneSessionInAGroup();
+    const { w, title } = await oneSession();
     const post = await hookPoster(a);
     await post(title, { hook_event_name: 'Stop' }); // finished, unreviewed
     const r = row(w, title);
@@ -138,14 +116,12 @@ test.describe('sessions rail', () => {
       'aria-label',
       /Finished its turn — waiting for you/
     );
-    await expect(summaryOf(w, title)).toHaveText('1 waiting');
 
     // back to work: the attention treatment must clear completely, or the rail
     // cries wolf and the whole panel stops meaning anything
     await post(title, { hook_event_name: 'UserPromptSubmit' });
     await expect(r).toHaveAttribute('data-needs-you', 'false', { timeout: 15_000 });
     // working again: the header says so, not "calm" (#1196) and not "waiting"
-    await expect(summaryOf(w, title)).toHaveText('1 working');
     await expect(r).not.toHaveAttribute('data-wait-state', /./);
     await expect(rail(w).getByText('need you')).toHaveCount(0);
   });
@@ -160,7 +136,7 @@ test.describe('sessions rail', () => {
     // real ✕ dismisses it, and the assertion is the three readouts a human reads.
     // The stimulus moved from a hook Notification to `!perm` in #952 — see the
     // file header — which makes "end to end" more true than it was.
-    const { w, title } = await oneSessionInAGroup();
+    const { w, title } = await oneSession();
     await streamPrompter(a)(title, '!perm dismiss.sh');
 
     const r = row(w, title);
@@ -168,7 +144,6 @@ test.describe('sessions rail', () => {
     // the footer counts it, in words and as a number; the header says what the
     // session is waiting for (#1351)
     await expect(rail(w).getByText('1 need you')).toHaveCount(1);
-    await expect(summaryOf(w, title)).toHaveText('1 approval');
     await expect(w.locator('nav [data-rail-need]')).toHaveAttribute('data-rail-need', '1');
 
     await openEventsDrawer(w);
@@ -185,7 +160,6 @@ test.describe('sessions rail', () => {
     await expect(w.locator('nav [data-rail-need]')).toHaveCount(0);
     // ...while the header, which says the STATE, still says it: the approval
     // is held whether or not it is on your plate (#1351)
-    await expect(summaryOf(w, title)).toHaveText('1 approval');
 
     // The row follows the count down too (#1137): "0 need you" over a lit row
     // is the same disagreement from the other side. What does NOT move is what
@@ -439,100 +413,15 @@ test.describe('sessions rail', () => {
     await expect(w.getByRole('menuitem', { name: 'Unpin session' })).toBeVisible();
   });
 
-  test('a session can be dropped ANYWHERE on a group card, not just its header', async () => {
-    // Dan: "I have to drag it to the little folder icon when really I should
-    // just be able to drag it right into the group window anywhere."
-    const folderA = tempProjectFolder();
-    const folderB = tempProjectFolder();
-    a = await launchApp({ seedFolder: folderA });
+  test('a project’s name clears AA against its row in BOTH themes', async () => {
+    // The row is tinted with the project's colour. Measured, not eyeballed, so a
+    // future palette or token edit can't quietly break it.
+    const { repo } = makeRepo('contrast', ['own']);
+    a = await launchApp({ seedFolder: repo });
     const w = a.window;
-    const [nameA, nameB] = [path.basename(folderA), path.basename(folderB)];
-    await expect(w.getByText(nameA).first()).toBeVisible({ timeout: 25_000 });
-
-    await a.app.evaluate(({ dialog }, dir) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [dir] });
-    }, folderB);
-    await w.getByRole('button', { name: '+ session' }).click();
-    await expect(w.getByText(nameB).first()).toBeVisible({ timeout: 25_000 });
-
-    // put A in a group by dropping on the header (the path that already worked)
-    await w.getByTitle('Create a persistent group').click();
-    const dt1 = await w.evaluateHandle(() => new DataTransfer());
-    await row(w, nameA).dispatchEvent('dragstart', { dataTransfer: dt1 });
-    await w.getByText('New group', { exact: true }).dispatchEvent('drop', { dataTransfer: dt1 });
-    await expect(rail(w).getByText('empty', { exact: true })).toHaveCount(0);
-
-    // now drop B on the ROW for A — deep inside the card body, nowhere near
-    // the header or the folder icon
-    const dt2 = await w.evaluateHandle(() => new DataTransfer());
-    await row(w, nameB).dispatchEvent('dragstart', { dataTransfer: dt2 });
-    await row(w, nameA).dispatchEvent('drop', { dataTransfer: dt2 });
-
-    // both live in the group card now
-    const card = rail(w).locator('[data-group-card]', { hasText: 'New group' });
-    await expect(card.locator('[draggable="true"]')).toHaveCount(2, { timeout: 15_000 });
-  });
-
-  test('an auto-group lights up only for a drop that will DO something (#1603)', async () => {
-    // Dan 2026-07-26: an automatic group advertised itself as a target and
-    // then did nothing with the drop. Since #1603 (Dan, 2026-11-17) a drop
-    // from another folder turns it into a group you own, so it IS a target for
-    // that session; for one of its own members a drop would change nothing,
-    // and it must still refuse. The rule that survives: a target that lights
-    // up must do something.
-    const shared = tempProjectFolder();
-    const other = tempProjectFolder();
-    a = await launchApp({ seedFolder: shared });
-    const w = a.window;
-    const sharedName = path.basename(shared);
-    await expect(w.getByText(sharedName).first()).toBeVisible({ timeout: 25_000 });
-
-    // a second session in the SAME folder mints the auto-group
-    await a.app.evaluate(({ dialog }, dir) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [dir] });
-    }, shared);
-    await w.getByRole('button', { name: '+ session' }).click();
-    const auto = w.locator('[data-group-kind="auto"]');
-    await expect(auto).toBeVisible({ timeout: 25_000 });
-    await expect(auto.locator('[draggable="true"]')).toHaveCount(2);
-
-    // ...and a loose session in a different folder to drag at it
-    await a.app.evaluate(({ dialog }, dir) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [dir] });
-    }, other);
-    await w.getByRole('button', { name: '+ session' }).click();
-    const otherName = path.basename(other);
-    await expect(w.getByText(otherName).first()).toBeVisible({ timeout: 25_000 });
-
-    // an unprevented dragover is what makes the browser draw a no-drop cursor
-    const acceptsWhileDragging = async (name: string): Promise<boolean> => {
-      const dt = await w.evaluateHandle(() => new DataTransfer());
-      await row(w, name).dispatchEvent('dragstart', { dataTransfer: dt });
-      const accepted = await auto.evaluate((el, type) => {
-        const ev = new DragEvent('dragover', { bubbles: true, cancelable: true });
-        Object.defineProperty(ev, 'dataTransfer', { value: new DataTransfer() });
-        (ev.dataTransfer as DataTransfer).setData(type, 'x');
-        el.dispatchEvent(ev);
-        return ev.defaultPrevented;
-      }, 'application/x-switchboard-card');
-      await row(w, name).dispatchEvent('dragend');
-      return accepted;
-    };
-    // one of its own members: nothing a drop could change
-    expect(await acceptsWhileDragging(sharedName), 'auto-group lit up for its own member').toBe(false);
-    // a session from another folder: the drop would make it a group you own
-    expect(await acceptsWhileDragging(otherName), 'auto-group refused a drop that promotes it').toBe(true);
-
-    // and nothing was dropped: still exactly its two same-folder members
-    await expect(auto.locator('[draggable="true"]')).toHaveCount(2);
-  });
-
-  test('a group name clears AA against its card in BOTH themes', async () => {
-    // The group palette is tuned to read on a dark panel; raw, those mid-tones
-    // land at 2.2-3.1:1 as 11.5px text on the daylight card. Measured, not
-    // eyeballed, so a future palette or token edit can't quietly break it.
-    const { w } = await oneSessionInAGroup();
-    const name = w.getByText('New group', { exact: true });
+    await expect(row(w, 'contrast')).toBeVisible({ timeout: 25_000 });
+    await openProject(a, repo);
+    const name = w.locator('[data-project-name]');
 
     for (const theme of ['daylight', 'nordic'] as const) {
       await setTheme(w, theme);
@@ -548,10 +437,9 @@ test.describe('sessions rail', () => {
             s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
           return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
         };
-        // Walk up to the first OPAQUE background. The header band is a 7% tint,
-        // so it must be skipped rather than measured — its rgba() channels are
-        // the un-composited group color, which would score the text against
-        // itself. The opaque card underneath is also the conservative choice:
+        // Walk up to the first OPAQUE background. A see-through tint is
+        // skipped rather than measured — its rgba() channels are the
+        // un-composited colour. The opaque card underneath is also the conservative choice:
         // the tint only darkens it, which helps dark text.
         let bg = 'rgb(255, 255, 255)';
         // `Element`, not `HTMLElement`: Playwright hands the callback an
@@ -569,12 +457,12 @@ test.describe('sessions rail', () => {
         const b = lum(bg);
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       });
-      expect(ratio, `${theme} group name contrast`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio, `${theme} project name contrast`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   test('the shared container frame reads against every surface it borders', async () => {
-    // Dan asked for one border treatment across the rail's group cards and the
+    // Dan asked for one border treatment across the rail's cards and the
     // grid's session windows, and for it to be more prevalent than the first
     // pass. Asserting the TOKEN covers both consumers at once — and covers the
     // UNFOCUSED frame, which is the case tabs.spec can't see (with one group
@@ -610,7 +498,7 @@ test.describe('sessions rail', () => {
           // frame — the lightest surface the edge touches on nordic, and the
           // one that binds the token's value (#648)
           vsTabStrip: ratio(frame, tok('--panel2')),
-          // the rail's group card, and the canvas the card sits on
+          // a card in the rail, and the canvas the card sits on
           vsRailCard: ratio(frame, tok('--rail-card')),
           vsRailCanvas: ratio(frame, tok('--rail-canvas')),
           // the workspace the grid's frames are drawn on
@@ -621,8 +509,7 @@ test.describe('sessions rail', () => {
         // 1.4.11's bar for a meaningful non-text object, not the "is it more
         // prevalent than the first pass" floor of 1.55 this used to carry
         // (#648). The computed half is tokens.drift.test.ts, which measures
-        // SEVEN pairs in all four themes — these five plus the two derived
-        // `color-mix` surfaces of an auto-group card, which add nothing here.
+        // these five pairs in all four themes.
         // This is the half that proves the running app resolves the token it
         // was told to.
         expect(r, `${theme} frame ${where}`).toBeGreaterThanOrEqual(3);
@@ -657,7 +544,7 @@ test.describe('sessions rail', () => {
       .toBe(380);
   });
 
-  // Issue 1761: with three "+" buttons and the list's ⋯ on one line,
+  // Issue 1761: with three "+" buttons, as there were then, and the list's ⋯ on one line,
   // "SESSIONS · N" read "SESSI…" at the default width, and at the narrowest
   // the "+" buttons ran 2 px past the list's edge. Measured child by child: a
   // flex row's own scrollWidth hides how much room its children have left,
@@ -707,7 +594,7 @@ test.describe('sessions rail', () => {
       expect(m.labelScroll, `"${m.text}" is cut at ${m.nav} px`).toBeLessThanOrEqual(m.labelClient);
       // headroom: two more digits and Linux's wider glyphs still fit
       expect(m.words * 1.05 + 2 * (m.words / m.text.length), `room for "${m.text}" at ${m.nav} px`).toBeLessThan(m.room);
-      expect(m.buttons.length).toBe(4); // + group, + project, + session, ⋯
+      expect(m.buttons.length).toBe(3); // + project, + session, ⋯
       for (const b of m.buttons) {
         expect(b.left, `${b.name} past the start at ${m.nav} px`).toBeGreaterThanOrEqual(-0.5);
         expect(b.right, `${b.name} past the end at ${m.nav} px`).toBeGreaterThanOrEqual(-0.5);

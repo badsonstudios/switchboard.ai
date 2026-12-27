@@ -77,7 +77,8 @@ describe('Settings ▸ Appearance ▸ Sessions list look (issue 2198)', () => {
     }
     await mount();
     expect(host.textContent).toContain('A list across the top keeps its own look.');
-    expect(host.textContent).toContain('Group style');
+    expect(host.textContent).toContain('How a working session looks does not apply');
+    expect(host.textContent).not.toMatch(/group/i);
   });
 
   it('redraws the list at once and stores the choice', async () => {

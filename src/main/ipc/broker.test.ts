@@ -415,13 +415,13 @@ describe('an ALLOWED call is untouched — the no-behaviour-change half (issue 3
   it('passes the handler its arguments and hands back its value unchanged', () => {
     const seen: unknown[][] = [];
     const answer = { id: 'g1', name: 'Work' };
-    broker.handle('groups:update', (_e, ...args) => {
+    broker.handle('projects:update', (_e, ...args) => {
       seen.push(args);
       return answer;
     });
     // toBe, not toEqual: the claim is that the broker hands back the handler's
     // OWN value, which a deep clone or a rebuild would also satisfy
-    expect(invoke('groups:update', 'g1', { name: 'Work' })).toBe(answer);
+    expect(invoke('projects:update', 'g1', { name: 'Work' })).toBe(answer);
     expect(seen).toEqual([['g1', { name: 'Work' }]]);
   });
 

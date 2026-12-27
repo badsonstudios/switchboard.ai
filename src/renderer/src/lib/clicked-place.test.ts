@@ -55,15 +55,11 @@ describe('what a click in the list says', () => {
 
   it.each<[string, string, Clicked | undefined]>([
     ['a project’s header', '<div data-project-card="app"><div data-project-header data-here></div></div>', { project: 'app' }],
-    ['a worktree box in it', '<div data-project-card="web"><div data-project-worktree="/web"><b data-here></b></div></div>', { project: 'web' }],
     ['a session row in it', `<div data-project-card="web">${row('in-web')}</div>`, { session: 'in-web' }],
     ['a session in no project', row('loose'), { session: 'loose' }],
     ['a button on a row, such as its ✕', '<div class="rail-row"><button data-rail-open="loose"></button><button data-here></button></div>', undefined],
     ['a button on a project’s header, such as its ⋯', '<div data-project-card="app"><div data-project-header><button data-here></button></div></div>', undefined],
     ['the name being typed there', '<div data-project-card="app"><div data-project-header><input data-here></div></div>', undefined],
-    ['a button on a group', '<div data-group-kind="group"><button data-here></button></div>', undefined],
-    ['a group', '<div data-group-kind="group"><div class="rail-head" data-here></div></div>', null],
-    ['a heading over several projects', '<div data-project-group="g"><div data-here></div></div>', null],
     ['the empty part of the list', '<div data-here></div>', undefined],
   ])('%s', (_what, html, said) => {
     expect(at(html)).toEqual(said);

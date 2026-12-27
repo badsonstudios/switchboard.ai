@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #951 — §5.15's "↳ Review of X": what the rail DRAWS for a dispatched session.
 //
-// The nesting ORDER is proved on `railOrder` itself (`lib/groups.test.ts`), which
+// The nesting ORDER is proved on `railOrder` itself (`lib/list-order.test.ts`), which
 // is what the done-when asks for and which is where a regression in the rule would
 // come from. This file owns the two things only the component can be asked:
 //
@@ -14,8 +14,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
+import { RailSession } from '../model/types';
 import { LineageMap } from '../lib/dispatch-lineage';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { uiDelete } from '../lib/ui-state';
@@ -33,17 +32,12 @@ const session = (id: string, over: Partial<RailSession> = {}): RailSession => ({
   id,
   title: id,
   status: 'idle',
-  // a folder each, so nothing emergently auto-groups underneath the test unless
-  // the test asks for it
   folder: `C:\\p\\${id}`,
   ...over,
 });
 
-let reorders: Array<{ bucket: string; ids: string[] }>;
-
 async function mount(opts: {
   sessions: RailSession[];
-  groups?: RailGroup[];
   pinned?: string[];
   lineage?: LineageMap;
 }): Promise<void> {
@@ -51,24 +45,17 @@ async function mount(opts: {
     root.render(
       <SessionsRail
         sessions={opts.sessions}
-        groups={opts.groups ?? []}
         needing={new Set<string>()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set(opts.pinned ?? [])}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         {...(opts.lineage ? { lineage: opts.lineage } : {})}
-        onReorder={(bucket, ids) => reorders.push({ bucket, ids })}
+        onReorder={noop}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
       />
     );
@@ -98,7 +85,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  reorders = [];
   uiDelete(['railCollapsed', 'railWidth']);
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -162,7 +148,7 @@ describe('a dispatched session nests under the session that sent it', () => {
     expect(under()).toEqual([]);
   });
 
-  it('the two of them in one folder are the author and its session, and no automatic group', async () => {
+  it('the two of them in one folder are the author and its session, and no box of their own', async () => {
     await mount({
       sessions: [
         session('author', { folder: 'C:\\p\\app' }),
@@ -171,7 +157,7 @@ describe('a dispatched session nests under the session that sent it', () => {
       lineage: new Map([['reviewer', 'author']]),
     });
     expect(under()).toEqual(['reviewer < author']);
-    expect(host.querySelector('[data-group-card^="auto:"]')).toBeNull();
+    expect(host.querySelectorAll('[data-rail-body]')).toHaveLength(1);
   });
 
   it('a screen reader hears whose list it is in, and its own title', async () => {

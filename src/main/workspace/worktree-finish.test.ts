@@ -860,8 +860,8 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
       expect(records[0].made).toBeUndefined();
       expect(records[0].hiddenWorktrees).toEqual([]);
       expect(records[0].purposes).toBeUndefined();
-      // issue 1869: it drops out of the user's order; the rest keep theirs
-      expect(records[0].worktreeOrder).toEqual([main]);
+      // the old order (issue 1869) is kept as it was: nothing changes it since issue 2257
+      expect(records[0].worktreeOrder).toEqual([k, main]);
     });
   });
 
@@ -885,15 +885,11 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
     expect(records[0].purposes).toBeUndefined();
   });
 
-  it('drops a worktree git no longer lists out of the user’s order (issue 1869), even one made outside the app', async () => {
-    const ghost = pathKey(path.join(base, 'wts', 'removed-in-a-terminal'));
-    // git's spelling, as the window saves it: the order's keys come from the
-    // sections, which come from this same worktree list. `repo` itself can be
-    // an 8.3 short name (`RUNNER~1` on CI) that git spells long.
-    const main = pathKey(gitPath(repo));
-    records[0] = { ...records[0], worktreeOrder: [ghost, main] };
+  it('leaves the old order of the worktrees as it is (issue 2257), also one that names a worktree that is gone', async () => {
+    const order = [pathKey(path.join(base, 'wts', 'removed-in-a-terminal')), pathKey(gitPath(repo))];
+    records[0] = { ...records[0], worktreeOrder: order };
     finisher().noticeGone('p1', (await gitSvc.worktreeList(repo)) as WorktreeInfo[], records[0]);
-    expect(records[0].worktreeOrder).toEqual([main]);
+    expect(records[0].worktreeOrder).toEqual(order);
   });
 
   it('never forgets a worktree recorded while the list was being read', async () => {

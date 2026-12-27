@@ -1,7 +1,7 @@
 // A worktree whose removal stopped half way (issue 2184), in the real app.
 //
 // The worktree is left as git leaves it when it is stopped: without its `.git`,
-// with git's record of it still there. It has to stay on the card and say so;
+// with git's record of it still there. It has to stay in the project's list of worktrees and say so;
 // Remove worktree… has to show what is left, ask again when there is more by the
 // time the user agrees, and then delete it, with nothing behind a link touched.
 //
@@ -28,7 +28,7 @@ test.describe('a removal that stopped half way (issue 2184)', () => {
     await teardown(launched);
   });
 
-  test('stays on the card, shows what is left, asks again when there is more, and then goes', async () => {
+  test('stays in the list of worktrees, shows what is left, asks again when there is more, and then goes', async () => {
     test.setTimeout(180_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'half-repo');
@@ -67,13 +67,12 @@ test.describe('a removal that stopped half way (issue 2184)', () => {
     });
     await open.locator('[data-open-project-ok]').click();
 
-    // ── the card says so, on that one alone ──
-    const card = w.locator('[data-project-card]');
-    await openWorktrees(card);
-    const line = card.locator('[data-worktree-half]');
+    // ── the project's worktrees say so, on that one alone ──
+    const list = await openWorktrees(w);
+    const line = list.locator('[data-worktree-half]');
     await expect(line).toHaveCount(1, { timeout: 20_000 });
     await expect(line).toContainText('Removing it stopped half way');
-    const box = card.locator('[data-project-worktree]').filter({ has: w.locator('[data-worktree-half]') });
+    const box = list.locator('[data-worktree]').filter({ has: w.locator('[data-worktree-half]') });
 
     // ── the box: what is left, and what of it git does not have ──
     await box.locator('[data-worktree-menu]').click();
@@ -93,7 +92,7 @@ test.describe('a removal that stopped half way (issue 2184)', () => {
     await expect(dlg.locator('[data-remove-worktree-rest-own]')).toContainText('late.txt', { timeout: 30_000 });
     expect(fs.readdirSync(half).sort()).toEqual(['README.md', 'late.txt', 'mydata', 'notes.txt']);
 
-    // ── agreed to: the card says that it is being removed, then it goes, and the window says what git had to add ──
+    // ── agreed to: the list says that it is being removed, then it goes, and the window says what git had to add ──
     await w.evaluate(() => {
       const seen: string[] = [];
       Object.assign(window, { __removing: seen });

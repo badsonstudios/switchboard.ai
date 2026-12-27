@@ -219,7 +219,7 @@ test.describe('the Sessions list (issue 2256)', () => {
         for (const name of list.querySelectorAll<HTMLElement>('.rail-row [data-rail-title], [data-project-name]')) {
           if (name.scrollWidth > name.clientWidth && name.clientWidth < 48) out.push(`only ${name.clientWidth} px of "${name.textContent}"`);
         }
-        const rects = [...list.querySelectorAll<HTMLElement>('.rail-row, [data-project-header], [data-worker-row], [data-plain-heading], [data-worktrees-toggle]')]
+        const rects = [...list.querySelectorAll<HTMLElement>('.rail-row, [data-project-header], [data-worker-row], [data-plain-heading]')]
           .filter((e) => e.checkVisibility())
           .map((e) => ({ e, r: e.getBoundingClientRect() }));
         for (let i = 1; i < rects.length; i++) {

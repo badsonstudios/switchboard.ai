@@ -23,8 +23,7 @@ import { createRoot, Root } from 'react-dom/client';
 import i18next from 'i18next';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
+import { RailSession } from '../model/types';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { uiDelete } from '../lib/ui-state';
 
@@ -38,8 +37,6 @@ let host: HTMLDivElement;
 let root: Root;
 
 /** see the reorder file: a token rather than `#rrggbb`, for the lint rule */
-const backend: RailGroup = { id: 'g1', name: 'Backend', color: 'var(--status-working)' };
-
 /** a card main knows about, sitting idle — the control */
 const known = (id: string, over: Partial<RailSession> = {}): RailSession => ({
   id,
@@ -60,56 +57,39 @@ const notStarted = (id: string, over: Partial<RailSession> = {}): RailSession =>
 
 interface Mounted {
   rename: ReturnType<typeof vi.fn>;
-  move: ReturnType<typeof vi.fn>;
+  reorder: ReturnType<typeof vi.fn>;
   close: ReturnType<typeof vi.fn>;
   pin: ReturnType<typeof vi.fn>;
 }
 
-async function mount(sessions: RailSession[], groups: RailGroup[] = []): Promise<Mounted> {
+async function mount(sessions: RailSession[]): Promise<Mounted> {
   const rename = vi.fn();
-  const move = vi.fn();
+  const reorder = vi.fn();
   const close = vi.fn();
   const pin = vi.fn();
   await act(async () => {
     root.render(
       <SessionsRail
         sessions={sessions}
-        groups={groups}
         needing={new Set<string>()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
-        manualOrder={NO_ORDER}
-        onReorder={noop}
+        plainOrder={[]}
+        onReorder={reorder}
         onRename={rename}
         onFocus={noop}
         onDiff={noop}
         onClose={close}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={move}
         onTogglePin={pin}
       />
     );
   });
-  return { rename, move, close, pin };
+  return { rename, reorder, close, pin };
 }
 
 const rowOf = (id: string): HTMLElement =>
   host.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!.closest<HTMLElement>('.rail-row')!;
-
-/**
- * A group's card, reached through its header.
- *
- * The card itself carries no id attribute — the header does, and the card's
- * own comment says a drop on the header "bubbles to here", so dispatching at
- * the header exercises the real path rather than a shortcut to the handler.
- */
-const groupCard = (key: string): HTMLElement =>
-  host.querySelector<HTMLElement>(`[data-rail-group-toggle="${key}"]`)!;
 
 /** the dataTransfer a rail-row drag carries; jsdom supplies none */
 const transfer = (): unknown => ({
@@ -243,73 +223,29 @@ describe('the actions a not-started row withdraws (#687)', () => {
     expect(host.querySelector('input')).not.toBeNull();
   });
 
-  it('refuses a DRAG into a group — no preventDefault, so the cursor says no', async () => {
-    // The drag is Move-to-group with no label on it, so it is refused the way
-    // an auto-group is: swallow the dragover WITHOUT preventing it, and the
-    // browser then fires no `drop` at all.
-    const m = await mount([notStarted('ghost'), known('a', { groupId: 'g1' })], [backend]);
-    const card = groupCard('g1');
-
-    await act(async () => {
-      rowOf('ghost').dispatchEvent(
-        Object.assign(new MouseEvent('dragstart', { bubbles: true }), { dataTransfer: transfer() })
-      );
-    });
-    const over = new MouseEvent('dragover', { bubbles: true, cancelable: true });
-    await act(async () => {
-      card.dispatchEvent(Object.assign(over, { dataTransfer: transfer() }));
-    });
-
-    // NOT prevented is the whole assertion: `drop` only fires where `dragover`
-    // was prevented, so this is what makes the gesture impossible rather than
-    // merely ineffective.
-    expect(over.defaultPrevented).toBe(false);
-    expect(m.move).not.toHaveBeenCalled();
-  });
-
-  it('...but a known card still drops into a group', async () => {
-    // the control: without it this file would pass against a rail that had
-    // simply stopped accepting drags
-    await mount([known('a'), known('b', { groupId: 'g1' })], [backend]);
-    const card = groupCard('g1');
-
-    await act(async () => {
-      rowOf('a').dispatchEvent(
-        Object.assign(new MouseEvent('dragstart', { bubbles: true }), { dataTransfer: transfer() })
-      );
-    });
-    const over = new MouseEvent('dragover', { bubbles: true, cancelable: true });
-    await act(async () => {
-      card.dispatchEvent(Object.assign(over, { dataTransfer: transfer() }));
-    });
-
-    expect(over.defaultPrevented).toBe(true);
-  });
-
-  it('drops the Move-to-group set entirely', async () => {
-    // A whole SET that can do nothing goes; a single item that is merely
-    // unavailable stays and dims. Every entry here would reach
-    // `store.setSessionGroup`, whose first line is `if (!s) return`.
-    await mount([notStarted('ghost'), known('a', { groupId: 'g1' })], [backend]);
-    await openMenu('ghost');
-    expect(document.querySelector('[data-move-item="g1"]')).toBeNull();
-    expect(document.querySelector('[data-move-item="ungrouped"]')).toBeNull();
+  it('...but it can be dragged up and down like any row: where it stands is the list’s, not main’s', async () => {
+    const m = await mount([known('a'), notStarted('ghost')]);
+    const to = rowOf('a');
+    to.getBoundingClientRect = () => ({ top: 100, height: 40, bottom: 140 }) as DOMRect;
+    const fire = (type: string, on: HTMLElement): Promise<void> =>
+      act(async () => {
+        on.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientY: 105 }), { dataTransfer: transfer() }));
+      });
+    await fire('dragstart', rowOf('ghost'));
+    await fire('dragover', to);
+    await fire('drop', to);
+    expect(m.reorder).toHaveBeenCalledWith(['ghost', 'a']);
   });
 });
 
 describe('the control: a card main DOES know about keeps everything', () => {
-  it('a suspended row renames and moves', async () => {
+  it('a suspended row renames', async () => {
     // Without this test the file would pass against a rail that had simply
     // greyed out Rename for every row.
-    const m = await mount([known('a'), known('b', { groupId: 'g1' })], [backend]);
+    await mount([known('a')]);
     await openMenu('a');
 
     const rename = item('rail.menuRename')!;
     expect(rename.getAttribute('aria-disabled')).toBe('false');
-    expect(document.querySelector('[data-move-item="g1"]')).not.toBeNull();
-
-    const move = document.querySelector<HTMLElement>('[data-move-item="g1"]')!;
-    await act(async () => move.click());
-    expect(m.move).toHaveBeenCalledWith('a', 'g1');
   });
 });

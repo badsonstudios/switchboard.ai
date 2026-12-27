@@ -12,7 +12,6 @@ import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
 import { RailProject, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
@@ -90,12 +89,11 @@ async function mount(sessions = ALL, needing: string[] = []): Promise<void> {
     root.render(
       <SessionsRail
         sessions={sessions}
-        groups={[]}
         needing={new Set<string>(needing)}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         starters={new Map([['w1', 'pm'], ['w2', 'pm'], ['w3', 'pm']])}
         pms={new Set(['pm'])}
         onReorder={noop}
@@ -103,15 +101,9 @@ async function mount(sessions = ALL, needing: string[] = []): Promise<void> {
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
         projects={[P]}
-        projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop }}
+        projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
       />
     );
   });

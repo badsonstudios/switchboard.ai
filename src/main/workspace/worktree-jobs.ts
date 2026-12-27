@@ -703,8 +703,9 @@ export class WorktreeJobs {
 
 /**
  * A project record with every app record of one worktree dropped: made,
- * hidden, what it was for (#1638), and its place in the user's order (issue
- * 1869). Used when a worktree is discarded, removed, or found gone.
+ * hidden, and what it was for (#1638). Its place in the old order stays (issue
+ * 2257): nothing changes that list any more. Used when a worktree is discarded,
+ * removed, or found gone.
  */
 export function forgetWorktree(p: ProjectRecord, key: string): ProjectRecord {
   const k = pathKey(key);
@@ -719,11 +720,6 @@ export function forgetWorktree(p: ProjectRecord, key: string): ProjectRecord {
     else delete next.purposes;
   }
   if (next.made?.length === 0) delete next.made;
-  if (p.worktreeOrder) {
-    const order = p.worktreeOrder.filter((o) => pathKey(o) !== k);
-    if (order.length > 0) next.worktreeOrder = order;
-    else delete next.worktreeOrder;
-  }
   return next;
 }
 

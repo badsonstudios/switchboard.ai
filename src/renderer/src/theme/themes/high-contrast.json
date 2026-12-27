@@ -21,9 +21,8 @@
     "(the preflight banner) are held to 4.5:1 in EVERY theme, this one included.",
     "KNOWN GAP: those pairs are ink-on-surface. Surface-vs-surface separation is",
     "NOT audited, and a theme cannot reach the derived layer-3 tokens at all —",
-    "so the selected-row tint and the auto-group surface are nearly invisible",
-    "here. Neither hides information (the row keeps its accent stripe, an auto",
-    "group keeps its ink), but they are decoration in this theme rather than a",
+    "so the selected-row tint is nearly invisible here. It hides nothing (the",
+    "row keeps its accent stripe), but it is decoration in this theme rather than a",
     "signal."
   ],
 
@@ -58,7 +57,6 @@
   "--rail-divider": "#b3b3b3",
   "--rail-close": "#e6e6e6",
   "--rail-close-hover": "#ff8a80",
-  "--auto-ink": "#b7c7ff",
 
   "--ai-claude-code-ink": "#d97757",
   "--ai-codex-acp-ink": "#10a37f",

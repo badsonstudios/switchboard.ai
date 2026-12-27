@@ -18,7 +18,7 @@ import { allJobs, type PmRecord } from '../../../shared/pm';
 import { isPullRequestUrl, pathKey, worktreeFor, type ProjectPullRequests, type PullRequestInfo } from '../../../shared/projects';
 import type { RailProject, RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
-import { worktreeOfSession } from './groups';
+import { worktreeOfSession } from './list-order';
 import { useAllPmRecords } from './pm-records';
 import { workspaceOfFolder, type WorkspaceId } from './workspaces';
 
@@ -34,7 +34,7 @@ export interface AwaitingPr {
 export type KnownPrs = ReadonlyMap<string, ProjectPullRequests>;
 
 /** One pull request, however its address is written: `.../pull/7/files` is `.../pull/7`. */
-function prKey(url: string): string | undefined {
+export function prKey(url: string): string | undefined {
   return /^https:\/\/[^/]+\/[^/]+\/[^/]+\/pull\/\d+(?=[/?#]|$)/i.exec(url)?.[0].toLowerCase();
 }
 

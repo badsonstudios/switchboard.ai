@@ -152,9 +152,9 @@ of sessions:
   sessions are across the top, a yellow outline swells and eases about once
   every two seconds. Nothing else in the list does this.
 - **In the last minute it pulses faster**, about once a second.
-- **A group shows it too.** Across the top, a group's box pulses when a session
-  inside it is waiting. In the list on the left, a group you have closed pulses
-  on its header (an open one leaves it to the rows inside).
+- **A project shows it too.** Across the top, a project's box pulses when a session
+  inside it is waiting. In the list on the left, a project you have folded pulses
+  on its row (an open one leaves it to the rows inside).
 - **Rest the pointer on it** to see how long is left: *"Waiting for your
   approval. In less than 3 minutes the request is declined for you, and the
   session is told nobody answered."*

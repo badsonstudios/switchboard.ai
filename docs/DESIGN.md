@@ -7666,9 +7666,33 @@ Operator's row comes with step 16.
   the plain sessions, under the session it was started for. A PM of 0.8.167 that is not its
   project's, and one outside every project, is a plain session with its work under it, until
   step 15.
-- **Until step 12:** the worktrees are behind one line at the end of a project, with their
-  numbers, labels, menus and order as they were, and each says who works in it. Groups hold
-  plain sessions, project groups hold projects, and neither got anything new.
+- **Until step 12** the worktrees were behind one line at the end of a project, and groups and
+  project groups were still there.
+
+**As built (step 12, issue 2257, 2026-12-27):** the list has projects, their work and plain
+sessions, and nothing else. What this left open was settled so:
+
+- **An item's place is on the board.** Its row says the branch and the pull request's state;
+  **Details** opens its worktree. The branch is said only when what stands in that worktree is
+  the item's: its session is open there, or it left one nobody else has gone on in. The pull
+  request is looked up by the address the PM wrote down, else by that branch, in the answer the
+  app already has from `gh` (`projects:worktreePrs`, which now passes on the merged and closed
+  ones of the same list too: a finished item has no worktree to find its branch by). "No PR" is
+  said only when GitHub said there is none. Nothing more is asked of git or GitHub.
+- **The worktrees of a project are in a window**, from **Worktrees…** in its ⋯ menu, because one in which
+  no item is worked on has no other place. It and an item's details draw the same row with
+  the same ⋯ menu: new session, editor, hide, update, pull request, merge, remove. "PRIMARY" and
+  "FOUND" are words there, no tags: "The main folder", "Made outside Switchboard".
+- **A worktree being made, or one that failed, is still a line under its project**, and the notes of a
+  new one are behind one button on the project's row. Those need the user, and are not a worktree's place.
+- **The plain sessions have one order.** The first start seeds it from what was on screen: the
+  groups in their order, then the automatic ones, then the rest. After that it is a list of its
+  own (`plainOrder`). The projects stand in the order the file has them in, also those that were
+  in a project group.
+- **Nothing about groups is deleted or changed**: the groups, the project groups, a session's
+  `groupId`, the old order, the folds, the two group styles, the order and the hiding of worktrees.
+  They are read, kept and written back as they were, for step 15 and for going back a version. New
+  sessions get no `groupId`. Hiding still works on its old field.
 
 Rejected: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).
