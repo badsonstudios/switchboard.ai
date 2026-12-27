@@ -438,6 +438,8 @@ export function SessionsRail(props: {
   reviews?: ReadonlyMap<string, string>;
   /** what each PM has running, item by item (issue 2256): the store's mirror. Absent: nothing. */
   work?: WorkByPm;
+  /** the sessions of ended items that are listed all the same: `stayingOf` */
+  staying?: ReadonlySet<string>;
   /** the whole of one group's new order, after a drag */
   onReorder: (bucketKey: string, orderedIds: string[]) => void;
 }): React.JSX.Element {
@@ -950,10 +952,10 @@ export function SessionsRail(props: {
     props.starters,
     props.pms,
     props.reviews,
-    props.work
+    props.work,
+    props.staying
   );
-  // the sessions the list has a row for: not those of items that have ended
-  const listed = order.offList.size === 0 ? props.sessions : props.sessions.filter((s) => !order.offList.has(s.id));
+  const { listed } = order;
   // ── the tree (issue 2183): which rows are under which, and what is folded ──
   const projectOfPm = new Map(order.projects.flatMap((p) => (p.pm ? [[p.pm.id, p.id] as const] : [])));
   const foldKeyOf = (cardId: string): string => {
@@ -2991,7 +2993,6 @@ export function SessionsRail(props: {
                         ...(folded
                           ? {
                               hides: {
-                                needing: under.filter((m) => props.needing.has(m.id)).length,
                                 approval: approvalOf(waitingOnApproval(under, props.needing)),
                                 need: needOf(under),
                               },

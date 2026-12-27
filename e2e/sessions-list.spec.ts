@@ -126,6 +126,10 @@ test.describe('the Sessions list (issue 2256)', () => {
     );
     expect(ended.ok, ended.reason).toBe(true);
     await expect(line(w, '426')).toHaveCount(0, { timeout: 15_000 });
+    // the totals are of what is listed, at the top, at the foot and in the status bar
+    const total = `${await rail(w).locator('.rail-row[data-last-prompt-for], [data-project-header]').count()} sessions`;
+    await expect(rail(w).getByText(total, { exact: true })).toBeVisible();
+    await expect(w.locator('footer').getByText(total, { exact: true })).toBeVisible();
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-board] [data-pm-row="426"]')).toBeVisible();
   });

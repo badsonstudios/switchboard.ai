@@ -1,13 +1,14 @@
 // How a project stands, on its row in the Sessions list (issue 2256): "1 needs
-// you · 3 working", "calm", "idle". `projectStands` is the one that counts, and
-// it counts as the board does; this only says it.
+// you · 3 working", "calm", "idle". `projectStands` is the one that counts; this
+// only says it. It says the same folded and open, so folding a project hides no
+// session that needs the user, in whichever look.
 //
 // It reads its own slice, so an item that moves redraws these words and not the
 // list around them.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { countedJobs, countsOf, projectStands } from '../../../shared/pm-board';
-import { usePmRecord, useWaiting, useWaitingIn } from '../lib/pm-records';
+import { countedJobs, countsOf, needingOf, projectStands } from '../../../shared/pm-board';
+import { usePmRecord, useNeedingIn, useWaiting } from '../lib/pm-records';
 import { summaryWords } from '../lib/pm-view';
 import '../theme/pm-board.css';
 import '../theme/project-row.css';
@@ -22,17 +23,18 @@ export function ProjectSummary(props: {
   const { t } = useTranslation();
   const record = usePmRecord(props.pm);
   const waiting = useWaiting();
-  const s = projectStands(record, waiting, useWaitingIn(props.projectId), props.busy);
+  const needy = useNeedingIn(props.projectId, props.pm);
+  const s = projectStands(record, waiting, needy, props.busy);
   const words: Array<{ key: string; tone?: string; text: string }> = [
     ...(s.needs > 0 ? [{ key: 'needs', tone: 'needs', text: t('projects.stands.needs', { n: s.needs }) }] : []),
     ...(s.paused ? [{ key: 'paused', text: t('projects.stands.paused') }] : []),
     ...(s.working > 0 ? [{ key: 'working', tone: 'working', text: t('projects.stands.working', { n: s.working }) }] : []),
     ...(s.word ? [{ key: s.word, ...(s.word === 'working' ? { tone: 'working' } : {}), text: t(`projects.stands.${s.word === 'working' ? 'busy' : s.word}`) }] : []),
   ];
-  // the board's own words in full, and what the jobs are
+  // in full, by the stages, and what the jobs are
   const jobs = countedJobs(record);
   const hint = [
-    ...(jobs.length > 0 ? [summaryWords(t, countsOf(jobs, waiting)).map((w) => w.text).join(t('pmBoard.row.join'))] : []),
+    ...(jobs.length > 0 ? [summaryWords(t, countsOf(jobs, needingOf(waiting, needy))).map((w) => w.text).join(t('pmBoard.row.join'))] : []),
     ...jobs.map((j) => j.text),
   ].join('\n');
   return (

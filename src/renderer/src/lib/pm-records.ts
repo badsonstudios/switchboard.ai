@@ -162,16 +162,26 @@ export function useWaiting(): WaitingOf {
   }, [now]);
 }
 
-/** The sessions of this project that wait on the user, whichever kind they are: those Needs you says this project's name for. */
-export function useWaitingIn(projectId: string): readonly string[] {
+/**
+ * The sessions of this project that need the user, for whatever reason: the ones
+ * every "N need you" counts, and any that waits for an answer now. Those under
+ * its PM, and the others of its workspace.
+ */
+export function useNeedingIn(projectId: string, pm: string | undefined): readonly string[] {
   const now = React.useSyncExternalStore(
     subscribeStore,
-    () =>
-      sessionStore
-        .getState()
-        .sessions.filter((s) => waitOf(s.id, s.status) && sessionStore.workspaceOf(s.id) === projectId)
+    () => {
+      const needing = sessionStore.getNeedingCards();
+      const { listed, underPm } = sessionStore.getRailOrder();
+      const here = (id: string): boolean => {
+        const top = underPm.get(id)?.pm;
+        return top !== undefined && top === pm ? true : sessionStore.workspaceOf(top ?? id) === projectId;
+      };
+      return listed
+        .filter((s) => (needing.has(s.id) || waitOf(s.id, s.status)) && here(s.id))
         .map((s) => s.id)
-        .join('\n'),
+        .join('\n');
+    },
     () => ''
   );
   return React.useMemo(() => (now === '' ? [] : now.split('\n')), [now]);

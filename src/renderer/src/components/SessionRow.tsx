@@ -693,7 +693,9 @@ export function SessionRow(props: {
         // of the two entry points would just move the silent no-op behind a
         // gesture with no label on it. Per ROW, not the rail menu's `notStartedRow`
         // — that one is about whichever row the menu was opened on.
-        if (s.status === 'not-started') return;
+        // Nor on an item's line (issue 2256): it says the item's title, and the
+        // field would change the session's name, which the line does not show.
+        if (s.status === 'not-started' || props.line) return;
         props.onStartRename();
       }}
       onContextMenu={props.onContextMenu}

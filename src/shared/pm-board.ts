@@ -173,9 +173,9 @@ export function jobCounts(job: Job, waiting: WaitingOf): JobCounts {
 
 /** How a project stands, for its row in the Sessions list (issue 2256): "1 needs you · 3 working", else one word. */
 export interface ProjectStands {
-  /** the items that need the user, and the sessions of the project that do and are on no such item */
+  /** the sessions of the project that need the user, and the items the PM says so of with no such session */
   needs: number;
-  /** the items at a stage where something is being done: every stage but Queued */
+  /** the items at a stage where something is being done (every stage but Queued), and that do not need the user */
   working: number;
   /** nothing new is started, until the user says so or the week is over */
   paused: boolean;
@@ -184,21 +184,34 @@ export interface ProjectStands {
 }
 
 /**
- * COUNTED BY `countsOf`, as the board and the Jobs strip are, so the row and the
- * board cannot disagree. `waitingCards`: every session of the project that waits
- * on the user, which are the ones Needs you has a line for.
+ * `waiting`, for the row of a project: an item whose session needs the user for
+ * another reason (it crashed, it goes round in circles, a review came back) is
+ * not one that is worked on either. The row says it, because it stands for what
+ * is folded away under it; the board shows the session itself.
+ */
+export const needingOf =
+  (waiting: WaitingOf, needy: readonly string[]): WaitingOf =>
+  (cardId) =>
+    waiting(cardId) ?? (needy.includes(cardId) ? 'question' : undefined);
+
+/**
+ * The stages are COUNTED BY `countsOf`, as the board and the Jobs strip are.
+ * `needy`: every session of the project that needs the user, for whatever
+ * reason. Those are counted one by one, as the list's own total and Needs you
+ * count them, so two on one item are two.
  */
 export function projectStands(
   record: PmRecord | undefined,
   waiting: WaitingOf,
-  waitingCards: readonly string[],
+  needy: readonly string[],
   pmBusy: boolean
 ): ProjectStands {
   const jobs = currentJobs(record);
-  const parts = jobs.length > 0 ? countsOf(jobs, waiting).parts : [];
+  const asks = needingOf(waiting, needy);
+  const parts = jobs.length > 0 ? countsOf(jobs, asks).parts : [];
   const items = jobs.flatMap((j) => j.items);
-  const counted = new Set(items.filter((i) => needsYouOf(i, waiting)).flatMap((i) => i.sessions.map((s) => s.cardId)));
-  const needs = parts.reduce((n, p) => n + (p.tone === 'needs' ? p.count : 0), waitingCards.filter((c) => !counted.has(c)).length);
+  const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => needy.includes(s.cardId)));
+  const needs = needy.length + said.length;
   const working = parts.reduce((n, p) => n + (p.stage !== undefined && !isQueued(p.stage) ? p.count : 0), 0);
   const open = openJobs(record);
   const paused = open.length > 0 && open.every((j) => j.state === 'paused');

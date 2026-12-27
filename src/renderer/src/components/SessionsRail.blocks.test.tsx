@@ -18,7 +18,7 @@ import { pathKey } from '../../../shared/projects';
 import type { ItemSession, JobItem, PmRecord } from '../../../shared/pm';
 import { uiDelete, uiGet } from '../lib/ui-state';
 import { projectFoldKey } from '../lib/rail-collapse';
-import { pmWork, reviewTargets } from '../lib/session-tree';
+import { pmWork, reviewTargets, stayingOf } from '../lib/session-tree';
 import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
 import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
@@ -116,6 +116,9 @@ interface Given {
 async function mount(g: Given = {}): Promise<void> {
   const rec = record(g.items ?? ITEMS);
   const sessions = g.sessions ?? ALL;
+  const needing = new Set(g.needing ?? []);
+  const work = pmWork([rec]);
+  const staying = stayingOf(sessions, work, { pinned: new Set(), needing, background: new Map(), held: [] });
   await act(async () => {
     sessionStore.setProjects(g.projects ?? [SHOP, GAME]);
     sessionStore.setSessions(sessions);
@@ -124,7 +127,7 @@ async function mount(g: Given = {}): Promise<void> {
       <SessionsRail
         sessions={sessions}
         groups={g.groups ?? []}
-        needing={new Set(g.needing ?? [])}
+        needing={needing}
         palette={['var(--status-working)']}
         selectedId={g.selected ?? null}
         pinned={new Set()}
@@ -133,7 +136,8 @@ async function mount(g: Given = {}): Promise<void> {
         starters={new Map(Object.entries(STARTERS))}
         reviews={reviewTargets([rec])}
         pms={new Set(['pm-shop', 'pm-game'])}
-        work={pmWork([rec])}
+        work={work}
+        staying={staying}
         onReorder={noop}
         onRename={noop}
         onFocus={focused}
@@ -271,6 +275,16 @@ describe("a project's running work", () => {
       needing: ['w2'],
     });
     expect(rows(card('shop'))).toContain('1 w2');
+  });
+
+  it("a double-click on an item's line renames nothing: the line does not show the session's name", async () => {
+    await mount();
+    const twice = (el: Element): Promise<void> => act(async () => void el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    await twice(line('101'));
+    expect($('.rail-row input')).toBeNull();
+    // a row that shows its session's name still does
+    await twice($('[data-rail-open="mine"]')!.closest('.rail-row')!);
+    expect($<HTMLInputElement>('.rail-row input')!.value).toBe('Card mine');
   });
 
   it('its worker session closed: the line stays, says so, and its reviewer is one step in under it', async () => {

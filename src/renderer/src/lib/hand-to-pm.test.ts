@@ -7,8 +7,7 @@ import { JOB_TEXT_MAX, type HandOver } from '../../../shared/pm';
 import { sessionStore } from '../store/session-store';
 import { MAX_DRAFT_CHARS, clearDraft, loadDraft, loadDraftPastes, saveDraft } from './composer-draft';
 import { registerDraftBox } from './draft-port';
-import { handToPm, handToPmMenuItems, isPmCard, openPmOnly, pmToHandTo, setPmKeeper } from './hand-to-pm';
-import { restoredStarts } from './start-queue';
+import { handToPm, handToPmMenuItems, isPmCard, keepPmClosed, openPmOnly, pmToHandTo, setPmKeeper } from './hand-to-pm';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { sessionTabMenuItems } from './session-menu';
@@ -105,20 +104,61 @@ describe('who can be handed to the PM', () => {
 });
 
 describe('a click on the project’s row (issue 2256)', () => {
-  it('keeps a closed PM closed, and leaves one that is to come back after a restart to that', async () => {
-    const kept: string[] = [];
-    const off = setPmKeeper((id) => void kept.push(id));
-    openPmOnly('pm');
-    expect(kept).toEqual(['pm']);
-    // open when the app quit, and its turn to start has not come
-    restoredStarts.hold(['pm']);
-    openPmOnly('pm');
-    expect(kept).toEqual(['pm']);
-    // started since, and closed: like any other
-    restoredStarts.request('pm', () => Promise.resolve(), { now: true });
-    openPmOnly('pm');
-    expect(kept).toEqual(['pm', 'pm']);
+  /** the grid's keeper, as far as it matters here */
+  const keep = (id: string): void => {
+    steps.push(`keep ${id}`);
+    sessionStore.setPresentation(id, { suspended: true });
+  };
+  let off = (): void => {};
+  beforeEach(() => {
+    sessionStore.initPresentation(new Map());
+    off = setPmKeeper(keep);
+  });
+  afterEach(() => {
     off();
+    sessionStore.initPresentation(new Map());
+  });
+  const shut = (): boolean => sessionStore.getPresentation('pm').suspended;
+
+  it('one the user closed stays closed', () => {
+    lay({ status: 'suspended', liveId: undefined });
+    sessionStore.setPresentation('pm', { ladder: 'hidden', suspended: true, keptClosed: true });
+    openPmOnly('pm');
+    expect([shut(), sessionStore.getPresentation('pm').keptClosed]).toEqual([true, true]);
+  });
+
+  it.each(['hidden', 'collapsed', 'tabbed', 'expanded'] as const)('one that ran when the app quit, its card %s, comes back', (ladder) => {
+    lay({ status: 'suspended', liveId: undefined });
+    sessionStore.setPresentation('pm', { ladder });
+    openPmOnly('pm');
+    expect([shut(), steps]).toEqual([false, []]);
+  });
+
+  it.each(['ended', 'crashed'])('one that %s by itself is shown closed, and that is not saved as closed by the user', (status) => {
+    lay({ status });
+    openPmOnly('pm');
+    expect([shut(), sessionStore.getPresentation('pm').keptClosed]).toEqual([true, false]);
+  });
+
+  it('at work, or never written to: nothing is done to it', () => {
+    for (const over of [{ status: 'working' }, { status: 'not-started', liveId: undefined }]) {
+      lay(over);
+      openPmOnly('pm');
+      expect(shut()).toBe(false);
+    }
+    expect(steps).toEqual([]);
+  });
+
+  it('one that only had its board shown comes back at the next click, and one the user closed since does not', () => {
+    lay({ status: 'suspended', liveId: undefined });
+    keepPmClosed('pm');
+    expect(shut()).toBe(true);
+    openPmOnly('pm');
+    expect(shut()).toBe(false);
+    keepPmClosed('pm');
+    sessionStore.setPresentation('pm', { keptClosed: true });
+    openPmOnly('pm');
+    expect(shut()).toBe(true);
   });
 });
 

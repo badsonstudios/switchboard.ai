@@ -25,9 +25,10 @@ projects with the work running in it, and the sessions you started yourself.
 
 A project's row **is its [PM](26-projects.md#the-projects-pm)**, the session you hand whole
 jobs to. **Click it** to open the PM's conversation, with its board on the **Board** tab. A
-click does not start a PM: one that has not started waits for your first message, and one you
-closed is shown closed, with a **Resume** button. (A PM that was open when you closed
-Switchboard comes back like your other sessions: by itself, or when you open it.)
+click never starts a PM that you closed: it is shown closed, with a **Resume** button, also
+after a restart. One that has not started waits for your first message. A PM that was running
+when you closed Switchboard comes back like your other sessions: by itself, or when you click
+it. That goes for one whose card you had hidden or collapsed too.
 
 Beside the project's name are the icon of its AI, a **＋** for a new worktree, and **⋯** (or a
 right-click) for everything else: the project's settings, the PM's own entries such as **Show
@@ -38,15 +39,16 @@ Under the name, a few words say how it stands:
 
 | You see | It means |
 |---|---|
-| **1 needs you** | One thing in this project waits for you: an item of a job, or a session of yours in one of its folders |
-| **3 working** | Three items are being worked on or checked. The board counts them in the same way |
+| **1 needs you** | One thing in this project needs you: a session that waits for an answer, crashed, goes round in circles or has a review for you, or an item the PM says you have to look at. Your own sessions in its folders count too |
+| **3 working** | Three items are being worked on or checked, and none of those needs you |
 | **paused** | The work is paused or stopped. Nothing new is started |
 | **PM replied** | The PM finished what it was doing and waits for you to read it. Click the words to take them away |
 | **working** | Only the PM itself is busy |
 | **calm** | There is work, and right now nobody is working on it |
 | **idle** | There is no work |
 
-Point at the words to read the jobs behind them.
+The words are the same when the project is folded, so nothing under it can need you without
+the row saying so. Point at them to read the jobs behind them.
 
 ## The work under a project
 
@@ -59,8 +61,9 @@ away. Each line is one item of a job: its number, its title and its stage.
   reported and its item is [cancelled](26-projects.md#if-you-close-a-worker-session-yourself),
   so its line goes.)
 - **A finished item leaves the list.** It is on the board, with everything else that is done.
-  Its sessions leave the list with it, except one that is still busy, waits for you or is
-  pinned.
+  Its sessions leave the list with it, and are not counted in it any more. One that is still
+  busy, that needs you or that you pinned stays until that is over. Something it left running
+  in the background keeps it busy, and one that crashed needs you.
 - **A review** is one step further in, under the item it checks.
 
 At the end of a project is one more line, **Worktrees · 3**. Click it for the project's

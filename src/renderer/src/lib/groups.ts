@@ -1,6 +1,6 @@
 import { LineageMap, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet } from './pinning';
-import { drawnParents, isLineNode, lineNode, NO_PARENTS, NO_WORK, rootOf, type WorkByPm } from './session-tree';
+import { drawnParents, isLineNode, lineNode, NO_PARENTS, NO_WORK, NONE_STAY, rootOf, type WorkByPm } from './session-tree';
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
 import { orderSections } from '../../../shared/worktree-order';
 import {
@@ -29,7 +29,7 @@ export interface AutoGroupable {
   repoKey?: string;
   /** where its agent works now, when it moved into a worktree (#1616) */
   workFolder?: string;
-  /** main's status word: a session waiting on the user is never left out of the list */
+  /** main's status word */
   status?: string;
 }
 
@@ -156,14 +156,17 @@ export interface RailOrderResult<T> {
   /** ungrouped sessions that didn't land in an auto-group */
   loose: T[];
   /**
-   * Every session, in the order the rail paints it, and then the ones it does
-   * not paint: a worker session whose item has ended (`offList`).
+   * Every session the list has a row for, in the order it paints them. WHAT IS
+   * COUNTED for the user is counted over this one: the list's own totals, the
+   * list across the top, the badge on the app's icon and the number keys.
    */
+  listed: T[];
+  /** `listed`, and then the open sessions that have no row (`offList`) */
   flat: T[];
   /**
    * The sessions of items that have ended (issue 2256). They are on the board
-   * and not in the list, unless one is pinned, waits on the user or is still
-   * busy: a session that runs is never out of sight.
+   * and not in the list, but for those that stay (`stayingOf`): a session that
+   * runs, or that needs the user, is never out of sight.
    */
   offList: ReadonlySet<string>;
   /**
@@ -204,9 +207,6 @@ export interface RailOrderResult<T> {
   nesting: { links: LineageMap; carried: ReadonlySet<string> };
 }
 
-/** What keeps a session whose item has ended in the list. */
-const STAYS: ReadonlySet<string | undefined> = new Set(['needs-permission', 'needs-input', 'working']);
-
 export function railOrder<T extends AutoGroupable>(
   sessions: readonly T[],
   groups: ReadonlyArray<{ id: string }>,
@@ -242,14 +242,16 @@ export function railOrder<T extends AutoGroupable>(
   /** review session -> the worker session it reviews (issue 2183), the EIGHTH input */
   reviews: ReadonlyMap<string, string> = NO_PARENTS,
   /** each PM's items that are still running, and the sessions of those that are not (issue 2256): the NINTH */
-  work: WorkByPm = NO_WORK
+  work: WorkByPm = NO_WORK,
+  /** of those sessions, the ones that stay in the list all the same (`stayingOf`): the TENTH */
+  staying: ReadonlySet<string> = NONE_STAY
 ): RailOrderResult<T> {
   const every = new Set(sessions.map((s) => s.id));
   const offList = new Set<string>();
   for (const [pm, w] of every.size > 0 ? work : []) {
     if (!every.has(pm) || w.ended.size === 0) continue;
     for (const s of sessions) {
-      if (w.ended.has(s.id) && !pins.has(s.id) && !STAYS.has(s.status)) offList.add(s.id);
+      if (w.ended.has(s.id) && !staying.has(s.id)) offList.add(s.id);
     }
   }
   const shown = offList.size === 0 ? sessions : sessions.filter((s) => !offList.has(s.id));
@@ -462,13 +464,13 @@ export function railOrder<T extends AutoGroupable>(
     LOOSE_BUCKET,
     ungrouped.filter((s) => !autoMemberIds.has(s.id))
   );
-  const flat = [
+  const listed = [
     ...orderedProjects.flatMap((p) => p.members),
     ...orderedGroups.flatMap((g) => g.members),
     ...orderedAuto.flatMap((g) => g.members),
     ...loose,
-    ...sessions.filter((s) => offList.has(s.id)),
   ];
+  const flat = offList.size === 0 ? listed : [...listed, ...sessions.filter((s) => offList.has(s.id))];
   const childrenOf = new Map<string, T[]>();
   for (const s of parentOf.size > 0 ? flat : []) {
     const up = parentOf.get(s.id);
@@ -485,6 +487,7 @@ export function railOrder<T extends AutoGroupable>(
     groups: orderedGroups,
     autoGroups: orderedAuto,
     loose,
+    listed,
     flat,
     buckets,
     bucketOf,

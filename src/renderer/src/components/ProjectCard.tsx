@@ -73,7 +73,7 @@ export interface ProjectPm {
   /** its card is not on screen until asked for */
   away: boolean;
   /** what the sessions folded away under it would say on their own rows */
-  hides?: { needing: number; approval: ApprovalWatch; need?: NeedKind };
+  hides?: { approval: ApprovalWatch; need?: NeedKind };
   helpers: { open: boolean; onToggle: () => void };
   onOpen: () => void;
   onRename: (title: string) => void;

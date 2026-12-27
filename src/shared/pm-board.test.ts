@@ -243,10 +243,20 @@ describe("a project's row (issue 2256)", () => {
     expect(parts.filter((p) => p.tone === 'needs').reduce((n, p) => n + p.count, 0)).toBe(s.needs);
   });
 
-  it('adds the sessions that wait and are on no item it counted: the PM itself, a plain one; an item once', () => {
-    // w1 and its reviewer both wait, and are one line of Needs you's item
-    expect(projectStands(record(job(items)), asks, ['w1', 'r1', 'pm', 'mine'], false).needs).toBe(4);
+  it('counts every session that needs the user once, as the list and Needs you do, and an item the PM says it of', () => {
+    // w1 and its reviewer both wait: two lines of Needs you, and two in the list's own total
+    expect(projectStands(record(job(items)), asks, ['w1', 'r1', 'pm', 'mine'], false).needs).toBe(5);
     expect(projectStands(undefined, asks, ['mine'], false)).toEqual({ needs: 1, working: 0, paused: false });
+    // the PM says it, and the session on it waits too: that is one thing
+    expect(projectStands(record(job([items[2]])), nobody, ['w3'], false).needs).toBe(1);
+  });
+
+  it('an item whose session needs the user without asking anything, a crash for one, is not said to be worked on', () => {
+    // main's own word for it is no wait, so `waiting` knows nothing of it
+    expect(projectStands(record(job(items.slice(0, 2))), nobody, ['w2'], false)).toEqual({ needs: 1, working: 1, paused: false });
+    // one of an item that has ended: there is no item to count, and the session is counted
+    const over = item('7', 'Done', { sessions: [work('w7')], ending: { kind: 'done', at: AT } });
+    expect(projectStands(record(job([over])), nobody, ['w7'], false)).toEqual({ needs: 1, working: 0, paused: false });
   });
 
   it('with nothing to count it is one word', () => {

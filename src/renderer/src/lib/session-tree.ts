@@ -107,6 +107,45 @@ export function pmWork(records: Iterable<PmRecord>): WorkByPm {
   return out.size === 0 ? NO_WORK : out;
 }
 
+/** No session of an ended item stays: the common case, and one shared value for it. */
+export const NONE_STAY: ReadonlySet<string> = new Set();
+
+/** Main's words for a session that runs, or that has stopped to ask. */
+const AT_WORK: ReadonlySet<string | undefined> = new Set(['starting', 'working', 'needs-permission', 'needs-input']);
+
+/**
+ * The sessions of ended items that stay in the list (issue 2256): one the user
+ * pinned, one in which anything still runs, and one that needs the user, for
+ * whatever reason. THE ONE ANSWER: the list, its totals, the list across the
+ * top, the badge on the app's icon, the number keys and Needs you all go by it,
+ * so none of them counts a session that another says is not there.
+ *
+ * `needing`: the cards every "N need you" counts, so a crash, a returned review
+ * and a session going round in circles are in it. `background`: what runs on
+ * after a turn. `held`: the requests Needs you has a line for.
+ */
+export function stayingOf(
+  sessions: ReadonlyArray<{ id: string; status?: string; liveId?: string }>,
+  work: WorkByPm,
+  by: {
+    pinned: ReadonlySet<string>;
+    needing: ReadonlySet<string>;
+    background: ReadonlyMap<string, readonly unknown[]>;
+    held: ReadonlyArray<{ cardId?: string; sessionId: string }>;
+  }
+): ReadonlySet<string> {
+  const ended = [...work.values()].filter((w) => w.ended.size > 0);
+  if (ended.length === 0) return NONE_STAY;
+  const asks = (s: { id: string; liveId?: string }): boolean =>
+    by.held.some((r) => r.cardId === s.id || (s.liveId !== undefined && r.sessionId === s.liveId));
+  const stay = sessions.filter(
+    (s) =>
+      ended.some((w) => w.ended.has(s.id)) &&
+      (by.pinned.has(s.id) || by.needing.has(s.id) || by.background.has(s.id) || AT_WORK.has(s.status) || asks(s))
+  );
+  return stay.length === 0 ? NONE_STAY : new Set(stay.map((s) => s.id));
+}
+
 /** Would the list be drawn the same from either? */
 export function sameWork(a: WorkByPm, b: WorkByPm): boolean {
   const flat = (w: WorkByPm): string => JSON.stringify([...w].map(([pm, x]) => [pm, x.lines, [...x.ended]]));

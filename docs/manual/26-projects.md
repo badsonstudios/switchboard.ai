@@ -490,9 +490,9 @@ Done, so trust **Now** over the stage when the two don't fit.
 #### In the Sessions list
 
 The project's row is the PM, so `Ctrl+1` goes to it unless you have
-pinned sessions, which count first. The row says how the work stands, all jobs together, in the
-same numbers as the board: **1 needs you · 3 working**. Point at those words for the rest of
-the numbers.
+pinned sessions, which count first. The row says how the work stands, all jobs together:
+**1 needs you · 3 working**. A session that crashed counts as one that needs you there. Point at
+those words for the rest of the numbers.
 
 Unfold the row with the small arrow in front, and the items that are still going are under it,
 one line each: number, title and stage. Click a line to open the worker session. An item

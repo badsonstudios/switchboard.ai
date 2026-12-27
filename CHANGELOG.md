@@ -169,7 +169,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A Sessions list that shows what you asked for.** From top to bottom: what needs you, your
   projects, and under **Plain sessions** the sessions you started yourself. A project is one
   row, and that row is its PM: click it for the conversation and the board. It says how the
-  project stands, in the board's own numbers (**1 needs you · 3 working**), and unfolds to the
+  project stands (**1 needs you · 3 working**), folded or not, and unfolds to the
   work that is running, one line for each item with its number, title and stage. A finished item
   leaves the list and stays on the board. The manual has a page for it, **The Sessions list**.
   (Issue 2256)
@@ -196,8 +196,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   again. (Issue 2256)
 - **The helpers of a session are one line to begin with**, such as **3 helpers: 2 working ·
   1 done**. Click it to see each of them, under the session. (Issue 2256)
-- **Clicking a PM you closed shows it closed**, with a **Resume** button, and doesn't start it.
-  (Issue 2256)
+- **Clicking a PM you closed shows it closed**, with a **Resume** button, and doesn't start it,
+  also after a restart. (Issue 2256)
 - **In the manual, the PM is part of the Projects page.** (Issue 2254)
 - **Only a project's PM starts worker sessions.** A session that tries is told so, with the
   name of its project's PM, and does the work itself or tells you. You still start sessions

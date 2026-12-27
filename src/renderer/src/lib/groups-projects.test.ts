@@ -8,7 +8,7 @@ import { NO_PINS } from './pinning';
 import { NO_ORDER } from './rail-order';
 import { NO_LINEAGE } from './dispatch-lineage';
 import { pathKey } from '../../../shared/projects';
-import type { PmWork } from './session-tree';
+import { stayingOf, type PmWork } from './session-tree';
 
 const REPO = 'C:\\Projects\\Switchboard.ai';
 const COMMON = `${REPO}\\.git`;
@@ -44,9 +44,18 @@ interface With {
   pms?: string[];
   pins?: string[];
   work?: Record<string, PmWork>;
+  /** needs the user, in the words of the counters */
+  needing?: string[];
 }
-const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) =>
-  railOrder(
+const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) => {
+  const work = new Map(Object.entries(w.work ?? {}));
+  const staying = stayingOf(sessions, work, {
+    pinned: new Set(w.pins ?? []),
+    needing: new Set(w.needing ?? []),
+    background: new Map(),
+    held: [],
+  });
+  return railOrder(
     sessions,
     w.groups ?? [],
     w.pins ? new Set(w.pins) : NO_PINS,
@@ -56,12 +65,14 @@ const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) =>
     new Map(Object.entries(w.starters ?? {})),
     new Set(w.pms ?? []),
     new Map(Object.entries(w.reviews ?? {})),
-    new Map(Object.entries(w.work ?? {}))
+    work,
+    staying
   );
+};
 const ids = (list: ReadonlyArray<{ id: string }>): string[] => list.map((s) => s.id);
 /** the rows as they are painted, each with its depth in front: "0 pm", "1 w1" */
 const drawn = (r: ReturnType<typeof order>): string[] =>
-  r.flat.filter((s) => !r.offList.has(s.id)).map((s) => `${r.depthOf.get(s.id) ?? 0} ${s.id}`);
+  r.listed.map((s) => `${r.depthOf.get(s.id) ?? 0} ${s.id}`);
 
 describe('railOrder with projects', () => {
   it("the user's own sessions are plain ones, whichever of the project's folders they are in", () => {
@@ -199,13 +210,14 @@ describe("a project's running work (issue 2256)", () => {
     // it is still a session of the workspace: last, and in nobody's count
     expect([...r.offList]).toEqual(['done']);
     expect(ids(r.flat)).toEqual(['pm', 'w', 'kid', 'done']);
+    expect(ids(r.listed)).toEqual(['pm', 'w', 'kid']);
     expect(r.projects.flatMap((x) => ids(x.members))).not.toContain('done');
   });
 
-  it('...but not one that is pinned, waits for the user or is still busy', () => {
-    const waits = (status: string) =>
-      order([at('pm'), { ...at('done'), status }], [p], { starters: { done: 'pm' }, work: works([], ['done']) }).offList.size;
-    expect([waits('idle'), waits('done'), waits('needs-permission'), waits('needs-input'), waits('working')]).toEqual([1, 1, 0, 0, 0]);
+  it('...but not one that stays (`stayingOf`): it is a row of the PM like any other', () => {
+    const crashed = order([at('pm'), at('done')], [p], { starters: { done: 'pm' }, work: works([], ['done']), needing: ['done'] });
+    expect(drawn(crashed)).toEqual(['0 pm', '1 done']);
+    expect(crashed.flat).toBe(crashed.listed);
     const pinned = order([at('pm'), at('done')], [p], { starters: { done: 'pm' }, work: works([], ['done']), pins: ['done'] });
     expect(drawn(pinned)).toEqual(['0 pm', '1 done']);
   });

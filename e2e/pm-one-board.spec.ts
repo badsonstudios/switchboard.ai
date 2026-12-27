@@ -18,7 +18,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openPm, openProject, pmMenu, row } from './fixtures/two-projects';
+import { addSession, makeRepo, openPm, openProject, palette, pmMenu, row } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -300,9 +300,54 @@ test.describe('one board per project (issue 2255)', () => {
     await expect.poll(async () => (await card(w, 'PM: mill'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     await row(w, 'wheel').locator('[data-rail-title]').click();
     await openPm(w, 'mill');
-    await expect(w.locator('[data-suspended-resume], [data-card-resume]').or(w.getByRole('button', { name: 'Resume' })).first()).toBeVisible({ timeout: 15_000 });
+    const resume = (p: Page): Locator => p.getByRole('button', { name: 'Resume' }).first();
+    await expect(resume(w)).toBeVisible({ timeout: 15_000 });
     expect((await card(w, 'PM: mill'))?.liveId).toBeUndefined();
+
+    // ...and after one more restart too: that the user closed it is saved
+    await expectSaved(first.home, (ws) => (uiValue(ws, 'presentation') as Record<string, { keptClosed?: boolean }> | undefined)?.[pm.cardId]?.keptClosed === true, 'that it was closed');
+    await a.close();
+    a = await launchApp({ home: first.home, env: ENV });
+    await expect(row(a.window, 'wheel')).toBeVisible({ timeout: 25_000 });
+    await openPm(a.window, 'mill');
+    await expect(resume(a.window)).toBeVisible({ timeout: 15_000 });
+    expect((await card(a.window, 'PM: mill'))?.liveId).toBeUndefined();
+    await resume(a.window).click();
+    await expect.poll(async () => (await card(a!.window, 'PM: mill'))?.liveId, { timeout: 25_000 }).toBeTruthy();
   });
+
+  // running, and its card put away: it has no card in the saved layout, so only
+  // what is saved about the card can tell it from one the user closed
+  for (const [how, rung] of [['Hide session (keeps it running)', 'hidden'], ['Collapse session', 'collapsed']] as const) {
+    test(`after a restart, a click on the project’s row brings back a PM whose card was ${rung}, and the board alone does not`, async () => {
+      test.setTimeout(150_000);
+      const { repo, dirs } = makeRepo('mill', ['wheel']);
+      const first = (a = await launchApp({ env: ENV }));
+      await openProject(first, repo);
+      const pm = await begin(first.window, 'PM: mill');
+      await addSession(first, dirs[0], true);
+      await openPm(first.window, 'mill');
+      await palette(first.window, how);
+      await expect(first.window.locator(`[data-project-header][data-pm="${pm.cardId}"][data-folded="true"]`)).toBeVisible({ timeout: 15_000 });
+      expect((await card(first.window, 'PM: mill'))?.liveId).toBe(pm.liveId);
+      await expectSaved(first.home, (ws) => (uiValue(ws, 'presentation') as Record<string, { ladder?: string }> | undefined)?.[pm.cardId]?.ladder === rung, `the card is ${rung}`);
+      await first.close();
+
+      a = await launchApp({ home: first.home, env: ENV });
+      const w = a.window;
+      const live = async (): Promise<string | undefined> => (await card(w, 'PM: mill'))?.liveId;
+      await expect.poll(async () => (await card(w, 'wheel'))?.liveId, { timeout: 25_000 }).toBeTruthy();
+      expect(await live()).toBeUndefined();
+      // the board starts nothing, and closes nothing for good either
+      await showBoard(w, 'PM: mill');
+      await expect(w.locator('[data-pm-board]:visible')).toBeVisible({ timeout: 15_000 });
+      expect(await live()).toBeUndefined();
+      await row(w, 'wheel').locator('[data-rail-title]').click();
+      await openPm(w, 'mill');
+      await expect.poll(live, { timeout: 25_000 }).toBeTruthy();
+      expect((await card(w, 'PM: mill'))?.cardId).toBe(pm.cardId);
+    });
+  }
 
   for (const code of [0, 3]) {
     test(`Show the board starts no PM that ended by itself before anybody looked at it (exit ${code})`, async () => {

@@ -630,19 +630,17 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     return installFrontCardReport(window.switchboard?.notifications);
   }, []);
-  // The urgency strip (E9-04). It renders from RAIL ORDER, not the raw session
-  // list, so the Nth lamp is the Nth Ctrl+1..9 target — the derived value has a
-  // stable identity (recomputed only when sessions/groups change), which is
-  // what useSyncExternalStore requires.
-  const railFlat = useSyncExternalStore(subscribeStore, () => sessionStore.getRailOrder().flat);
   // The whole derivation, for the strip (#1143): which sessions each group
   // holds, which are loose, and the order `Ctrl+1..9` counts in — one object,
-  // so the strip draws from exactly what the keyboard jumps by.
+  // so the strip draws from exactly what the keyboard jumps by. Its identity is
+  // stable (it is derived again only when what it is made of changes), which is
+  // what useSyncExternalStore requires.
   const railOrderNow = useSyncExternalStore(subscribeStore, () => sessionStore.getRailOrder());
+  const railFlat = railOrderNow.flat;
   // automatic groups being promoted right now (#1603), so a second drop waits
   const promoting = React.useRef(new Set<string>());
-  // #1605: the window's own "N need you", on the app icon too
-  useAttentionBadge(needCount(railFlat, needing), (n) => String(i18next.t('appBadge.label', { count: n })));
+  // #1605: the window's own "N need you", on the app icon too, over the sessions the list has a row for
+  useAttentionBadge(needCount(railOrderNow.listed, needing), (n) => String(i18next.t('appBadge.label', { count: n })));
   const urgency = useSyncExternalStore(subscribeStore, () => sessionStore.getState().urgency);
   const expireUrgency = React.useCallback(() => sessionStore.expireUrgency(), []);
   // #320: the marks that have just been PAINTED — that is where their 1.5s
@@ -681,6 +679,7 @@ export function App(): React.JSX.Element {
   const pmCards = useSyncExternalStore(subscribeStore, () => sessionStore.getPmCards());
   const reviews = useSyncExternalStore(subscribeStore, () => sessionStore.getReviews());
   const pmWork = useSyncExternalStore(subscribeStore, () => sessionStore.getPmWork());
+  const staying = useSyncExternalStore(subscribeStore, () => sessionStore.getStaying());
   // §5.15's ephemerality setting (#951). Straight from the store, like the rail
   // order beside it: the settings screen renders it and the grid's retire effect
   // reads it synchronously, so there is one value and no local copy to fall behind.
@@ -2435,8 +2434,8 @@ export function App(): React.JSX.Element {
     // interaction, and the one the owner notices after typing.
     measureToPaint('session-switch');
     // A project's row, its tab in the strip, the palette and the number keys open
-    // its PM and never start one (issue 2256): one that is closed is shown with
-    // Resume. The board's Start, a message and Resume are what start it.
+    // its PM and never start one the user closed (issue 2256): that one is shown
+    // with Resume. The board's Start, a message and Resume are what start it.
     if (opts?.via && OPENS_ONLY.has(opts.via) && sessionStore.isProjectPm(sessionId)) openPmOnly(sessionId);
     const raised = grid.current?.focusSession(sessionId, opts) ?? false;
     if (raised) raisedOtherWindowRef.current = true;
@@ -4351,6 +4350,7 @@ export function App(): React.JSX.Element {
             pms={pmCards}
             reviews={reviews}
             work={pmWork}
+            staying={staying}
             onReorder={reorderBucket}
             onMoveToGroup={moveToGroup}
             onOpenInGroup={openInGroup}
@@ -4579,8 +4579,9 @@ export function App(): React.JSX.Element {
         // SESSIONS, not `cards` (#1084). `cards` is dockview's PANEL list, and an
         // open document or diff is a panel: one session beside one README read
         // "2 sessions" down here while the rail's footer, a few inches up, said
-        // 1. Same list the rail counts, so the two cannot disagree.
-        count={sessions.length}
+        // 1. Same list the rail counts, so the two cannot disagree: the rows it
+        // has, so not the sessions of items that are over (issue 2256).
+        count={railOrderNow.listed.length}
         theme={theme}
         serviceHealth={serviceHealth}
         cliVersion={cliVersion}

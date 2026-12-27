@@ -396,9 +396,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   const showing = React.useSyncExternalStore(subscribeStore, () => sessionStore.getState().showing);
   const workspaces = React.useSyncExternalStore(subscribeStore, () => sessionStore.getWorkspaces());
   const ordinalOf = React.useMemo(() => {
-    const here = order.flat.filter((s) => props.pinned.has(s.id) || (workspaces.get(s.id) ?? showing) === showing);
+    const here = order.listed.filter((s) => props.pinned.has(s.id) || (workspaces.get(s.id) ?? showing) === showing);
     return new Map(sortPinnedFirst(here, props.pinned).map((s, i) => [s.id, i + 1]));
-  }, [order.flat, props.pinned, showing, workspaces]);
+  }, [order.listed, props.pinned, showing, workspaces]);
 
   // Groups first — yours in the order you put them, then the automatic ones —
   // exactly the rail's order, which is the order `Ctrl+1..9` counts in.
@@ -1238,8 +1238,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     if (menuHasNothing) setMenu(null);
   }, [menuHasNothing]);
 
-  const total = needCount(order.flat, props.needing);
-  const totalFinished = props.finished ? finishedCount(order.flat, props.finished) : 0;
+  const total = needCount(order.listed, props.needing);
+  const totalFinished = props.finished ? finishedCount(order.listed, props.finished) : 0;
   const nothing = entries.length === 0 && order.loose.length === 0;
 
   const row = (s: RailSession): React.JSX.Element => {

@@ -27,7 +27,7 @@ import {
   type TaskLabelSize,
 } from '../../../shared/task-label-size';
 import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/groups';
-import { NO_PARENTS, NO_WORK, sameWork, type WorkByPm } from '../lib/session-tree';
+import { NO_PARENTS, NO_WORK, NONE_STAY, sameWork, stayingOf, type WorkByPm } from '../lib/session-tree';
 import { HOME, sameWorkspaces, workspacesOf, type WorkspaceId } from '../lib/workspaces';
 import {
   LineageMap,
@@ -388,6 +388,7 @@ export class SessionStore {
   // response, not the session's existence. Filtering here would make a held
   // permission invisible rather than quiet — §4's fail-open rule.
   private derivedNeeding: ReadonlySet<string> = new Set();
+  private derivedStaying: ReadonlySet<string> = NONE_STAY;
   /** finished work nobody has looked at (#1219): never overlaps `derivedNeeding` */
   private derivedFinished: ReadonlySet<string> = new Set();
   /** the same, before dismissed "waiting" is taken out of it (#1413) */
@@ -469,6 +470,11 @@ export class SessionStore {
    */
   getNeedingCards(): ReadonlySet<string> {
     return this.derivedNeeding;
+  }
+
+  /** The sessions of ended items that are in the list all the same (issue 2256): `stayingOf`. */
+  getStaying(): ReadonlySet<string> {
+    return this.derivedStaying;
   }
 
   /**
@@ -661,43 +667,6 @@ export class SessionStore {
         waitChanged = true;
       }
     }
-    // KEY presence, not truthiness: `setEvents([])` must still recompute, and
-    // a future optional-param setter must not silently skip the derive
-    // `pinned` is in the condition because a pinned session sorts first (E9-09):
-    // rail order is a function of all three, and a pin that did not re-derive it
-    // would leave the rail, Ctrl+1..9 and both strips reading last order.
-    // `manualOrder` joins the condition for the reason `pinned` did: rail order
-    // is a function of all four now, and an arrangement that did not re-derive
-    // it would be an order the user made and the rail never painted (#559).
-    // `lineage` joins it for the same reason a fifth time (#951): the nesting IS
-    // rail order, so a dispatch whose parentage did not re-derive would leave the
-    // reviewer sitting at the bottom of the bucket until the next status change
-    // happened to recompute it.
-    if (
-      'sessions' in patch ||
-      'groups' in patch ||
-      'projects' in patch ||
-      'pinned' in patch ||
-      'manualOrder' in patch ||
-      'lineage' in patch ||
-      'starters' in patch ||
-      'pmCards' in patch ||
-      'reviews' in patch ||
-      'pmWork' in patch
-    ) {
-      this.derivedRail = railOrder(
-        this.state.sessions,
-        this.state.groups,
-        this.state.pinned,
-        this.state.manualOrder,
-        this.state.lineage,
-        this.state.projects,
-        this.state.starters,
-        this.state.pmCards,
-        this.state.reviews,
-        this.state.pmWork
-      );
-    }
     // whose workspace each session is in (issue 2252): the same three facts
     // the Sessions list places a row by
     // (nobody is in one before the projects have been read: until then every
@@ -727,8 +696,80 @@ export class SessionStore {
       if (('backgroundTasks' in patch || 'sessions' in patch) && this.relist()) this.rederiveQueue();
       this.refilterFinished();
     }
+    // who of the ended items' sessions stays in the list (issue 2256): it asks
+    // who needs the user, so it comes after that, and rail order after it
+    const stayChanged =
+      ('sessions' in patch ||
+        'pmWork' in patch ||
+        'pinned' in patch ||
+        'events' in patch ||
+        'backgroundTasks' in patch ||
+        'pendingPermissions' in patch) &&
+      this.rederiveStaying();
+    // KEY presence, not truthiness: `setEvents([])` must still recompute, and
+    // a future optional-param setter must not silently skip the derive
+    // `pinned` is in the condition because a pinned session sorts first (E9-09):
+    // rail order is a function of all three, and a pin that did not re-derive it
+    // would leave the rail, Ctrl+1..9 and both strips reading last order.
+    // `manualOrder` joins the condition for the reason `pinned` did: rail order
+    // is a function of all four now, and an arrangement that did not re-derive
+    // it would be an order the user made and the rail never painted (#559).
+    // `lineage` joins it for the same reason a fifth time (#951): the nesting IS
+    // rail order, so a dispatch whose parentage did not re-derive would leave the
+    // reviewer sitting at the bottom of the bucket until the next status change
+    // happened to recompute it.
+    if (
+      'sessions' in patch ||
+      'groups' in patch ||
+      'projects' in patch ||
+      'pinned' in patch ||
+      'manualOrder' in patch ||
+      'lineage' in patch ||
+      'starters' in patch ||
+      'pmCards' in patch ||
+      'reviews' in patch ||
+      'pmWork' in patch ||
+      stayChanged
+    ) {
+      this.rederiveRail();
+    }
     if ('pendingPermissions' in patch) this.rederiveBatch();
     this.notifyListeners();
+  }
+
+  private rederiveRail(): void {
+    this.derivedRail = railOrder(
+      this.state.sessions,
+      this.state.groups,
+      this.state.pinned,
+      this.state.manualOrder,
+      this.state.lineage,
+      this.state.projects,
+      this.state.starters,
+      this.state.pmCards,
+      this.state.reviews,
+      this.state.pmWork,
+      this.derivedStaying
+    );
+  }
+
+  /** True when it changed; the old set is kept when it did not. */
+  private rederiveStaying(): boolean {
+    const next = stayingOf(this.state.sessions, this.state.pmWork, {
+      pinned: this.state.pinned,
+      needing: this.derivedNeeding,
+      background: this.state.backgroundTasks,
+      held: this.state.pendingPermissions,
+    });
+    if (sameSet(next, this.derivedStaying)) return false;
+    this.derivedStaying = next;
+    return true;
+  }
+
+  /** A live id was bound to a card, or let go of: whose the events are has changed. */
+  private rederiveOwners(): void {
+    this.rederiveAttention();
+    if (this.rederiveStaying()) this.rederiveRail();
   }
 
   /** Tell every subscriber something changed — `set`'s tail, and the one way a
@@ -985,10 +1026,10 @@ export class SessionStore {
    * one place that says so, for the keys and for the numbers drawn beside the names.
    */
   getNumbered(): RailSession[] {
-    const { flat, offList } = this.getRailOrder();
-    const of = [flat, this.derivedWorkspaces, this.state.showing, this.state.pinned];
+    const { listed } = this.getRailOrder();
+    const of = [listed, this.derivedWorkspaces, this.state.showing, this.state.pinned];
     if (!this.numbered || of.some((x, i) => x !== this.numbered?.of[i])) {
-      this.numbered = { of, list: sortPinnedFirst(flat.filter((s) => !offList.has(s.id) && !this.isElsewhere(s.id)), this.state.pinned) };
+      this.numbered = { of, list: sortPinnedFirst(listed.filter((s) => !this.isElsewhere(s.id)), this.state.pinned) };
     }
     return this.numbered.list;
   }
@@ -1851,7 +1892,7 @@ export class SessionStore {
     this.forgetCardLiveIds(cardId);
     this.liveToCard.set(liveId, cardId);
     // the silenced-feed filter is keyed by card and reads this map (E9-10)
-    this.rederiveAttention();
+    this.rederiveOwners();
     // a grant that landed before its id was bound now belongs to a card (#1434)
     if (this.allowAllByLive.has(liveId)) this.notifyListeners();
   }
@@ -1997,7 +2038,7 @@ export class SessionStore {
         console.error('[store] live-retired subscriber threw', err);
       }
     }
-    this.rederiveAttention(); // same reason as mapLiveToCard's (E9-10)
+    this.rederiveOwners(); // same reason as mapLiveToCard's (E9-10)
   }
 
   // ── allow-all, keyed by LIVE id ─────────────────────────────────────────
