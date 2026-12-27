@@ -1,4 +1,4 @@
-// "Worktrees…" on a project's menu (issue 2257): every worktree of the project, and
+// "Manage worktrees…" on a project's menu (issue 2257): every worktree of the project, and
 // what can be done with each. The Sessions list used to have them; an item's own
 // worktree is in its details on the board, and this is where the others are.
 //
@@ -27,6 +27,19 @@ export function WorktreesDialog(props: WorktreesDialogProps): React.JSX.Element 
   const all = (project.worktrees ?? []).filter((w) => !w.bare);
   const seen = all.filter((w) => !hidden.has(pathKey(w.path)));
   const left = all.length - seen.length;
+
+  // THE KEYBOARD STAYS IN THE WINDOW. The row it was on can go (hidden here, or
+  // removed), and the browser then puts it on the page behind, where Escape does
+  // not close this. It goes to the row that took the place, else the last one.
+  const list = React.useRef<HTMLUListElement | null>(null);
+  const on = React.useRef(-1);
+  const paths = seen.map((w) => w.path).join('\n');
+  React.useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || on.current < 0 || el.ownerDocument.activeElement !== el.ownerDocument.body) return;
+    const menus = [...el.querySelectorAll<HTMLElement>('[data-worktree-menu]')];
+    menus[Math.min(on.current, menus.length - 1)]?.focus();
+  }, [paths]);
   return (
     <ProjectDialogFrame
       testId="worktrees-dialog"
@@ -52,9 +65,9 @@ export function WorktreesDialog(props: WorktreesDialogProps): React.JSX.Element 
       {project.worktrees === null ? (
         <div role="alert">{t('projects.unreadable')}</div>
       ) : (
-        <ul className="wt-list" data-worktrees-list={project.id}>
-          {seen.map((w) => (
-            <li key={w.path}>
+        <ul ref={list} className="wt-list" data-worktrees-list={project.id}>
+          {seen.map((w, i) => (
+            <li key={w.path} onFocus={() => (on.current = i)}>
               <WorktreeRow project={project} info={w} />
             </li>
           ))}

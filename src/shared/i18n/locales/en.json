@@ -126,12 +126,12 @@
       "new": "New worktree…",
       "settings": "Project settings…",
       "settingsHint": "How its worktrees are made, and what the PM does differently in this project",
-      "all": "Worktrees…",
+      "all": "Manage worktrees…",
       "cleanup": "Clean up finished worktrees…",
       "openInEditor": "Open folder in editor"
     },
     "window": {
-      "title": "Worktrees of {project}",
+      "title": "Manage worktrees of {project}",
       "close": "Close"
     },
     "new": {
@@ -248,7 +248,7 @@
         "folder-left": "Git no longer has this worktree, but its folder couldn't be deleted. A program may still be using it. Once it isn't, you can delete the folder yourself. {detail}",
         "stopped": "Removing this worktree took too long, so it was stopped. The worktree is still there, but some of its files may be gone. To finish, choose Remove worktree… again. ({detail})",
         "stopped-half": "Removing this worktree stopped half way, and part of its folder is still there. To finish, choose Remove worktree… again: it shows what is left first. ({detail})",
-        "half-removed": "Removing this worktree stopped half way earlier, and part of its folder is still there. Choose Remove worktree… under Worktrees… in the project’s ⋯ menu: it shows what is left, and can delete it.",
+        "half-removed": "Removing this worktree stopped half way earlier, and part of its folder is still there. Choose Remove worktree… under Manage worktrees… in the project’s ⋯ menu: it shows what is left, and can delete it.",
         "rest-changed": "Something in that folder is new or has changed since you were shown what is left ({detail}), so nothing was deleted. Look at what is left once more.",
         "no-record": "That folder is not a checkout, and Git has no record that it is what is left of this worktree, so nothing in it was touched. If you don't need it, delete it yourself.",
         "locked": "This worktree is locked in git, so nothing was removed. If it can go, unlock it first (git worktree unlock).",
@@ -315,7 +315,7 @@
       "body": "This ends the session and removes the card. It is the last session in its worktree.",
       "remove": "Also remove the worktree {folder} (branch {branch})",
       "removeNoBranch": "Also remove the worktree {folder}",
-      "dirty": "Can't remove it from here: {count, plural, one {# file is} other {# files are}} changed but not committed ({files}). Commit them first, or use Remove worktree… under Worktrees… in the project’s ⋯ menu.",
+      "dirty": "Can't remove it from here: {count, plural, one {# file is} other {# files are}} changed but not committed ({files}). Commit them first, or use Remove worktree… under Manage worktrees… in the project’s ⋯ menu.",
       "dirtyUnknown": "Can't remove it from here: couldn't read what is changed in this folder.",
       "failed": "Can't remove it from here: couldn't check the worktree.",
       "refused": "Can't remove it from here: {reason}",
@@ -361,8 +361,8 @@
       "notRemoved": "The sessions were closed, but {count, plural, one {a worktree was} other {# worktrees were}} not removed:",
       "notRemovedLine": "• {name}: {why}",
       "removedBut": "{name} was removed. {detail}",
-      "whyStillOpen": "a session in it didn't close in time. Close it, then use Remove worktree… under Worktrees… in the project’s ⋯ menu.",
-      "whyFailed": "it couldn't be removed. Try Remove worktree… under Worktrees… in the project’s ⋯ menu."
+      "whyStillOpen": "a session in it didn't close in time. Close it, then use Remove worktree… under Manage worktrees… in the project’s ⋯ menu.",
+      "whyFailed": "it couldn't be removed. Try Remove worktree… under Manage worktrees… in the project’s ⋯ menu."
     },
     "warning": {
       "copy-missing": "Not copied: {entry} is not in the main folder",
@@ -717,7 +717,6 @@
       "already": "{name} is already open as a project.",
       "found": "{count, plural, one {Found # worktree} other {Found # worktrees}}",
       "worktreeRow": "{branch} · {path}",
-      "openSessions": "{count, plural, one {# open session in this repo moves into the project.} other {# open sessions in this repo move into the project.}} They keep running; only their place in the list changes.",
       "name": "Name",
       "later": "Make a new worktree later with the project's ＋ or Ctrl+Shift+N.",
       "cancel": "Cancel",

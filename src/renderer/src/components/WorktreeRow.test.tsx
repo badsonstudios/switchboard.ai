@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-// What can be done with a worktree (issue 2257): its row in the Worktrees window,
+// What can be done with a worktree (issue 2257): its row in the Manage worktrees window,
 // and the same row in an item's details. The finishing half of its ⋯ menu
 // (#1638): "Update from main" with the behind count, Push & open pull request…
 // while the repo has a remote, Merge into main locally only when it has none,
 // and Remove worktree… never on the main folder. And the numbers beside it.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
+import { ProjectDialogFrame } from './ProjectDialogFrame';
 import { WorktreesDialog } from './WorktreesDialog';
 import type { RailProject } from '../model/types';
 import { setWorktreeActions, setWorktreeFacts } from '../lib/worktree-facts';
@@ -102,7 +103,7 @@ afterEach(async () => {
   sessionStore.setSessions([]);
 });
 
-describe('the Worktrees window (issue 2257)', () => {
+describe('the Manage worktrees window (issue 2257)', () => {
   const rows = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-worktree]')].map((e) => e.dataset.worktree!);
 
   it('has every worktree with its branch and its folder, says which is the main folder and which was made elsewhere, in words', async () => {
@@ -173,6 +174,105 @@ describe('a worktree’s menu (issue 2257)', () => {
     await mount(stats(true), []);
     setWorktreeActions({});
     expect([...(await openMenu('/wt/fix')).keys()]).toEqual(['open-editor']);
+  });
+});
+
+// Hide, and Remove… with its dialog cancelled or accepted, left the keyboard on
+// the page behind the window, where Escape does not close it (review of issue 2257)
+describe('the keyboard after a choice from the menu (issue 2257)', () => {
+  const three: WorktreeInfo[] = [...worktrees, { path: '/wt/two', primary: false, branch: 'two', head: 'c', detached: false }];
+  let closed = 0;
+  /** the window over a project that really hides, and really opens the dialog for Remove… */
+  function Window(props: { all: WorktreeInfo[] }): React.JSX.Element {
+    const [all, setAll] = useState(props.all);
+    const [hidden, setHidden] = useState<string[]>([]);
+    const [removing, setRemoving] = useState<string | null>(null);
+    setWorktreeActions({ setHidden: (_id, paths) => setHidden(paths), remove: (_id, folder) => setRemoving(folder) });
+    return (
+      <>
+        <WorktreesDialog
+          project={{ ...project, worktrees: all, hiddenWorktrees: hidden }}
+          onNewWorktree={() => undefined}
+          onShowHidden={() => undefined}
+          onClose={() => closed++}
+        />
+        {removing && (
+          <ProjectDialogFrame
+            testId="sure"
+            title="Sure?"
+            onCancel={() => setRemoving(null)}
+            buttons={
+              <button
+                type="button"
+                data-autofocus
+                data-sure
+                onClick={() => {
+                  setRemoving(null);
+                  setTimeout(() => setAll(all.filter((w) => w.path !== removing)));
+                }}
+              >
+                {removing}
+              </button>
+            }
+          >
+            {removing}
+          </ProjectDialogFrame>
+        )}
+      </>
+    );
+  }
+  const show = async (all = three): Promise<void> => {
+    closed = 0;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    setWorktreeFacts({ stats: new Map(), prs: new Map(), removing: new Set() });
+    await act(async () => root!.render(<Window all={all} />));
+  };
+  const choose = async (folder: string, id: string): Promise<void> => {
+    const items = await openMenu(folder);
+    await act(async () => items.get(id)!.click());
+  };
+  const menuOf = (folder: string): Element | null => document.querySelector(`[data-worktree="${folder}"] [data-worktree-menu]`);
+  const escape = (): Promise<void> =>
+    act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 40)); // the frame gives focus back in the next frame
+    });
+
+  it.each([
+    ['/wt/fix', '/wt/two'],
+    ['/wt/two', '/wt/fix'],
+  ])('Hide %s: it is on the row that took its place (%s), and Escape closes the window', async (gone, next) => {
+    await show();
+    await choose(gone, 'hide');
+    expect(document.querySelector(`[data-worktree="${gone}"]`)).toBeNull();
+    expect(document.activeElement).toBe(menuOf(next));
+    await escape();
+    expect(closed).toBe(1);
+  });
+
+  it('Remove… and Cancel: it is on the button it came from, and Escape closes the window', async () => {
+    await show();
+    await choose('/wt/fix', 'remove-worktree');
+    expect(document.activeElement).toBe(document.querySelector('[data-sure]'));
+    await escape();
+    expect(document.querySelector('[data-testid="sure"]')).toBeNull();
+    expect(closed).toBe(0);
+    expect(document.activeElement).toBe(menuOf('/wt/fix'));
+    await escape();
+    expect(closed).toBe(1);
+  });
+
+  it('Remove… and yes: it is in the window while it goes, and on the next row when it is gone', async () => {
+    await show();
+    await choose('/wt/fix', 'remove-worktree');
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-sure]')!.click());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
+    expect(document.querySelector('[data-worktree="/wt/fix"]')).toBeNull();
+    expect(document.activeElement).toBe(menuOf('/wt/two'));
+    await escape();
+    expect(closed).toBe(1);
   });
 });
 

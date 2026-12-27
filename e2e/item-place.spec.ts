@@ -167,11 +167,26 @@ test.describe('where an item is worked on (issue 2257)', () => {
     await three.locator('[data-worktree-menu]').click();
     await w.locator('[data-group-menu-item="hide"]').click();
     await expect(three).toHaveCount(0);
+    // the keyboard is on the row that took its place, so Escape still closes the window
+    await expect(list.locator('[data-worktree-menu]:focus')).toHaveCount(1);
+    await w.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await openWorktrees(w, project(w, 'shop'));
     const hidden = list.locator('[data-worktrees-show-hidden]');
     await expect(hidden).toHaveText('Show 1 hidden worktree');
     await hidden.click();
     await expect(three).toBeVisible();
     await expect(hidden).toHaveCount(0);
+    // ...and it is back on the button after Remove… and Cancel
+    await three.locator('[data-worktree-menu]').click();
+    await w.locator('[data-group-menu-item="remove-worktree"]').click();
+    await expect(w.getByTestId('remove-worktree-dialog')).toBeVisible();
+    await w.keyboard.press('Escape');
+    await expect(w.getByTestId('remove-worktree-dialog')).toHaveCount(0);
+    await expect(three.locator('[data-worktree-menu]')).toBeFocused();
+    await w.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await openWorktrees(w, project(w, 'shop'));
 
     // a session in it: the window goes, and the session is there
     await three.locator('[data-worktree-menu]').click();

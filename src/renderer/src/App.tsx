@@ -294,6 +294,13 @@ type BridgeIdentity = 'platform' | 'appVersion' | 'seedPanels' | 'seedSessionFol
 type ShellBridge = Pick<SwitchboardApi, BridgeIdentity> &
   Partial<Omit<SwitchboardApi, BridgeIdentity>>;
 
+/** Certainly not on the disk any more. A drive that is not there, or does not answer, says nothing about it. */
+async function folderIsGone(folder: string): Promise<boolean> {
+  const { sessions } = window.switchboard;
+  if (answered(await sessions.driveAnswers(folder)) !== 'answers') return false;
+  return answered(await sessions.isDirectory(folder)) === false;
+}
+
 /**
  * The setting that governs an attention reveal: the card's that comes forward,
  * and also the one's that asks when that is another card (a worker of a PM
@@ -359,6 +366,9 @@ export function App(): React.JSX.Element {
   const sessions = useSyncExternalStore(subscribeStore, () => sessionStore.getState().sessions);
   const projects = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projects);
   const projectsRead = useSyncExternalStore(subscribeStore, () => sessionStore.getState().projectsRead);
+  // who started whom, and the PMs, have been read (issue 2257): "nobody" is an answer then
+  const [startedRead, setStartedRead] = useState(false);
+  const [pmsRead, setPmsRead] = useState(false);
   // the Open project dialog (E42, #1637)
   const [openingProject, setOpeningProject] = useState(false);
   // step 2 (#1506): the new-worktree dialog, project settings, the busy-folder prompt
@@ -366,7 +376,7 @@ export function App(): React.JSX.Element {
   const [newWorktreeFor, setNewWorktreeFor] = useState<{ project: string | null } | null>(null);
   /** the project whose Clean up finished worktrees dialog is open (#1666) */
   const [cleanupFor, setCleanupFor] = useState<string | null>(null);
-  /** the project whose Worktrees window is open (issue 2257) */
+  /** the project whose Manage worktrees window is open (issue 2257) */
   const [worktreesFor, setWorktreesFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
@@ -377,7 +387,7 @@ export function App(): React.JSX.Element {
   // each worktree branch's pull request (issue 1667), and when to ask again
   const [projectPrs, setProjectPrs] = useState<ReadonlyMap<string, ProjectPullRequests>>(() => new Map());
   const [prReads, setPrReads] = useState(0);
-  // for the places that draw a worktree: the board's details and the Worktrees window (issue 2257)
+  // for the places that draw a worktree: the board's details and the Manage worktrees window (issue 2257)
   useEffect(() => {
     setWorktreeFacts({ stats: projectStats, prs: projectPrs, removing: removingWorktrees });
   }, [projectStats, projectPrs, removingWorktrees]);
@@ -1713,19 +1723,20 @@ export function App(): React.JSX.Element {
   );
 
   // The first start without groups (issue 2257): the plain sessions stand in the
-  // order they had on screen. It needs the sessions, the projects (a session in
-  // one was in no folder group) and the old groups' order, and is done once.
-  const canSeedOrder = uiReady && projectsRead && sessions.length > 0;
+  // order they had on screen. It needs all that 0.8.167 made that order from: the
+  // sessions, the projects, who started whom, the PMs and the old groups. Done
+  // once; while git owes an answer it is only shown, and made again with the next.
+  const [orderMade, setOrderMade] = useState(false);
+  const canSeedOrder = !orderMade && uiReady && projectsRead && startedRead && pmsRead && sessions.length > 0;
   useEffect(() => {
     if (!canSeedOrder) return;
-    void bridge.groups
-      ?.list?.()
-      .then((list) => {
-        const old = answered(list); // no answer: asked again at the next start
-        if (old) seedPlainOrder(old.map((g) => g.id));
+    void Promise.resolve(bridge.groups?.list?.())
+      .then(async (list) => {
+        const old = answered(list); // no answer: asked again with the next change, or at the next start
+        if (old && (await seedPlainOrder(old.map((g) => g.id), folderIsGone))) setOrderMade(true);
       })
       .catch(() => undefined);
-  }, [canSeedOrder]);
+  }, [canSeedOrder, sessions, projects]);
 
   // Projects (E42, #1637): the records, then each one's worktrees read fresh.
   // A project whose worktrees cannot be read still draws (worktrees: null),
@@ -2084,7 +2095,9 @@ export function App(): React.JSX.Element {
       ?.all?.()
       .then((all) => {
         const list = answered(all);
-        if (Array.isArray(list)) initPmRecords(list);
+        if (!Array.isArray(list)) return;
+        initPmRecords(list);
+        setPmsRead(true);
       })
       .catch(() => {
         /* fail-open: PM sessions look like ordinary ones until the next push */
@@ -2161,7 +2174,9 @@ export function App(): React.JSX.Element {
       ?.startedAll?.()
       .then((all) => {
         const list = answered(all);
-        if (Array.isArray(list)) initStarted(list);
+        if (!Array.isArray(list)) return;
+        initStarted(list);
+        setStartedRead(true);
       })
       .catch(() => {
         /* fail-open: no "started by" until the next push */
@@ -3555,7 +3570,7 @@ export function App(): React.JSX.Element {
       ).finally(() => afterFinish()),
   };
 
-  /** Close the Worktrees window, and only then do what was asked in it: that is somewhere else. */
+  /** Close the Manage worktrees window, and only then do what was asked in it: that is somewhere else. */
   const leavingWorktrees =
     <A extends unknown[]>(run: (...a: A) => void) =>
     (...a: A): void => {
@@ -4164,7 +4179,6 @@ export function App(): React.JSX.Element {
           <OpenProjectDialog
             pickFolder={async () => answered(await bridge.sessions?.pickFolder?.()) ?? null}
             inspect={async (folder) => answered(await bridge.projects?.inspect?.(folder)) ?? null}
-            sessionRepoKeys={sessions.map((s) => s.repoKey)}
             projectNames={new Map(projects.map((p) => [p.id, p.name]))}
             onConfirm={confirmOpenProject}
             onCancel={() => setOpeningProject(false)}

@@ -176,7 +176,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The board says where each item is worked on**: its branch and its pull
   request, with one word for how that stands: no PR, draft, open, merged or closed. **Details**
   opens the item's worktree with its menu. (Issue 2257)
-- **Worktrees… in a project's ⋯ menu** shows all of its worktrees: branch, folder, numbers, pull
+- **Manage worktrees… in a project's ⋯ menu** shows all of its worktrees: branch, folder, numbers, pull
   request, who works there or who made it, and what you can do with each. The manual has a page
   for them, **Worktrees**. (Issue 2257)
 - **Pause the work, Stop the work** are in a project's menu too, beside **Resume the work**.
@@ -200,7 +200,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   style**. Your sessions are under **Plain sessions** in the order they had. The groups are still in
   your saved workspace, so going back to the version before loses nothing. (Issue 2257)
 - **Worktrees are gone from the Sessions list**, and so are their order and the PRIMARY and FOUND tags.
-  They are in **Worktrees…** and on the board. Hiding one, finishing one and starting a
+  They are in **Manage worktrees…** and on the board. Hiding one, finishing one and starting a
   session in one work as before, from there. (Issue 2257)
 - **Group colours is now Project colours**, and keeps what you had chosen. (Issue 2257)
 - **`Ctrl+Alt+↑` and `Ctrl+Alt+↓` move a plain session** among the other plain sessions. (Issue 2257)

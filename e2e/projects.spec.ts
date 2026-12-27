@@ -71,7 +71,8 @@ test.describe('projects (#1637)', () => {
       { timeout: 15_000 }
     );
     await expect(dlg.locator('[data-open-project-worktrees] > div')).toHaveCount(2);
-    await expect(dlg).toContainText('1 open session in this repo moves into the project');
+    // the session at work in it stays a plain session, and nothing says it moves (issue 2257)
+    await expect(dlg).not.toContainText(/open session|moves? into/i);
     await dlg.locator('[data-open-project-ok]').click();
     await expect(dlg).toBeHidden();
 

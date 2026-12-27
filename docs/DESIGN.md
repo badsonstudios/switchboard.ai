@@ -7679,15 +7679,16 @@ sessions, and nothing else. What this left open was settled so:
   app already has from `gh` (`projects:worktreePrs`, which now passes on the merged and closed
   ones of the same list too: a finished item has no worktree to find its branch by). "No PR" is
   said only when GitHub said there is none. Nothing more is asked of git or GitHub.
-- **The worktrees of a project are in a window**, from **Worktrees…** in its ⋯ menu, because one in which
+- **The worktrees of a project are in a window**, from **Manage worktrees…** in its ⋯ menu, because one in which
   no item is worked on has no other place. It and an item's details draw the same row with
   the same ⋯ menu: new session, editor, hide, update, pull request, merge, remove. "PRIMARY" and
   "FOUND" are words there, no tags: "The main folder", "Made outside Switchboard".
 - **A worktree being made, or one that failed, is still a line under its project**, and the notes of a
   new one are behind one button on the project's row. Those need the user, and are not a worktree's place.
 - **The plain sessions have one order.** The first start seeds it from what was on screen: the
-  groups in their order, then the automatic ones, then the rest. After that it is a list of its
-  own (`plainOrder`). The projects stand in the order the file has them in, also those that were
+  projects in their order, each one's worktrees as the user had put them, then the groups, the
+  automatic ones and the rest. While git still owes an answer it is shown and not saved. After that
+  it is a list of its own (`plainOrder`). The projects stand in the order the file has them in, also those that were
   in a project group.
 - **Nothing about groups is deleted or changed**: the groups, the project groups, a session's
   `groupId`, the old order, the folds, the two group styles, the order and the hiding of worktrees.

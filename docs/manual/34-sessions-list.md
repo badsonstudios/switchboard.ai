@@ -133,11 +133,11 @@ You can also have your sessions
   the **plain sessions**, further down. Only the PM's work is under a project.
 - **An item is gone.** It is done, or it was ended another way. Open the project's board to see
   how it ended.
-- **I can't find a project's worktrees.** Choose **Worktrees…** in the project's **⋯** menu, or
+- **I can't find a project's worktrees.** Choose **Manage worktrees…** in the project's **⋯** menu, or
   press **Details** on an item's row of the board. See [Worktrees](35-worktrees.md).
 - **My groups are gone.** Up to version 0.8.167 the list also had groups of sessions, which you made
   or which made themselves, and groups of projects. Your sessions are all still there, under
-  **Plain sessions**, in the order they had. The groups themselves are still in your saved
+  **Plain sessions**, in the order they had, and those in a project's folder first. The groups themselves are still in your saved
   workspace.
 - **A PM has a row of its own, outside every project.** It is from an earlier version, or you
   took its project out of the list. It still works, with its board and its worker sessions.

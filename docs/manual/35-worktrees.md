@@ -14,14 +14,14 @@ You need a [project](26-projects.md) first.
 
 ## Where you see them
 
-- **All of a project's worktrees:** **⋯** on the project ▸ **Worktrees…**.
+- **All of a project's worktrees:** **⋯** on the project ▸ **Manage worktrees…**.
 - **The one an item is worked on in:** open the project's [board](26-projects.md#the-board) and press
   **Details** on the item's row.
 
 The Sessions list itself shows none. Only while one is being made, or when making it went wrong, is
 there a line for it under the project.
 
-![The Worktrees window of a project: the main folder and two more, each with its menu](img/worktrees-window.png)
+![The Manage worktrees window of a project: the main folder and two more, each with its menu](img/worktrees-window.png)
 
 Each one is named after its branch, with its folder under it. One with no branch (git calls it
 "detached") is named by its folder first, such as **orch-docs · detached at 702da43**. Beside and under the
@@ -481,7 +481,7 @@ move back out again. Switchboard follows it:
   a glance where each session is really working. Hover it for the full folder.
 - **Changes, History and diffs** show the worktree the AI is working in, not the
   folder the session started in.
-- **In the project's Worktrees window,** that worktree now says the session works there. A
+- **In the project's Manage worktrees window,** that worktree now says the session works there. A
   worktree the AI just made appears by itself.
 - **After a restart,** the session reopens in the worktree it was last in.
 

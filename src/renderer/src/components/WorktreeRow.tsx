@@ -1,5 +1,5 @@
 // One worktree of a project: its branch, how it stands, and what can be done with
-// it (issue 2257). In the Worktrees window, and in the details of the item that is
+// it (issue 2257). In the Manage worktrees window, and in the details of the item that is
 // worked on in it. The Sessions list has none.
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -237,7 +237,15 @@ export function WorktreeRow(props: { project: RailProject; info: WorktreeInfo })
               x={menu.x}
               y={menu.y}
               label={t('projects.worktreeMenuLabel', { name })}
-              items={worktreeItems(t, project, info, facts, menu.from.ownerDocument)}
+              // the keyboard goes back to the button first: what is chosen may open a
+              // dialog, and that one gives it back to where it was
+              items={worktreeItems(t, project, info, facts, menu.from.ownerDocument).map((item) => ({
+                ...item,
+                run: () => {
+                  menu.from.focus();
+                  item.run();
+                },
+              }))}
               testId="worktree-menu"
               onClose={() => setMenu(null)}
             />

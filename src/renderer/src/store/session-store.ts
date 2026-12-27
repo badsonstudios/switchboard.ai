@@ -1561,15 +1561,24 @@ export class SessionStore {
     this.persistPlainOrder = fn;
   }
 
-  /** Seed from the ui blob at boot. Does not persist — it just read it. */
-  initPlainOrder(ids: readonly string[]): void {
-    this.set({ plainOrder: ids });
+  /** Is the order on record? The first one is shown before it is sure (issue 2257). */
+  private plainOrderOnRecord = true;
+
+  /**
+   * Seed from the ui blob at boot, or with the first order (`seedPlainOrder`).
+   * Does not persist. `onRecord` false: shown only, so that no tidying up may
+   * write it down.
+   */
+  initPlainOrder(ids: readonly string[], onRecord = true): void {
+    this.plainOrderOnRecord = onRecord;
+    if (!sameItems(ids, this.state.plainOrder)) this.set({ plainOrder: ids });
   }
 
   /** The WHOLE list as it is to stand, not a delta: what a drop, or a step, lands in. */
   setPlainOrder(ids: readonly string[]): void {
     if (sameItems(ids, this.state.plainOrder)) return;
     this.set({ plainOrder: ids });
+    this.plainOrderOnRecord = true;
     this.persistPlainOrder([...ids]);
   }
 
@@ -1595,7 +1604,9 @@ export class SessionStore {
    *  `prunePins` is, and for the same reason. */
   prunePlainOrder(knownCardIds: Iterable<string>): void {
     const known = new Set(knownCardIds);
-    this.setPlainOrder(this.state.plainOrder.filter((id) => known.has(id)));
+    const kept = this.state.plainOrder.filter((id) => known.has(id));
+    if (this.plainOrderOnRecord) this.setPlainOrder(kept);
+    else this.initPlainOrder(kept, false);
   }
 
   // ── dispatch lineage + ephemerality (#951, §5.15) ────────────────────────

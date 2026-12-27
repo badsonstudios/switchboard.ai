@@ -224,7 +224,7 @@ export function SessionsRail(props: {
      * on `null`. Absent offers neither the drag nor Move up / Move down.
      */
     move?: (id: string, beforeId: string | null) => void;
-    /** Worktrees… on a project: the window with all of them (issue 2257) */
+    /** Manage worktrees… on a project: the window with all of them (issue 2257) */
     worktrees?: (id: string) => void;
     // step 2 (#1506)
     newWorktree?: (id: string) => void;

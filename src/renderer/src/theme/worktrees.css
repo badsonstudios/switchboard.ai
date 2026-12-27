@@ -1,4 +1,4 @@
-/* A worktree: in the Worktrees window, and in the details of an item on the
+/* A worktree: in the Manage worktrees window, and in the details of an item on the
  * board (issue 2257). Imported by `WorktreeRow`, the one thing that draws it. */
 .wt-row {
   display: grid;

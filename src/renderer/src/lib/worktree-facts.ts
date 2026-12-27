@@ -5,7 +5,7 @@
 // PRs hangs on too: nothing here asks again), which worktrees are being removed,
 // and the steps of finishing one. It is handed over here because a worktree is
 // drawn in two places that are far from App: the details of an item, on a board
-// inside a dockview panel or a popped-out window, and the Worktrees window.
+// inside a dockview panel or a popped-out window, and the Manage worktrees window.
 import * as React from 'react';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 

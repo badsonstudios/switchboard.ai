@@ -6,7 +6,8 @@
 // (the owner's had "Collapse on submit" on one group). Nothing reads it any
 // more; this pins that the record is also DELETED, so no later build can read
 // it back, and that a workspace without it costs no write.
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { loadUiState, uiAll } from './ui-state';
 import { initPresentation, RETIRED_SUBMIT_POLICY_KEY, seedPlainOrder } from './presentation-boot';
 import { sessionStore } from '../store/session-store';
@@ -56,6 +57,7 @@ describe('the first order of the plain sessions, at boot (issue 2257)', () => {
     { id: 'z', title: 'z', status: 'idle' as const },
     { id: 'b', title: 'b', status: 'idle' as const, groupId: 'g1' },
   ];
+  const notAsked = (): Promise<boolean> => Promise.reject(new Error('no folder is in doubt'));
   const shown = (): string[] => sessionStore.getRailOrder().flat.map((s) => s.id);
 
   it('keeps what stood where, writes it once, and leaves the old order as it was', async () => {
@@ -63,13 +65,13 @@ describe('the first order of the plain sessions, at boot (issue 2257)', () => {
     await loadUiState();
     sessionStore.setSessions(sessions);
     initPresentation();
-    seedPlainOrder(['g1']);
+    expect(await seedPlainOrder(['g1'], notAsked)).toBe(true);
     expect(shown()).toEqual(['b', 'a', 'z', 'y']);
     expect(uiAll()).toMatchObject({ plainOrder: ['b', 'a', 'z', 'y'], railOrder: OLD, theme: 'nordic' });
     const writes = pushed.length;
     // the order is the user's from here on: a later start does not go back
     sessionStore.setPlainOrder(['y', 'z', 'a', 'b']);
-    seedPlainOrder(['g1']);
+    expect(await seedPlainOrder(['g1'], notAsked)).toBe(true);
     expect(shown()).toEqual(['y', 'z', 'a', 'b']);
     expect(pushed.length).toBeGreaterThanOrEqual(writes);
     expect(uiAll()).toMatchObject({ railOrder: OLD });
@@ -80,7 +82,7 @@ describe('the first order of the plain sessions, at boot (issue 2257)', () => {
     await loadUiState();
     sessionStore.setSessions(sessions);
     initPresentation();
-    seedPlainOrder(['g1']);
+    expect(await seedPlainOrder(['g1'], notAsked)).toBe(true);
     expect(shown()).toEqual(['z', 'b', 'y', 'a']);
   });
 
@@ -89,7 +91,87 @@ describe('the first order of the plain sessions, at boot (issue 2257)', () => {
     await loadUiState();
     sessionStore.setSessions([]);
     initPresentation();
-    seedPlainOrder([]);
+    expect(await seedPlainOrder([], notAsked)).toBe(true);
     expect(uiAll()).toHaveProperty('plainOrder', []);
+  });
+
+  describe('while git still owes an answer', () => {
+    const IN_ONE = { 'project:one:/one': ['c', 'b'], ungrouped: ['z', 'c'] };
+    const project = (worktrees: string[] | null): Parameters<typeof sessionStore.setProjects>[0][number] => ({
+      id: 'one',
+      name: 'one',
+      color: GROUP_PALETTE[0],
+      commonDir: '/one/.git',
+      primaryPath: '/one',
+      hiddenWorktrees: [],
+      worktrees: worktrees?.map((path) => ({ path, primary: path === '/one', branch: 'main', head: 'a', detached: false })) ?? null,
+    });
+    const cards = (answered: boolean): Parameters<typeof sessionStore.setSessions>[0] => [
+      { id: 'z', title: 'z', status: 'idle' },
+      ...['b', 'c'].map((id) => ({
+        id,
+        title: id,
+        status: 'idle' as const,
+        folder: '/one',
+        ...(answered ? { autoKey: '/one', repoKey: '/one/.git' } : {}),
+      })),
+    ];
+    const start = async (worktrees: string[] | null, answered: boolean): Promise<unknown[]> => {
+      const { pushed } = bridgeAnswering({ railOrder: IN_ONE });
+      await loadUiState();
+      sessionStore.setSessions(cards(answered));
+      sessionStore.setProjects([project(worktrees)]);
+      initPresentation();
+      return pushed;
+    };
+    const there = (): Promise<boolean> => Promise.resolve(false);
+    const gone = (): Promise<boolean> => Promise.resolve(true);
+    afterEach(() => sessionStore.setProjects([]));
+
+    it.each([
+      ['the project did not answer', null, true],
+      ['the sessions have no repository yet', ['/one'], false],
+      ['nothing answered', null, false],
+    ])('%s: shown and not written, tidied up and still not written, and right once it answers', async (_what, worktrees, answered) => {
+      const pushed = await start(worktrees, answered);
+      expect(await seedPlainOrder([], there)).toBe(false);
+      expect(shown().sort()).toEqual(['b', 'c', 'z']);
+      sessionStore.prunePlainOrder(['b', 'z']);
+      expect(uiAll()).not.toHaveProperty('plainOrder');
+      expect(pushed).toEqual([]);
+
+      sessionStore.setSessions(cards(true));
+      sessionStore.setProjects([project(['/one'])]);
+      expect(await seedPlainOrder([], notAsked)).toBe(true);
+      expect(shown()).toEqual(['c', 'b', 'z']);
+      expect(uiAll()).toMatchObject({ plainOrder: ['c', 'b', 'z'], railOrder: IN_ONE });
+    });
+
+    it('the folder is gone: there is nothing to wait for, and it is what 0.8.167 drew without it', async () => {
+      await start(null, false);
+      expect(await seedPlainOrder([], gone)).toBe(true);
+      // two in one folder, then the one alone
+      expect(uiAll()).toMatchObject({ plainOrder: ['b', 'c', 'z'] });
+    });
+
+    it('git answers while the disk is asked: what was made before that is not written', async () => {
+      await start(null, true);
+      const made = seedPlainOrder([], () => {
+        sessionStore.setProjects([project(['/one'])]);
+        return gone();
+      });
+      expect(await made).toBe(false);
+      expect(uiAll()).not.toHaveProperty('plainOrder');
+    });
+
+    it('an order the user makes meanwhile is the order', async () => {
+      await start(null, true);
+      expect(await seedPlainOrder([], there)).toBe(false);
+      sessionStore.setPlainOrder(['b', 'z', 'c']);
+      expect(uiAll()).toHaveProperty('plainOrder', ['b', 'z', 'c']);
+      sessionStore.setProjects([project(['/one'])]);
+      expect(await seedPlainOrder([], notAsked)).toBe(true);
+      expect(shown()).toEqual(['b', 'z', 'c']);
+    });
   });
 });

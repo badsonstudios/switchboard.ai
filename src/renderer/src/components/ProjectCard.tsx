@@ -9,7 +9,7 @@
 // Under it is the project's work that is still running, one line for each item,
 // drawn by the list itself (`rows`), and nothing else: the user's own sessions
 // are plain sessions, whichever folder they are in. The project's worktrees are
-// not here (issue 2257): "Worktrees…" in the menu opens them.
+// not here (issue 2257): "Manage worktrees…" in the menu opens them.
 //
 // The row moves among the other projects, by dragging it or from its menu
 // (#1714): the rail decides all of that (`reorder`).
@@ -80,7 +80,7 @@ export interface ProjectCardProps {
   onRemove: () => void;
   // ── building one (#1506) ──
   jobs?: readonly WorktreeJob[];
-  /** the Worktrees window (issue 2257) */
+  /** the Manage worktrees window (issue 2257) */
   onWorktrees?: () => void;
   onNewWorktree?: () => void;
   /** Clean up finished worktrees… (#1666); absent, the menu has no such entry */

@@ -30,7 +30,7 @@ interface OldFile {
   groups?: unknown;
   projectGroups?: unknown;
   projects: Array<Record<string, unknown> & { id: string; name: string }>;
-  sessions: Array<Record<string, unknown> & { id: string; groupId?: string; identity: { title: string } }>;
+  sessions: Array<Record<string, unknown> & { id: string; groupId?: string; identity: { title: string; folder: string } }>;
   ui: Record<string, unknown>;
 }
 /** everything the file says about groups and about the order of worktrees, as text */
@@ -63,14 +63,16 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     for (const [branch, at] of [['feat/side', side], ['feat/away', away]])
       execFileSync('git', ['worktree', 'add', '-q', '-b', branch, at], { cwd: repo, stdio: 'ignore', windowsHide: true });
 
-    const folders = Array.from({ length: 5 }, () => tempProjectFolder());
-    const [one, two, three, four, five] = folders.map((f) => path.basename(f));
+    const folders = Array.from({ length: 8 }, () => tempProjectFolder());
+    // the last one is the card in front, which starts by itself and says its folder again:
+    // not one whose folder is changed below
+    const [one, inA, inB, inSide, two, three, four, five] = folders.map((f) => path.basename(f));
     a = await launchApp({ seedFolder: folders[0] });
     const home = a.home;
     await expect(row(a.window, one)).toBeVisible({ timeout: 25_000 });
     for (const f of folders.slice(1)) await addSession(a, f);
     await openProject(a, repo);
-    await expectSaved(home, (ws) => (ws.sessions ?? []).length === 6 && (ws.projects ?? []).length === 1, 'the sessions and the project');
+    await expectSaved(home, (ws) => (ws.sessions ?? []).length === 9 && (ws.projects ?? []).length === 1, 'the sessions and the project');
     await a.close();
     a = undefined;
 
@@ -82,13 +84,22 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
       { id: 'g-office', name: 'Back office', color: '#4fb08a' },
       { id: 'g-empty', name: 'Nobody yet', color: '#c98bdb' },
     ];
-    ws.projectGroups = [{ id: 'pg-1', name: 'The big shops', color: '#6f9ceb', projects: [ws.projects[0].id] }];
+    ws.projectGroups = [{ id: 'pg-1', name: 'The big shops', color: '#6f9ceb', projectIds: [ws.projects[0].id] }];
     Object.assign(ws.projects[0], { worktreeOrder: [side, repo, away].map(pathKey), hiddenWorktrees: [pathKey(away)] });
-    for (const [title, group] of [[four, 'g-clients'], [one, 'g-clients'], [three, 'g-office']]) ws.sessions.find((s) => s.identity.title === title)!.groupId = group;
+    // three of them work in the project: two in its main folder, one in a worktree
+    for (const [title, folder] of [[inA, repo], [inB, repo], [inSide, side]]) ws.sessions.find((s) => s.identity.title === title)!.identity.folder = folder;
+    const inProject = (folder: string): string => `project:${ws.projects[0].id}:${pathKey(folder)}`;
+    // (one that was in a project and in a group stood in the project)
+    for (const [title, group] of [[four, 'g-clients'], [one, 'g-clients'], [three, 'g-office'], [inA, 'g-clients']]) ws.sessions.find((s) => s.identity.title === title)!.groupId = group;
     delete ws.ui.plainOrder;
     const oldFolds = ['g-office', `worktrees-open:${ws.projects[0].id}`, 'ungrouped'];
     Object.assign(ws.ui, {
-      railOrder: { 'g-clients': [id(four), id(one)], ungrouped: [id(five), id(two)] },
+      railOrder: {
+        [inProject(repo)]: [id(inB), id(inA)],
+        [inProject(side)]: [id(inSide)],
+        'g-clients': [id(four), id(one), id(inA)],
+        ungrouped: [id(five), id(two)],
+      },
       groupStyle: 'spine',
       projectGroupStyle: 'band',
       railCollapsed: oldFolds,
@@ -99,8 +110,14 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     a = await launchApp({ home });
     const w = a.window;
     const titles = (page: Page): Promise<string[]> => page.locator('nav .rail-row [data-rail-title]').allTextContents();
-    // the first group's, in its own order; the second's, though it was folded; the rest in theirs
-    await expect.poll(() => titles(w), { timeout: 25_000 }).toEqual([four, one, three, five, two]);
+    // the project's: the worktree the user had put first, then the main folder's in its own
+    // order; the first group's in its own; the second's, though it was folded; the rest in theirs
+    const first = [inSide, inB, inA, four, one, three, five, two];
+    await expect.poll(() => titles(w), { timeout: 25_000 }).toEqual(first);
+    // on record as it is drawn (with the PM's card in it, which has the project's row)
+    const onRecord = (x: unknown): string[] =>
+      ((x as OldFile).ui.plainOrder as string[] | undefined ?? []).filter((c) => ws.sessions.some((s) => s.id === c && s.pm !== true));
+    await expectSaved(home, (x) => JSON.stringify(onRecord(x)) === JSON.stringify(first.map(id)), 'the first order');
 
     // ── the three looks ──────────────────────────────────────────────────────
     const GONE = /Clients|Back office|Nobody yet|The big shops|group|PRIMARY|FOUND|feat\/|shop-side|shop-away|\bPR\b|[↑↓]/i;
@@ -113,7 +130,7 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
       await expect(project(w, 'shop')).toBeVisible();
       expect(await rail(w).innerText(), look).not.toMatch(GONE);
       await expect(rail(w).locator('[data-worktree], [data-worktree-pr], [data-worktree-branch]')).toHaveCount(0);
-      expect(await titles(w), look).toEqual([four, one, three, five, two]);
+      expect(await titles(w), look).toEqual(first);
     }
     await expect(rail(w).locator('[data-rail-add-buttons] button')).toHaveText(['+ project', '+ session']);
 
@@ -131,7 +148,7 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     // ── across the top ───────────────────────────────────────────────────────
     await w.locator('[data-placement="top"]').click();
     const strip = w.getByTestId('sessions-strip');
-    await expect(strip.locator('[data-strip-pill-title]')).toHaveText([four, one, three, five, two]);
+    await expect(strip.locator('[data-strip-pill-title]')).toHaveText(first);
     await expect(strip).not.toContainText(GONE);
     await w.locator('[data-placement="left"]').click();
 
@@ -148,13 +165,14 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     await project(w, 'shop').locator('[data-project-toggle]').click();
     await row(w, one).click();
     await w.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+ArrowUp`);
-    await expect.poll(() => titles(w)).toEqual([one, four, three, 'renamed', two]);
+    const mine = [inSide, inB, inA, one, four, three, 'renamed', two];
+    await expect.poll(() => titles(w)).toEqual(mine);
     const saved = (): OldFile => readWorkspaceFile(home) as unknown as OldFile;
     await expectSaved(
       home,
       (x) => {
         const file = x as unknown as OldFile;
-        return (file.ui.plainOrder as string[])[0] === id(one) && file.sessions.some((s) => s.identity.title === 'renamed');
+        return onRecord(x)[3] === id(one) && file.sessions.some((s) => s.identity.title === 'renamed');
       },
       'the new name and the new order'
     );
@@ -166,7 +184,7 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
 
     // ── and the order is the user's from here on ─────────────────────────────
     a = await launchApp({ home });
-    await expect.poll(() => titles(a!.window), { timeout: 25_000 }).toEqual([one, four, three, 'renamed', two]);
+    await expect.poll(() => titles(a!.window), { timeout: 25_000 }).toEqual(mine);
     expect(oldParts(saved())).toBe(before);
   });
 });

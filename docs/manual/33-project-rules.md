@@ -239,7 +239,7 @@ only if your command really makes a worktree.
 - If you tick it for a command that stays in the main folder, two of them get in each other's way.
 - **Switchboard never removes these worktrees**, because it did not make them, also when the job gets
   another command later. The board says for which items there is one. When you no longer need one,
-  open **⋯** ▸ **Worktrees…** on the project, press **⋯** on it and choose **Remove worktree…**.
+  open **⋯** ▸ **Manage worktrees…** on the project, press **⋯** on it and choose **Remove worktree…**.
 
 ## The file itself
 

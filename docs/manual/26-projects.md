@@ -32,7 +32,7 @@ each item. All of that is on a page of its own: [The Sessions list](34-sessions-
 
 Click the coloured dot to change the project's colour. Double-click the name to rename the
 project. **＋** makes a [new worktree](35-worktrees.md#making-a-new-worktree), and **⋯** opens
-the project's menu. **⋯ ▸ Worktrees…** shows [all its worktrees](35-worktrees.md#where-you-see-them).
+the project's menu. **⋯ ▸ Manage worktrees…** shows [all its worktrees](35-worktrees.md#where-you-see-them).
 
 ## Putting projects in order
 
@@ -724,7 +724,7 @@ Good to know:
   in the session that started it, as it always has.
 - **Helpers end with their session.** Close or restart it and its helper
   rows go.
-- **Worktrees a helper made** are in the project's [Worktrees window](35-worktrees.md#where-you-see-them)
+- **Worktrees a helper made** are in the project's [Manage worktrees window](35-worktrees.md#where-you-see-them)
   too. While no session is in one, it says **Made by** the session and how long ago.
 
 ## Taking a project out of the list
