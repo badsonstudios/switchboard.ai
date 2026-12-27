@@ -72,6 +72,7 @@ anywhere else.
 | [33 — Project rules](33-project-rules.md) | What a project chooses for itself, a start command with a worked example, finish and wrap-up commands, the line for your own skills, the rules file | current |
 | [34 — The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their running work, and your plain sessions. What a project's row says and what a click on it does, sessions under other sessions, helpers, moving a project, the keys | draft |
 | [35 — Worktrees](35-worktrees.md) | Where a project's worktrees are and who works in each, making one, what a new one gets, finishing one, two sessions that want the same port, hiding one | draft |
+| [36 — What changed in 0.9.0](36-what-changed.md) | The update to one PM for each project: what became of what, what to do when you were in the middle of something, how to go back | current |
 
 Backfilled 2026-07-24 from the shipped app (Phase 1 + Phase 2 epics E7, E8,
 E10, E12) — written against the actual UI strings and behavior, not from

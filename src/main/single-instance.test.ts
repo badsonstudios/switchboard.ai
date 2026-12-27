@@ -201,4 +201,17 @@ describe('the single-instance lock comes first (#289)', () => {
     expect(at("app.on('second-instance'")).toBeGreaterThan(lock());
     expect(INDEX).toContain('focusRunningWindow(currentWindow)');
   });
+
+  // Issue 2260: a window made before the start's own is an app with nothing in it, and
+  // what is clicked there is saved over the real settings. So nobody but the start makes
+  // the first one, whatever they came by (`e2e/upgrade.spec.ts` has it in the real app).
+  it('makes the first window in the start, and lets nobody else make one before', () => {
+    const code = INDEX.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    expect(code.match(/\bcreateWindow\b(?!:)/g)).toHaveLength(3); // itself, and two calls
+    expect(code).toMatch(/if \(firstWindowMade && BrowserWindow\.getAllWindows\(\)\.length === 0\) createWindow\(\);/);
+    expect(code).toMatch(/^ {4}createWindow\(\);.*\n {4}firstWindowMade = true;/m);
+    expect(code.match(/firstWindowMade = /g)).toHaveLength(2); // false, and that one
+    // a start that fails ends the process: nobody waits for a window that never comes
+    expect(code).toMatch(/\.catch\(\(err\) => \{[^}]*app\.exit\(1\);\s*\}\);/);
+  });
 });

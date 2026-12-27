@@ -31,7 +31,7 @@ export function ProjectSettingsDialog(props: ProjectSettingsDialogProps): React.
   const tabs = React.useRef<HTMLDivElement | null>(null);
 
   const trees = useWorktreesPart({ ...worktrees, first: start === 'worktrees', busy });
-  const rules = useRulesPart({ projectId: project.id, busy, onKeep: (seen) => void save(seen) });
+  const rules = useRulesPart({ projectId: project.id, templateBefore: project.template, busy, onKeep: (seen) => void save(seen) });
   const parts = { worktrees: trees, rules };
 
   const show = (part: PartId): void => {

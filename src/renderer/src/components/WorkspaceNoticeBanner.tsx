@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import type { ReadOnlyWhy } from '../../../shared/upgrade';
 import type { WorkspaceSaveState } from '../../../shared/workspace';
 import { answered } from '../../../shared/ipc/refusal';
 import { mountBannerHost, unmountBannerHost } from '../lib/popout-banner-host';
@@ -34,10 +35,14 @@ const banner: React.CSSProperties = {
   padding: '6px 12px',
 };
 
+const small: React.CSSProperties = { fontSize: 10.5, color: 'var(--muted)', overflowWrap: 'anywhere' };
+
 /** what the strip is saying right now, or null when it has nothing to say */
 interface Notice {
   title: string;
   body: string;
+  /** the system's own words for it, in small: for whoever has to find the cause */
+  detail?: string;
 }
 
 /**
@@ -85,7 +90,7 @@ interface Notice {
  */
 export function WorkspaceNoticeBanner(): React.JSX.Element {
   const { t } = useTranslation();
-  const [readOnly, setReadOnly] = useState(false);
+  const [readOnly, setReadOnly] = useState<ReadOnlyWhy | null>(null);
   const [saveFailure, setSaveFailure] = useState<WorkspaceSaveState | null>(null);
   // The popouts currently open, read straight from the shared registry (#227)
   // rather than mirrored into state here. Read UNCONDITIONALLY, whether or not
@@ -100,9 +105,9 @@ export function WorkspaceNoticeBanner(): React.JSX.Element {
     // fail-open: a missing bridge, or an older preload without this channel,
     // must not take the window down. The store refuses to write either way, so
     // the worst case here is a missing notice — never a damaged file.
-    void Promise.resolve(window.switchboard?.workspace?.isReadOnly?.())
-      .then((ro) => {
-        if (live && ro === true) setReadOnly(true);
+    void Promise.all([window.switchboard?.workspace?.isReadOnly?.(), window.switchboard?.workspace?.whyReadOnly?.()])
+      .then(([ro, why]) => {
+        if (live && ro === true) setReadOnly(answered(why) ?? { why: 'newer' });
       })
       .catch(() => {
         /* no notice is better than no window */
@@ -152,7 +157,15 @@ export function WorkspaceNoticeBanner(): React.JSX.Element {
   }, []);
 
   const notice: Notice | null = readOnly
-    ? { title: t('workspace.readOnlyTitle'), body: t('workspace.readOnlyBody') }
+    ? readOnly.why === 'not-upgraded'
+      ? {
+          title: t('workspace.notUpgradedTitle'),
+          body: t(readOnly.step === 'backup' ? 'workspace.notUpgradedBackup' : 'workspace.notUpgradedChange', {
+            folder: readOnly.folder,
+          }),
+          detail: t('workspace.notUpgradedError', { error: readOnly.error }),
+        }
+      : { title: t('workspace.readOnlyTitle'), body: t('workspace.readOnlyBody') }
     : saveFailure
       ? {
           title: t('workspace.saveFailedTitle'),
@@ -184,6 +197,7 @@ function WorkspaceNotice({ notice }: { notice: Notice | null }): React.JSX.Eleme
         <>
           <strong>{notice.title}</strong>
           <span>{notice.body}</span>
+          {notice.detail && <span style={small}>{notice.detail}</span>}
         </>
       ) : null}
     </div>

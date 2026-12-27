@@ -14,6 +14,7 @@ import { PLAIN_ORDER_KEY, plainOrderFrom } from './rail-order';
 import { firstPlainOrder, OLD_ORDER_KEY, unansweredFolders, type OldArrangement } from './plain-order';
 import { LINEAGE_KEY, loadLineage } from './dispatch-lineage';
 import { DISPATCH_RETIRE_KEY } from './dispatch-ephemeral';
+import type { OrderFrom } from '../../../shared/upgrade';
 import { uiAll, uiDelete, uiGet, uiSet } from './ui-state';
 
 /** Where the removed "on submit" setting used to live (#1485). */
@@ -115,22 +116,30 @@ export const hasPlainOrder = (): boolean => uiGet<unknown>(PLAIN_ORDER_KEY, null
  * Answers whether the order is on record.
  */
 export async function seedPlainOrder(
-  groupIds: readonly string[],
+  from: OrderFrom | null,
   gone: (folder: string) => Promise<boolean>
 ): Promise<boolean> {
   if (hasPlainOrder()) return true;
   const { sessions, projects, starters, reviews, pmCards } = sessionStore.getState();
-  const old: OldArrangement = {
-    groupIds,
-    order: uiGet<unknown>(OLD_ORDER_KEY, null),
-    projects,
-    starters,
-    reviews,
-    pms: pmCards,
+  const order = uiGet<unknown>(OLD_ORDER_KEY, null);
+  // The upgrade has changed who is a PM, who started whom and what is a project
+  // (issue 2260), so the order is made from how that was, and of who was there
+  const was = from && {
+    sessions: sessions.filter((s) => from.cards.includes(s.id)).map((s) => ({ ...s, groupId: from.groupOf[s.id] })),
+    old: {
+      groupIds: from.groups,
+      order,
+      projects: projects.filter((p) => from.projects.includes(p.id)),
+      starters: new Map(Object.entries(from.starters)),
+      reviews,
+      pms: new Set(from.pms),
+    },
   };
-  const ids = firstPlainOrder(sessions, old);
+  const old: OldArrangement = was?.old ?? { groupIds: [], order, projects, starters, reviews, pms: pmCards };
+  const members = was?.sessions ?? sessions;
+  const ids = firstPlainOrder(members, old);
   sessionStore.initPlainOrder(ids, false);
-  const open = unansweredFolders(sessions, old);
+  const open = unansweredFolders(members, old);
   if (open.length > 0) {
     const answers = await Promise.all(open.map((f) => gone(f).catch(() => false)));
     const now = sessionStore.getState();

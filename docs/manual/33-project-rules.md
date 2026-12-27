@@ -70,7 +70,8 @@ From the next job on, this project waits for you, and your other projects go on 
 ### The project's stages
 
 Every project is on the **default template**, also one you have just added. Nobody asks you about
-it. You choose which template that is in
+it. (A project that had a job before version 0.9.0 goes on with the stages of its last one; the
+list then says **What its last job had before the update**.) You choose which template that is in
 [Settings ▸ PM sessions](32-pm-session-settings.md#the-default-template). To give one project other
 stages, pick another **Stage template** here. The project remembers it by its name: if you have no
 template of that name, jobs start on the default one.

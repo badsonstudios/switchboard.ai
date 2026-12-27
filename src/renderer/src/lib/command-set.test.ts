@@ -60,6 +60,8 @@ function deps(): CommandDeps & DepMocks {
     reportProblem: vi.fn(),
     featureRequest: vi.fn(),
     userManual: vi.fn(),
+    canShowWhatChanged: () => false,
+    whatChanged: vi.fn(),
   showPerfSummary: vi.fn(),
     closeAllDocuments: vi.fn(),
     openSettings: vi.fn<CommandDeps['openSettings']>(),
@@ -518,6 +520,9 @@ describe('seed command set (E9-01)', () => {
     // menu delivers it down the accelerator channel, and the moment anyone
     // wants the manual is the moment they are stuck in front of a composer.
     //
+    // `app.whatChanged` joined them with the upgrade (issue 2260), as the menu item
+    // above did, and for its reason.
+    //
     // `view.goToFile` joined them with quick-open (issue 2093), for `find.open`'s
     // reasons: Mod+P does nothing in a text box of ours, and the prompt box and an
     // open file are where you are when you want another one.
@@ -534,6 +539,7 @@ describe('seed command set (E9-01)', () => {
       'app.perfSummary',
       'app.reportProblem',
       'app.userManual',
+      'app.whatChanged',
       'find.open',
       'palette.open',
       'view.goToFile',

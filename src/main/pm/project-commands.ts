@@ -21,7 +21,7 @@
 // TRANSPORT-FREE like its neighbours: sessions and the window arrive as functions.
 import crypto from 'crypto';
 import { errorText } from '../../shared/error-text';
-import { lineOf, workerOf } from '../../shared/pm';
+import { commandIdOf, lineOf, workerOf } from '../../shared/pm';
 import { ITEM_SLOT, commandName, fillCommand } from '../../shared/pm-rules';
 import {
   COMMAND_OUTCOMES,
@@ -107,7 +107,7 @@ export class ProjectCommands implements PmHooks {
     if (job.finish === undefined) return undefined;
     const worker = workerOf({ ...item, sessions: item.sessions.filter((s) => !this.deps.gotNoTask(s.cardId)) });
     if (!worker) return undefined;
-    const command = fillCommand(job.finish, item.id);
+    const command = fillCommand(job.finish, commandIdOf(item));
     const where = `the session "${worker.name}"`;
     if (!command) return Promise.resolve(this.unusable('finish', job.finish));
     return this.run('finish', worker.cardId, job.id, command, where, async (run) => {

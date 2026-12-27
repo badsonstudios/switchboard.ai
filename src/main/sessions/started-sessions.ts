@@ -11,9 +11,9 @@
 //  * A session can only be started inside the CALLER'S OWN REPOSITORY: an
 //    existing worktree of it, or a new one built by the worktree job. Never an
 //    arbitrary folder.
-//  * Only a PM starts one (issue 2258). A plain session that started some up to
-//    0.8.167 keeps everything ELSE below for those: it hears their reports,
-//    writes to them, and may close them. That goes by the link, not by a role.
+//  * Only a PM starts one (issue 2258). Everything ELSE below goes by the link, not by
+//    a role; the upgrade takes the link off what a plain session had started
+//    (issue 2260).
 //  * A started session reports ONCE, and only for itself: the caller comes from
 //    its bus token, so there is no argument through which it could report for
 //    another.

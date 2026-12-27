@@ -823,6 +823,17 @@ describe('project rules (issue 2145)', () => {
     expect(job(await withRules(NO_RULES)).overrides).toEqual({});
   });
 
+  it('the template its last job had before the update counts while the rules name none (issue 2260)', async () => {
+    const start = async (rules: ProjectRules, template: string): Promise<string> => {
+      const w = await withRules(rules, { projects: () => [{ id: 'p', name: 'Repo', primaryPath: '/repo', template }] });
+      return job(w).template.name;
+    };
+    expect(await start(NO_RULES, 'general')).toBe('General');
+    expect(await start({ ...NO_RULES, template: 'Code' }, 'General')).toBe('Code');
+    // not in Settings any more
+    expect(await start(NO_RULES, 'Gone')).toBe(job(await withRules(NO_RULES)).template.name);
+  });
+
   it('another template for the project, or in Settings, leaves the items on the board on their old stages', async () => {
     const w = await withRules({ ...NO_RULES, template: 'Code' });
     w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] });

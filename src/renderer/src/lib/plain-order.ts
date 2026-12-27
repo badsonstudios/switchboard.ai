@@ -13,8 +13,8 @@
 // order by `railOrder`, there as here, so they are not in this one.
 //
 // The old order (`railOrder`), the groups, each session's `groupId` and a
-// project's `worktreeOrder` are only read here. They stay as they are for the
-// version before and for issue 2260.
+// project's `worktreeOrder` are only read here. The groups come from what the
+// upgrade noted before it took them out (`OrderFrom`, issue 2260).
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
 import { workFolderOf, worktreeOfSession, type Listable } from './list-order';
 import { applyManualOrder } from './rail-order';

@@ -12,6 +12,7 @@
 //
 // Of a long draft the text is not saved a second time, only its length and a hash
 // (issue 2187). What is known is then of use only to the draft with that text in it.
+import { MAX_DRAFT_CHARS } from '../../../shared/composer-draft-keys';
 import { hashText } from './paste-fold';
 import { uiGet, uiSetSoon } from './ui-state';
 import type { AddedItem, List, ListMarks, Span } from './composer-lists';
@@ -32,7 +33,7 @@ export interface KnownMarks {
 export const MAX_SAVED_CHARS = 20_000;
 
 /** `composer-draft.ts` saves no draft longer than this, so there is nothing to know of one. */
-export const MAX_DRAFT_CHARS = 100_000;
+export { MAX_DRAFT_CHARS };
 
 /** As saved: a list is a number, the same one for the same list, below 0 for a chosen one, 0 for none. */
 interface SavedMarks {

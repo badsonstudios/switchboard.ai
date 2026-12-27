@@ -22,8 +22,8 @@ import { uiGet, uiSet } from './ui-state';
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 /**
- * A PM session: a project's own, or one an older version made that is not its
- * project's (issue 2260 is what makes a plain session of that one).
+ * A PM session: a project's own, or one from 0.8.167 that the upgrade could
+ * find no project for (issue 2260).
  */
 export function isPmCard(cardId: string | null | undefined): boolean {
   if (!cardId) return false;

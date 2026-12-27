@@ -7690,7 +7690,7 @@ sessions, and nothing else. What this left open was settled so:
   automatic ones and the rest. While git still owes an answer it is shown and not saved. After that
   it is a list of its own (`plainOrder`). The projects stand in the order the file has them in, also those that were
   in a project group.
-- **Nothing about groups is deleted or changed**: the groups, the project groups, a session's
+- **Nothing about groups is deleted or changed** (until step 15: part J): the groups, the project groups, a session's
   `groupId`, the old order, the folds, the two group styles, the order and the hiding of worktrees.
   They are read, kept and written back as they were, for step 15 and for going back a version. New
   sessions get no `groupId`. Hiding still works on its old field.
@@ -8008,6 +8008,53 @@ additions from the tickets on products (2243) and workspaces (2244).
 - There is no switch to run the old and new models side by side. The way back is
   the previous version plus the backup.
 - It is deleted from the app afterwards, once both machines have moved.
+
+**As built (step 15, issue 2260).** `src/main/upgrade`, with the words in `shared/upgrade.ts`.
+What the table left open was settled so:
+
+- **It runs in main, before anything else reads the state and before the window opens.** The
+  store loads with its saves held. Then there are three writes, in this order: the backup folder,
+  files that nobody reads yet, and `workspace.json` in one atomic write. The version number of that
+  file (5) is what says it was done, so a kill at any write ends in the old state or in the new one.
+- **The backup** is `backup-before-0.9.0-<time>` in the data folder: `workspace.json`, the two
+  older copies beside it, `pm-sessions/`, and a page that says how to go back. That page is written last, once the
+  rest has been read back, and its last line says that the copy is complete. Without it the folder is no backup,
+  and the next start fills that same folder. A whole one is never written to.
+  `sessions/` is not in it: tokens and settings of a run, made again at every start. No backup, or a write that
+  fails: nothing is changed, this run saves nothing and says why, and the next start tries again.
+- **Files somebody holds open.** On Windows a virus scanner opens every new file, and until it lets go, neither the
+  file nor the folder it is in can be renamed. So the upgrade removes nothing, and the one rename it needs
+  is that of `workspace.json.tmp`. That is written once, and only its rename is tried again, for up to 12 seconds.
+- **No window before the start's own.** Whoever sees nothing in that time starts the app again. A second start (or
+  the dock) makes no window until the start has made the first one: one that early is an empty app, and a click on a
+  setting there would save its empty view settings over the real ones. A start that fails before its window ends the process, so the next one is a new start.
+- **"Used most recently"** is the last thing said in the PM's conversation, by either side; without
+  one, the newest time in its jobs; else the one further down the list. What step 9 may have written
+  as a project's PM does not count.
+- **Which repository a PM is in** is read from `.git` directly, with a time limit, because git itself could
+  hold up the start. A PM whose folder cannot be read is left as it is, and counted. So is one in
+  no repository that has jobs; without jobs it is a plain session.
+- **Two boards on one.** Jobs are numbered by when they began, after the numbers the PM's own have.
+  An item whose id is taken gets `12.2`, and the project's commands still get `12` (`JobItem.was`).
+  At once is the highest of the PMs. One pause holds the whole board, because there is
+  one Pause; the user's own goes before the one for the weekly limit, which ends by itself. Finished jobs that the list has no room for are kept in the file.
+- **What waits in a message box is not sent.** The PM's inheritance, the reports a starter had not
+  read and the names of the sessions that had not reported go behind what the user had typed. More than
+  a box holds is in a file, and the box says which.
+- **A job that was running is picked up as after any restart** (issue 2148): a worker session that was cut
+  off goes on, and the PM hears what it had not been told. A job that came from another PM and has none of that waits
+  until the message in the box is sent; the message names it, and the summary counts it apart from the jobs that are
+  picked up. A turn that a PM was in when it stepped back is not gone on with, and both say so. The upgrade itself starts nobody and sends
+  nothing. Sessions in front of their panes start in every project, also in one that is not on screen (issue 2252).
+- **The order of the plain sessions** needs what the upgrade takes away (groups, starters, who was a
+  PM), and git may answer late. So the upgrade writes that down (`orderFrom`), the window makes the
+  order from it, and it goes at the first load after the order is saved.
+- **The Operator's folder** is `operator` in the data folder. A `products.md` that is there is
+  never written over.
+- **The summary** is a block at the top of the window and no dialog, once, and again from **Help ▸ What the
+  Update Changed**.
+- **A stage template** counts by name when it is not the one in Settings (`ProjectRecord.template`).
+  The project's own rules go first.
 
 **What each old thing becomes.**
 

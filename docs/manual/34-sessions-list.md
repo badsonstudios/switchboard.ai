@@ -137,10 +137,11 @@ You can also have your sessions
   press **Details** on an item's row of the board. See [Worktrees](35-worktrees.md).
 - **My groups are gone.** Up to version 0.8.167 the list also had groups of sessions, which you made
   or which made themselves, and groups of projects. Your sessions are all still there, under
-  **Plain sessions**, in the order they had, and those in a project's folder first. The groups themselves are still in your saved
-  workspace.
-- **A PM has a row of its own, outside every project.** It is from an earlier version, or you
-  took its project out of the list. It still works, with its board and its worker sessions.
+  **Plain sessions**, in the order they had, and those in a project's folder first. The groups are in the copy that the update
+  made: see [What changed in 0.9.0](36-what-changed.md).
+- **A PM has a row of its own, outside every project.** You took its project out of the list, or
+  the update to 0.9.0 found no repository for it. It still works, with its board and its worker sessions. Open its folder as
+  a project to put it back in its place.
 
 ---
 

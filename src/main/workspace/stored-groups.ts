@@ -1,10 +1,8 @@
 // The groups that 0.8.167 and before kept in the workspace file (issue 2257).
 //
-// Nothing in the app shows or changes a group any more. What the file holds is
-// carried as it is, so that going back to that version works; and this is the
-// one place that reads it, for the order the plain sessions start out in
-// (`groups:list`) and for the step that turns the groups into the new shape
-// (issue 2260). It never writes, and it never changes what it is handed.
+// Nothing in the app shows or changes a group any more. This is the one place
+// that reads what the file holds of them, for the upgrade that takes them out of
+// it (issue 2260). It never writes, and it never changes what it is handed.
 import { GROUP_PALETTE, RETIRED_GROUP_COLORS } from '../../shared/group-palette';
 import { outOfReserved } from '../../shared/reserved-hue';
 import { sanitizeProjectGroups, type ProjectGroupRecord } from '../../shared/project-groups';

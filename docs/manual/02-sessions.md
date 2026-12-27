@@ -1049,7 +1049,7 @@ session.
 
 > **Coming from an older version?** Pinning used to be about the list only. What you
 > had pinned is still pinned, so those cards are on screen in every project the first
-> time you start this version. A notice at the top says how many there are. Unpin the
+> time you start this version. The list of [what changed](36-what-changed.md) says how many there are. Unpin the
 > ones you don't want there.
 
 ## Closing a session

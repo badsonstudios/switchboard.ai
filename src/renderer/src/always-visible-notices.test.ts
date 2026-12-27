@@ -157,6 +157,15 @@ const NOTICES: readonly Notice[] = [
     why: 'the only word on why cards of other projects are on screen now',
   },
   {
+    component: 'UpgradeNotice',
+    file: 'components/UpgradeNotice.tsx',
+    from: 'const block: React.CSSProperties = {',
+    to: '\n};',
+    guard: INLINE_GUARD,
+    // issue 2260: one time, after the update
+    why: 'what the update changed, and where the copy from before it is',
+  },
+  {
     component: 'SessionsStrip',
     file: 'components/SessionsStrip.tsx',
     from: 'data-testid="sessions-strip"',
