@@ -152,7 +152,7 @@ test.describe('a data folder of version 0.8.167 (issue 2260)', () => {
     await expect(notice(w)).toBeVisible({ timeout: 25_000 });
     const said = await lines(w);
     expect(said).toEqual([
-      'pms', 'pmsNew', 'projectsOpened', 'pmsPlain', 'jobsMoved', 'itemsRenamed', 'jobsOpen', 'jobsPast', 'templates',
+      'pms', 'pmsNew', 'projectsOpened', 'pmsPlain', 'jobsMoved', 'itemsRenamed', 'jobsOpen', 'jobsWaiting', 'jobsPast', 'templates',
       'unlinked', 'unreported', 'reports', 'groups', 'products', 'workspaces', 'pinned', 'unread',
     ]);
     await expect(w.locator('[role="dialog"]')).toHaveCount(0);

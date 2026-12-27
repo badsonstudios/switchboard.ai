@@ -147,25 +147,153 @@ describe('the backup', () => {
     vi.restoreAllMocks();
     expect(store.save()).toBe(false);
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    if (what === 'backup') expect(backups()).toEqual([]);
+    // one that was begun does not say that it is whole
+    if (what === 'backup') expect(backups().flatMap((b) => fs.readdirSync(path.join(dir, b)))).not.toContain(HOW_TO_GO_BACK);
     expect(logged.some((l) => l.level === 'error' && l.msg.includes('was not upgraded'))).toBe(true);
     // the next start has a disk again
     expect((await start()).summary?.counts.pms).toBe(1);
+    expect(backups()).toHaveLength(1);
   });
 
-  it('a scanner that holds a file for a moment is waited for', async () => {
-    write(everything());
-    // little to copy: it is copied again at each try, and each file waits for the disk
-    fs.rmSync(path.join(dir, 'pm-sessions'), { recursive: true });
-    fs.rmSync(`${ws()}.bak`);
-    const real = fs.renameSync;
-    let left = 3;
-    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (left-- > 0) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
-      real(from, to);
+  it('one that was not finished is no backup: the next start fills the same folder, and never one that is somebody\'s', async () => {
+    const body = write(everything());
+    const real = fs.writeFileSync;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((to, data, options) => {
+      if (String(to).endsWith(HOW_TO_GO_BACK)) throw new Error('no');
+      real(to, data, options);
     });
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).store.whyReadOnly()).toMatchObject({ step: 'backup' });
+    expect((await start()).store.whyReadOnly()).toMatchObject({ step: 'backup' });
+    vi.restoreAllMocks();
+    const [begun] = backups();
+    expect(backups()).toEqual([begun]);
+    // an old backup, whose page its owner has taken out
+    const theirs = path.join(dir, `${BACKUP_PREFIX}2026-01-01-000000`);
+    fs.mkdirSync(theirs);
+    fs.writeFileSync(path.join(theirs, 'workspace.json'), '{"version":4,"mine":true}');
+    expect((await start()).summary?.backup).toBe(path.join(dir, begun));
+    expect(fs.readFileSync(path.join(dir, begun, 'workspace.json'), 'utf8')).toBe(body);
+    expect(fs.readdirSync(theirs)).toEqual(['workspace.json']);
+    expect(backups()).toHaveLength(2);
+  });
+});
+
+/**
+ * A virus scanner, as Windows shows it: it opens every file that is written, and
+ * as long as it has it, the file cannot be written, renamed or removed, nor can a
+ * folder it is in be. `closed`: nobody can read it either. The clock is the one
+ * the upgrade waits by.
+ */
+function scanner(holds: number, closed = false): { wait: (ms: number) => Promise<void>; waited: () => number; gone: () => void } {
+  let now = 0;
+  const until = new Map<string, number>();
+  const under = (p: unknown): boolean =>
+    [...until].some(([f, t]) => t > now && (f === path.resolve(String(p)) || f.startsWith(path.resolve(String(p)) + path.sep)));
+  const refuse = (code: string, p: unknown): never => {
+    throw Object.assign(new Error(`${code}: ${String(p)} is open in another program`), { code });
+  };
+  const real = { write: fs.writeFileSync, read: fs.readFileSync, rename: fs.renameSync, rm: fs.rmSync, link: fs.linkSync };
+  vi.spyOn(fs, 'writeFileSync').mockImplementation((to, data, options) => {
+    if (under(to)) refuse('EBUSY', to);
+    real.write(to, data, options);
+    until.set(path.resolve(String(to)), now + holds);
+  });
+  if (closed) {
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((p: string, o: never) => (under(p) ? refuse('EBUSY', p) : real.read(p, o))) as never);
+  }
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => (under(from) || under(to) ? refuse('EPERM', from) : real.rename(from, to)));
+  vi.spyOn(fs, 'rmSync').mockImplementation((p, o) => (under(p) ? refuse('EPERM', p) : real.rm(p, o)));
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => (under(from) ? refuse('EPERM', from) : real.link(from, to)));
+  return {
+    wait: (ms) => {
+      now += ms;
+      return Promise.resolve();
+    },
+    waited: () => now,
+    gone: () => vi.restoreAllMocks(),
+  };
+}
+
+describe('a virus scanner that opens every new file', () => {
+  const isDone = (): void => {
+    expect(read().version).toBe(5);
     expect(backups()).toHaveLength(1);
+    expect(fs.readdirSync(path.join(dir, 'operator'))).toEqual(['products.md']);
+  };
+
+  it.each([
+    ['20 ms', 20, false],
+    ['20 ms, and nobody can read it', 20, true],
+    ['5 s', 5_000, false],
+    ['5 s, and nobody can read it', 5_000, true],
+  ])('and holds each for %s: the upgrade waits, and is done once', async (_, holds, closed) => {
+    const body = write(everything());
+    const s = scanner(holds, closed);
+    const { summary } = await start({ wait: s.wait });
+    s.gone();
+    expect(summary?.counts.pms).toBe(1);
+    isDone();
+    expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
+    // what is held is waited for together, not one file after the other
+    expect(s.waited()).toBeLessThan(4 * holds + 400);
+  });
+
+  it('and never lets go: the backup is made, the file is as it was, and the next start does it with that same backup', async () => {
+    const body = write(everything());
+    const s = scanner(Infinity);
+    const { store } = await start({ wait: s.wait });
+    expect(store.whyReadOnly()).toMatchObject({ step: 'change' });
+    expect(s.waited()).toBeLessThan(15_000);
+    s.gone();
+    expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
+    expect((await start()).summary?.counts.pms).toBe(1);
+    isDone();
+  });
+
+  it('and never lets go nor lets anybody read: nothing changes, start after start, and there is never a second folder', async () => {
+    const body = write(everything());
+    const s = scanner(Infinity, true);
+    for (let n = 0; n < 3; n++) {
+      expect((await start({ wait: s.wait })).store.whyReadOnly()).toMatchObject({ step: 'backup' });
+      expect(backups()).toHaveLength(1);
+    }
+    s.gone();
+    expect(fs.existsSync(path.join(dir, backups()[0], HOW_TO_GO_BACK))).toBe(false);
+    expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
+    expect((await start()).summary?.counts.pms).toBe(1);
+    isDone();
+  });
+
+  it('for real: every file the upgrade writes is still open when it goes on', async () => {
+    write(everything());
+    const open: number[] = [];
+    const real = fs.writeFileSync;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((to, data, options) => {
+      real(to, data, options);
+      open.push(fs.openSync(String(to), 'r'));
+    });
+    const waits: number[] = [];
+    try {
+      const { summary } = await start({ wait: (ms) => Promise.resolve(void waits.push(ms)) });
+      expect(summary?.counts.pms).toBe(1);
+      expect(waits).toEqual([]);
+      isDone();
+    } finally {
+      vi.restoreAllMocks();
+      for (const fd of open) fs.closeSync(fd);
+    }
+  });
+
+  it('a file that is there and somebody has open is waited for: `products.md` is not made twice', async () => {
+    const raw = everything();
+    write(raw);
+    await start();
+    write(raw); // stopped before the last write
+    const s = scanner(5_000, true);
+    fs.writeFileSync(path.join(dir, 'operator', 'products.md'), fs.readFileSync(path.join(dir, 'operator', 'products.md')));
+    expect((await start({ wait: s.wait })).summary?.products).toBe(path.join(dir, 'operator', 'products.md'));
+    s.gone();
+    isDone();
   });
 });
 
@@ -223,7 +351,7 @@ describe('stopped at any moment', () => {
       const { store } = await start();
       expect(store.whyReadOnly(), `killed at ${n}`).toBeUndefined();
       expect(settled(read()), `killed at ${n}`).toEqual(whole);
-      expect(backups().filter((b) => !b.endsWith('.not-finished')), `killed at ${n}`).toHaveLength(1);
+      expect(backups(), `killed at ${n}`).toHaveLength(1);
       expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
       expect(fs.readdirSync(path.join(dir, 'operator'))).toEqual(['products.md']);
       expect(fs.readFileSync(path.join(dir, 'operator', 'products.md'), 'utf8')).toBe(products);
@@ -278,7 +406,7 @@ describe('what comes out, on the disk', () => {
     const text = JSON.stringify(s);
     for (const words of ['All in.', 'Child report.', 'News.', 'typed']) expect(text.split(words)).toHaveLength(2);
     expect(summary?.counts).toEqual({
-      pms: 1, pmsNew: 2, pmsPlain: 1, jobsMoved: 1, itemsRenamed: 1, jobsOpen: 2, jobsPast: 1,
+      pms: 1, pmsNew: 2, pmsPlain: 1, jobsMoved: 1, itemsRenamed: 1, jobsOpen: 1, jobsWaiting: 1, jobsPast: 1,
       unlinked: 2, unreported: 1, reports: 1, groups: 1, products: 1, pinned: 1, unread: 1,
     });
     expect(fs.readFileSync(path.join(dir, 'operator', 'products.md'), 'utf8')).toBe(
@@ -343,6 +471,13 @@ describe('when a PM was last used', () => {
     const f = path.join(dir, 'talk.jsonl');
     fs.writeFileSync(f, [said('user', 1), said('assistant', 7), said('assistant', 30, { isSidechain: true }), said('summary', 40), '{"type":"user","timest'].join('\n'));
     expect(await lastSaidIn(f)).toBe(at(7));
+    // typed while it was busy; what the CLI queues for itself says nothing
+    const queued = (minute: number, content: string): string => said('queue-operation', minute, { operation: 'enqueue', content });
+    fs.writeFileSync(f, [said('assistant', 7), queued(9, 'and this too'), queued(12, '<task-notification>')].join('\n'));
+    expect(await lastSaidIn(f)).toBe(at(9));
+    // one very long answer is all that a first look sees
+    fs.writeFileSync(f, [said('user', 1), said('assistant', 21, { message: 'x'.repeat(3 * 1024 * 1024) })].join('\n'));
+    expect(await lastSaidIn(f)).toBe(at(21));
     fs.writeFileSync(f, '');
     expect(await lastSaidIn(f)).toBeUndefined();
   });

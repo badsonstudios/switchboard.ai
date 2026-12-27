@@ -18,29 +18,46 @@ export interface FactsDeps {
   repoAt?(folder: string): Promise<RepoLook>;
 }
 
-/** A conversation's end is looked for in this much of its file: one answer can be long. */
+/** A conversation's end is looked for in this much of its file first, and then in more: one answer can be very long. */
 const TAIL_BYTES = 1024 * 1024;
+const MOST_BYTES = 64 * TAIL_BYTES;
+
+interface Entry {
+  type?: unknown;
+  timestamp?: unknown;
+  isSidechain?: unknown;
+  operation?: unknown;
+  content?: unknown;
+}
+
+/** Said by the user or the AI; also what the user typed while it was busy, which waits in the file as a queued prompt. */
+const isSaid = (e: Entry): boolean =>
+  ((e.type === 'user' || e.type === 'assistant') && e.isSidechain !== true) ||
+  // a queued one that begins with a tag is the CLI's own
+  (e.type === 'queue-operation' && e.operation === 'enqueue' && typeof e.content === 'string' && !e.content.startsWith('<'));
 
 /** The time of the last thing said in a conversation file, or undefined. */
 export async function lastSaidIn(file: string): Promise<string | undefined> {
   const fd = await fs.promises.open(file, 'r');
   try {
     const { size } = await fd.stat();
-    const length = Math.min(size, TAIL_BYTES);
-    const buffer = Buffer.alloc(length);
-    await fd.read(buffer, 0, length, size - length);
-    const lines = buffer.toString('utf8').split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      try {
-        const e = JSON.parse(lines[i]) as { type?: unknown; timestamp?: unknown; isSidechain?: unknown };
-        if ((e.type === 'user' || e.type === 'assistant') && e.isSidechain !== true && isTime(e.timestamp)) {
-          return new Date(e.timestamp).toISOString();
+    for (let tail = TAIL_BYTES; ; tail *= 8) {
+      const length = Math.min(size, tail);
+      const buffer = Buffer.alloc(length);
+      await fd.read(buffer, 0, length, size - length);
+      const lines = buffer.toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
+        try {
+          const e = JSON.parse(lines[i]) as Entry;
+          if (isSaid(e) && isTime(e.timestamp)) {
+            return new Date(e.timestamp).toISOString();
+          }
+        } catch {
+          /* the line the tail begins in the middle of, or a last one that was cut off */
         }
-      } catch {
-        /* the line the tail begins in the middle of, or a last one that was cut off */
       }
+      if (length === size || tail >= MOST_BYTES) return undefined;
     }
-    return undefined;
   } finally {
     await fd.close();
   }

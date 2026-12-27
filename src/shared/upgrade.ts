@@ -20,16 +20,26 @@ export const UPGRADE_KINDS = [
   'pms',
   /** projects that had none and have one waiting */
   'pmsNew',
+  /** ...and that had only PM sessions on another AI, which a PM cannot run on yet */
+  'pmsNewAi',
   /** repositories opened as a project because a PM worked there */
   'projectsOpened',
   /** old PMs that are plain sessions now */
   'pmsPlain',
+  /** of those, in the middle of a turn that nobody goes on with */
+  'pmsCutOff',
   /** jobs that moved to another PM's board with them */
   'jobsMoved',
   /** items that got another id there, because the board had that one */
   'itemsRenamed',
-  /** jobs that are not over, and go on */
+  /** jobs that are not over, and stand as any restart finds them */
   'jobsOpen',
+  /** jobs that moved, and that nobody goes on with until the PM has been told of them */
+  'jobsWaiting',
+  /** jobs that are paused, by the user or because one beside it was */
+  'jobsPaused',
+  /** ...until the weekly limit has reset */
+  'jobsPausedWeek',
   /** finished jobs, now in their project's list */
   'jobsPast',
   /** ...of which the list does not hold this many: kept in the file */
@@ -46,6 +56,8 @@ export const UPGRADE_KINDS = [
   'reportsLeft',
   /** session groups that are gone */
   'groups',
+  /** ...that had nobody in them */
+  'groupsEmpty',
   /** project groups that are in `products.md` now */
   'products',
   /** projects with a workspace of their own, out of the one there was */

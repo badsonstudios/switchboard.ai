@@ -308,8 +308,12 @@ describe('an upgrade that was not done (issue 2260)', () => {
   it.each(['backup', 'change'] as const)('says so, and that nothing was changed: %s', async (step) => {
     await mountBanner({ readOnly: true, why: { why: 'not-upgraded', step, error: 'no space left', folder: 'C:/data/backup-1' } });
     const said = noticeIn(window)?.textContent ?? '';
+    // the loss is the first thing said, then what to do about it before working; the cause is last, and small
+    expect(said.startsWith('Nothing you do now will be saved')).toBe(true);
     expect(said).toContain(en.workspace.notUpgradedTitle);
-    expect(said).toContain('no space left');
+    expect(said).toContain('Before you work: close Switchboard');
+    expect(said.endsWith('no space left')).toBe(true);
+    expect(parseFloat((noticeIn(window)!.lastElementChild as HTMLElement).style.fontSize)).toBeLessThan(12);
     expect(said).toContain('C:/data/backup-1');
     expect(said).not.toContain(TITLE);
   });

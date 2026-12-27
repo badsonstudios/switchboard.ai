@@ -9,6 +9,9 @@
 //  2. files nothing else reads yet: `products.md`, reports too long for a box;
 //  3. the workspace file, once, with everything in it.
 //
+// A write that finds a file held open waits for it, and is not done over
+// (`patience.ts`).
+//
 // Stopped before the third, the file is what it was, and the next start does it
 // all again: the same backup is found, and the same files. Stopped after it, it
 // is done. There is no half.
@@ -20,12 +23,12 @@ import fs from 'fs';
 import path from 'path';
 import { errorText } from '../../shared/error-text';
 import type { UpgradeSummary } from '../../shared/upgrade';
-import { writeFileDurable } from '../fs/durable-write';
 import type { Logger } from '../log/logger';
 import type { WorkspaceStore } from '../workspace/store';
-import { BACKUP_PREFIX, backUp } from './backup';
+import { BACKUP_PREFIX, backUp, put } from './backup';
 import { upgradeState } from './change';
 import { askTheDisk, type FactsDeps } from './facts';
+import { patience } from './patience';
 import { OPERATOR_FOLDER, PRODUCTS_FILE, productsText, writeProducts } from './products';
 import { unreadOf } from './unread';
 
@@ -46,33 +49,20 @@ export interface UpgradeDeps extends FactsDeps {
   wait?: (ms: number) => Promise<void>;
 }
 
-const TRIES = 5;
-
 export async function runUpgrade(deps: UpgradeDeps): Promise<UpgradeSummary | undefined> {
   const { store, dataDir, log } = deps;
   if (!store.needsUpgrade()) {
     store.release();
     return undefined;
   }
-  const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  /** A scanner holding a file for a moment is over in well under a second. */
-  const stubborn = async <T>(write: () => T): Promise<T> => {
-    for (let n = 1; ; n++) {
-      try {
-        return write();
-      } catch (err) {
-        if (n === TRIES) throw err;
-        await wait(100 * n);
-      }
-    }
-  };
+  const patient = patience(deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))));
   const now = deps.now?.() ?? new Date();
   let step: 'backup' | 'change' = 'backup';
   try {
     const body = store.loadedBody();
     if (body === null) throw new Error('there is no workspace file to copy');
     deps.beforeWrite?.('backup');
-    const backup = await stubborn(() => backUp(dataDir, body, now));
+    const backup = await backUp(dataDir, body, now, patient);
     step = 'change';
 
     const state = store.snapshot();
@@ -92,22 +82,20 @@ export async function runUpgrade(deps: UpgradeDeps): Promise<UpgradeSummary | un
     if (done.files.length > 0) {
       deps.beforeWrite?.('files');
       for (const f of done.files) {
-        await stubborn(() => {
+        await patient(() => {
           fs.mkdirSync(path.dirname(f.file), { recursive: true });
-          writeFileDurable(f.file, `${f.file}.tmp`, f.text);
+          put(f.file, Buffer.from(f.text, 'utf8'));
         });
       }
     }
     if (done.productGroups.length > 0) {
       deps.beforeWrite?.('products');
-      const file = await stubborn(() => writeProducts(dataDir, productsText(done.productGroups)));
+      const file = await patient(() => writeProducts(dataDir, productsText(done.productGroups)));
       if (done.state.upgrade) done.state.upgrade.products = file;
     }
 
     deps.beforeWrite?.('workspace');
-    await stubborn(() => {
-      if (!store.commitUpgrade(done.state)) throw new Error('the workspace file could not be written');
-    });
+    await store.commitUpgrade(done.state, patient);
     deps.beforeWrite?.('done');
     log.info('the workspace was upgraded to the simpler session model', { backup, ...done.summary?.counts });
     return done.state.upgrade;

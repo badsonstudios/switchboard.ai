@@ -9,7 +9,7 @@
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { MAX_DRAFT_CHARS, draftKeyOf } from '../../shared/composer-draft-keys';
 import { GROUP_PALETTE } from '../../shared/group-palette';
-import { allJobs, defaultTemplateOf, openJobs, type Job, type PmRecord } from '../../shared/pm';
+import { allJobs, currentJobs, defaultTemplateOf, openJobs, type Job, type PmRecord } from '../../shared/pm';
 import type { ProjectGroupRecord } from '../../shared/project-groups';
 import { pathKey, type ProjectRecord } from '../../shared/projects';
 import { MAX_KEPT_NEWS, type KeptNews } from '../../shared/started-sessions';
@@ -74,6 +74,27 @@ function withoutOldLists(ui: Ui): Ui {
   return next;
 }
 
+/**
+ * Nobody goes on with this job before its PM does: a restart (`pm/resume-plan`)
+ * brings back a worker session that was cut off, and gives a PM the reports, the
+ * failures and the cut-off starts it has not heard of. With none of those the job
+ * stands still, one without items too.
+ */
+function waitsForThePm(job: Job, card: (id: string) => PersistedSession | undefined): boolean {
+  if (job.state !== 'running') return false;
+  return !job.items.some((i) => {
+    if (i.ending) return false;
+    if (i.starting) return true;
+    return (['work', 'review'] as const).some((purpose) => {
+      const s = i.sessions.filter((x) => x.purpose === purpose).at(-1);
+      const link = s && card(s.cardId)?.startedBy;
+      if (!link) return false;
+      if (link.reported) return link.untold !== undefined;
+      return (s.working === true && s.youAt === undefined) || (s.failed === 'died' && !link.toldEnded);
+    });
+  });
+}
+
 export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: UpgradeWith): Upgraded {
   const state = structuredClone(from);
   const counts = new Map<UpgradeKind, number>();
@@ -125,6 +146,8 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
   const boxes = new Map<string, string[]>();
   const say = (cardId: string, text: string): void => void boxes.set(cardId, [...(boxes.get(cardId) ?? []), text]);
   const inherited: (() => void)[] = [];
+  /** the open jobs that came to another PM: it has not heard of them */
+  const moved = new Set<string>();
   for (const project of state.projects) {
     const mine = pmsOf.get(project.id) ?? [];
     // used last; on a tie the one further down the list, which was made later
@@ -138,7 +161,8 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
       its = pmCardFor(project, how.newId());
       state.sessions.push(its);
       byId.set(its.id, its);
-      add('pmsNew');
+      // the only ones it has run on another AI, which a PM cannot do yet
+      add(mine.length > 0 ? 'pmsNewAi' : 'pmsNew');
     }
     project.pm = its.id;
 
@@ -154,6 +178,8 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
     }
 
     if (others.length === 0) continue;
+    const cutOff = others.filter((c) => currentJobs(recordOf(c.id)).some((j) => j.turn === true));
+    add('pmsCutOff', cutOff.length);
     const merged = mergeBoards(recordOf(its.id), others.map((c) => recordOf(c.id)), project, state.pmSettings);
     for (const c of others) {
       records.delete(c.id);
@@ -162,10 +188,12 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
     }
     if (merged.moved.length > 0 || merged.past > 0) records.set(its.id, merged.record);
     add('jobsMoved', merged.moved.length);
+    for (const m of merged.moved) moved.add(m.job.id);
     add('itemsRenamed', merged.moved.reduce((n, m) => n + m.renamed.length, 0));
     add('jobsPastKept', merged.over.length);
     unread.push(...merged.over.map((job) => ({ what: 'finished-job', record: { projectId: project.id, job } })));
     const heir = its;
+    const held = openJobs(merged.record).find((j) => j.state === 'paused');
     // said once the reports for them have been counted, below
     inherited.push(() => {
       const reports = reportsFor.get(heir.id) ?? 0;
@@ -175,6 +203,10 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
         from: new Map(others.map((c) => [c.id, nameOf(c)])),
         jobs: merged.moved,
         past: merged.past,
+        cutOff: cutOff.map((c) => nameOf(c)),
+        waiting: merged.moved.map((m) => m.job).filter((j) => waitsForThePm(j, (id) => byId.get(id))),
+        stopped: merged.stopped,
+        ...(held?.paused ? { paused: held.paused } : {}),
         reports,
       });
       boxes.set(heir.id, [text, ...(boxes.get(heir.id) ?? [])]);
@@ -260,7 +292,9 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
   if (ui) state.ui = ui;
 
   // ── groups ────────────────────────────────────────────────────────────────
-  add('groups', oldOrder.groups.length);
+  const filed = new Set(Object.values(oldOrder.groupOf));
+  add('groups', oldOrder.groups.filter((id) => filed.has(id)).length);
+  add('groupsEmpty', oldOrder.groups.filter((id) => !filed.has(id)).length);
   for (const s of state.sessions) delete s.groupId;
   state.groups = [];
   const groups: ProjectGroupRecord[] = storedProjectGroupsOf(from.projectGroups, known.map((p) => p.id));
@@ -269,7 +303,10 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
 
   // ── what is only counted ──────────────────────────────────────────────────
   state.pmRecords = [...records.values()];
-  add('jobsOpen', state.pmRecords.reduce((n, r) => n + openJobs(r).length, 0));
+  for (const j of state.pmRecords.flatMap((r) => openJobs(r))) {
+    if (j.state === 'paused') add(j.paused?.why === 'week' ? 'jobsPausedWeek' : 'jobsPaused');
+    else add(moved.has(j.id) && waitsForThePm(j, (id) => byId.get(id)) ? 'jobsWaiting' : 'jobsOpen');
+  }
   add('jobsPast', state.pmRecords.reduce((n, r) => n + r.past.length, 0));
   // the window splits it, at its first start (issue 2252), and a pin has meant this since 0.8.167 (issue 2253)
   if (state.workspaces === null && state.layout !== null) add('workspaces', known.length);
@@ -283,7 +320,7 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
   if (unread.length > 0) state.unread = unread;
   const said = [...counts].filter(([, n]) => n > 0);
   // these are told beside what changed, and are no change by themselves
-  const asBefore: readonly UpgradeKind[] = ['jobsOpen', 'jobsPast', ...(typeof ui?.pinsOnScreen === 'number' ? (['pinned'] as const) : [])];
+  const asBefore: readonly UpgradeKind[] = ['jobsOpen', 'jobsPaused', 'jobsPausedWeek', 'jobsPast', ...(typeof ui?.pinsOnScreen === 'number' ? (['pinned'] as const) : [])];
   const summary: UpgradeSummary | undefined =
     said.every(([kind]) => asBefore.includes(kind))
       ? undefined

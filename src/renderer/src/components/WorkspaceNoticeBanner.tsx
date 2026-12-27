@@ -35,10 +35,14 @@ const banner: React.CSSProperties = {
   padding: '6px 12px',
 };
 
+const small: React.CSSProperties = { fontSize: 10.5, color: 'var(--muted)', overflowWrap: 'anywhere' };
+
 /** what the strip is saying right now, or null when it has nothing to say */
 interface Notice {
   title: string;
   body: string;
+  /** the system's own words for it, in small: for whoever has to find the cause */
+  detail?: string;
 }
 
 /**
@@ -158,8 +162,8 @@ export function WorkspaceNoticeBanner(): React.JSX.Element {
           title: t('workspace.notUpgradedTitle'),
           body: t(readOnly.step === 'backup' ? 'workspace.notUpgradedBackup' : 'workspace.notUpgradedChange', {
             folder: readOnly.folder,
-            error: readOnly.error,
           }),
+          detail: t('workspace.notUpgradedError', { error: readOnly.error }),
         }
       : { title: t('workspace.readOnlyTitle'), body: t('workspace.readOnlyBody') }
     : saveFailure
@@ -193,6 +197,7 @@ function WorkspaceNotice({ notice }: { notice: Notice | null }): React.JSX.Eleme
         <>
           <strong>{notice.title}</strong>
           <span>{notice.body}</span>
+          {notice.detail && <span style={small}>{notice.detail}</span>}
         </>
       ) : null}
     </div>

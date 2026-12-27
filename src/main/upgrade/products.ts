@@ -21,37 +21,24 @@ export function productsText(groups: readonly { name: string; projects: readonly
   ].join('\n');
 }
 
-const same = (file: string, text: string): boolean => {
-  try {
-    return fs.readFileSync(file, 'utf8') === text;
-  } catch {
-    return false;
-  }
-};
-
-/** Write it where nothing is, and answer where that was. A start that was stopped after this finds its own file. */
+/** Write it where nothing is, and answer where that was. A start that was stopped in the middle of this finds its own file. */
 export function writeProducts(dataDir: string, text: string): string {
   const dir = path.join(dataDir, OPERATOR_FOLDER);
   fs.mkdirSync(dir, { recursive: true });
   for (let n = 1; ; n++) {
     const file = path.join(dir, n === 1 ? PRODUCTS_FILE : `products-${n}.md`);
-    const tmp = `${file}.tmp`;
-    if (same(file, text)) {
-      fs.rmSync(tmp, { force: true });
-      return file;
-    }
-    if (fs.existsSync(file)) continue;
-    fs.writeFileSync(tmp, text, { flush: true });
-    // refuses a name that is taken, which a rename would not
+    let there: string | undefined;
     try {
-      fs.linkSync(tmp, file);
+      // one that somebody has open throws, and is asked again: it may be our own
+      there = fs.readFileSync(file, 'utf8');
     } catch (err) {
-      // a disk without links: nobody else writes here, and the name was free a moment ago
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
-      fs.copyFileSync(tmp, file, fs.constants.COPYFILE_EXCL);
-    } finally {
-      fs.rmSync(tmp, { force: true });
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
+    if (there === text) return file;
+    // the beginning of it: ours, half written. Whoever's it is, all of it is in the new one too
+    if (there !== undefined && !text.startsWith(there)) continue;
+    // straight to its name, so that there is nothing to rename or remove (`patience.ts`)
+    fs.writeFileSync(file, text, { flush: true, flag: there === undefined ? 'wx' : 'w' });
     return file;
   }
 }

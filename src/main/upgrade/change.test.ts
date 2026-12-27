@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { allJobs, currentJobs, PAST_JOBS_READ_MAX, type PmRecord } from '../../shared/pm';
+import { allJobs, currentJobs, PAST_JOBS_READ_MAX, withJobs, type Job, type PmRecord } from '../../shared/pm';
 import { draftKeyOf, MAX_DRAFT_CHARS } from '../../shared/composer-draft-keys';
 import type { UpgradeSummary } from '../../shared/upgrade';
 import { WorkspaceStore, type PersistedSession, type WorkspaceState } from '../workspace/store';
+import { JobPauses } from '../pm/job-pause';
 import { boardJob } from '../pm/job-record';
 import { at, card, file, finished, item, job, project, record, startedBy, worker } from './fixture';
 import type { RepoLook } from './git-dirs';
@@ -232,6 +233,145 @@ describe('two or more PM sessions in one project', () => {
     // `stop` asked the sessions of its own job to wrap up; nobody asked the others
     expect(currentJobs(paused('stop').board('first')).map((j) => j.paused?.why)).toEqual(['user', 'stop']);
     expect(paused('user').box('first')).toContain('paused');
+  });
+
+  describe('one of them paused by the user, one by the week', () => {
+    const both = (users: 'user' | 'stop', own: 'user' | 'week'): Done => {
+      const week = { why: 'week' as const, at: at(12), percent: 90, resetsAt: at(40) };
+      const theirs = { why: users, at: at(13) };
+      const held = (id: string, paused: Job['paused'], minute: number): Job => job(id, { startedAt: at(minute), state: 'paused', paused, items: [item(id)] });
+      return upgrade(
+        two({
+          pmRecords: [
+            record('first', { job: held('one', own === 'week' ? week : theirs, 2) }),
+            record('second', { job: held('two', own === 'week' ? theirs : week, 9) }),
+          ],
+        }),
+        { used: { first: at(30) } }
+      );
+    };
+    /** the week's reset passes, with the app's own rules for it */
+    const afterTheReset = (d: Done): (string | undefined)[] => {
+      let r = d.board('first')!;
+      const pauses = new JobPauses({
+        book: {
+          cards: () => ['first'],
+          record: () => r,
+          change: (_, id, f) => {
+            const was = currentJobs(r).find((j) => j.id === id)!;
+            const next = f(was);
+            if (next) r = withJobs(r, currentJobs(r).map((j) => (j.id === id ? next : j)));
+            return next;
+          },
+        },
+        slowDown: () => ({ on: true, percent: 90 }),
+        limits: () => [],
+        isRunning: () => true,
+        stateOf: () => 'idle',
+        tell: () => true,
+        now: () => Date.parse(at(59)),
+        log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as never,
+      });
+      pauses.week();
+      pauses.stop();
+      return currentJobs(r).map((j) => j.state);
+    };
+
+    it.each([
+      ['user', 'week'],
+      ['stop', 'week'],
+      ['user', 'user'],
+      ['stop', 'user'],
+    ] as const)('%s, and the PM that stays has the pause of the %s: the reset resumes nothing', (users, own) => {
+      const d = both(users, own);
+      expect(afterTheReset(d)).toEqual(['paused', 'paused']);
+      expect(d.counts).toMatchObject({ jobsPaused: 2 });
+      expect(d.counts.jobsPausedWeek).toBeUndefined();
+      expect(d.box('first')).toContain('when the user presses Resume the work');
+    });
+
+    it('by the week alone, it goes on after the reset', () => {
+      const d = upgrade(
+        two({
+          pmRecords: [
+            record('first', { job: job('one', { items: [item('1')] }) }),
+            record('second', { job: job('two', { startedAt: at(9), state: 'paused', paused: { why: 'week', at: at(12), percent: 90, resetsAt: at(40) }, items: [item('2')] }) }),
+          ],
+        }),
+        { used: { first: at(30) } }
+      );
+      expect(d.counts).toMatchObject({ jobsPausedWeek: 2 });
+      expect(d.box('first')).toContain('goes on by itself when the weekly limit has reset');
+      expect(afterTheReset(d)).toEqual(['running', 'running']);
+    });
+  });
+
+  it("the PM's own job is named when the other one's pause stops it", () => {
+    const d = upgrade(
+      two({
+        pmRecords: [
+          record('first', { job: job('one', { items: [item('1', { sessions: [{ ...worker('w1'), working: true }] })] }) }),
+          record('second', { job: job('two', { startedAt: at(9), state: 'paused', paused: { why: 'user', at: at(12) }, items: [item('2')] }) }),
+        ],
+      }),
+      { used: { first: at(30) } }
+    );
+    expect(d.box('first')).toContain('This one was running, and is paused too now: job 1 ("Do one"), your own.');
+    expect(d.counts).toMatchObject({ jobsPaused: 2 });
+    expect(d.counts.jobsOpen).toBeUndefined();
+  });
+
+  describe('what goes on by itself, and what does not', () => {
+    const of = (more: Partial<Job>, w2: Partial<ReturnType<typeof startedBy>> = {}): Done =>
+      upgrade(
+        two({
+          sessions: [
+            card('first', '/work/shop', { pm: true }),
+            card('second', '/work/shop', { pm: true }),
+            card('w2', '/work/shop', { startedBy: startedBy('second', w2) }),
+          ],
+          pmRecords: [record('first', { job: job('one') }), record('second', { job: job('two', { startedAt: at(9), ...more }) })],
+        }),
+        { used: { first: at(30) } }
+      );
+    const on = (more: object = {}): Partial<Job> => ({ items: [item('5', { sessions: [{ ...worker('w2'), ...more }] })] });
+
+    it('a PM that steps back in the middle of a turn: the box and the summary say that nobody goes on with it', () => {
+      const d = of({ turn: true });
+      expect(d.box('first')).toContain('"Session second" was in the middle of a turn when Switchboard closed. Nobody goes on with it');
+      expect(d.counts).toMatchObject({ pmsPlain: 1, pmsCutOff: 1, jobsOpen: 1, jobsWaiting: 1 });
+      expect(of({}).counts.pmsCutOff).toBeUndefined();
+      expect(of({}).box('first')).not.toContain('in the middle of a turn');
+    });
+
+    it('a job with no items, and one with a session that is quiet, wait until the message is sent, and are named in it', () => {
+      expect(of({}).box('first')).toContain('- Job 2 ("Do two"), which has no items yet');
+      const quiet = of(on());
+      expect(quiet.counts).toMatchObject({ jobsOpen: 1, jobsWaiting: 1 });
+      expect(quiet.box('first')).toContain('It waits until this message is sent');
+      // one the user has taken over goes on when they do
+      expect(of(on({ working: true, youAt: at(20) })).counts).toMatchObject({ jobsWaiting: 1 });
+    });
+
+    it.each([
+      ['a worker session that was cut off', on({ working: true }), {}],
+      ['a report the PM was never given', on(), { reported: 'done' as const, untold: 'All in.' }],
+      ['a worker session that died, which the PM has not heard', on({ failed: 'died' }), {}],
+      ['a start that was cut off', { items: [item('5', { starting: { name: 'w', at: at(8), purpose: 'work' } })] }, {}],
+    ])('%s is picked up at the start, so the job does not wait', (_, more, link) => {
+      const d = of(more, link);
+      expect(d.counts).toMatchObject({ jobsOpen: 2 });
+      expect(d.counts.jobsWaiting).toBeUndefined();
+      expect(d.box('first')).not.toContain('Nobody is at work');
+    });
+  });
+
+  it('PM sessions on another AI only: a new PM has the job, and nobody says that there was none', () => {
+    const other = card('x', '/work/shop', { pm: true });
+    (other.identity as { providerId: string }).providerId = 'codex';
+    const d = upgrade(file({ projects: [project('shop')], sessions: [other], pmRecords: [record('x', { job: job('one') })] }));
+    expect(d.counts).toEqual({ pmsNewAi: 1, pmsPlain: 1, jobsMoved: 1, jobsWaiting: 1 });
+    expect(currentJobs(d.board(pmOf(d, 'shop')!)).map((j) => j.id)).toEqual(['one']);
   });
 
   it('a report that the other PM was asked for and did not write is asked of this one', () => {
@@ -462,7 +602,7 @@ describe('groups', () => {
     expect(d.session('a').groupId).toBeUndefined();
     expect(d.next.orderFrom).toEqual({ groups: ['g', 'empty'], groupOf: { a: 'g' }, starters: {}, pms: [], projects: [], cards: ['a', 'b'] });
     expect(d.next.ui).toEqual({ railOrder: { g: ['a'], ungrouped: ['b'] }, railCollapsed: ['project:shop', 'helpers-open:a'] });
-    expect(d.counts).toEqual({ groups: 2 });
+    expect(d.counts).toEqual({ groups: 1, groupsEmpty: 1 });
   });
 
   it('an order the user has made already is not made again', () => {

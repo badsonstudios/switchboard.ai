@@ -30,7 +30,7 @@ There is no list when there was nothing to change.
 | A project without one | It has a PM that starts when you first write to it |
 | Several PM sessions in one project | The one you used last is the PM. The others are plain sessions, with their conversations. Their jobs are on the project's board, with their worker sessions |
 | A PM session in a repository that was no project | The repository is a project now, and the session is its PM |
-| A job that was running | It carries on, with the stages and choices it had |
+| A job that was running | It is on its project's board, with the stages and choices it had. Whether it goes on by itself is [below](#if-you-were-in-the-middle-of-something) |
 | Finished jobs | They are on the project's board, under **Finished jobs** |
 | A session that another session had started | A plain session, with its conversation. It does not report to the other one any more |
 | The worker sessions of a PM, and sessions you dispatched | As before |
@@ -44,15 +44,23 @@ The next job of a project goes through the stages of its last one. You can choos
 
 ## If you were in the middle of something
 
-**A job that was running.** It carries on as after any restart: a worker session that was cut off
+**A job that was running.** It is picked up as after any restart: a worker session that was cut off
 in the middle goes on, and the PM is told what it had not heard yet, such as a report. That is the
 restart, and not the update.
+
+**A job of a PM session that is a plain session now.** Its worker sessions go on in the same way. When
+nobody was at work on it, for example because it had no items yet, it waits until you send the message
+in the PM's box. That message names each job that waits. When the old PM session was in the middle of a
+turn, that turn does not go on: how far it had come is at the end of its conversation, and the message
+says so.
 
 **Two PM sessions, each with a job.** Both jobs are on the one board now. The PM finds a message
 in its box that says what it inherited and from whom. It was not sent: read it, then send it or
 delete it. When both jobs had an item with the same number, one of them has a new one, such as
 **12.2**. If the work of one of those jobs was paused, all the work of the project is, because
-there is one **Pause** for a project. Press **Resume the work** when you are ready.
+there is one **Pause** for a project. The list and the message say so. Press **Resume the work** when
+you are ready. A pause of yours goes before a pause for the weekly limit: the work then waits for you, also after
+the limit has reset.
 
 **An ordinary session that had started others.** They are all still there, and what they were doing is in
 their own conversations. A report the first session had not read yet is in its message box, behind
@@ -76,9 +84,12 @@ nothing, and [says so](07-workspace.md#when-your-workspace-cant-be-saved).
 
 ## If something goes wrong
 
-- **The window says that Switchboard could not update this workspace.** Then it changed nothing. Mostly the
-  drive is full, so that the copy could not be made. Your sessions work, but what you change is not
-  saved this time. Make some room, close Switchboard and start it again: it tries again.
+- **The window says "Nothing you do now will be saved".** Switchboard could not update what it had saved, and
+  changed nothing. Do not start working yet: sessions you open, jobs you give, and items, notes and
+  settings you change are gone at the next start. Close Switchboard, make room on the drive or stop the
+  program that holds its files (a virus scanner, for example), and start it again: it tries again. A
+  folder `backup-before-0.9.0` without the page **HOW TO GO BACK** in it is a copy that was not finished. The next
+  start finishes it.
 - **The list says that a PM session was left as it was.** Its folder could not be read, for example
   because the drive is not connected, or it is in no repository. Connect the drive and open the folder as a project: the project
   then has that session as its PM.

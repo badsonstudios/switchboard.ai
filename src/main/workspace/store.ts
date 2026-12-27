@@ -23,7 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { Rectangle } from 'electron';
 import { LogFields, Logger } from '../log/logger';
-import { writeFileDurable } from '../fs/durable-write';
+import { fsyncDir, writeFileDurable } from '../fs/durable-write';
 import { SessionIdentity } from '../sessions/session-manager';
 import { sanitizeLineage, type ParkedConversation } from '../sessions/lineage';
 import { MAX_AI_SWITCHES, isProviderIdShape, isSaneAiSwitchMark, type AiSwitchMark } from '../../shared/ai-switch';
@@ -127,6 +127,7 @@ import {
   type UpgradeSummary,
 } from '../../shared/upgrade';
 import { orderFromOfState } from '../upgrade/order-from';
+import type { Patience } from '../upgrade/patience';
 import { isConversationId } from '../transcripts/paths';
 import { samePath } from '../project-key';
 
@@ -1186,20 +1187,28 @@ export class WorkspaceStore {
   }
 
   /**
-   * The upgraded state in place of the one that was read, in one write. False:
-   * it did not land, and everything is as it was before the call.
+   * The upgraded state in place of the one that was read, in one write. Throws
+   * when it did not land, and everything is as it was before the call.
+   *
+   * Not `save()` again and again: each of those writes a new `.tmp`, which is one
+   * more file for a scanner to open and so to keep from being renamed. Here it is
+   * written once, and only the rename waits.
    */
-  commitUpgrade(next: WorkspaceState): boolean {
-    const before = { state: this.state, held: this.held };
-    this.state = JSON.parse(JSON.stringify(next)) as WorkspaceState;
-    this.held = null;
-    if (this.save()) return true;
-    this.state = before.state;
-    this.held = before.held;
+  async commitUpgrade(next: WorkspaceState, patient: Patience): Promise<void> {
+    const body = JSON.stringify(next, null, 2);
+    const tmp = `${this.file}.tmp`;
+    await patient(() => {
+      if (!this.rescuePostMortem()) throw Object.assign(new Error('the damaged workspace file could not be set aside yet'), { code: 'EBUSY' });
+    });
+    await patient(() => fs.writeFileSync(tmp, body, { flush: true }));
+    await patient(() => fs.renameSync(tmp, this.file));
+    fsyncDir(path.dirname(this.file));
+    // the rescue may have asked for a save of its own
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    this.clearSaveFailures();
-    return false;
+    this.state = JSON.parse(body) as WorkspaceState;
+    this.held = null;
+    this.keepBackup(body);
   }
 
   /** The upgrade was not done: this run shows what is there, and writes nothing. The next start tries again. */

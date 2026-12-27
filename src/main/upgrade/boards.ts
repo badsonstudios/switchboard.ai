@@ -17,6 +17,8 @@ export interface MovedJob {
 export interface MergedBoard {
   record: PmRecord;
   moved: MovedJob[];
+  /** jobs that were running, and are paused because another one was */
+  stopped: Job[];
   /** finished jobs that came along */
   past: number;
   /** the oldest ones, that the list has no room for */
@@ -78,10 +80,15 @@ export function mergeBoards(
     moved.push({ ...at, from: c.from });
   }
   // the pause is the project's (`PmSessions.begin`): work the user held up stays held up, and the button ends it for all
-  const held = board.find((j) => j.state === 'paused')?.paused;
+  // the user's own word goes before the week's: what they stopped does not go on by itself at the reset
+  const pauses = board.flatMap((j) => (j.state === 'paused' && j.paused ? [j.paused] : []));
+  const users = pauses.find((p) => p.why !== 'week');
+  const held = users ?? pauses[0];
+  const stopped = new Set<string>();
   if (held && moved.length > 0) {
     for (const [i, j] of board.entries()) {
-      if (j.state !== 'running') continue;
+      if (j.state === 'running') stopped.add(j.id);
+      else if (!users || j.paused?.why !== 'week') continue;
       // `stop` also asked for a wrap-up, and nobody asked these
       board[i] = { ...j, state: 'paused', paused: held.why === 'stop' ? { why: 'user', at: held.at } : held };
       for (const m of moved) if (m.job === j) m.job = board[i];
@@ -126,6 +133,7 @@ export function mergeBoards(
   return {
     record,
     moved: moved.map((m) => ({ ...m, job: withNo(m.job) })),
+    stopped: inOrder.filter((j) => stopped.has(j.id)),
     past: theirPast.length,
     over: past.slice(0, past.length - room.length),
   };

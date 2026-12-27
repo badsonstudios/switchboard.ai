@@ -8017,10 +8017,14 @@ What the table left open was settled so:
   files that nobody reads yet, and `workspace.json` in one atomic write. The version number of that
   file (5) is what says it was done, so a kill at any write ends in the old state or in the new one.
 - **The backup** is `backup-before-0.9.0-<time>` in the data folder: `workspace.json`, the two
-  older copies beside it, `pm-sessions/`, and a page that says how to go back. It has another name
-  while it is being made and is never written over. `sessions/` is not in it: tokens
-  and settings of a run, made again at every start. No backup, or a write that fails: nothing is
-  changed, this run saves nothing and says why, and the next start tries again.
+  older copies beside it, `pm-sessions/`, and a page that says how to go back. That page is written last, once the
+  rest has been read back, and its last line says that the copy is complete. Without it the folder is no backup,
+  and the next start fills that same folder. A whole one is never written to.
+  `sessions/` is not in it: tokens and settings of a run, made again at every start. No backup, or a write that
+  fails: nothing is changed, this run saves nothing and says why, and the next start tries again.
+- **Files somebody holds open.** On Windows a virus scanner opens every new file, and until it lets go, neither the
+  file nor the folder it is in can be renamed. So the upgrade removes nothing, and the one rename it needs
+  is that of `workspace.json.tmp`. That is written once, and only its rename is tried again, for up to 12 seconds.
 - **"Used most recently"** is the last thing said in the PM's conversation, by either side; without
   one, the newest time in its jobs; else the one further down the list. What step 9 may have written
   as a project's PM does not count.
@@ -8030,12 +8034,14 @@ What the table left open was settled so:
 - **Two boards on one.** Jobs are numbered by when they began, after the numbers the PM's own have.
   An item whose id is taken gets `12.2`, and the project's commands still get `12` (`JobItem.was`).
   At once is the highest of the PMs. One pause holds the whole board, because there is
-  one Pause. Finished jobs that the list has no room for are kept in the file.
+  one Pause; the user's own goes before the one for the weekly limit, which ends by itself. Finished jobs that the list has no room for are kept in the file.
 - **What waits in a message box is not sent.** The PM's inheritance, the reports a starter had not
   read and the names of the sessions that had not reported go behind what the user had typed. More than
   a box holds is in a file, and the box says which.
 - **A job that was running is picked up as after any restart** (issue 2148): a worker session that was cut
-  off goes on, and the PM hears what it had not been told. The upgrade itself starts nobody and sends
+  off goes on, and the PM hears what it had not been told. A job that came from another PM and has none of that waits
+  until the message in the box is sent; the message names it, and the summary counts it apart from the jobs that are
+  picked up. A turn that a PM was in when it stepped back is not gone on with, and both say so. The upgrade itself starts nobody and sends
   nothing. Sessions in front of their panes start in every project, also in one that is not on screen (issue 2252).
 - **The order of the plain sessions** needs what the upgrade takes away (groups, starters, who was a
   PM), and git may answer late. So the upgrade writes that down (`orderFrom`), the window makes the
