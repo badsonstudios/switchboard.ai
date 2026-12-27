@@ -22,7 +22,7 @@ import {
   type ReportStep,
 } from '../../shared/pm';
 import { ITEM_REASON_MAX, reportAsk, type ItemEndingKind } from '../../shared/pm-tools';
-import type { SessionStatus } from '../../shared/sessions';
+import { isMidTurn, type SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import type { NoticeText } from '../sessions/started-sessions';
 import { ItemCloser, afterFor, type ItemRef } from './item-close';
@@ -45,7 +45,7 @@ export interface JobEndsDeps {
   policy(job: Job): Pick<JobPolicy, 'whenDone' | 'whenFailed'>;
   /** a prompt for a session, now or when it is ready; false when it is not running */
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void): boolean;
-  /** is the PM in a turn now? */
+  /** is the PM in a turn now, or still starting (`pmInTurn`)? */
   inTurn(cardId: string): boolean;
   /** worker sessions the user closed that this PM session has not been told of (issue 2223) */
   closed?(cardId: string): { names: string[]; said(): void } | undefined;
@@ -58,6 +58,14 @@ export interface JobEndsDeps {
 const RECOVER_MS = 30_000;
 /** its turn is over, or it has just opened */
 const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done']);
+
+/**
+ * May nothing be put to this PM as a turn of its own yet? One that is still starting
+ * counts: what it is told now waits, and goes in with the first status it reports,
+ * which would be taken for the end of that turn.
+ */
+export const pmInTurn = (status: SessionStatus | undefined): boolean =>
+  isMidTurn(status) || status === 'needs-input' || status === 'starting';
 
 const itemWith = (job: Job, itemId: string, change: (i: JobItem) => JobItem): Job => ({
   ...job,
@@ -79,11 +87,11 @@ const withNote = (job: Job, note: string): Job => {
   return next;
 };
 
-/** Nothing is left to come of this job: its report is said, and no finish command of an item is at work or stuck. */
+/** Nothing is left to come of this job: its report is written, and no finish command of an item is at work or stuck. */
 export function isOver(job: Job): boolean {
   return (
     job.state === 'finished' &&
-    job.report === undefined &&
+    (job.report === undefined || job.report === 'written') &&
     !job.items.some((i) => i.after?.step === 'finish' || i.after?.step === 'stuck')
   );
 }
@@ -154,6 +162,8 @@ export class JobEnds {
             this.stuck(ref, 'switchboard was closed while the finish command was running, so nothing was closed. See whether it got through');
           } else if (item.after?.step === 'close') this.later(() => this.deps.closer.moved(ref));
         }
+        // that turn is long over: what the session says next is something else
+        if (job.report === 'written') this.mark(cardId, job.id, undefined);
         if (!currentJobs(r).includes(job)) continue;
         // a command that was cut off is over, and the report has to say so
         if (job.report === 'wrap-up') this.deps.book.change(cardId, job.id, (j) => withNote(withReport(j, 'owed'), CUT_OFF));
@@ -167,13 +177,12 @@ export class JobEnds {
   moved(cardId: string, to: SessionStatus): void {
     // quitting: a turn that ends now is cut off, and a report in it was not written
     if (this.stopped) return;
-    const jobs = currentJobs(this.deps.book.record(cardId));
+    const r = this.deps.book.record(cardId);
+    const jobs = currentJobs(r);
+    // the report is said, and its job has left the board; what the session says from here on is something else
+    if (to === 'working') for (const job of allJobs(r)) if (job.report === 'written') this.mark(cardId, job.id, undefined);
     // what this turn was about first: asking for the next report begins another one
-    for (const job of jobs) {
-      if (job.report === 'asked' && READY.has(to)) this.mark(cardId, job.id, 'written');
-      // the report is said; what the session says from here on is something else
-      else if (job.report === 'written' && to === 'working') this.mark(cardId, job.id, undefined);
-    }
+    if (READY.has(to)) for (const job of jobs) if (job.report === 'asked') this.mark(cardId, job.id, 'written');
     if (READY.has(to)) for (const job of jobs) if (job.report === 'owed') this.report(cardId, job.id, false);
   }
 

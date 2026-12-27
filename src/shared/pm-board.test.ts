@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, JobItem } from './pm';
-import { boardColumns, boardRows, countsOf, jobCounts, needsYouOf, pmState, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
+import { boardColumns, boardRows, countedJobs, countsOf, jobCounts, jobStands, needsYouOf, pmState, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
 
 const AT = '2026-12-22T10:00:00.000Z';
 const CODE = ['Queued', 'Working', 'QA', 'PR', 'Done'];
@@ -98,14 +98,14 @@ describe('needs you', () => {
       item('3', 'Queued'),
       item('4', 'PR', { needsYou: { reason: 'merge', at: AT } }),
     ];
-    expect(boardRows(job(items), nobody).map((r) => r.item.id)).toEqual(['4', '2', '3', '1']);
+    expect(boardRows([job(items)], nobody).map((r) => r.item.id)).toEqual(['4', '2', '3', '1']);
   });
 });
 
 describe('stages', () => {
   it("the job's own stages are the columns, the empty ones too, and every row is in one", () => {
     const items = [item('1', 'Ingest'), item('2', 'Plan', { ending: { kind: 'failed', reason: 'x', at: AT } })];
-    const cols = boardColumns(job(items, ['Ingest', 'Plan', 'Execute', 'Out']), nobody);
+    const cols = boardColumns([job(items, ['Ingest', 'Plan', 'Execute', 'Out'])], nobody);
     expect(cols.map((c) => [c.stage, c.tone, c.rows.map((r) => r.item.id)])).toEqual([
       ['Ingest', 'working', ['1']],
       ['Plan', 'review', ['2']],
@@ -125,9 +125,9 @@ describe('stages', () => {
 });
 
 it('a reviewer is on the item only while its session is the newest', () => {
-  const [r] = boardRows(job([item('1', 'QA', { sessions: [work('w'), work('r', 'review')] })]), nobody);
+  const [r] = boardRows([job([item('1', 'QA', { sessions: [work('w'), work('r', 'review')] })])], nobody);
   expect([r.worker?.cardId, r.reviewer?.cardId]).toEqual(['w', 'r']);
-  const [again] = boardRows(job([item('1', 'QA', { sessions: [work('r', 'review'), work('w')] })]), nobody);
+  const [again] = boardRows([job([item('1', 'QA', { sessions: [work('r', 'review'), work('w')] })])], nobody);
   expect(again.reviewer).toBeUndefined();
 });
 
@@ -135,6 +135,68 @@ it('what a PM session has to show', () => {
   expect(pmState(undefined)).toBe('no-job');
   expect(pmState({ cardId: 'c', past: [], job: job([]) })).toBe('running');
   expect(pmState({ cardId: 'c', past: [], job: { ...job([]), state: 'finished' } })).toBe('finished');
+  // reported, so off the board (issue 2255): the one that finished last speaks for the PM
+  const past = [{ ...job([]), id: 'older' }, { ...job([]), id: 'last' }].map((j) => ({ ...j, state: 'finished' as const }));
+  expect(pmState({ cardId: 'c', past })).toBe('finished');
+  expect(countedJobs({ cardId: 'c', past }).map((j) => j.id)).toEqual(['last']);
+  expect(pmState({ cardId: 'c', past, job: job([]) })).toBe('running');
+  expect(countedJobs({ cardId: 'c', past, job: job([]) }).map((j) => j.id)).toEqual(['j']);
+});
+
+describe('one board for every job (issue 2255)', () => {
+  const ended = (kind: 'done' | 'failed'): Partial<JobItem> => ({ ending: kind === 'done' ? { kind, at: AT } : { kind, reason: 'x', at: AT } });
+  const other = (items: JobItem[], stages = CODE): Job => ({ ...job(items, stages), id: 'k' });
+  const names = (jobs: Job[]): string[] => boardColumns(jobs, nobody).map((c) => c.stage);
+
+  it('the rows of all jobs together: needs you, open, ended; within each the older job first', () => {
+    const one = job([item('1', 'Done', ended('done')), item('2', 'Working')]);
+    const two = other([item('3', 'Working'), item('4', 'PR', { needsYou: { reason: 'x', at: AT } }), item('5', 'QA', ended('failed'))]);
+    expect(boardRows([one, two], nobody).map((r) => `${r.job.id}${r.item.id}`)).toEqual(['k4', 'j2', 'k3', 'j1', 'k5']);
+  });
+
+  it('jobs with the same stages share the columns', () => {
+    const cols = boardColumns([job([item('1', 'QA')]), other([item('2', 'QA'), item('3', 'Done')])], nobody);
+    expect(cols.map((c) => [c.stage, c.rows.map((r) => r.item.id)])).toEqual([
+      ['Queued', []],
+      ['Working', []],
+      ['QA', ['1', '2']],
+      ['PR', []],
+      ['Done', ['3']],
+    ]);
+  });
+
+  it('jobs with different ones: a stage of one name once, each list in its own order, the last ones last', () => {
+    expect(names([job([]), other([], ['Queued', 'Working', 'Review', 'Done'])])).toEqual(['Queued', 'Working', 'Review', 'QA', 'PR', 'Done']);
+    expect(names([job([]), other([], ['Plan', 'working', 'Published'])])).toEqual(['Queued', 'Plan', 'Working', 'QA', 'PR', 'Done', 'Published']);
+    // where one ends is on the way in the other
+    expect(names([job([], ['Queued', 'PR']), other([], ['Queued', 'PR', 'Merged'])])).toEqual(['Queued', 'PR', 'Merged']);
+    // two lists that disagree about the order: the first one's stands, and no stage is there twice
+    expect(names([job([], ['A', 'B', 'Done']), other([], ['B', 'A', 'Done'])])).toEqual(['A', 'B', 'Done']);
+  });
+
+  it('every item is in a column, once, whatever list it goes by', () => {
+    const jobs = [job(CODE.map((s, i) => item(`a${i}`, s))), other(['Plan', 'working', 'Published'].map((s, i) => item(`b${i}`, s)), ['Plan', 'working', 'Published'])];
+    const at = boardColumns(jobs, nobody).flatMap((c) => c.rows.map((r) => `${c.stage} ${r.item.id}`));
+    expect(at).toEqual(['Queued a0', 'Plan b0', 'Working a1', 'Working b1', 'QA a2', 'PR a3', 'Done a4', 'Published b2']);
+  });
+
+  it('the strip counts what is left and what needs the user, a stuck ending too', () => {
+    const items = [
+      item('1', 'Working', { sessions: [work('w')] }),
+      item('2', 'Queued'),
+      item('3', 'Done', ended('done')),
+      item('4', 'Done', { ...ended('done'), needsYou: { reason: 'sign in', at: AT }, after: { step: 'stuck', rule: 'keep', left: [] } }),
+    ];
+    expect(jobStands(job(items), (c) => (c === 'w' ? 'question' : undefined))).toEqual({ left: 2, needs: 2 });
+  });
+
+  it('a session whose job has left the board is still on its item, and on the newest it had', () => {
+    const past = ['1', '2'].map((id) => ({ ...job([item(id, 'Done', { ...ended('done'), sessions: [work('w')] })]), id: `p${id}` }));
+    const record = { cardId: 'pm', past, job: job([item('3', 'Working', { sessions: [work('x')] })]) };
+    expect(workOfSession(record, 'w')?.job.id).toBe('p2');
+    expect(workOfSession(record, 'x')?.job.id).toBe('j');
+    expect(workOfSession(record, 'w', true)).toBeUndefined();
+  });
 });
 
 describe('several jobs (issue 2254)', () => {

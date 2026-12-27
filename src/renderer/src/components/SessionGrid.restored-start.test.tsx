@@ -270,8 +270,8 @@ describe('the card work is handed to is not started by being shown', () => {
   };
   const lay = (id: string, row: object): void => sessionStore.setSessions([{ id, title: 'acme', ...row }] as never);
 
-  it('closed, or crashed and folded away: shown closed, and it stays that until it is opened', async () => {
-    for (const status of ['suspended', 'crashed']) {
+  it('closed, or ended before its card was looked at: shown closed, and it stays that until it is opened', async () => {
+    for (const status of ['suspended', 'ended', 'crashed']) {
       const id = `card-${++seq}`;
       lay(id, { status, conversation: true });
       expect(kept(id), status).toBe(true);

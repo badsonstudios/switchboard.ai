@@ -39,11 +39,12 @@ import { directionOf } from '../lib/writing-direction';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import { sessionStore } from '../store/session-store';
 import { LABEL_LINES } from '../../../shared/task-label-size';
-import { DEFAULT_PANEL_ID, PanelContext, PanelId } from '../extensibility/contributions';
+import { DEFAULT_PANEL_ID, PanelContext, PanelId, type PmAway } from '../extensibility/contributions';
 import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
 import { usePmItemCount } from '../lib/pm-records';
 import { firstStartOver } from '../lib/pm-first';
 import { handToPm, isPmCard, pmToHandTo, setPmKeeper } from '../lib/hand-to-pm';
+import { BOARD_PANEL_ID, PmAwayTabs } from './PmAwayTabs';
 import { PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
 import { sessionExited } from '../lib/session-link';
 import { ContributionBoundary } from '../extensibility/boundary';
@@ -3051,6 +3052,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       void window.switchboard.sessions.dropLive(cardId, true);
       sessionStore.forgetCardLiveIds(cardId);
     }
+    // a PM whose board was opened without it (issue 2255) carries this gate too
+    if (sessionStore.getPresentation(cardId).suspended) sessionStore.setPresentation(cardId, { suspended: false });
     setEnded(null);
     setLive(null);
     spawning.current = false;
@@ -3346,8 +3349,44 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // render from this list, so a new tab is a contribution plus a bootstrap
   // line — this file is not edited again.
   const pmItems = usePmItemCount(cardId);
+  // The board is the project's: it is there without the PM's session (issue
+  // 2255). It says so, with one button that starts the PM, or the way to the
+  // Session tab when there is more to it than one press. Not "Resume": the board
+  // has a button of that name, which lets paused work go on.
+  const pmIdle = ended?.kind === 'never-started' && !!ended.pmIdle;
+  const toSessionTab = (): void => setView(DEFAULT_PANEL_ID);
+  const pmAway: PmAway | undefined =
+    pmItems === undefined || !(ended || (!live && suspended))
+      ? undefined
+      : pmIdle
+        ? { why: 'not-started', label: t('pmBoard.away.write'), run: toSessionTab }
+        : !ended
+          ? { why: 'not-running', label: t('pmBoard.away.start'), run: resumeSelf }
+          : overlayCopy?.action
+            ? { why: 'not-running', label: t('pmBoard.away.start'), run: () => ((looks.current = 0), restartSelf()) }
+            : { why: 'not-running', label: t('pmBoard.away.look'), run: toSessionTab };
+  /** What a card without a session shows, with the board beside it when it is a PM's. */
+  const besideBoard = (said: React.JSX.Element): React.JSX.Element =>
+    pmAway ? (
+      <PmAwayTabs
+        cardId={cardId}
+        title={headerTitle}
+        view={view}
+        onView={setView}
+        onKeys={onTabKeys}
+        tabStyle={(selected) => vtabStyle(selected, false, headerAccent)}
+        visible={visible}
+        colorScheme={docTheme().colorScheme}
+        away={pmAway}
+      >
+        {said}
+      </PmAwayTabs>
+    ) : (
+      said
+    );
   const panelCtx: PanelContext = {
     pmItems,
+    pmAway,
     sessionId: live?.id ?? '',
     cardId,
     // The store's answer first; `props.api.title` only as the boot-order net
@@ -4552,7 +4591,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                 panelTitleKey={active.titleKey}
               />
             )}
-            {endedOverlay && <div style={overlayBackdrop}>{endedOverlay}</div>}
+            {/* not over a PM's board, which says it for itself */}
+            {endedOverlay && !(pmAway && active?.id === BOARD_PANEL_ID) && <div style={overlayBackdrop}>{endedOverlay}</div>}
           </div>
         </div>
       ) : suspended ? (
@@ -4592,7 +4632,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <span style={{ flex: 1, minInlineSize: 8 }} />
             <StatusPill status="suspended" label={t('status.suspended')} />
           </div>
-          <div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{suspendedOverlay}</div>
+          {besideBoard(<div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{suspendedOverlay}</div>)}
         </div>
       ) : ended ? (
         // spawn/resume failed before a terminal existed — still recoverable, and
@@ -4644,7 +4684,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <span style={{ flex: 1, minInlineSize: 8 }} />
             {pill && <StatusPill status={pill.status} label={t(pill.labelKey)} />}
           </div>
-          {ended.kind === 'never-started' && ended.pmIdle ? (
+          {pmIdle ? besideBoard(
             <div style={{ flex: 1, minBlockSize: 0, overflow: 'auto', background: 'var(--bg)' }}>
               <PmNotStarted
                 cardId={cardId}
@@ -4660,7 +4700,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
               />
             </div>
           ) : (
-            <div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{endedOverlay}</div>
+            besideBoard(<div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{endedOverlay}</div>)
           )}
         </div>
       ) : waitingToStart && cardId ? (
@@ -7143,8 +7183,8 @@ export function landsFor(opts: { raiseWindow?: boolean; via?: string } | undefin
 }
 
 /**
- * "Hand to the PM…" goes to the PM's card, and showing a card starts its
- * session (issue 2259). One that is not running is shown closed instead, with
+ * "Hand to the PM…" and "Show the board" (issue 2255) go to the PM's card, and
+ * showing a card starts its session (issue 2259). One that is not running is shown closed instead, with
  * Resume, now and after a relaunch; one that says why it is not running goes on
  * saying it. A PM that has had no message starts nothing by being shown, and one
  * that is waiting in line since the relaunch is starting already.

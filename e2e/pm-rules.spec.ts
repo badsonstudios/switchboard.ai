@@ -210,7 +210,11 @@ test.describe('project rules (issue 2145)', () => {
     const record = (await w.evaluate(() => window.switchboard.pm.all()))[0];
     expect(record.job).toMatchObject({ text: 'The first', template: { id: 'code' }, overrides: {} });
     expect(record.also).toMatchObject([{ text: 'The second', template: { name: 'General' }, overrides: { mergePolicy: 'open-pr' } }]);
-    await expect(facts).toHaveCount(2);
+    // each job's own, when that job is the one shown
+    await w.locator('[data-pm-job-pick]').nth(1).click();
+    await expect(facts).toHaveText('waits for you');
+    await w.locator('[data-pm-job-pick]').nth(0).click();
+    await expect(facts).not.toHaveText('waits for you');
 
     // ── a file that cannot be used starts none, and the PM hears why ──
     fs.writeFileSync(path.join(repo, RULES), '<<<<<<< HEAD\n- Merge: on green CI\n=======\n- Merge: leave the branch\n>>>>>>> x\n');

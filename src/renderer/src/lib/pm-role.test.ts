@@ -6,7 +6,10 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import type { Job, PmRecord } from '../../../shared/pm';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { sessionMenuItems, sessionTabMenuItems, type SessionMenuRuns } from './session-menu';
+import { sessionStore } from '../store/session-store';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
+import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
+import { setPmKeeper } from './hand-to-pm';
 import { PM_REFUSALS, pmMenuItems, pmRefusalWords } from './pm-role';
 
 const alerts = vi.hoisted(() => [] as unknown[][]);
@@ -39,19 +42,35 @@ beforeEach(() => {
 afterEach(() => void delete (window as unknown as { switchboard?: unknown }).switchboard);
 
 describe('the PM item on a session menu', () => {
-  it('an ordinary session is offered no role, and a PM neither a job form nor a way out of its role (issue 2254)', () => {
+  it('an ordinary session is offered no role, and a PM only its board: neither a job form nor a way out of its role (issue 2254)', () => {
     expect(ids()).toEqual([]);
     for (const over of [{}, { job: job('running') }, { job: job('finished') }]) {
       hold(over);
-      expect(ids()).toEqual([]);
+      expect(ids()).toEqual(['board']);
     }
+  });
+
+  it('Show the board brings the card up on it, and what keeps a closed PM closed is asked first (issue 2255)', () => {
+    hold({});
+    sessionStore.initPresentation(new Map());
+    sessionStore.setSessions([{ id: S.id, title: 'a', status: 'suspended' }]);
+    const done: string[] = [];
+    setSessionOpener((id) => done.push(`shown ${id} on ${sessionStore.getPresentation(id).view}`));
+    // which PM it leaves alone is the grid's to know (`keepClosed`, `SessionGrid.restored-start.test`)
+    const off = setPmKeeper((id) => done.push(`kept ${id}`));
+    pmMenuItems(S, t)[0].run();
+    expect(done).toEqual([`kept ${S.id}`, `shown ${S.id} on pm-board`]);
+    off();
+    resetSessionOpenerForTest();
+    sessionStore.setSessions([]);
+    sessionStore.initPresentation(new Map());
   });
 
   it('Resume is there while the work is paused, with the PM running or closed (issue 2172), whichever job is first', () => {
     hold({ job: job('paused') });
-    for (const status of ['idle', 'working', 'suspended', 'ended']) expect(ids({ status })).toEqual(['pm-resume']);
+    for (const status of ['idle', 'working', 'suspended', 'ended']) expect(ids({ status })).toEqual(['board', 'pm-resume']);
     hold({ job: job('finished'), also: [job('paused', 'k')] });
-    expect(ids()).toEqual(['pm-resume']);
+    expect(ids()).toEqual(['board', 'pm-resume']);
     // on another AI main could only refuse
     expect(ids({ providerId: 'codex-acp' })).toEqual([]);
   });
@@ -61,7 +80,7 @@ describe('the PM item on a session menu', () => {
     const view = {} as Window;
     const run = async (answer: unknown): Promise<void> => {
       control.mockResolvedValueOnce(answer);
-      pmMenuItems(S, t, view)[0].run();
+      pmMenuItems(S, t, view).find((i) => i.id === 'pm-resume')!.run();
       await vi.waitFor(() => expect(control).toHaveBeenCalled());
       await new Promise((r) => setTimeout(r, 0));
     };

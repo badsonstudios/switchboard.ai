@@ -190,15 +190,19 @@ test.describe('how a job’s items end (issue 2147)', () => {
 
     // ── Cancelled goes by the Fails setting, which keeps both ────────────────
     await must('endItem', pm.liveId, { item: 'failed', ending: 'cancelled', reason: 'not wanted' });
-    await expect(w.locator('[data-pm-fact="state"]')).toContainText('finished');
+    await expect(w.locator('[data-pm-job-state="reporting"]')).toBeVisible();
     expect(await cards()).toContain('W-failed');
     expect(fs.existsSync(at('failed'))).toBe(true);
     await expect(w.locator('[data-pm-control]')).toHaveCount(0);
 
-    // ── a new job: the finished one is kept under Past jobs, board and all ───
+    // ── reported: it goes to Finished jobs, items and all; a new one is beside it ──
     await writeReport(a, pm);
-    await startJob(a, pm, { words: 'The next job', typed: true });
     const past = w.locator('[data-pm-past-job]');
+    await expect(past).toHaveCount(1);
+    await expect(w.locator('[data-pm-job]')).toHaveCount(0);
+    await expect(w.locator('[data-pm-empty="no-job"]')).toContainText('No job is running');
+    await startJob(a, pm, { words: 'The next job', typed: true });
+    await expect(w.locator('[data-pm-job]')).toHaveCount(1);
     await expect(past).toHaveCount(1);
     await expect(past).toContainText('Close the five tickets');
     await past.locator('button').first().click();

@@ -435,7 +435,7 @@ describe('the header', () => {
       for (const c of ['w2', 'w3']) setStartedBy({ cardId: c, startedBy: { cardId: PM, name: 'PM', at: AT } });
     });
     await show(job());
-    expect($('h2').textContent).toBe('Close the export tickets');
+    expect($('[data-pm-job="j"]').textContent).toContain('Close the export tickets');
     expect(fact('template')).toBe('Code');
     expect($('[data-pm-running]').textContent).toBe('2 of');
     expect($<HTMLInputElement>('[data-pm-at-once]').value).toBe('5');
@@ -481,7 +481,10 @@ describe('a record with less in it', () => {
   it('no job yet', async () => {
     await show();
     expect($('[data-pm-empty="no-job"]').textContent).toContain('no job yet');
-    expect($('header')).toBeNull();
+    // the project's own numbers and the choice of layout are the board's, and that is always there
+    expect($('[data-pm-at-once]')).not.toBeNull();
+    expect(all('[data-board-layout]')).toHaveLength(2);
+    expect(all('[data-pm-control], [data-pm-jobs], [data-pm-filter]')).toEqual([]);
   });
 
   it('a job that is still being split into items, in both layouts', async () => {
@@ -491,11 +494,12 @@ describe('a record with less in it', () => {
     expect($('[data-pm-empty="no-items"]')).not.toBeNull();
   });
 
-  it('a finished job keeps its items and says when; the number at once is the project’s, so it can still be changed', async () => {
+  it('a job whose items have all ended keeps them until it is reported, and says so; the number at once is the project’s, so it can still be changed', async () => {
     const ended = (id: string, kind: 'done' | 'failed' | 'cancelled') =>
       item(id, kind === 'done' ? 'Done' : 'QA', { ending: { kind, at: AT, ...(kind === 'done' ? {} : { reason: `because ${id}` }) } });
-    await show(job({ state: 'finished', finishedAt: AT, items: [ended('a', 'done'), ended('b', 'failed'), ended('c', 'cancelled')] }));
-    expect($('[data-pm-fact="state"]').textContent).toContain('finished');
+    await show(job({ state: 'finished', finishedAt: AT, report: 'asked', items: [ended('a', 'done'), ended('b', 'failed'), ended('c', 'cancelled')] }));
+    expect($('[data-pm-job-state="reporting"]').textContent).toBe('all ended, the report is next');
+    expect($('[data-pm-job-left]').textContent).toBe('0 of 3 left');
     expect($('[data-pm-at-once]')).not.toBeNull();
     expect(all('[data-pm-control]')).toEqual([]);
     expect(all('[data-pm-chip]').map((c) => c.textContent)).toEqual(['Done', 'Failed', 'Cancelled']);
@@ -622,9 +626,17 @@ describe('under the items (issue 2147)', () => {
     expect(rowOf('A').textContent).toContain('the deploy failed');
   });
 
-  it('past jobs: newest first, closed, and one opens to the board it had', async () => {
+  it('Finished jobs: newest first, closed, and one opens to its items and what it went by', async () => {
     const past = [
-      job({ id: 'old', text: 'The first job', state: 'finished', finishedAt: AT, items: [ended('O-1', {})] }),
+      job({
+        id: 'old',
+        no: 4,
+        text: 'The first job',
+        instruction: 'wait for me',
+        state: 'finished',
+        finishedAt: AT,
+        items: [ended('O-1', { after: { step: 'over', rule: 'close-remove', left: [{ cardId: 'w2', name: 'w2', what: 'session', why: 'pinned' }] } })],
+      }),
       job({ id: 'empty', text: 'The second job', state: 'finished', finishedAt: AT, items: [] }),
     ];
     await put({ cardId: PM, job: job({ items: [item('N-1', 'Working')] }), past });
@@ -634,11 +646,27 @@ describe('under the items (issue 2147)', () => {
     expect(rowIds()).toEqual(['N-1']);
     const old = $('[data-pm-past-job="old"] button');
     expect(old.getAttribute('aria-expanded')).toBe('false');
+    expect(old.textContent).toContain('Job 4');
+    expect(old.textContent).toContain('1 done of 1');
+    // folded, it still says that there is something in it to look at
+    expect(all('[data-pm-past-left]').map((e) => e.closest<HTMLElement>('[data-pm-past-job]')!.dataset.pmPastJob)).toEqual(['old']);
     await click(old);
     expect(rowIds()).toEqual(['N-1', 'O-1']);
     expect(old.getAttribute('aria-expanded')).toBe('true');
+    expect($('[data-pm-past-job="old"] [data-pm-instruction]').textContent).toContain('wait for me');
+    expect($('[data-pm-past-job="old"] [data-pm-fact="template"]').textContent).toContain('Code');
+    expect($('[data-pm-past-job="old"] [data-pm-left-item="O-1"]')).not.toBeNull();
+    // they all stand under their job's name: no label on each
+    expect($('[data-pm-past-job="old"] [data-pm-item-job]')).toBeNull();
     await click(old);
     expect(rowIds()).toEqual(['N-1']);
+  });
+
+  it('with nothing on the board, Finished jobs is still there, and the board says that no job runs', async () => {
+    await put({ cardId: PM, past: [job({ id: 'old', state: 'finished', finishedAt: AT, items: [ended('O-1', {})] })] });
+    await act(async () => root.render(<PmBoard cardId={PM} title="Export work" />));
+    expect($('[data-pm-empty="no-job"]').textContent).toContain('No job is running');
+    expect($('[data-pm-past-job="old"]')).not.toBeNull();
   });
 });
 
@@ -662,21 +690,109 @@ describe('several jobs on one board (issue 2254)', () => {
     });
     await act(async () => root.render(<PmBoard cardId={PM} title="Export work" />));
   };
-  const blocks = (): string[] => all('[data-pm-job]').map((b) => b.dataset.pmJob!);
+  const strip = (): string[] => all('[data-pm-job]').map((b) => b.dataset.pmJob!);
+  const pick = (id: string): HTMLButtonElement => $<HTMLButtonElement>(`[data-pm-job="${id}"] [data-pm-job-pick]`);
   beforeEach(() => {
     control.mockClear();
     (window as unknown as { switchboard: { pm: object } }).switchboard.pm = { setAtOnce, control };
   });
 
-  it('each with its number, its words and its items, in both layouts', async () => {
+  it('one board: the items of both together, each labelled with its job, in both layouts', async () => {
     await two();
+    expect(all('[data-pm-list]')).toHaveLength(1);
+    expect(rowIds()).toEqual(['A-1', 'A-2', 'B-1']);
     for (const layout of ['list', 'columns']) {
       await click($(`[data-board-layout="${layout}"]`));
-      expect(blocks(), layout).toEqual(['j', 'k']);
-      expect(all('h2').map((h) => h.textContent)).toEqual(['Job 1Close the export tickets', 'Job 2The import tickets']);
-      expect(all('[data-pm-job="k"] [data-pm-row]').map((r) => r.dataset.pmRow)).toEqual(['B-1']);
-      expect(all('[data-pm-job="j"] [data-pm-row]')).toHaveLength(2);
+      expect(strip(), layout).toEqual(['j', 'k']);
+      expect(all('[data-pm-row]').map((r) => `${r.dataset.pmRow} ${r.querySelector('[data-pm-item-job]')!.textContent}`).sort()).toEqual([
+        'A-1 Job 1',
+        'A-2 Job 1',
+        'B-1 Job 2',
+      ]);
+      expect(rowOf('B-1').querySelector<HTMLElement>('[data-pm-item-job]')!.title).toBe('The import tickets');
     }
+    expect(all('[data-pm-columns]')).toHaveLength(1);
+    expect(all('[data-pm-column="Working"] [data-pm-row]').map((r) => r.dataset.pmRow)).toEqual(['A-1', 'B-1']);
+  });
+
+  it('the strip says each in its own words, with who asked, what is left, and what needs the user', async () => {
+    const needs = item('B-2', 'PR', { needsYou: { reason: 'Merge it', at: AT } });
+    const over = item('B-3', 'Done', { ending: { kind: 'done', at: AT } });
+    await two({}, { by: 'operator', items: [item('B-1', 'Working'), needs, over] });
+    const said = (id: string): string[] => [...$(`[data-pm-job="${id}"] .pmb-jobs-line`).children].map((c) => c.textContent);
+    expect(said('j')).toEqual(['Job 1', 'Close the export tickets', 'asked by you', '2 of 2 left']);
+    expect(said('k')).toEqual(['Job 2', 'The import tickets', 'asked by the Operator', '2 of 3 left', '1 needs you']);
+    await two({ items: [] }, { state: 'finished', report: 'wrap-up', items: [over] });
+    expect(all('[data-pm-job-state]').map((s) => s.dataset.pmJobState)).toEqual(['splitting', 'wrap-up']);
+  });
+
+  it('a click on a job leaves only its items; the way back is on the bar, on the job itself, and on another job', async () => {
+    await two();
+    expect($('[data-pm-filter]')).toBeNull();
+    expect($('[data-pm-fact="template"]')).toBeNull();
+    await click(pick('k'));
+    expect(rowIds()).toEqual(['B-1']);
+    expect(pick('k').getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-pm-filter="k"]').textContent).toContain('Showing only Job 2.');
+    // what the one job goes by has a place now
+    expect($('[data-pm-fact="template"]')).not.toBeNull();
+    await click($('[data-board-layout="columns"]'));
+    expect(rowIds()).toEqual(['B-1']);
+    await click(pick('j'));
+    expect(rowIds().sort()).toEqual(['A-1', 'A-2']);
+    // the button takes itself away: the focus goes to that job in the strip, not to the page
+    $('[data-pm-filter-all]').focus();
+    await click($('[data-pm-filter-all]'));
+    expect(rowIds()).toHaveLength(3);
+    expect($('[data-pm-filter]')).toBeNull();
+    expect(document.activeElement).toBe(pick('j'));
+    await click(pick('j'));
+    await click(pick('j'));
+    expect(rowIds()).toHaveLength(3);
+  });
+
+  it('the line that says which job is shown is there before it has words, so that they are read out', async () => {
+    await two();
+    const line = $('.pmb-jobs').nextElementSibling!.querySelector('[role="status"]')!;
+    expect(line.textContent).toBe('');
+    await click(pick('k'));
+    expect($('[data-pm-filter="k"] [role="status"]')).toBe(line);
+    expect(line.textContent).toBe('Showing only Job 2.');
+    await click($('[data-pm-filter-all]'));
+    expect($('.pmb-jobs').nextElementSibling!.querySelector('[role="status"]')).toBe(line);
+    expect(line.textContent).toBe('');
+  });
+
+  it('Finished jobs go by the time shown on them, not by when they left the board', async () => {
+    const at = (id: string, finishedAt: string): Job => job({ id, state: 'finished', finishedAt, items: [] });
+    await put({ cardId: PM, past: [at('late', '2026-12-22T12:00:00.000Z'), at('held', '2026-12-22T09:00:00.000Z'), at('mid', '2026-12-22T11:00:00.000Z')] });
+    await act(async () => root.render(<PmBoard cardId={PM} title="Export work" />));
+    expect(all('[data-pm-past-job]').map((j) => j.dataset.pmPastJob)).toEqual(['late', 'mid', 'held']);
+  });
+
+  it('an item that needs the user is never out of sight without a word, and the filter ends with its job', async () => {
+    await two({ items: [item('A-1', 'Working', { sessions: [work('w2')] }), item('A-2', 'QA')] });
+    await click(pick('k'));
+    expect($('[data-pm-filter-needs]')).toBeNull();
+    // it begins to need him while it is hidden: a session that asks, and the PM's own word
+    await act(async () => sessionStore.setSessions(SESSIONS.map((s) => (s.id === 'w2' ? { ...s, status: 'needs-permission' as const } : s))));
+    expect($('[data-pm-filter-needs]').textContent).toBe('1 item of another job needs you.');
+    expect($('[data-pm-job="j"] [data-pm-job-needs]').textContent).toBe('1 needs you');
+    // the job is reported and leaves the board: nothing is filtered by something that is not there
+    await put({ cardId: PM, job: job({ no: 1, items: [item('A-1', 'Working')] }), past: [job({ id: 'k', no: 2, state: 'finished', items: [] })] });
+    expect($('[data-pm-filter]')).toBeNull();
+    expect(rowIds()).toEqual(['A-1']);
+    // and it does not come back by itself when there are two again
+    await two();
+    expect($('[data-pm-filter]')).toBeNull();
+  });
+
+  it('one job alone is no button, and what it goes by is there at once', async () => {
+    await show(job({ no: 3 }));
+    expect(strip()).toEqual(['j']);
+    expect($('[data-pm-job-pick]')).toBeNull();
+    expect($('[data-pm-fact="template"]')).not.toBeNull();
+    expect(rowOf('T-2').querySelector('[data-pm-item-job]')!.textContent).toBe('Job 3');
   });
 
   it('what was said about one job only is on that job', async () => {
@@ -710,8 +826,8 @@ describe('several jobs on one board (issue 2254)', () => {
 
   it('a job from 0.8.167 has no number to show', async () => {
     await show(job());
-    expect(blocks()).toEqual(['j']);
-    expect($('[data-pm-job-no]')).toBeNull();
-    expect($('h2').textContent).toBe('Close the export tickets');
+    expect(strip()).toEqual(['j']);
+    expect(all('[data-pm-job-no], [data-pm-item-job]')).toEqual([]);
+    expect($('[data-pm-job="j"]').textContent).toContain('Close the export tickets');
   });
 });

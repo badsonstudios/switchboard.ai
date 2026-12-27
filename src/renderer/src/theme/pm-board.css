@@ -308,6 +308,7 @@
 
 /* ── the board ────────────────────────────────────────────────────────────── */
 .pmb {
+  isolation: isolate;
   block-size: 100%;
   overflow: auto;
   box-sizing: border-box;
@@ -316,7 +317,8 @@
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 12px;
-  container-type: inline-size;
+  /* its height too: the strip of the jobs takes a share of it */
+  container-type: size;
 }
 .pmb-head {
   margin-block-end: 4px;
@@ -325,20 +327,6 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-}
-.pmb-job {
-  flex: 1;
-  min-inline-size: 0;
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  /* a job is what somebody typed, and can be a page of it: the hover has it all */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
 }
 .pmb-switch {
   display: flex;
@@ -425,8 +413,14 @@
   color: var(--text);
   font: inherit;
 }
+/* the answer to a click, which can have been far down the board: it stays in view */
 .pmb-said {
+  position: sticky;
+  inset-block-start: 0;
+  /* over the rows, and nothing outside the board: `.pmb` is a layer of its own */
+  z-index: 1;
   margin: 0;
+  background: var(--card-bg);
   color: var(--muted);
 }
 .pmb-said:not(:empty) {
@@ -437,11 +431,15 @@
   color: var(--muted);
 }
 
-/* under the items: what was not closed, and the jobs before this one */
+/* the strip of the jobs over the items; under them what was not closed, and Finished jobs */
+.pmb-jobs {
+  margin-block-start: 12px;
+}
 .pmb-left,
 .pmb-past {
   margin-block-start: 18px;
 }
+.pmb-jobs > h3,
 .pmb-left > h3,
 .pmb-past > h3 {
   margin: 0 0 6px;
@@ -451,6 +449,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.pmb-jobs > ul,
 .pmb-left > ul {
   margin: 0;
   padding: 0;
@@ -503,6 +502,155 @@
 .pmb-past-board {
   padding-inline-start: 18px;
   padding-block-end: 8px;
+}
+
+/* a PM's card without its session (issue 2255): the strip of its two tabs, and what is under it */
+.pm-away-tabs {
+  display: flex;
+  flex-shrink: 0;
+  padding: 5px 8px 0;
+  border-block-end: 1px solid var(--border);
+  background: var(--panel2);
+}
+.pm-away-tabs > [role='tablist'] {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+.pm-away-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+.pm-away-view[hidden] {
+  display: none;
+}
+.pm-away-view > .pmb {
+  flex: 1;
+  min-block-size: 0;
+}
+.pmb-away {
+  margin-block: 0 10px;
+}
+
+/* one line per job, a button when there is more than one to choose from */
+/* about a third of the board, with its own scroll: a board can have many jobs,
+   and the items under them have to stay in view. Two always fit. */
+.pmb-jobs > ul {
+  max-block-size: max(150px, 33cqb);
+  overflow-y: auto;
+  /* its end does not go on to scroll the board */
+  overscroll-behavior: contain;
+}
+.pmb-jobs > ul > li + li {
+  margin-block-start: 4px;
+}
+.pmb-jobs-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+button.pmb-jobs-line {
+  border-color: var(--control-edge);
+  cursor: pointer;
+}
+button.pmb-jobs-line:hover {
+  background: var(--panel2);
+}
+.pmb-jobs-line[aria-pressed='true'] {
+  background: var(--panel2);
+  border-color: var(--pm-accent);
+  box-shadow: inset 3px 0 0 var(--pm-accent);
+}
+.pmb-jobs-text {
+  flex: 1 1 200px;
+  min-inline-size: 0;
+  font-weight: 600;
+  line-height: 1.4;
+  /* a job is what somebody typed, and can be a page of it: the hover has it all */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pmb-jobs-by,
+.pmb-jobs-state {
+  color: var(--muted);
+}
+.pmb-jobs-needs,
+.pmb-filter [data-tone] {
+  color: var(--tone-ink);
+  font-weight: 600;
+}
+/* which job is shown alone, and the way back */
+.pmb-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-block-start: 10px;
+  padding: 5px 10px;
+  border-inline-start: 3px solid var(--pm-accent);
+  background: var(--panel2);
+  line-height: 1.45;
+}
+.pmb-filter > span {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.pmb-filter > button {
+  padding: 2px 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: 5px;
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pmb-filter > button:hover {
+  background: var(--chip);
+}
+.pmb-job-line > .pmb-facts {
+  flex: 1;
+  margin: 2px 0 0;
+}
+.pmb-job-no {
+  flex-shrink: 0;
+  padding: 0 7px;
+  border: 1px solid var(--pm-accent);
+  border-radius: 9px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.pmb-sub > .pmb-job-no {
+  font-weight: 500;
+  font-size: 10px;
+}
+.pmb-instruction {
+  margin: 4px 0 0;
+  padding: 4px 10px;
+  border-inline-start: 3px solid var(--pm-accent);
+  background: var(--panel2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 /* one item, in either layout */
@@ -732,13 +880,23 @@
 }
 /* a narrow card stacks an item's facts under its title */
 @container (max-width: 640px) {
-  /* and the job's buttons under the job */
+  /* the project's buttons go under its numbers, and what a job says under its words */
   .pmb-job-line {
     flex-wrap: wrap;
     gap: 6px 12px;
   }
-  .pmb-job {
+  .pmb-job-line > .pmb-facts {
     flex-basis: 100%;
+  }
+  .pmb-jobs-text {
+    flex-basis: 70%;
+  }
+  .pmb-past-job {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .pmb-past-text {
+    flex-basis: 60%;
   }
   .pmb-row {
     grid-template-columns: minmax(0, 1fr) minmax(98px, auto);
@@ -870,40 +1028,4 @@
   background: var(--panel);
   color: var(--muted);
   cursor: default;
-}
-
-/* ── several jobs on one board (issue 2254) ── */
-.pmb-job-line > .pmb-facts {
-  flex: 1;
-  margin: 2px 0 0;
-}
-.pmb-one {
-  margin-block-start: 14px;
-}
-.pmb-one + .pmb-one {
-  margin-block-start: 26px;
-  padding-block-start: 14px;
-  border-block-start: 1px solid var(--border);
-}
-.pmb-job-head {
-  margin-block-end: 6px;
-}
-.pmb-job-no {
-  /* a block, so that its frame is inside the line the title is cut off at */
-  display: inline-block;
-  line-height: 1.3;
-  margin-inline-end: 8px;
-  padding: 1px 7px;
-  border: 1px solid var(--pm-accent);
-  border-radius: 9px;
-  font-size: 11px;
-  font-weight: 600;
-}
-.pmb-instruction {
-  margin: 6px 0 0;
-  padding: 4px 10px;
-  border-inline-start: 3px solid var(--pm-accent);
-  background: var(--panel2);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
 }

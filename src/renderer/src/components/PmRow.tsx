@@ -10,8 +10,8 @@
 // not the Sessions list around them.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { currentJobs, openJobs } from '../../../shared/pm';
-import { boardRow, countsOf, needsYouOf, pmState, stageWord, workOfSession, type CountPart, type Tone } from '../../../shared/pm-board';
+import { openJobs } from '../../../shared/pm';
+import { boardRow, countedJobs, countsOf, needsYouOf, pmState, stageWord, workOfSession, type CountPart, type Tone } from '../../../shared/pm-board';
 import { useItemOfWorker, usePmRecord, useWaiting } from '../lib/pm-records';
 import { chipWord, summaryWords } from '../lib/pm-view';
 import '../theme/pm-board.css';
@@ -111,7 +111,7 @@ export function PmSummary(props: {
     ) : null;
   }
   const state = pmState(record);
-  const jobs = currentJobs(record);
+  const jobs = countedJobs(record);
   const open = openJobs(record);
   const counts = jobs.length > 0 ? countsOf(jobs, waiting) : undefined;
   const lead =
