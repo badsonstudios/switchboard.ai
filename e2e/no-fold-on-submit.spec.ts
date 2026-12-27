@@ -44,13 +44,6 @@ test.describe('sending a prompt never moves a card (#1485)', () => {
     }>;
     expect(cards).toHaveLength(1);
     const cardId = cards[0].cardId;
-    // the owner's case was a GROUP override, so the session goes in a group
-    const groupId = await first.window.evaluate(async (id) => {
-      const g = await window.switchboard.groups.create({ name: 'SOLO' });
-      if (!g) throw new Error('group create refused');
-      await window.switchboard.groups.setSessionGroup(id, g.id);
-      return g.id;
-    }, cardId);
     // the ui blob has to be on disk before it can be doctored
     await expect
       .poll(
@@ -69,6 +62,10 @@ test.describe('sending a prompt never moves a card (#1485)', () => {
     // what the owner's workspace looked like: the setting on, at every level
     const ws = readWorkspaceFile(first.home);
     const ui = persistedUi(ws) as Record<string, unknown>;
+    // the owner's case was a GROUP override, from when there were groups (issue 2257)
+    const groupId = 'group-solo';
+    Object.assign(ws, { groups: [{ id: groupId, name: 'SOLO', color: '#6f9ceb' }] });
+    ws.sessions!.find((x) => x.id === cardId)!.groupId = groupId;
     ui.presentationPolicy = {
       global: 'auto-collapse',
       cards: { [cardId]: 'auto-collapse' },

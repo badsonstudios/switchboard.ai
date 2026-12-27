@@ -94,8 +94,8 @@ describe('who can be handed to the PM', () => {
     expect(handToPmMenuItems('closed', t)).toMatchObject([{ can: false, title: t('pm.hand.notRunning') }]);
     const noop = (): void => {};
     const tab = sessionTabMenuItems(
-      { session: { id: 'plain', title: 'plain', status: 'idle' }, groups: [], pinned: false, finished: false },
-      { diff: noop, rename: noop, pin: noop, close: noop, seen: noop, move: noop, copy: noop },
+      { session: { id: 'plain', title: 'plain', status: 'idle' }, pinned: false, finished: false },
+      { diff: noop, rename: noop, pin: noop, close: noop, seen: noop, copy: noop },
       { popOut: { poppedOut: false, run: noop }, closeOthers: { can: false, run: noop } },
       t
     );

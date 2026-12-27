@@ -27,8 +27,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
+import { RailSession } from '../model/types';
 import { initI18nForTests } from '../i18n/test-i18n';
 import {
   receiveSiblingMessage,
@@ -51,7 +50,6 @@ const session = (id: string): RailSession => ({
   id,
   title: id,
   status: 'idle',
-  // a folder each, so nothing emergently auto-groups underneath the test
   folder: `C:\\p\\${id}`,
 });
 
@@ -70,23 +68,16 @@ async function mount(sessions: RailSession[]): Promise<void> {
     root.render(
       <SessionsRail
         sessions={sessions}
-        groups={[]}
         needing={new Set<string>()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
       />
     );
@@ -211,109 +202,6 @@ describe('what a screen reader is told', () => {
   it('says nothing about waiting when nothing is', async () => {
     await mount([session('card-a')]);
     expect(rowName('card-a')).not.toMatch(/waiting/i);
-  });
-});
-
-describe('a COLLAPSED group still says something is inside (#774 review)', () => {
-  // A collapsed group renders NO member rows, so the row mark is not in the
-  // DOM — and the header read "calm" over unread messages. The attention count
-  // already rolls up for this exact reason; so does this one now.
-  const team: RailGroup = { id: 'g1', name: 'Team', color: 'var(--status-working)' };
-  const inTeam = (id: string): RailSession => ({ ...session(id), groupId: team.id });
-
-  async function mountGrouped(sessions: RailSession[]): Promise<void> {
-    await act(async () => {
-      root.render(
-        <SessionsRail
-          sessions={sessions}
-          groups={[team]}
-          needing={new Set<string>()}
-          palette={['var(--status-working)']}
-          selectedId={null}
-          pinned={new Set<string>()}
-          manualOrder={NO_ORDER}
-          onReorder={noop}
-          onRename={noop}
-          onFocus={noop}
-          onDiff={noop}
-          onClose={noop}
-          onCreateGroup={noop}
-          onRenameGroup={noop}
-          onRecolorGroup={noop}
-          onDeleteGroup={noop}
-          onOpenInGroup={noop}
-          onMoveToGroup={noop}
-          onTogglePin={noop}
-        />
-      );
-    });
-  }
-
-  const groupChip = (): HTMLElement | null =>
-    host.querySelector<HTMLElement>('[data-rail-group-waiting]');
-
-  /** click the group's own header toggle */
-  async function collapseGroup(): Promise<void> {
-    const toggle = host.querySelector<HTMLButtonElement>('.rail-head-toggle')!;
-    await act(async () => toggle.click());
-  }
-
-  it('sums what is waiting across the group’s sessions', async () => {
-    await act(async () => {
-      receiveSiblingMessage(msg('card-a'));
-      receiveSiblingMessage(msg('card-b'));
-      receiveSiblingMessage(msg('card-b'));
-    });
-    await mountGrouped([inTeam('card-a'), inTeam('card-b')]);
-    // "messages", not "waiting", since #1351: "N waiting" is now the group's
-    // count of sessions waiting for their next prompt, and two chips saying
-    // "waiting" about two different things would be one too many
-    expect(groupChip()?.textContent).toBe('3 messages');
-  });
-
-  it('⚠️ is still there once the group is COLLAPSED and the rows are gone', async () => {
-    await act(async () => {
-      receiveSiblingMessage(msg('card-a'));
-    });
-    await mountGrouped([inTeam('card-a')]);
-    expect(mark('card-a')).not.toBeNull();
-
-    await collapseGroup();
-    expect(mark('card-a')).toBeNull(); // the row itself is not rendered at all
-    expect(groupChip()?.textContent).toBe('1 message');
-  });
-
-  it('is absent when the group holds nothing waiting', async () => {
-    await mountGrouped([inTeam('card-a')]);
-    expect(groupChip()).toBeNull();
-  });
-
-  it('⚠️ puts the count in the header BUTTON’s name, not only in the chip', async () => {
-    // The chip is a role-less span — decoration, exactly like the row marks.
-    // Without this, collapsing a group takes the count away from a
-    // screen-reader user entirely, on the one surface that exists BECAUSE the
-    // rows are gone. `aria-label` replaces contents, so the name rides along.
-    await act(async () => {
-      receiveSiblingMessage(msg('card-a'));
-      receiveSiblingMessage(msg('card-a'));
-    });
-    await mountGrouped([inTeam('card-a')]);
-    const toggle = host.querySelector<HTMLButtonElement>('.rail-head-toggle')!;
-    const name = toggle.getAttribute('aria-label') ?? toggle.textContent ?? '';
-    expect(name).toMatch(/2 messages waiting from other sessions/);
-    expect(name).toMatch(/Team/);
-
-    await collapseGroup();
-    const collapsedName =
-      host.querySelector<HTMLButtonElement>('.rail-head-toggle')!.getAttribute('aria-label') ?? '';
-    expect(collapsedName).toMatch(/2 messages waiting from other sessions/);
-  });
-
-  it('keeps the plain group name when nothing is waiting', async () => {
-    await mountGrouped([inTeam('card-a')]);
-    const toggle = host.querySelector<HTMLButtonElement>('.rail-head-toggle')!;
-    expect(toggle.getAttribute('aria-label')).toBeNull();
-    expect(toggle.textContent).toBe('Team');
   });
 });
 

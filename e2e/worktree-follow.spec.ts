@@ -14,7 +14,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, streamPrompter } from './fixtures/app';
-import { openWorktrees, worksIn } from './fixtures/two-projects';
+import { closeWorktrees, openWorktrees, worksIn } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { pathKey } from '../src/shared/projects';
 
@@ -39,7 +39,7 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
     await teardown(launched);
   });
 
-  test('[direct] EnterWorktree moves the Feed line, the header, the project section and the Changes view', async () => {
+  test('[direct] EnterWorktree moves the Feed line, the header, the worktrees of the project and the Changes view', async () => {
     test.setTimeout(150_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'follow-repo');
@@ -59,7 +59,7 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
     await expect(row(w, title)).toBeVisible({ timeout: 25_000 });
     await expect(w.locator('[data-feed-region]')).toBeVisible({ timeout: 25_000 });
 
-    // ── open the repo as a project, so the card has worktree sections ──
+    // ── open the repo as a project, so its worktrees can be looked at ──
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
     }, repo);
@@ -70,11 +70,11 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
     await dlg.locator('[data-open-project-ok]').click();
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
-    const sections = card.locator('[data-project-worktree]');
-    const primary = sections.filter({ has: w.locator('[data-worktree-primary]') });
-    const other = sections.filter({ has: w.locator('[data-worktree-found]') });
-    await openWorktrees(card);
+    const primary = w.locator('[data-worktree][data-worktree-kind="primary"]');
+    const other = w.locator('[data-worktree][data-worktree-kind="linked"]');
+    await openWorktrees(w);
     await worksIn(primary, 1, title);
+    await closeWorktrees(w);
 
     // ── the agent moves itself into the linked worktree ──
     const say = streamPrompter(a);
@@ -92,9 +92,11 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
       return cards.find((c) => c.title === title)?.workFolder;
     };
     await expect.poll(async () => pathKey((await workFolder()) ?? '')).toBe(pathKey(linked));
-    // the card is counted in the worktree's section
+    // the session is counted in the worktree
+    await openWorktrees(w);
     await worksIn(other, 1, title);
     await worksIn(primary, 0);
+    await closeWorktrees(w);
     // the Changes view reads the worktree, where the agent is working
     await w.locator('[data-testid="view-tabs"] [data-vtab="diff"]').first().click();
     await expect(w.getByText('ONLY_IN_WORKTREE.txt').first()).toBeVisible({ timeout: 15_000 });
@@ -105,6 +107,7 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
     await expect(w.locator('[data-moved-line][data-moved-to="folder"]')).toBeVisible({ timeout: 20_000 });
     await expect(w.getByTestId('card-worktree')).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(workFolder).toBeUndefined();
+    await openWorktrees(w);
     await worksIn(primary, 1, title);
     await worksIn(other, 0);
   });

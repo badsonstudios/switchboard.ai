@@ -2059,7 +2059,7 @@ export interface PersistedWorkspaceFile {
   layout?: PersistedLayout;
   ui?: PersistedUi;
   state?: { layout?: PersistedLayout; ui?: PersistedUi };
-  /** the persistent groups, in rail order (`moveGroup` reorders this array) */
+  /** the session groups of 0.8.167 and before: read and kept, never shown (issue 2257) */
   groups?: Array<{ id?: string; name?: string }>;
   /** the cards; `nativeSessionId` is the `--resume` identity #404 pins, and
    *  `taskLabel` is the card's name — absent once its conversation is gone
@@ -2071,7 +2071,7 @@ export interface PersistedWorkspaceFile {
     nativeSessionLineage?: string[];
     transport?: string;
     taskLabel?: string;
-    /** the persistent group the card belongs to (E12), absent when ungrouped */
+    /** the group a card was in up to 0.8.167: kept, and nothing new gets one (issue 2257) */
     groupId?: string;
     /** the AI the card is on, and the conversations it parked with others (#1294) */
     identity?: { providerId?: string };

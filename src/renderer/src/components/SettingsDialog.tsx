@@ -52,10 +52,8 @@ import { SettingsButton } from './settings/controls';
 import { SettingsSearch, type SettingsSearchHandle } from './settings/SettingsSearch';
 import { ThemeSection } from './settings/ThemeSection';
 import { NotePlacementSection } from './settings/NotePlacementSection';
-import { GroupColoursSection } from './settings/GroupColoursSection';
-import { GroupStyleSection } from './settings/GroupStyleSection';
+import { ProjectColoursSection } from './settings/ProjectColoursSection';
 import { ListLookSection } from './settings/ListLookSection';
-import { ProjectGroupStyleSection } from './settings/ProjectGroupStyleSection';
 import { NoteColoursSection } from './settings/NoteColoursSection';
 import { TaskLabelSizeSection } from './settings/TaskLabelSizeSection';
 import { ConversationTextSizeSection } from './settings/ConversationTextSizeSection';
@@ -536,9 +534,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
               onSet={props.onSetSessionsPlacement}
             />
             <ListLookSection />
-            <GroupStyleSection />
-            <ProjectGroupStyleSection />
-            <GroupColoursSection />
+            <ProjectColoursSection />
             <WorkingLookSection look={props.workingLook} onSet={props.onSetWorkingLook} />
             <ContextMeterSection form={props.contextMeter} onSet={props.onSetContextMeter} />
             <TaskLabelSizeSection

@@ -3,14 +3,14 @@
 **One desktop app to run and juggle many Claude Code sessions at once.**
 
 Each session works in its own project folder. switchboard puts them all in one
-window, sorted into groups, and tells you at a glance which ones are busy,
+window, and tells you at a glance which ones are busy,
 which have finished, and which are waiting on you. No more hunting through a
 dozen terminal or editor windows to find the one that asked a question ten
 minutes ago.
 
-![Twelve sessions in five groups. On the left, the Sessions list: some groups open, three folded shut but still saying what is inside them. On the right, three sessions side by side: one finished, one still working, one waiting for an approval](docs/img/readme/three-side-by-side.png)
+![Twelve sessions. On the left, the Sessions list: each session in one row, with a word for what it is doing. On the right, three sessions side by side: one finished, one still working, one waiting for an approval](docs/img/readme/three-side-by-side.png)
 
-*Twelve sessions in five groups, three of them open side by side.*
+*Twelve sessions, three of them open side by side.*
 
 It runs **your own `claude` command on your own Claude subscription**. There is
 no API key, no account, and nothing is sent anywhere but to Claude.
@@ -19,18 +19,18 @@ no API key, no account, and nothing is sent anywhere but to Claude.
 
 ## What it does
 
-### Every session in one list, sorted into groups
+### Every session in one list
 
-<img src="docs/img/readme/sessions-list.png" align="right" width="300" alt="The Sessions list: Storefront and Payments groups open with their sessions showing; Search, Mobile app and Infrastructure folded shut, each heading still saying 1 question, 1 waiting or 1 working">
+<img src="docs/img/readme/sessions-list.png" align="right" width="300" alt="The Sessions list: what needs you at the top, then twelve sessions, each saying whether it is working, waiting, asking a question or calm">
 
 The **Sessions list** down the left is the whole inventory. Each row says what
 its session is doing in a word or two (**working**, **approval**, **question**,
 **waiting for you**, **calm**) and what it was last asked.
 
-Put sessions into **groups** — one per product, client, or repo, whatever suits
-you. Fold a group shut and its heading still says what is inside it
-(**1 approval**, **2 working**), tinted in the colour of the most urgent thing,
-so a folded group never hides a session that needs you.
+Open a repository as a **project** and hand it whole jobs: its **PM** splits the
+work into items, gives each one a session and a branch of its own, and keeps a board of
+where everything stands. A project is one row that says how it is doing
+(**1 needs you · 3 working**) and unfolds to the work inside it.
 
 The foot of the list keeps a running total: **2 need you · 2 finished**.
 
@@ -40,12 +40,10 @@ The foot of the list keeps a running total: **2 need you · 2 finished**.
 
 ### …or across the top, for more room
 
-![The same workspace with the Sessions list as a strip under the title bar: one box per group with its count and status, and the Payments group's list dropped down](docs/img/readme/sessions-top-open.png)
-
 Prefer the full width for your sessions? Flip the list to **across the top**
 with the **◧ left / ⬒ top** switch in the title bar (or in Settings, under
-*Appearance*). Each group becomes one box with its status. Click a box and its
-sessions drop down.
+*Appearance*). Each session becomes a pill, and each project one box with its status: click
+it and its sessions drop down.
 
 ![Three sessions side by side under the strip across the top](docs/img/readme/sessions-top.png)
 

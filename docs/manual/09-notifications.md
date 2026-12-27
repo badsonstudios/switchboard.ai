@@ -20,8 +20,8 @@ ID.
 
 - **Click an entry** to jump straight to that session.
 - **✕** dismisses it. The entry goes, and so does its share of every
-  **"N need you"** count — the tab's number and the Sessions list's group
-  headers and total all drop by one, and the total disappears altogether at
+  **"N need you"** count — the tab's number, the Sessions list's total and the row of
+  its project all drop by one, and the total disappears altogether at
   zero.
 - Entries use the same words as the Sessions list: **approval** (Claude wants
   permission to run something), **question** (Claude has asked you something),
@@ -211,7 +211,7 @@ The three buttons under the drawer's heading change what's listed:
   looked at (**calm**) are hidden, unless one still has a question or
   permission open, in which case it stays so its buttons stay in reach.
 - **By session** — everything, but in the same order as your Sessions list
-  (pinned first, groups together) instead of by urgency. Use it when you're
+  (pinned first, projects together) instead of by urgency. Use it when you're
   looking for a particular session rather than for the next job.
 
 Your choice sticks while the app is open, even when you close and reopen the
@@ -278,16 +278,16 @@ pull request is merged or closed, its line goes. When none is open, the block is
 
 Good to know:
 
-- **It is as fresh as [the pull request label](26-projects.md#the-pull-request-label)** in the
-  project, because it is the same information. Switchboard asks GitHub when it starts, when
+- **It is as fresh as [the pull request's word on a worktree](35-worktrees.md#how-its-pull-request-stands)**,
+  because it is the same information. Switchboard asks GitHub when it starts, when
   you come back to its window and after you finish a worktree, and at most about once a
   minute. If you merge within a minute of the last time it asked, the line can still be there
   when you come back; it goes the next time you do.
-- **It needs the GitHub CLI**, signed in, like the label. Without it there is no block.
+- **It needs the GitHub CLI**, signed in, like that word. Without it there is no block.
 - **A session in a folder that is in no project** has no line, because Switchboard doesn't
   look up pull requests there.
 - **When you close a session**, its line goes as well, open or not: the pull request then
-  belongs to nobody in Switchboard. The label on the worktree still says **PR open**. Closing the
+  belongs to nobody in Switchboard. The worktree still says **PR open**. Closing the
   project's PM does not: the items of its jobs keep their lines.
 - **When a project has no worktree left** on a branch of its own, Switchboard doesn't ask GitHub
   about it, so an item's open pull request has no line then. The same goes for one that is
@@ -361,9 +361,9 @@ thing that told you is gone.
 So it isn't. The session you were just sent to is **outlined in the list for
 about a second and a half** after you land, then the outline goes away by
 itself. The outline is on its row, or on its pill when the list is across the
-top. For a session inside a group across the top, it is on the group's box;
-for a session inside a group you have closed in the list on the left, it is
-on that group.
+top. For a session of a project across the top, it is on the project's box;
+for a session of a project you have folded in the list on the left, it is
+on the project's row.
 Long enough to see where you were sent, short enough not to become part of the
 furniture.
 

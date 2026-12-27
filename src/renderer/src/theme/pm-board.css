@@ -187,16 +187,6 @@
   .rail-row[data-under-pm] > .rail-row-open:has(> [data-row-line]:last-child) ~ [data-row-actions] {
     margin-block-start: -18px;
   }
-  [data-worktree-head] > [data-worktree-line] {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-  [data-worktree-head] [data-worktree-branch] {
-    flex-basis: 84px !important;
-  }
-  [data-worktree-head] [data-worktree-numbers] {
-    flex-wrap: wrap;
-  }
 }
 /* three levels of rows at the usual width: a name had 30 px beside its state,
    so there the state goes below it already */
@@ -220,83 +210,6 @@
   :not([data-plain-list]) > .rail-scroll .rail-row[data-under-pm] [data-row-line] > [data-rail-title] {
     flex-basis: 60px !important;
   }
-}
-/* The branch of a worktree box keeps 84 px too, or all of itself when it is
-   shorter, at every width (issue 2188): what does not fit beside that goes to a
-   second line. A header where it all fits is one line, as it was. */
-:not([data-plain-list]) > .rail-scroll [data-worktree-head] > :has(> [data-worktree-branch]) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-:not([data-plain-list]) > .rail-scroll [data-worktree-head] [data-worktree-branch] {
-  --name-room: 84px;
-  min-inline-size: min-content !important;
-}
-/* The room is for the branch, and not for the folder that may be named after it.
-   So the element is a grid with two unseen copies in it that only have a width:
-   the first is its least one (the branch alone, `--name-room` at most), the
-   second its greatest (all of it, and next to nothing as a least one). What is
-   seen takes the width they come to, and gives none of its own. */
-[data-worktree-branch] {
-  display: grid;
-  grid-template-columns: minmax(min-content, 1fr);
-  overflow: hidden;
-}
-[data-worktree-branch] > [data-worktree-name],
-[data-worktree-branch]::before,
-[data-worktree-branch]::after {
-  grid-area: 1 / 1;
-  overflow: hidden;
-}
-[data-worktree-branch] > [data-worktree-name] {
-  inline-size: 0;
-  min-inline-size: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-[data-worktree-branch]::before,
-[data-worktree-branch]::after {
-  block-size: 0;
-  visibility: hidden;
-}
-[data-worktree-branch]::before {
-  content: attr(data-name);
-  inline-size: calc-size(max-content, min(size, var(--name-room, 0px)));
-  white-space: nowrap;
-}
-[data-worktree-branch]::after {
-  content: attr(data-whole);
-  overflow-wrap: anywhere;
-  /* two pieces of text can come out a hair wider than one */
-  padding-inline-end: 0.1px;
-}
-/* its pull request, its tag and its ⊕ and ⋯ go there together */
-[data-worktree-end] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  margin-inline-start: auto;
-}
-@container rail-list (max-width: 240px) {
-  :not([data-plain-list]) > .rail-scroll [data-worktree-end] {
-    display: contents;
-  }
-}
-/* A worktree box's ⊕ and ⋯ never end up past its edge. On a line of their own
-   that is still too short it is the numbers that give way (the lines first),
-   with a "…"; the tooltip has them whole. */
-[data-worktree-head] [data-worktree-numbers] {
-  flex-shrink: 1 !important;
-  min-inline-size: 0;
-}
-[data-worktree-head] [data-worktree-numbers] > span {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-[data-worktree-head] [data-worktree-numbers] > [data-worktree-lines] {
-  flex-shrink: 1000;
 }
 /* a pinned PM session stays in view while the list scrolls under it, and so do
    the sessions under it: enough of them to be useful, never the whole list */
@@ -843,7 +756,7 @@ button.pmb-jobs-line:hover {
 }
 .pmb-row {
   display: grid;
-  grid-template-columns: minmax(0, 2.6fr) minmax(134px, 1fr) minmax(0, 1.4fr) minmax(0, 2fr) minmax(42px, 0.5fr);
+  grid-template-columns: minmax(0, 2.6fr) minmax(134px, 1fr) minmax(0, 1.4fr) minmax(0, 1.7fr) minmax(96px, 1.2fr);
   gap: 0 16px;
   padding: 7px 8px;
   border-block-end: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
@@ -867,6 +780,72 @@ button.pmb-jobs-line:hover {
 .pmb-row[data-needs-you='true']:hover {
   background: color-mix(in srgb, var(--status-needs-input) 8%, transparent);
   box-shadow: inset 3px 0 0 var(--status-needs-input);
+}
+/* the branch and the pull request; the branch is one line, its title has it all */
+.pmb-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  max-inline-size: 100%;
+  font-size: 11px;
+}
+.pmb-branch {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmb-pr-line {
+  display: inline-flex;
+  gap: 5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pmb-details-button {
+  padding: 0 6px;
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 14px;
+  cursor: pointer;
+}
+.pmb-details-button:hover,
+.pmb-details-button[aria-expanded='true'] {
+  background: var(--chip);
+}
+/* an item's details, under everything the row says */
+.pmb-cell-details {
+  grid-column: 1 / -1;
+  margin-block-start: 6px;
+}
+.pmb-details {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  cursor: auto;
+}
+.pmb-details > h4 {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pmb-details > p {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 /* what its sessions ask, under everything else in the row. Out of the grid while
    there is nothing, so that it costs no gap; not `display: none`, because the
@@ -908,7 +887,8 @@ button.pmb-jobs-line:hover {
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .pmb-cell-now {
+  .pmb-cell-now,
+  .pmb-cell-pr {
     grid-column: 1 / -1;
   }
 }

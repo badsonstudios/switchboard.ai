@@ -8,13 +8,14 @@ import {
   tempProjectFolder,
   permissionHolder,
 } from './fixtures/app';
+import { makeRepo, openProject, row } from './fixtures/two-projects';
 
 // Where the sessions are listed (#1143): the rail down the left, or one strip
 // across the top. This spec is the claim the unit tests cannot make — that in
 // the real window the three doors (the title bar's switch, Ctrl+B and Settings)
 // move ONE thing, and that the choice is still there after a restart.
 //
-// It covers the frame, the groups, the pills, the two rows the strip replaces,
+// It covers the frame, the projects, the pills, the two rows the strip replaces,
 // the right-click menus and dragging.
 test.describe('sessions list placement', () => {
   let a: LaunchedApp;
@@ -34,7 +35,7 @@ test.describe('sessions list placement', () => {
     await expect(strip).toHaveCount(0);
     await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect(top).toHaveAttribute('aria-pressed', 'false');
-    // ONE "+ session", and it is in the list beside "+ group" (#1163): the bar
+    // ONE "+ session", and it is in the list beside "+ project" (#1163): the bar
     // it used to have to itself above the workspace is gone
     const addSession = window.getByRole('button', { name: '+ session' });
     await expect(addSession).toHaveCount(1);
@@ -55,7 +56,7 @@ test.describe('sessions list placement', () => {
     expect(workspaceTop.y - (stripBottom.y + stripBottom.height)).toBeLessThan(4);
     await expect(top).toHaveAttribute('aria-pressed', 'true');
     await expect(left).toHaveAttribute('aria-pressed', 'false');
-    // the one session, which is in no group, is a pill — and the row has
+    // the one session, which is part of no project, is a pill — and the row has
     // nothing to say about sessions it is not showing, because there are none
     await expect(strip.locator('[data-strip-pill]')).toHaveCount(1);
     await expect(strip.locator('[data-strip-pill-title]')).toHaveText(path.basename(folder));
@@ -66,37 +67,31 @@ test.describe('sessions list placement', () => {
     await expect(strip).toHaveCount(0);
   });
 
-  test('a group is an entry on the strip, and opens a list of its sessions', async () => {
-    const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder });
+  test('a project is an entry on the strip, and opens a list of its sessions', async () => {
+    const { repo } = makeRepo('shop', ['own']);
+    a = await launchApp({ seedFolder: repo });
     const { window } = a;
-    const name = path.basename(folder);
-
-    // Arranged in the rail, which is where this could already be done: make a
-    // group and put the one session in it.
-    await window.getByTitle('Create a persistent group').click();
-    await expect(window.getByText('New group')).toBeVisible();
-    await window.locator('.rail-row').first().click({ button: 'right' });
-    await window.getByRole('menuitemradio', { name: 'New group' }).click();
-    await expect(window.locator('[data-group-card] .rail-row')).toHaveCount(1);
+    await expect(row(window, 'shop')).toBeVisible({ timeout: 25_000 });
+    await openProject(a, repo);
 
     await window.locator('[data-placement="top"]').click();
     const strip = window.getByTestId('sessions-strip');
-    const entry = strip.locator('[data-strip-group]');
+    const entry = strip.locator('[data-strip-project]');
     await expect(entry).toHaveCount(1);
-    await expect(entry.locator('[data-strip-group-name]')).toHaveText('New group');
-    await expect(entry.locator('[data-strip-group-count]')).toHaveText('1');
-    // the first session in the first group is Ctrl+1, here as in the rail
-    await expect(entry.locator('[data-strip-group-range]')).toHaveText('1');
-    // nothing is loose any more, so there is nothing the strip is not showing
+    await expect(entry.locator('[data-strip-project-name]')).toHaveText('shop');
+    // its PM; the session of the user's own beside it is a pill
+    await expect(entry.locator('[data-strip-project-count]')).toHaveText('1');
+    await expect(strip.locator('[data-strip-pill]')).toHaveCount(1);
+    // the PM of the first project is Ctrl+1, here as in the rail
+    await expect(entry.locator('[data-strip-project-range]')).toHaveText('1');
     await expect(strip.locator('[data-strip-empty]')).toHaveCount(0);
 
     const list = window.locator('[data-strip-list]');
     await expect(list).toHaveCount(0);
-    await entry.locator('[data-strip-group-open]').click();
+    await entry.locator('[data-strip-project-open]').click();
     await expect(list).toBeVisible();
     await expect(list.locator('.rail-row')).toHaveCount(1);
-    await expect(list.locator('[data-rail-title]')).toHaveText(name);
+    await expect(list.locator('[data-rail-title]')).toHaveText('PM: shop');
     // not clipped by the strip's sideways scroll: it hangs BELOW the strip
     const stripBox = (await strip.boundingBox())!;
     const listBox = (await list.boundingBox())!;
@@ -114,7 +109,7 @@ test.describe('sessions list placement', () => {
     await window.locator('[data-placement="top"]').click();
     const strip = window.getByTestId('sessions-strip');
 
-    // a second session, in its own folder so nothing groups by itself
+    // a second session, in its own folder
     const second = tempProjectFolder();
     await a.app.evaluate(({ dialog }, d) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
@@ -185,7 +180,7 @@ test.describe('sessions list placement', () => {
     await expect(pill).not.toHaveAttribute('data-flash', 'true', { timeout: 10_000 });
   });
 
-  test('everything a group needs can be done from the strip, by right-click', async () => {
+  test('a pill is renamed by right-click, and an empty part of the strip has the way back to the left', async () => {
     // The whole point of the menus: with the sessions across the top there is
     // no list on the left to go back to. So this never touches the rail until
     // the last step, which is the menu sending you there.
@@ -197,61 +192,26 @@ test.describe('sessions list placement', () => {
     const strip = window.getByTestId('sessions-strip');
     const menu = window.getByTestId('strip-menu');
     const pill = strip.locator('[data-strip-pill]');
-    const group = strip.locator('[data-strip-group]');
     await expect(pill).toHaveCount(1);
 
-    // an empty part of the strip: make a group
-    await strip.locator('[data-strip-line]').click({ button: 'right', position: { x: 400, y: 8 } });
-    await menu.getByRole('menuitem', { name: '+ New group' }).click();
-    await expect(group).toHaveCount(1);
-    await expect(group.locator('[data-strip-group-summary]')).toHaveText('empty');
-
-    // the session: move it into that group
     await pill.click({ button: 'right' });
-    await expect(menu.getByRole('menuitemradio', { name: 'No group' })).toHaveAttribute('aria-checked', 'true');
-    await menu.getByRole('menuitemradio', { name: 'New group' }).click();
-    await expect(pill).toHaveCount(0);
-    await expect(group.locator('[data-strip-group-count]')).toHaveText('1');
-
-    // the group: rename it
-    await group.click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: 'Rename group…' }).click();
-    const groupBox = strip.locator('[data-strip-rename] input');
-    await expect(groupBox).toHaveValue('New group');
-    await groupBox.fill('Infra');
-    await groupBox.press('Enter');
-    await expect(group.locator('[data-strip-group-name]')).toHaveText('Infra');
-    // …and that Enter did nothing else. It used to: the keyboard went back to
-    // the group's button mid-keypress, and the same Enter "clicked" it open.
+    await menu.getByRole('menuitem', { name: 'Rename…' }).click();
+    const box = strip.locator('[data-strip-rename] input');
+    await expect(box).toHaveValue(name);
+    await box.fill('renamed-here');
+    await box.press('Enter');
+    await expect(pill.locator('[data-strip-pill-title]')).toHaveText('renamed-here');
     await expect(window.locator('[data-strip-list]')).toHaveCount(0);
 
-    // a row in its list: rename the session, with the list staying open
-    await group.locator('[data-strip-group-open]').click();
-    const list = window.locator('[data-strip-list]');
-    await list.locator('.rail-row').click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: 'Rename…' }).click();
-    const rowBox = list.locator('.rail-row input');
-    await expect(rowBox).toHaveValue(name);
-    await rowBox.fill('renamed-here');
-    await rowBox.press('Enter');
-    await expect(list.locator('[data-rail-title]')).toHaveText('renamed-here');
-    await expect(list).toBeVisible();
-    await window.keyboard.press('Escape');
-
-    // the group: delete it, and its session is a pill again under its new name
-    await group.click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: /^Delete group/ }).click();
-    await expect(group).toHaveCount(0);
-    await expect(pill.locator('[data-strip-pill-title]')).toHaveText('renamed-here');
-
-    // and the way back to the list on the left is in the same menu
+    // the way back to the list on the left; nothing there is about groups
     await strip.locator('[data-strip-line]').click({ button: 'right', position: { x: 400, y: 8 } });
+    await expect(menu).not.toContainText(/group/i);
     await menu.getByRole('menuitemradio', { name: 'Sessions on the left' }).click();
     await expect(window.locator('nav')).toBeVisible();
     await expect(strip).toHaveCount(0);
   });
 
-  test('order is by dragging: a pill sideways, a pill onto a group, a group sideways', async () => {
+  test('order is by dragging: a pill sideways, and it is the order of the list on the left', async () => {
     // Dispatched drag events on a real DataTransfer, as rail-reorder.spec.ts
     // does: Playwright's mouse cannot start an HTML5 drag in Electron, and what
     // is under test is what the handlers do with one, through to the STORE —
@@ -262,9 +222,7 @@ test.describe('sessions list placement', () => {
     const { window } = a;
     await window.locator('[data-placement="top"]').click();
     const strip = window.getByTestId('sessions-strip');
-    const menu = window.getByTestId('strip-menu');
     const pills = strip.locator('[data-strip-pill]');
-    const groups = strip.locator('[data-strip-group]');
     for (const [i, folder] of folders.slice(1).entries()) {
       await a.app.evaluate(({ dialog }, d) => {
         dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
@@ -292,31 +250,9 @@ test.describe('sessions list placement', () => {
     await dragOnto(pillOf(names[0]), pillOf(names[2]), 'right');
     await expect.poll(titles).toEqual([names[1], names[2], names[0]]);
 
-    // two groups, made from the strip
-    for (const want of [1, 2]) {
-      await strip.locator('[data-strip-line]').click({ button: 'right', position: { x: 400, y: 8 } });
-      await menu.getByRole('menuitem', { name: '+ New group' }).click();
-      await expect(groups).toHaveCount(want);
-    }
-    await groups.nth(1).click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: 'Rename group…' }).click();
-    await strip.locator('[data-strip-rename] input').fill('Second');
-    await strip.locator('[data-strip-rename] input').press('Enter');
-    const groupNames = (): Promise<string[]> => strip.locator('[data-strip-group-name]').allTextContents();
-    await expect.poll(groupNames).toEqual(['New group', 'Second']);
-
-    // a pill onto a group: it joins, and is a pill no longer
-    await dragOnto(pillOf(names[1]), groups.nth(1), 'left');
-    await expect(pills).toHaveCount(2);
-    await expect(groups.nth(1).locator('[data-strip-group-count]')).toHaveText('1');
-
-    // a group sideways: the second before the first
-    await dragOnto(groups.nth(1), groups.nth(0), 'left');
-    await expect.poll(groupNames).toEqual(['Second', 'New group']);
-
     // …and it is the same order in the list on the left, because it is one order
     await window.locator('[data-placement="left"]').click();
-    await expect(window.locator('[data-rail-group-toggle]').first()).toContainText('Second');
+    await expect(window.locator('nav [data-rail-title]')).toHaveText([names[1], names[2], names[0]]);
   });
 
   test('the lit half hides the strip, and Ctrl+B brings it back where it was', async () => {
@@ -335,7 +271,7 @@ test.describe('sessions list placement', () => {
     // sessions of any kind is left in the window. (Not measured as "the
     // workspace starts under the top bar": on CI a notice that `claude` is
     // missing sits between them, which is not this test's business.)
-    await expect(window.locator('[data-rail-open], [data-strip-pill], [data-strip-group]')).toHaveCount(0);
+    await expect(window.locator('[data-rail-open], [data-strip-pill], [data-strip-project]')).toHaveCount(0);
     await expect(window.locator('nav')).toHaveCount(0);
     // hidden is not a third half: neither is lit
     await expect(top).toHaveAttribute('aria-pressed', 'false');

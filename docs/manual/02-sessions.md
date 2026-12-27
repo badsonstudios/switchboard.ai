@@ -14,14 +14,12 @@ on the left.
 
 *Where a new session starts.*
 
-Three ways, all equivalent:
+Two ways, both the same:
 
 - Click **+ session**, at the top of the Sessions list, and pick a folder.
 - Drag a folder from your file manager onto the window.
-- Click the **⊕** on a group header to start one inside that group (see
-  [Organizing your workspace](07-workspace.md)).
 
-Whichever way you start it, switchboard then asks **what to call the
+Either way, switchboard then asks **what to call the
 session**. The box is already filled in with the name it would get anyway — the
 folder's name — and the whole name is selected, so:
 
@@ -352,8 +350,7 @@ the chip again and the auto labels come straight back; nothing was thrown away.
   for that session, including across restarts, so "the teal one" keeps meaning the same
   session all day. **No session is ever yellow or orange:** those two colours
   are kept for one meaning, a session that needs you. (If you had an amber or
-  orange session before version 0.8.117, it is indigo or magenta now, and two
-  of the group colours changed the same way.) The rest of the app follows the
+  orange session before version 0.8.117, it is indigo or magenta now.) The rest of the app follows the
   same rule: something that **failed** is red, and something worth noticing
   that is not a failure is **blue** — commits you haven't pushed, a connector
   still connecting, a provider having trouble, a message from another session
@@ -478,9 +475,8 @@ filled in gold, and two waiting tabs side by side looked the same.)
 When you have seen that a session finished and do not want to answer it yet,
 **click the word "waiting"**: on its tab, on the pill in its card's header, on
 its row in the Sessions list, or on its pill on the strip. The word goes, the
-ring goes back to grey, and the session looks calm everywhere at once. Its
-group's heading drops it (**"3 waiting"** becomes **"2 waiting"**, and the
-clause goes when it was the last one), and so does **N finished**.
+ring goes back to grey, and the session looks calm everywhere at once.
+**N finished** drops by one, and across the top so does its project's box.
 
 - Clicking the word on a **tab** also opens that tab. On a row or a strip pill
   it only dismisses; click the name to open the session.
@@ -518,8 +514,8 @@ itself, says **working** while it reports back, and then **waiting for you**.
   "Waiting on: Poll pipeline 1234 until it finishes", one line per job.
 - The session also shows a blue **background note** saying what is running and
   for how long (see [The background note](03-session-view.md#the-background-note-what-is-still-running)).
-- It is **not counted as waiting.** A group's heading does not count it in
-  **N waiting**, and it is not in **N need you** or **N finished**; a group
+- It is **not counted as waiting.** It is not in **N need you** or **N finished**, and a
+  project's box across the top does not count it in **N waiting**; one
   with nothing else going on says **1 in the background**. The **Focus** and
   **Queue** layouts do not hold it up as needing you.
 - **It is not in Events, and Ctrl+Space skips it.** The Events list has no
@@ -546,7 +542,7 @@ itself, says **working** while it reports back, and then **waiting for you**.
 A session that
 has **ended** (Claude Code closed, and did not crash) never says "waiting":
 its tab, its row and its pill all say **ended** quietly,
-in grey, the same word as its card's header. A group never counts it as
+in grey, the same word as its card's header. It is never counted as
 waiting.
 
 ### Which ones need you, and which have finished
@@ -564,57 +560,6 @@ A row in either count is **highlighted**: its name in bold and a thicker
 coloured bar at its left edge. The Sessions list totals them: at its foot when
 it is on the left, on its first line when it is across the top. The counts and
 the highlighted rows always match.
-
-**A group's heading has two lines.** The first is the group's **name**. On a
-group you made, its two buttons sit at the right of that line: **⊕** for a new
-session in the group, and **✕** to delete it. A folder group has only the
-**⊕**, which starts a session in its folder. The second line, starting under the name, holds everything else: how many
-sessions are in it, what they are doing, how many are folded away, any messages
-left for them, and the **AUTO** badge on a folder group. The name has the first
-line to itself, so it stays readable however many of those chips there are and
-however narrow you make the list. A name too long for the line ends in "…", and
-hovering it shows it in full. **Ungrouped** and the automatic folder groups use
-the same two lines; they just have no buttons.
-
-**Each group's heading says what is inside it**: **"1 approval · 2 waiting"**
-(any of approval, question and waiting that it has, most urgent first), or
-**"2 working"** when something inside is busy and nothing is waiting, or
-**"calm"** when nothing is happening. When the group is folded shut, its
-heading is tinted in the most urgent state's colour, so a closed group still
-tells you something inside it is waiting.
-
-**How groups look is up to you**, in the **Boxed** [look of the list](#three-looks-for-the-list).
-Open **Settings ▸ Appearance ▸ Group style**.
-The list changes the moment you pick, in every theme:
-
-- **4 · Folder tab** (the default). Each group looks like a folder: the name
-  sits on a tab, and the group is outlined in its own colour. A folded group
-  is just the tab. **Ungrouped** has a dashed grey outline and no fill, because
-  it isn't a group: it's what is left over.
-- **1 · Coloured frame.** Each group is outlined in its own colour, with a
-  stronger tint behind the name. **Ungrouped** is a dashed grey outline.
-- **2 · Colour spine.** No outline: a thick bar in the group's colour runs down
-  its left side, the name is in capitals, and the sessions are indented.
-- **3 · Solid header.** The header is filled with the group's colour (a little
-  darker, so the white words on it are easy to read). While a folded group has
-  a session working, its header goes back to a light tint, so the working
-  animation shows clearly. **Ungrouped** keeps a plain grey header.
-- **5 · Tree with guide line.** No boxes, like a file tree: each group's
-  sessions hang off a line in its colour. Sessions in no group sit flush left,
-  under a small grey **UNGROUPED** caption.
-- **6 · Wells and raised sessions.** Each group is a sunken tray, and each
-  session is a raised card inside one. The session you have open is outlined
-  in the highlight colour.
-- **7 · Two outline colours.** A thick outline in the group's colour round the
-  group, and a thin grey outline round each session. The session you have
-  open is outlined in the highlight colour.
-- **8 · Heading bar, indented sessions.** Each group is a heading with a
-  coloured line under it, over an indented panel of its sessions.
-- **Classic** is the look from before: every group in the same thin grey
-  frame, with a faint tint of its colour behind the name.
-
-Only the Sessions list follows this setting. The strip across the top and the session
-windows keep their own look.
 
 **A finished session leaves N finished when you look at it.** It still says
 **waiting** until you dismiss that (see above). Any of these counts as
@@ -656,7 +601,7 @@ The boxes, tints and moving edges in the Sessions list are one way to draw it.
 you pick, and everything in it works the same in all three: clicking, renaming,
 dragging, folding, the menus, the keys and the counts.
 
-**Boxed** is what you get unless you change it. Each project, each group and each
+**Boxed** is what you get unless you change it. Each project and each
 busy session has a box or a tint of its own.
 
 ![The Sessions list in the Boxed look](img/list-look-boxed.png)
@@ -678,8 +623,8 @@ How to read the two looks with no boxes:
   line of its own, and there is a solid mark: at the right edge in Tree lines, a flag
   at the left edge in Status column. **!** is an approval, **?** a question, **×** a
   crash, and a tick is something finished that has a button waiting for you. The mark
-  of an approval fades in and out, because an approval runs out. A folded project or
-  group has the mark of the most urgent session in it.
+  of an approval fades in and out, because an approval runs out. A folded project
+  has the mark of the most urgent session in it.
 - **It is working.** The ring round the AI's icon turns. In Status column the word
   "working" is left out; rest the pointer on the row and it is said above the last
   prompt, and a screen reader says it.
@@ -697,12 +642,10 @@ How to read the two looks with no boxes:
   arrow going into a box, instead of the dashed edge.
 - **The row's buttons** (**⋯** and **✕**) come up over the end of the name when you
   point at the row, or when you get to them with the keyboard. They never cover
-  something you can click: the words **waiting for you** and a pull request's link
-  stay free. The **⊕** and **⋯** of a worktree and the buttons of a group come up
-  the same way. The phone, when Remote Control is on, is always there.
+  something you can click: the words **waiting for you**
+  stay free. The phone, when Remote Control is on, is always there.
 - **Dragging.** The session you picked up turns pale, and a line with a ring at its
   end shows where it will land.
-- **Not on the row:** the lines a worktree added and removed are in its tooltip.
 
 With the [sessions across the top](07-workspace.md) there is one look, whatever you
 pick here.
@@ -981,18 +924,18 @@ order you *think* about them in. Drag a session up or down and it stays where
 you put it.
 
 - **With the mouse:** pick up a session's row and drag it over another row in
-  the same group: over its top half to go above it, over its bottom half to go
+  the same part of the list: over its top half to go above it, over its bottom half to go
   below. A line shows where the row will land. Let go. The line is not always
   beside the pointer: a session stays under the one that started it, and no row
   goes above a pinned one, so the line is at the nearest place it can go. No line
   means that nothing would move.
 - **Without the mouse:** press **`Ctrl+Alt+↑`** / **`Ctrl+Alt+↓`** while you're
   in the session. The same two commands are in the command palette as *Move
-  session up/down in its group*. (They used to be on the right-click menu as
+  session up/down in the list*. (They used to be on the right-click menu as
   well; that menu is now the same short one wherever your sessions are
   listed.) Either way, the new position is
   [read out](06-keyboard.md#shortcuts-that-move-things-say-what-they-did) —
-  *"trading-app is now 2 of 5 in Backend"*.
+  *"trading-app is now 2 of 5"*.
 
 The order is saved with your workspace, so it's still there next time you open
 switchboard. It's also what `Ctrl+1`…`Ctrl+9` counts against, for the sessions of the
@@ -1001,17 +944,13 @@ list is a way of choosing which session is `Ctrl+1`.
 
 A few things worth knowing:
 
-- **You're ordering one group at a time.** Dragging a session onto a *different*
-  group still means what it always meant — it joins that group. It arrives
-  as the **last** one there (pinned sessions still go to the front); drag it
-  again once it has arrived if you want it somewhere else. The same goes for the
-  **Ungrouped** list, and for the automatic folder groups: each keeps its own
-  order.
-- **A new session goes to the bottom** of a group you have arranged. Nothing you
+- **This is for your plain sessions.** The work under a project keeps the order of its
+  [board](26-projects.md#the-board), and a session can't be dragged into a project or out of one.
+- **A new session goes to the bottom.** Nothing you
   already put in order moves out of the way for it.
 - **Pinned sessions still come first.** This is the one rule your arrangement
   doesn't beat: a [pinned](#pinning-a-session-you-always-want-to-find) session
-  stays at the top of its group. You can reorder freely among the pinned ones
+  stays at the top. You can reorder freely among the pinned ones
   and freely among the rest, but you can't drag an ordinary session above a
   pinned one — it stops just underneath, and `Ctrl+Alt+↑` says it is still
   where it was. If you want it higher, unpin the one above it.
@@ -1040,8 +979,7 @@ What goes with it:
 - You can drag a row above or below the others under the same session. Dragging a
   row takes what is under it along. Drag it further than that, and it goes to the
   first or the last place under its session; the line shows which.
-- **It goes with the session it is under**, also into a
-  [group](07-workspace.md#groups). It can't be put in a group of its own.
+- **It goes with the session it is under**, wherever you move that one.
 - **Pin** a session and what is under it comes to the top with it. Pin one that
   is under another, and it leaves its place and stands at the top by itself.
   In a project it stays with the project's work, and goes first there.
@@ -1081,26 +1019,15 @@ A pinned session:
   [a setting for that](10-settings.md#where-pinned-cards-sit).
 - **never switches project when you click it.** It is already on screen, so you
   just go to it.
-- **sorts to the top** of the list, so it's always in the same place. If the
-  session belongs to a group, it sorts to the top *of that group* — pinning
-  promotes it, it never pulls it out of the group you filed it under, and it
+- **sorts to the top** of your plain sessions, so it's always in the same place. It
   never reorders the sessions around it — including an order you arranged
-  yourself, which it sits on top of rather than scrambling. On a workspace with
-  no groups, which
-  is the usual one, that means the top of the list outright.
-- **comes first for `Ctrl+1`…`Ctrl+9`**, in a group or not: the pinned sessions
+  yourself, which it sits on top of rather than scrambling.
+- **comes first for `Ctrl+1`…`Ctrl+9`**: the pinned sessions
   are counted first, then those of the project on screen. With one session pinned,
   it is `Ctrl+1` in every project.
 - **doesn't scroll away.** Once you have more sessions than fit, the list
   scrolls — and a pinned session stays parked at the top of it while the others
   slide underneath. Pin two and they park as a pair, in the order they're in.
-  One caveat once the list has group cards in it — whether you made them or
-  switchboard did, since two sessions in one repo
-  [group themselves](07-workspace.md): a pinned session sticks to the top *while
-  its group card is on screen*. Scroll past the whole card and its pinned
-  sessions go with it, because pinning promotes a session inside its group rather
-  than lifting it out of it. With no groups at all there's no caveat: it's on
-  screen wherever you scroll to.
 - **survives Close all sessions.** See below.
 
 [Grid, Focus and Queue](07-workspace.md#arranging-the-whole-workspace) leave pinned cards alone.
@@ -1143,7 +1070,7 @@ how many pinned ones it's keeping. Pinned sessions are left running.
 
 If closing them would leave one of a project's worktrees with no session, the
 question also lists those worktrees and offers to remove them (every box starts
-unticked). See [Projects](26-projects.md#closing-many-sessions-at-once-close-all-close-others).
+unticked). See [Worktrees](35-worktrees.md#closing-many-sessions-at-once-close-all-close-others).
 
 There's deliberately no shortcut for it: closing everything is not something
 you should be able to do by mistyping a chord.
@@ -1247,8 +1174,7 @@ You don't have to be looking at a session to find out it has a message.
 - **The Sessions list** shows a small number on that session's row (or on its
   pill, if your sessions are listed across the top) —
   whether the session is open, collapsed, hidden, or showing its Changes tab.
-- **The group heading** shows a "waiting" count too, so a collapsed group still
-  tells you there's something inside it.
+- **Across the top**, a project's box shows how many are waiting in it.
 - **The session's own Session tab** shows the same number when the session is
   open but you're on one of its other tabs.
 

@@ -81,14 +81,8 @@ const draw = (over: Partial<ProjectCardProps> = {}, look: ListLook = 'boxed'): v
     collapsed: false,
     onToggle: vi.fn(),
     palette: [],
-    worktrees: [MAIN],
-    worktreesOpen: false,
-    onToggleWorktrees: vi.fn(),
-    sessionsIn: () => [],
-    onNewSessionIn: vi.fn(),
     onRename: vi.fn(),
     onRecolor: vi.fn(),
-    onSetHidden: vi.fn(),
     onRemove: vi.fn(),
     ...over,
   };
@@ -212,11 +206,11 @@ describe("the row is the PM's", () => {
         { id: 'rename', label: 'Rename the session', can: true, run: rename },
       ],
     });
-    draw({ pm: one, onSettings: vi.fn(), onNewWorktree: vi.fn(), onCleanupWorktrees: vi.fn() });
+    draw({ pm: one, onSettings: vi.fn(), onNewWorktree: vi.fn(), onWorktrees: vi.fn(), onCleanupWorktrees: vi.fn() });
     click($('[data-project-menu]')!);
     const items = [...document.querySelectorAll<HTMLElement>('[data-group-menu-item]')];
     expect(items.map((i) => i.dataset.groupMenuItem)).toEqual([
-      'new-worktree', 'settings', 'cleanup-worktrees', 'rename', 'pm:board', 'pm:rename', 'unfold-worktrees', 'remove',
+      'new-worktree', 'settings', 'worktrees', 'cleanup-worktrees', 'rename', 'pm:board', 'pm:rename', 'remove',
     ]);
     click(items.find((i) => i.dataset.groupMenuItem === 'pm:board')!);
     expect(run).toHaveBeenCalledTimes(1);

@@ -552,7 +552,7 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(
       w,
       'new-session-button',
-      // The button moved into the Sessions list, beside "+ group" (#1163), so
+      // The button moved into the Sessions list, beside "+ project" (#1163), so
       // the picture is framed from the list's own left edge and the label sits
       // BELOW the button: to its right is the workspace, which it would cover.
       [{ target: newSession, label: 'Start a session here', side: 'bottom' }],
@@ -827,8 +827,8 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(w, 'empty-workspace', [{ target: start, label: 'Pick a folder to begin', side: 'bottom' }]);
   });
 
-  // A project with its worktrees shown (page 26).
-  test('a project card', async () => {
+  // The window with a project's worktrees (page 35).
+  test('the worktrees of a project', async () => {
     test.setTimeout(120_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
     const shop = storefront(parent);
@@ -846,12 +846,13 @@ test.describe('manual screenshots (#1082)', () => {
     await opening.locator('[data-open-project-ok]').click();
     await expect(opening).toBeHidden();
     const project = w.locator('nav [data-project-card]');
-    await openWorktrees(project);
-    await expect(project.locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
+    await expect(project).toBeVisible({ timeout: 15_000 });
+    const list = await openWorktrees(w);
+    await expect(list.locator('[data-worktree]')).toHaveCount(3, { timeout: 15_000 });
     await w.mouse.move(2, 2);
     await w.waitForTimeout(500);
     await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
-    await shot(w, 'project-worktree-boxes', [], await around(w, [project], 8));
+    await shot(w, 'worktrees-window', [], await around(w, [list], 0));
   });
 
   // ── the rest of the manual ─────────────────────────────────────────────────
@@ -1246,6 +1247,25 @@ test.describe('manual screenshots (#1082)', () => {
     const shop = storefront(parent);
     git(shop, ['checkout', '-q', '-f', 'main']);
     withCi(shop);
+    // GitHub's answers for the board: a remote to have pull requests on, and the stand-in for `gh`
+    const remote = path.join(parent, 'storefront.git');
+    git(parent, ['init', '-q', '--bare', '-b', 'main', remote]);
+    git(shop, ['remote', 'add', 'origin', remote]);
+    git(shop, ['push', '-q', '-u', 'origin', 'main']);
+    const prs = path.join(parent, 'gh.json');
+    const pull = (number: number, headRefName: string, state: string, isDraft = false): Record<string, unknown> => ({
+      number, headRefName, state, isDraft, url: `https://github.com/acme/storefront/pull/${number}`, isCrossRepository: false,
+    });
+    fs.writeFileSync(
+      prs,
+      JSON.stringify([
+        pull(233, 'feature/204-order-emails', 'OPEN', true),
+        pull(231, 'feature/198-filters', 'OPEN'),
+        pull(229, 'feature/201-size-chart', 'OPEN'),
+        pull(227, 'fix/returns-typo', 'MERGED'),
+        pull(226, 'fix/footer-link', 'MERGED'),
+      ])
+    );
     const run = (say: string, call: Record<string, unknown>): Record<string, unknown> => working(say, [['Read', { file_path: 'README.md' }, '9 lines'], ['Bash', call]]);
     const does: Record<string, Record<string, unknown>> = {
       'Add gift cards to the cart': run('The cart totals live in one hook.', { command: 'npm test -- cart', description: 'Run the cart tests' }),
@@ -1260,7 +1280,7 @@ test.describe('manual screenshots (#1082)', () => {
     fs.writeFileSync(scriptFile, JSON.stringify(does), 'utf8');
     a = await launchApp({
       seedFolder: shop,
-      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_FAKE_SCRIPT: scriptFile, SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_FAKE_SCRIPT: scriptFile, SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1', SWITCHBOARD_FAKE_GH_PRS: prs },
     });
     const w = await staged(a, 'acme-storefront');
     if (process.env.SWITCHBOARD_MANUAL_SHOTS_THEME) await setTheme(w, process.env.SWITCHBOARD_MANUAL_SHOTS_THEME);
@@ -1332,10 +1352,28 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(w.locator('[data-pm-row="#212"] [data-pm-now]')).toContainText('cart tests', { timeout: 20_000 });
     await expect(w.locator('[data-pm-row="#204"] [data-pm-now]')).toContainText('order.ts');
     await expect(w.locator('[data-pm-fact="week"]')).toContainText('41%');
+    // GitHub is asked when the user comes back to the window, at most once a minute
+    const ahead = (ms: number): Promise<void> =>
+      a.app.evaluate((_e, by) => {
+        const g = globalThis as unknown as { __realNow?: () => number };
+        const real = (g.__realNow ??= Date.now.bind(Date));
+        Date.now = () => real() + by;
+      }, ms);
+    await ahead(120_000);
+    await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
+    await expect(w.locator('[data-pm-row="#198"] [data-pm-pr-state]')).toBeVisible({ timeout: 30_000 });
+    await expect(w.locator('[data-pm-row="#190"] [data-pm-pr-state="merged"]')).toHaveCount(1);
+    await ahead(0);
     const still = async (): Promise<void> => {
       await w.mouse.move(2, 2);
       await w.waitForTimeout(500);
       await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
+    };
+    const openDetails = async (item: string): Promise<Locator> => {
+      await w.locator(`[data-pm-row="${item}"] [data-pm-details]`).click();
+      const at = w.locator(`[data-pm-details-of="${item}"]`);
+      await expect(at.locator('[data-worktree-branch]')).toBeVisible({ timeout: 15_000 });
+      return at;
     };
     const board = w.locator('[data-pm-board]');
     const block = w.locator('nav [data-project-card]');
@@ -1352,9 +1390,24 @@ test.describe('manual screenshots (#1082)', () => {
     const trail = w.locator('[data-pm-trail]');
     await expect(trail).toBeVisible();
     await shot(w, 'pm-item-stages', [], await around(w, [reviewed.locator('[data-pm-chip]'), trail, reviewed.locator('[data-pm-now]')], 12));
+    const worktree = await openDetails('#201');
+    await still();
+    await shot(w, 'pm-item-worktree', [], await around(w, [w.locator('[data-pm-row="#201"]'), worktree], 8));
+    await w.locator('[data-pm-row="#201"] [data-pm-details]').click();
     await w.locator('[data-board-layout="columns"]').click();
     await still();
     await shot(w, 'pm-board-columns', [], await boardClip(w, board));
+    if (process.env.SWITCHBOARD_MANUAL_SHOTS_DIR !== undefined) {
+      // for whoever checks the board: both layouts in a card of 400 px
+      const width = (to: string): Promise<void> => board.evaluate((el: HTMLElement, px) => void (el.style.width = px), to);
+      await width('400px');
+      for (const layout of ['columns', 'list']) {
+        await w.locator(`[data-board-layout="${layout}"]`).click();
+        await still();
+        await shot(w, `pm-board-${layout}-400`, [], await boardClip(w, board));
+      }
+      await width('');
+    }
     await w.locator('nav [data-project-toggle]').click();
     await still();
     await shot(w, 'pm-row-folded', [], await clipOf(block, 6));
@@ -1914,15 +1967,21 @@ function readmeScript(billing: string): Record<string, unknown> {
   };
 }
 
-/** The made-up workspace: five groups (three folded shut), and one session in none. */
-const README_GROUPS: Array<{ name: string; sessions: string[]; fold?: boolean }> = [
-  { name: 'Storefront', sessions: ['acme-storefront', 'checkout-redesign'] },
-  { name: 'Payments', sessions: ['billing-api', 'fraud-rules', 'invoice-worker'] },
-  { name: 'Search', sessions: ['search-service', 'catalog-indexer'], fold: true },
-  { name: 'Mobile app', sessions: ['ios-app', 'android-app'], fold: true },
-  { name: 'Infrastructure', sessions: ['terraform-infra', 'ci-pipelines'], fold: true },
+/** The made-up workspace: twelve sessions, in the order they are started in. */
+const README_SESSIONS = [
+  'acme-storefront',
+  'checkout-redesign',
+  'billing-api',
+  'fraud-rules',
+  'invoice-worker',
+  'search-service',
+  'catalog-indexer',
+  'ios-app',
+  'android-app',
+  'terraform-infra',
+  'ci-pipelines',
+  'marketing-site',
 ];
-const README_UNGROUPED = ['marketing-site'];
 
 test.describe('README screenshots', () => {
   test.skip(!process.env.SWITCHBOARD_MANUAL_SHOTS, 'set SWITCHBOARD_MANUAL_SHOTS=1 — npm run manual:shots');
@@ -1933,9 +1992,7 @@ test.describe('README screenshots', () => {
     test.setTimeout(600_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
     const shop = storefront(parent);
-    const others = [...README_GROUPS.flatMap((g) => g.sessions), ...README_UNGROUPED].filter(
-      (n) => n !== 'acme-storefront'
-    );
+    const others = README_SESSIONS.filter((n) => n !== 'acme-storefront');
     const dirs: Record<string, string> = {};
     for (const name of others) dirs[name] = plainProject(parent, name, `# ${name}\n`);
     const scriptFile = path.join(parent, 'script.json');
@@ -1974,31 +2031,13 @@ test.describe('README screenshots', () => {
       return { x: c.x, y: top, width: c.width, height: c.y + c.height - top };
     };
 
-    // ── twelve more sessions ─────────────────────────────────────────────────
+    // ── eleven more sessions ─────────────────────────────────────────────────
     for (const name of others) {
       await a.app.evaluate(({ dialog }, d) => {
         dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
       }, dirs[name]);
       await w.getByRole('button', { name: '+ session' }).click();
       await expect(row(name)).toBeVisible({ timeout: 25_000 });
-    }
-
-    // ── five groups, named, and the sessions moved into them ─────────────────
-    for (const g of README_GROUPS) {
-      await w.getByTitle('Create a persistent group').click();
-      await expect(w.getByText('New group')).toBeVisible();
-      await w.getByText('New group').dblclick();
-      await w.locator('input:focus').fill(g.name);
-      await w.locator('input:focus').press('Enter');
-      await expect(w.locator('nav').getByText(g.name, { exact: true })).toBeVisible();
-    }
-    for (const g of README_GROUPS) {
-      for (const s of g.sessions) {
-        await row(s).click({ button: 'right' });
-        const item = w.locator('[data-move-item]', { hasText: g.name }).first();
-        await expect(item).toBeVisible({ timeout: 5_000 });
-        await item.click();
-      }
     }
 
     // ── every state at once ──────────────────────────────────────────────────
@@ -2019,13 +2058,6 @@ test.describe('README screenshots', () => {
     await status('search-service', 'needs-input');
     for (const s of ['checkout-redesign', 'fraud-rules', 'catalog-indexer', 'terraform-infra']) await status(s, 'working');
 
-    // two groups folded shut: their headings still say what is inside
-    for (const g of README_GROUPS.filter((x) => x.fold)) {
-      const toggle = w.locator('nav [data-rail-group-toggle]', { hasText: g.name }).first();
-      await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    }
-
     // ── three side by side, the list on the left ─────────────────────────────
     await w.locator('[data-layout-preset="columns3"]').click();
     await expect(w.locator('.dv-groupview')).toHaveCount(3, { timeout: 10_000 });
@@ -2036,7 +2068,6 @@ test.describe('README screenshots', () => {
     // the list on its own, top to bottom
     const nav = (await w.locator('nav').first().boundingBox())!;
     await snap('sessions-list', { x: nav.x, y: nav.y, width: nav.width, height: nav.height });
-
 
     // ── two by two ───────────────────────────────────────────────────────────
     await w.locator('[data-layout-preset="grid"]').click();
@@ -2061,17 +2092,10 @@ test.describe('README screenshots', () => {
 
     // ── the list across the top instead ──────────────────────────────────────
     await w.locator('[data-placement="top"]').click();
-    await expect(w.locator('[data-strip-group]').first()).toBeVisible({ timeout: 10_000 });
+    await expect(w.locator('[data-strip-pill-title]').first()).toBeVisible({ timeout: 10_000 });
     await w.locator('[data-layout-preset="columns3"]').click();
     await expect(w.locator('.dv-groupview')).toHaveCount(3, { timeout: 10_000 });
     await snap('sessions-top');
-    // one group's list dropped down
-    const payments = w.locator('[data-strip-group]', { hasText: 'Payments' }).first();
-    await payments.locator('[data-strip-group-open]').click();
-    await expect(w.locator('[data-strip-list]')).toBeVisible();
-    await snap('sessions-top-open', { x: 0, y: 0, width: README_WINDOW.width, height: 400 });
-    await w.keyboard.press('Escape');
-    await expect(w.locator('[data-strip-list]')).toHaveCount(0);
     await w.locator('[data-placement="left"]').click();
     await expect(row('acme-storefront')).toBeVisible();
 

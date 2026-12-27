@@ -17,8 +17,11 @@ import {
   launchApp,
   LaunchedApp,
   permissionHolder,
+  streamPrompter,
   tempProjectFolder,
 } from './fixtures/app';
+import { FULL_ENV, savedFullList, STORE } from './fixtures/full-list';
+import { project } from './fixtures/two-projects';
 
 const row = (w: Page, title: string) => w.locator('nav .rail-row').filter({ hasText: title });
 const pill = (w: Page, title: string) => w.locator('[data-strip-pill]').filter({ hasText: title });
@@ -111,46 +114,40 @@ test.describe('a session waiting on an approval (#1202)', () => {
     expect((await painted(pill(w, first))).content).toBe('none');
   });
 
-  test('a group carries it: its box across the top, and its header when closed on the left', async () => {
-    const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder });
+  test('a project carries it: its box across the top, and its row when folded on the left', async () => {
+    test.setTimeout(180_000);
+    const full = await savedFullList();
+    a = await launchApp({ home: full.home, env: FULL_ENV });
     const w = a.window;
-    const first = path.basename(folder);
-    await expect(row(w, first)).toBeVisible({ timeout: 25_000 });
-    const second = await addSession(a);
+    const card = project(w, STORE);
+    const head = card.locator('[data-project-header]');
+    const worker = w.locator(`nav .rail-row:has([data-rail-open="${full.id('T-412 gift cards')}"])`);
+    await expect(worker).toBeVisible({ timeout: 25_000 });
+    // one of its sessions, started; then stand on another one, and the first asks
+    await worker.click();
+    await expect(worker).toHaveAttribute('data-session-status', /waiting|idle|calm/, { timeout: 25_000 });
+    await streamPrompter(a)('T-412 gift cards', '!perm gift.sh');
+    await expect(worker).toHaveAttribute('data-needs-approval', 'true', { timeout: 20_000 });
+    await w.locator('nav .rail-row').filter({ hasText: 'Router settings' }).click();
 
-    // a group with the FIRST session in it
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('New group')).toBeVisible();
-    await row(w, first).click({ button: 'right' });
-    await w.getByRole('menuitemradio', { name: 'New group' }).click();
-    const card = w.locator('nav [data-group-card]', { hasText: 'New group' });
-    await expect(card.locator('.rail-row')).toHaveCount(1);
-    const head = card.locator('.rail-head');
-
-    // stand on the second session; the one in the group asks
-    await row(w, second).click();
-    await permissionHolder(a)(first);
-    await expect(row(w, first)).toHaveAttribute('data-needs-approval', 'true', { timeout: 20_000 });
-
-    // OPEN, the row speaks for itself and the header is quiet: two things
-    // pulsing for one request is noise
+    // OPEN, the line speaks for itself and the project's row is quiet: two
+    // things pulsing for one request is noise
     await expect(head).not.toHaveAttribute('data-needs-approval', 'true');
 
-    // CLOSED, the header is all there is, so it carries the cue and it is
-    // really painted there (a header can be opaque; a cue on the card behind
-    // it would not be seen)
-    await head.click();
-    await expect(row(w, first)).toBeHidden();
+    // FOLDED, the project's row is all there is, so it carries the cue and it is
+    // really painted there (the row can be opaque; a cue on the card behind it
+    // would not be seen)
+    await card.locator('[data-project-toggle]').click();
+    await expect(worker).toBeHidden();
     await expect(head).toHaveAttribute('data-needs-approval', 'true');
     const onHead = await painted(head);
     expect(onHead.animation).toBe('sb-approval-pulse');
     expect(onHead.content).not.toBe('none');
     await expect(head).toHaveAttribute('title', /^Waiting for your approval\. In less than 5 minutes/);
 
-    // ACROSS THE TOP a group is one box, and the box carries it
+    // ACROSS THE TOP a project is one box, and the box carries it
     await w.locator('[data-placement="top"]').click();
-    const box = w.locator('[data-strip-group][data-needs-approval="true"]');
+    const box = w.locator('[data-strip-project][data-needs-approval="true"]');
     await expect(box).toHaveCount(1);
     expect((await painted(box)).animation).toBe('sb-approval-pulse');
     await expect(box).toHaveAttribute('title', /^Waiting for your approval\./);

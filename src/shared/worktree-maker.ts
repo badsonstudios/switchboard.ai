@@ -276,24 +276,21 @@ export type EmptyWorktreeLine =
   /** an open session made it: name it (a link to it) and say when */
   | { kind: 'maker'; cardId: string; name: string; when: Ago }
   /** nobody in the app is known to have made it: how long since it was worked in */
-  | { kind: 'idle'; found: boolean; when: Ago }
+  | { kind: 'idle'; when: Ago }
   /** nothing known: the old words */
   | { kind: 'empty' };
 
 /**
- * The wording rule for a box with nothing in it (issue 1884).
+ * The wording rule for a worktree with no session in it (issue 1884).
  *
  * - The maker, when an open session in the app made it: "Made by X, 4 min ago".
- * - Otherwise how long since it was last worked in, saying FOUND for one made
- *   outside the app.
+ * - Otherwise how long since it was last worked in.
  * - Otherwise nothing new: "No sessions here yet".
  */
 export function emptyWorktreeLine(opts: {
   maker: { cardId: string; name: string; at: number } | null;
   /** when it was last worked in (epoch ms); null or absent when unknown */
   lastTouched?: number | null;
-  /** made outside the app (the FOUND tag) */
-  found: boolean;
   now: number;
 }): EmptyWorktreeLine {
   const { maker } = opts;
@@ -303,7 +300,7 @@ export function emptyWorktreeLine(opts: {
   }
   if (typeof opts.lastTouched === 'number') {
     const when = agoOf(opts.lastTouched, opts.now);
-    if (when) return { kind: 'idle', found: opts.found, when };
+    if (when) return { kind: 'idle', when };
   }
   return { kind: 'empty' };
 }

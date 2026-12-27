@@ -49,11 +49,11 @@ afterEach(() => {
 });
 
 describe('a session of a project that is not on screen, after a restart (issue 2252)', () => {
-  const made = { folder: 'C:/acme', groupId: 'g1', resumeConversationId: 'c-1', title: 'old name' };
+  const made = { folder: 'C:/acme', resumeConversationId: 'c-1', title: 'old name' };
 
   it('starts with what its card would have asked for, and is tied to the card', async () => {
     await startOffScreen('off-1', 'acme', made);
-    const asked = { cardId: 'off-1', folder: 'C:/acme', title: 'acme', autonomy: 'ask', groupId: 'g1', resumeConversationId: 'c-1' };
+    const asked = { cardId: 'off-1', folder: 'C:/acme', title: 'acme', autonomy: 'ask', resumeConversationId: 'c-1' };
     expect(create.mock.calls).toEqual([[asked]]);
     const live = (await create.mock.results[0].value) as { id: string };
     expect(sessionStore.cardIdForLive(live.id)).toBe('off-1');

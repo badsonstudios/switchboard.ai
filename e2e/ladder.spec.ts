@@ -55,7 +55,7 @@ async function palette(w: Page, title: string): Promise<void> {
   await w.keyboard.press('Enter');
 }
 
-/** open one more session, in its own folder (so nothing auto-groups) */
+/** open one more session, in its own folder */
 async function addSession(a: LaunchedApp): Promise<string> {
   const dir = tempProjectFolder();
   await a.app.evaluate(({ dialog }, d) => {
@@ -208,56 +208,6 @@ test.describe('presentation ladder (E9-05)', () => {
     await w.getByTestId('card-collapse').filter({ visible: true }).click();
     await expect(stripRow(w, title)).toBeVisible();
     await expect(tabs(w)).toHaveCount(1);
-  });
-
-  test('a ladder move never rewrites the session GROUP it belongs to', async () => {
-    // dockview fires the same events for our moveTo as for a user dragging a
-    // tab, and the E12-04 handler on the other end of them writes PERSISTED
-    // session data. Left unguarded, tabbing a card adopted its stack-mate's
-    // group and expanding it into a fresh group adopted `null` — silently
-    // destroying a group the user made. Presentation must never write session
-    // data, and the other ladder specs cannot see this: they give every session
-    // its own folder precisely so nothing groups.
-    const folder = tempProjectFolder();
-    a = await launchApp({ seedFolder: folder });
-    const w = a.window;
-    const title = path.basename(folder);
-    await expect(tabs(w)).toHaveCount(1, { timeout: 25_000 });
-
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('New group')).toBeVisible();
-    // a second session, opened INSIDE the group (the E12-03 path)
-    const dir = tempProjectFolder();
-    await a.app.evaluate(({ dialog }, d) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-    }, dir);
-    await w.getByTitle('New session in this group').click();
-    const member = path.basename(dir);
-    await expect(row(w, member)).toBeVisible({ timeout: 25_000 });
-
-    const groupOf = async (t: string): Promise<string | null | undefined> => {
-      const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
-        title: string;
-        groupId?: string | null;
-      }>;
-      return cards.find((c) => c.title === t)?.groupId ?? null;
-    };
-    const before = await groupOf(member);
-    expect(before, 'the fixture must actually be in a group').toBeTruthy();
-
-    // walk it down to the stack and back up — both directions of the move
-    await row(w, member).click();
-    await palette(w, 'Stack session with the tabbed sessions');
-    await expect(tabs(w)).toHaveCount(2);
-    expect(await groupOf(member)).toBe(before);
-
-    await palette(w, 'Expand session to its full card');
-    await expect(tabs(w)).toHaveCount(2);
-    expect(await groupOf(member)).toBe(before);
-
-    // and the ungrouped neighbour is still ungrouped: the guard must not have
-    // simply frozen every adoption
-    expect(await groupOf(title)).toBeNull();
   });
 
   test('tabbed sessions stack into ONE dockview group, and expand back out', async () => {

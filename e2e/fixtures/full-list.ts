@@ -169,3 +169,31 @@ export async function savedFullList(): Promise<FullList> {
   for (const p of ws.projects) ids.set(`PM: ${p.name}`, p.pm);
   return { home: first.home, id: (title) => ids.get(title)! };
 }
+
+/** A saved workspace of this many plain sessions, `session 01` first, and no project. No app runs on it and nothing in it runs. */
+export async function savedPlainList(count: number): Promise<{ home: string; titles: string[] }> {
+  const base = path.join(fs.realpathSync.native(tempProjectFolder()), 'notes');
+  fs.mkdirSync(base);
+  const first = await launchApp({ seedFolder: base, env: FULL_ENV });
+  await expect(row(first.window, 'notes')).toBeVisible({ timeout: 25_000 });
+  await expectSaved(first.home, (ws) => (ws.sessions ?? []).length === 1, 'the one session');
+  await first.close();
+  const ws = readWorkspaceFile(first.home) as unknown as {
+    sessions: Array<Record<string, unknown> & { identity: Record<string, unknown> }>;
+    layout?: unknown;
+    workspaces?: unknown;
+    ui?: Record<string, unknown>;
+  };
+  const [like] = ws.sessions;
+  const titles = Array.from({ length: count }, (_, i) => `session ${String(i + 1).padStart(2, '0')}`);
+  ws.sessions = titles.map((title, i) => {
+    const folder = path.join(path.dirname(base), title.replace(' ', '-'));
+    fs.mkdirSync(folder);
+    return { ...structuredClone(like), id: randomUUID(), identity: { ...like.identity, title, folder }, layoutSlot: i, nativeSessionId: undefined };
+  });
+  delete ws.layout;
+  delete ws.workspaces;
+  ws.ui = { ...ws.ui, presentation: {}, focusedCardId: undefined };
+  writeWorkspaceFile(first.home, ws as never);
+  return { home: first.home, titles };
+}

@@ -339,8 +339,7 @@ drawing it would be a lie: close the sending session and its reviewer simply
 becomes an ordinary top-level row rather than an arrow pointing at nothing. The
 same is true if you pin the dispatched one: a pinned session always stands at the top.
 Sent from a [worker session](26-projects.md#the-worker-sessions), it stands under that
-item's line in the project. It goes with the session that sent it, so you can't put it in a
-group by itself.
+item's line in the project. It goes with the session that sent it.
 
 ### Dispatched sessions clean themselves up
 

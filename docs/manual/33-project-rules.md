@@ -18,7 +18,7 @@ Other people get them only if you commit the file, so at work you can also leave
 
 1. In the Sessions list, press **⋯** on the project and choose **Project settings…**.
 2. Press **Project rules**, at the top. (The other part, **Worktrees**, is about
-   [how new worktrees are made](26-projects.md#project-settings).)
+   [how new worktrees are made](35-worktrees.md#what-a-new-worktree-gets).)
 3. Fill in what you need, and leave the rest as it is.
 4. Press **Save**. It saves both parts. The file is made the first time you save a rule.
 
@@ -239,7 +239,7 @@ only if your command really makes a worktree.
 - If you tick it for a command that stays in the main folder, two of them get in each other's way.
 - **Switchboard never removes these worktrees**, because it did not make them, also when the job gets
   another command later. The board says for which items there is one. When you no longer need one,
-  press **⋯** on it in the Sessions list and choose **Remove worktree…**.
+  open **⋯** ▸ **Manage worktrees…** on the project, press **⋯** on it and choose **Remove worktree…**.
 
 ## The file itself
 

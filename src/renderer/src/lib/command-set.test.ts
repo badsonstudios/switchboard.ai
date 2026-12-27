@@ -76,11 +76,9 @@ const ctxWith = (
   ids: string[],
   active: string | null = null,
   attentionCount = 0,
-  activeGroupId: string | null = null,
 ): CommandContext => ({
   sessions: ids.map((id) => ({ id, title: id })),
   activeCardId: active,
-  activeGroupId,
   attentionCount,
 });
 
@@ -244,7 +242,7 @@ describe('seed command set (E9-01)', () => {
     expect(d.togglePin).toHaveBeenCalledWith('b');
   });
 
-  it('the reorder PAIR steps the active card inside its own group (#559)', () => {
+  it('the reorder PAIR steps the active card among the plain sessions (#559)', () => {
     // A pair where pinning is a single toggle, because this is a STEP and not
     // a state — there is no one gesture that could carry both directions. The
     // chords sit one modifier away from the ladder's, which move the CARD
@@ -377,10 +375,10 @@ describe('seed command set (E9-01)', () => {
     const cmds = buildCommands(d);
     const find = byId(cmds, 'find.open');
     expect(find.binding).toBe('Mod+F');
-    expect(find.enabled?.({ sessions: [], activeCardId: null, activeGroupId: null, attentionCount: 0 })).toBe(
+    expect(find.enabled?.({ sessions: [], activeCardId: null, attentionCount: 0 })).toBe(
       false,
     );
-    find.run({ sessions: [], activeCardId: 'card-7', activeGroupId: null, attentionCount: 0 });
+    find.run({ sessions: [], activeCardId: 'card-7', attentionCount: 0 });
     expect(d.openFind).toHaveBeenCalledWith('card-7');
   });
 
@@ -394,7 +392,6 @@ describe('seed command set (E9-01)', () => {
       sessions: [],
       activeCardId: null,
       activeDocumentId: 'doc-3',
-      activeGroupId: null,
       attentionCount: 0,
     };
     expect(find.enabled?.(overDoc)).toBe(true);
@@ -416,7 +413,6 @@ describe('seed command set (E9-01)', () => {
       sessions: [],
       activeCardId: null,
       activeDocumentId,
-      activeGroupId: null,
       attentionCount: 0,
     });
     expect(save.enabled?.(over(null))).toBe(false);
@@ -434,7 +430,6 @@ describe('seed command set (E9-01)', () => {
       sessions: [s('x'), s('a'), s('y'), s('b')],
       showing: [s('a'), s('b')],
       activeCardId: 'b',
-      activeGroupId: null,
       attentionCount: 0,
     };
     byId(all, 'session.jump.2').run(ctx);
@@ -458,7 +453,6 @@ describe('seed command set (E9-01)', () => {
       sessions: [],
       activeCardId: null,
       activeDiffPanelId: 'gitdiff-2',
-      activeGroupId: null,
       attentionCount: 0,
     };
     expect(find.enabled?.(overDiff)).toBe(true);
@@ -475,7 +469,6 @@ describe('seed command set (E9-01)', () => {
       sessions: [],
       activeCardId: 'card-7',
       activeDiffPanelId: 'gitdiff-2',
-      activeGroupId: null,
       attentionCount: 0,
     });
     expect(d.openFind).toHaveBeenCalledWith('gitdiff-2');

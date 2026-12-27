@@ -40,12 +40,12 @@ anywhere else.
 |---|---|---|
 | [00 — Day one](00-day-one.md) | **Start here if you have never seen the app.** Install, open a project, start a session, answer approvals, review and commit — one page, with links to the rest | draft |
 | [01 — Getting started](01-getting-started.md) | Installing, first launch, opening your first session | draft |
-| [02 — Sessions](02-sessions.md) | Creating, naming, resuming, opening a conversation you had before, what each status word means and dismissing 'waiting', group headings and group styles, suspending, closing sessions, and how sessions read each other's work and send each other messages | draft |
+| [02 — Sessions](02-sessions.md) | Creating, naming, resuming, opening a conversation you had before, what each status word means and dismissing 'waiting', the three looks of the list, suspending, closing sessions, and how sessions read each other's work and send each other messages | draft |
 | [03 — The session view](03-session-view.md) | Reading the conversation, folded steps, pictures and mock-ups in replies, Prompt History, sticky notes and waiting notes, the prompt box, detail levels, cost and the context meter | draft |
 | [04 — Approvals & autonomy](04-approvals-and-autonomy.md) | Allowing/denying tool use, answering Claude's questions, the four autonomy modes | draft |
 | [05 — Slash commands](05-slash-commands.md) | `/clear`, `/compact`, autocomplete, the Clear and Compact buttons, the ⋯ menu | draft |
 | [06 — Keyboard & commands](06-keyboard.md) | Shortcuts, the command list, the palette | draft |
-| [07 — Organizing your workspace](07-workspace.md) | The Sessions list (down the left or across the top), groups, pop-out windows, layout, arranging cards with one click, the tab's right-click menu, bringing the window to the front | draft |
+| [07 — Organizing your workspace](07-workspace.md) | The Sessions list (down the left or across the top), folding it, pop-out windows, layout, arranging cards with one click, the tab's right-click menu, bringing the window to the front | draft |
 | [08 — Changes & git](08-changes-and-git.md) | The Changes tab: the four groups, name-first rows, per-file line counts, the branch and push/pull line, filtering, giving a diff its own panel or window, syntax colouring | draft |
 | [09 — Notifications & events](09-notifications.md) | Sounds, the Events drawer, who needs you, the announcement voice, when you get told what | draft |
 | [10 — Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its eight tabs, the chips that stayed on the title bar, and why | current |
@@ -64,13 +64,14 @@ anywhere else.
 | [23 — Using Codex](23-using-codex.md) | Running OpenAI's Codex in the same Session view: what you need, approvals and Stop, model and effort, what each mode means for Codex (and the one it never uses), resume, what is different from Claude, the 5-hour and weekly limits, and what is not in yet | draft |
 | [24 — Settings → AIs](24-ais.md) | The AIs tab: which AI new sessions start on, what was found on this computer and whether it is signed in, Log in (the AI's own sign-in), installing the ones not found, Add an AI from the list or as Something else, Test, and what "unknown" means | draft |
 | [25 — Switching a session to another AI](25-switching-ais.md) | The AI chip before the model chip: moving a card from Claude Code to Codex and back, why switching back resumes the conversation it had there, the question it asks while a turn is running, and what does and does not carry over | draft |
-| [26 — Projects](26-projects.md) | Opening a git repo as a project, its worktrees and who works in each, its PM: giving it a job, the board, its worker sessions, Needs you, Pause and Stop, finished jobs; project settings, removing a worktree or a project | draft |
+| [26 — Projects](26-projects.md) | Opening a git repo as a project, its PM: giving it a job, the board, an item's branch, pull request and worktree, its worker sessions, Needs you, Pause and Stop, finished jobs; project settings, taking a project out of the list | draft |
 | [27 — Work on a session from your phone](27-remote-control.md) | Remote Control: which sessions are reachable, the phone badge, copying a link, turning it off | draft |
 | [29 — The review map](29-review-map.md) | An early version of the map of what a session changed | draft |
 | [30 — Keeping the computer awake](30-keep-awake.md) | The cup in the status bar, and the setting that turns it off | draft |
 | [32 — PM session settings](32-pm-session-settings.md) | Every setting on the PM sessions tab, stage templates and the default one, the playbook and the worker brief | current |
 | [33 — Project rules](33-project-rules.md) | What a project chooses for itself, a start command with a worked example, finish and wrap-up commands, the line for your own skills, the rules file | current |
 | [34 — The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their running work, and your plain sessions. What a project's row says and what a click on it does, sessions under other sessions, helpers, moving a project, the keys | draft |
+| [35 — Worktrees](35-worktrees.md) | Where a project's worktrees are and who works in each, making one, what a new one gets, finishing one, two sessions that want the same port, hiding one | draft |
 
 Backfilled 2026-07-24 from the shipped app (Phase 1 + Phase 2 epics E7, E8,
 E10, E12) — written against the actual UI strings and behavior, not from

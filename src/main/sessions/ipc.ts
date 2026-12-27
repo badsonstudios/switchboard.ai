@@ -453,7 +453,7 @@ export interface SessionIpcDeps {
   briefingText?: (ref: unknown) => BriefingTextResult;
   /** A closed card's kept briefings go with it (#1295). */
   forgetBriefings?: (cardId: string) => void;
-  /** git toplevel for a folder (null if not a repo) — auto-group key (E12-05) */
+  /** git toplevel for a folder (null if not a repo) — the row's `autoKey` (E12-05) */
   repoRoot: (folder: string) => Promise<string | null>;
   /**
    * git COMMON dir for a folder (null if not a repo): the project key (E42,
@@ -2624,7 +2624,6 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // wire type that claims the union is a promise the wire cannot keep,
         // and the runtime check is what makes it true.
         autonomy?: string;
-        groupId?: string;
         /**
          * A conversation the user picked out of the history list (P2-E20-01).
          * Declared `string` and checked at runtime like `cardId` above — the
@@ -3869,8 +3868,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // was made with; absent keeps following the setting
         ...(ownExtra !== undefined ? { claudeExtraArgs: checkExtraArgs(ownExtra).usable } : {}),
         ...(kept ? { standing: kept } : {}),
-        // an existing card keeps its membership; a new card takes the caller's
-        groupId: prior?.groupId ?? (typeof opts.groupId === 'string' ? opts.groupId : undefined),
+        // the group it was in is kept, unused (issue 2257); a new card has none
+        groupId: prior?.groupId,
         // the switch this start was waiting for has now arrived (#1294) — so a
         // later start, a relaunch included, is not briefed again
         // …and what that arrival WAS (#1295): a switch back resumed the AI's own
@@ -4776,7 +4775,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     return hints;
   });
 
-  // repo/folder auto-group keys (E12-05): same key -> same emergent group.
+  // Which repository a card's folder is in (E12-05): same key, same repository.
   // Cached per folder; a repo root beats the folder path so sibling checkouts
   // of one repo (subdirs) share a key.
   const autoKeyCache = new Map<string, string>();

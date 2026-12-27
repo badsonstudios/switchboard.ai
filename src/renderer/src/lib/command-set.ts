@@ -52,8 +52,8 @@ export interface CommandDeps {
   closeAllCards: () => void;
   /** pin or unpin a session — §5.8's protection contract (E9-09) */
   togglePin: (cardId: string) => void;
-  /** move a session a step up or down INSIDE its own group (#559). Answers
-   *  whether it actually moved, so a no-op at the end of a group stays silent */
+  /** move a session a step up or down among the plain sessions (#559). Answers
+   *  whether it actually moved, so a no-op at the end of the list stays silent */
   reorderSession: (cardId: string, dir: 'up' | 'down') => boolean;
   /** switch a card's view tab; the same view twice returns to the Session view */
   toggleCardView: (cardId: string, view: PanelId) => void;
@@ -202,7 +202,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
   const here = (ctx: CommandContext): string | null => ctx.popoutCardId ?? ctx.activeCardId;
   const hasHere = (ctx: CommandContext): boolean => here(ctx) !== null;
 
-  // Ctrl+1..9 — the Nth session in RAIL order (lib/groups railOrder), so the
+  // Ctrl+1..9 — the Nth session in RAIL order (lib/list-order railOrder), so the
   // keyboard and the eye always agree
   const jumps: Command[] = Array.from({ length: 9 }, (_, i) => ({
     id: `session.jump.${i + 1}`,
@@ -594,7 +594,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
     // ladder is a pair: this is a STEP, not a state, so there is no one gesture
     // that could carry both directions. The chords sit beside the ladder's
     // (Mod+Shift+Arrow moves the card through §5.8's presentation rungs;
-    // Mod+Alt+Arrow moves the ROW through its group) — near neighbours because
+    // Mod+Alt+Arrow moves the ROW through the list) — near neighbours because
     // they are the two things an arrow key could plausibly mean here, and
     // distinct modifiers because confusing them would collapse a card the user
     // was trying to file.

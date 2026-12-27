@@ -24,7 +24,7 @@ const deps = new Proxy({} as CommandDeps, {
   get: (_t, key) => (key === 'dispatchTemplates' ? [] : vi.fn(() => true)),
 });
 
-const ctx: CommandContext = { sessions: [], activeCardId: null, activeGroupId: null, attentionCount: 0 };
+const ctx: CommandContext = { sessions: [], activeCardId: null, attentionCount: 0 };
 const byId = (id: string): Command => buildCommands(deps).find((c) => c.id === id)!;
 
 beforeEach(async () => {

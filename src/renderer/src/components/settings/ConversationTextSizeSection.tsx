@@ -1,7 +1,7 @@
 // Settings ▸ Appearance ▸ Conversation text size (#1663): the conversation and
 // the prompt box, bigger or smaller, without the rest of the window.
 //
-// Self-contained, like `GroupStyleSection`: the size lives in its own store
+// Self-contained, like `ProjectColoursSection`: the size lives in its own store
 // (`lib/conversation-text-size`), so this section reads and writes it directly
 // and the dialog passes it nothing. The conversation behind the modal changes
 // the moment a button is pressed, which is the preview — no Save button.

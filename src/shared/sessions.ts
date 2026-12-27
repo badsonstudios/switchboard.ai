@@ -413,10 +413,9 @@ export interface SessionCardWire {
   /** the live session under this card, if any */
   liveId?: string;
   groupId?: string;
-  /** repo/folder auto-group key (E12-05): same key -> same emergent group.
+  /** which repository its folder is in (E12-05): same key, same repository.
    *  A repo root beats the folder path, so sibling checkouts of one repo share
-   *  a key. Always present in practice; optional because the renderer's
-   *  grouping falls back to `folder`. */
+   *  a key. Always present in practice; its readers fall back to `folder`. */
   autoKey?: string;
   /**
    * The folder's git COMMON dir in `pathKey` form (E42, #1637): every worktree

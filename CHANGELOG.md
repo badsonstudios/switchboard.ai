@@ -173,6 +173,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   work that is running, one line for each item with its number, title and stage. A finished item
   leaves the list and stays on the board. The manual has a page for it, **The Sessions list**.
   (Issue 2256)
+- **The board says where each item is worked on**: its branch and its pull
+  request, with one word for how that stands: no PR, draft, open, merged or closed. **Details**
+  opens the item's worktree with its menu. (Issue 2257)
+- **Manage worktrees… in a project's ⋯ menu** shows all of its worktrees: branch, folder, numbers, pull
+  request, who works there or who made it, and what you can do with each. The manual has a page
+  for them, **Worktrees**. (Issue 2257)
 - **Pause the work, Stop the work** are in a project's menu too, beside **Resume the work**.
   (Issue 2256)
 
@@ -189,11 +195,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   run at once. (Issue 2254)
 - **Past jobs is now Finished jobs.** A job goes there by itself once the PM has reported on
   it, and not only when the next one begins. The ones you have are still there. (Issue 2255)
-- **A project's worktrees are behind one line, Worktrees, at the end of the project.** Click it
-  for their branches, numbers, pull requests and menus. Each says who works in it; the sessions
-  themselves are elsewhere in the list. (Issue 2256)
-- **Your own sessions in a project's folder are with the plain sessions**, and can be in a group
-  again. (Issue 2256)
+- **Groups are gone from the Sessions list**: the ones you made, the automatic ones and project
+  groups, with **+ group**, **Move to group**, and the settings **Group style** and **Project group
+  style**. Your sessions are under **Plain sessions** in the order they had. The groups are still in
+  your saved workspace, so going back to the version before loses nothing. (Issue 2257)
+- **Worktrees are gone from the Sessions list**, and so are their order and the PRIMARY and FOUND tags.
+  They are in **Manage worktrees…** and on the board. Hiding one, finishing one and starting a
+  session in one work as before, from there. (Issue 2257)
+- **Group colours is now Project colours**, and keeps what you had chosen. (Issue 2257)
+- **`Ctrl+Alt+↑` and `Ctrl+Alt+↓` move a plain session** among the other plain sessions. (Issue 2257)
+- **Your own sessions in a project's folder are with the plain sessions.** (Issue 2256)
 - **The helpers of a session are one line to begin with**, such as **3 helpers: 2 working ·
   1 done**. Click it to see each of them, under the session. (Issue 2256)
 - **Clicking a PM you closed shows it closed**, with a **Resume** button, and doesn't start it,

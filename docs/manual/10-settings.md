@@ -32,7 +32,7 @@ It is organised in **eight tabs** along the top:
 
 | Tab | Holds |
 |---|---|
-| **Appearance** | Theme, where the Sessions list goes, how groups look in it, how a working session looks, the context meter, task label size, conversation text size, marking where you left off in a session, where a session's note sits, waiting notes, and notes for idle sessions |
+| **Appearance** | Theme, where the Sessions list goes, whether projects have a colour of their own, how a working session looks, the context meter, task label size, conversation text size, marking where you left off in a session, where a session's note sits, waiting notes, and notes for idle sessions |
 | **General** | Language, automatic update checks and beta releases, AI status-page checks |
 | **AIs** | Which AI new sessions start on, the AIs found on this computer and their sign-in, adding another AI — see [Settings → AIs](24-ais.md) |
 | **Notifications** | The needs-you sound, keeping the computer awake while sessions work, the voice that reads announcements out, quiet hours, phone push & webhooks |
@@ -333,8 +333,8 @@ Things that are true of all six:
 - **They use the session's own colour**, so two busy sessions do not blur into
   one. No session is yellow or orange, so a busy session never looks like one
   that needs you.
-- **A group on the strip is marked the same way** while a session inside it is
-  working, in the group's colour, so you can tell without opening it.
+- **A project on the strip is marked the same way** while a session inside it is
+  working, in the project's colour, so you can tell without opening it.
 - **A session that needs you looks the same whichever you pick.** These only
   change how a *working* session looks, and it stays the quieter of the two.
 - **If your system is set to reduce motion**, the moving ones hold still: the
@@ -371,7 +371,7 @@ quickest way here is **`Ctrl+Shift+P` → *new sessions start in***.
   under the session's prompt box is still the one place to change its mode,
   and changing this setting never moves a session that is already open.
 - **What counts as a new session:** **+ session**, `Ctrl+N`, dropping a
-  folder on the window, a group's **⊕**, a worktree's **⊕**, **Create &
+  folder on the window, **New session in this worktree**, **Create &
   start** in the new-worktree dialog, the "folder already in use" dialog, and a
   project's [PM](26-projects.md#the-projects-pm) when you first write to it.
 - **What keeps its own mode:** sessions restored when switchboard starts, or
@@ -538,7 +538,7 @@ It is **Off** to start with.
 **Settings ▸ Appearance ▸ Sessions list look.** Three ways to draw the Sessions
 list. It changes the moment you pick, and the choice is kept when you restart.
 
-- **Boxed** (the default): every project, group and busy session has a box or a
+- **Boxed** (the default): every project and busy session has a box or a
   tint of its own.
 - **Tree lines**: no boxes. Thin lines join each session to what it is under, as in
   a file list, and a mark at the right edge shows which one needs you.
@@ -549,55 +549,22 @@ list. It changes the moment you pick, and the choice is kept when you restart.
 What each one looks like, and how to read it, is in
 [Sessions › Three looks for the list](02-sessions.md#three-looks-for-the-list).
 
-In **Tree lines** and **Status column** two other settings do not apply to the
-list: **Group style** and **How a working session looks**. Every group is drawn the
-same way there, and a busy session is a turning icon. **Project group style** still
-applies. With the [sessions across the top](07-workspace.md) this setting changes
+In **Tree lines** and **Status column** one other setting does not apply to the
+list: **How a working session looks**. A busy session is a turning icon there. With the [sessions across the top](07-workspace.md) this setting changes
 nothing: that list keeps its own look.
 
-## Group style
+## Project colours
 
-**Settings ▸ Appearance ▸ Group style.** Nine looks for the groups in the
-Sessions list: **Folder tab** (the default), **Coloured frame**, **Colour
-spine**, **Solid header**, **Tree with guide line**, **Wells and raised
-sessions**, **Two outline colours**, **Heading bar, indented sessions**, and
-**Classic**, the look from before. The list changes the moment you pick. Only
-the Sessions list follows it; the strip across the top and the session windows
-keep their own look. It is for the **Boxed** [Sessions list look](#sessions-list-look):
-the other two draw every group the same way. What each one looks like is in
-[Sessions › Which ones need you, and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished).
-
-## Project group style
-
-**Settings ▸ Appearance ▸ Project group style**, just under **Group style**.
-Three looks for the heading of a [project group](26-projects.md#grouping-projects)
-in the Sessions list, each shown with a small preview:
-
-- **Label on a bar** (the default): the name on a solid tab in the group's
-  colour, running into a thick bar, with a matching bar under the last project.
-- **Thick rule**: the name in the group's colour, then a thick line, with a
-  matching line under the last project.
-- **Bracket**: the name and counts on one line with a rounded cap under it and
-  a matching foot under the last project, like brackets on their side.
-
-The list changes the moment you pick, and the choice is kept when you restart.
-Only the Sessions list follows it; the strip across the top keeps its own
-look. If you have no project groups, this setting changes nothing you can see.
-
-## Group colours
-
-**Settings ▸ Appearance ▸ Group colours**, just under **Group style**, is on
-until you untick **Show each group in its own colour**. Off, every group you
-made is drawn in plain grey in the Sessions list: its dot, its header and
-whatever outline, bar, tab or line its group style gives it. The groups still
-look like groups; they just aren't colour-coded. Sessions that are working use
-the ordinary working colour instead of their group's.
+**Settings ▸ Appearance ▸ Project colours** is on
+until you untick **Show each project in its own colour**. Off, every project
+is drawn in plain grey in the Sessions list: its dot and the box around it. Its sessions that are
+working use the ordinary working colour.
 
 Nothing else loses its colour: what a session is doing (working, waiting, an
-approval), the automatic folder groups, and the selected session look the same
-as before. The colour you picked for each group is kept. Tick the box again
-and every group comes back in its own colour. Like the group style, only the
-Sessions list follows it.
+approval) and the selected session look the same
+as before. The colour you picked for each project is kept. Tick the box again
+and every project comes back in its own colour. Only the
+Sessions list on the left follows it.
 
 ## Session notes and waiting notes
 
@@ -690,9 +657,9 @@ the conversation behaves exactly as it did before this setting existed.
 
 Your theme, language, notification setting, auto-label setting, **AI-label
 setting** (on unless you turn it off), **task label size**, **conversation text
-size**, group style, where
+size**, where
 notes sit, what a session may do when it needs you (global
-and per session), layout, groups, sessions, each session's note, per-session
+and per session), layout, projects, sessions, each session's note, per-session
 detail level, and window position all persist across restarts, stored on your
 machine. So is the mode [new sessions start in](#new-sessions-start-in)
 (**ask** unless you change it), and [where pinned cards sit](#where-pinned-cards-sit)

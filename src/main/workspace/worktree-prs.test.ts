@@ -94,6 +94,8 @@ describe('WorktreeFinisher.pullRequests (issue 1667)', () => {
         'feat/c': null,
       },
       open: [{ number: 7, url: 'https://github.com/o/r/pull/7', state: 'OPEN', draft: true, headSha: TIP }],
+      // the rest of the same list: an item's pull request is found here once its worktree is gone (issue 2257)
+      settled: [5, 2].map((n) => ({ number: n, url: `https://github.com/o/r/pull/${n}`, state: 'MERGED', draft: false, headSha: TIP })),
     });
     // the base branch (main on the primary) and a detached head get no label
     expect(r && 'main' in r.branches).toBe(false);

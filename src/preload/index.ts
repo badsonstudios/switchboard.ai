@@ -28,7 +28,6 @@ import type { BackgroundTask, BackgroundTasksChange } from '../shared/background
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-maker';
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange, WakeCardRequest } from '../shared/started-sessions';
-import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type {
   FirstMessage,
   HandOver,
@@ -502,7 +501,6 @@ const api = {
       folder: string;
       title: string;
       autonomy?: AutonomyMode;
-      groupId?: string;
       /**
        * Open this card ON a conversation picked out of the history list
        * (P2-E20-01, §5.33) — rather than on whatever the card's own lineage
@@ -1254,14 +1252,6 @@ const api = {
     },
   },
   /**
-   * Persistent groups (E12). These do NOT reject on bad input (#326): a
-   * mutation that main refuses RESOLVES `null`, having logged why, so a caller
-   * that forgets a `.catch()` — which is every caller in this app — cannot turn
-   * an ordinary UI gesture into an unhandled renderer rejection. `null` means
-   * "nothing changed"; re-read `list()` and show the truth. Why this shape and
-   * not a `.catch()` policy: `main/workspace/group-ipc.ts`, top of file.
-   */
-  /**
    * Manual dispatch — §5.15's Trigger 1 (P2-E13-03).
    *
    * TWO CALLS AND NEITHER OF THEM SPAWNS. `options` is what the dialog needs to
@@ -1299,40 +1289,11 @@ const api = {
     inject: (reviewerSessionId: string): Promise<DispatchInjectResult> =>
       ipcRenderer.invoke('dispatch:inject', reviewerSessionId),
   },
+  /** Groups are gone (issue 2257): the old ones, to read, and the colours a project can have. */
   groups: {
-    list: (): Promise<Array<{ id: string; name: string; color: string; notifyScope?: string }>> =>
+    list: (): Promise<Array<{ id: string; name: string; color: string }>> =>
       ipcRenderer.invoke('groups:list'),
     palette: (): Promise<string[]> => ipcRenderer.invoke('groups:palette'),
-    /** resolves NULL when the name is blank or the color is not #rrggbb */
-    create: (opts: {
-      name: string;
-      color?: string;
-    }): Promise<{ id: string; name: string; color: string } | null> =>
-      ipcRenderer.invoke('groups:create', opts),
-    /**
-     * Make a group holding these sessions, in one step (#1603: an automatic
-     * folder group a session was dropped on). Resolves NULL when refused.
-     */
-    createWithSessions: (opts: {
-      name: string;
-      cardIds: string[];
-    }): Promise<{ id: string; name: string; color: string } | null> =>
-      ipcRenderer.invoke('groups:createWithSessions', opts),
-    /** resolves NULL for an unknown group or a patch main refuses */
-    update: (
-      id: string,
-      patch: { name?: string; color?: string; notifyScope?: string }
-    ): Promise<{ id: string; name: string; color: string; notifyScope?: string } | null> =>
-      ipcRenderer.invoke('groups:update', id, patch),
-    remove: (id: string): Promise<void> => ipcRenderer.invoke('groups:delete', id),
-    /**
-     * Put a group just before another, or last with `null` (#1144). Resolves the
-     * new order as ids, or NULL when either group is unknown.
-     */
-    move: (id: string, beforeId: string | null): Promise<string[] | null> =>
-      ipcRenderer.invoke('groups:move', id, beforeId),
-    setSessionGroup: (cardId: string, groupId: string | null): Promise<void> =>
-      ipcRenderer.invoke('groups:setSessionGroup', cardId, groupId),
   },
   /**
    * Projects (E42, #1637): a repo opened once, holding its worktrees and the
@@ -1348,12 +1309,10 @@ const api = {
       ipcRenderer.invoke('projects:open', opts),
     update: (
       id: string,
-      /** `worktreeOrder` (issue 1869): the worktree sections' order; [] = git's. */
       patch: {
         name?: string;
         color?: string;
         hiddenWorktrees?: string[];
-        worktreeOrder?: string[];
       }
     ): Promise<ProjectRecord | null> => ipcRenderer.invoke('projects:update', id, patch),
     /** take it off the sessions list; its sessions keep running */
@@ -1364,21 +1323,6 @@ const api = {
      */
     move: (id: string, beforeId: string | null): Promise<string[] | null> =>
       ipcRenderer.invoke('projects:move', id, beforeId),
-    // ── project groups (#1801): several projects under one heading ──
-    groups: (): Promise<ProjectGroupRecord[]> => ipcRenderer.invoke('projectGroups:list'),
-    /** a new group holding one project; NULL when the name is empty or the project is gone */
-    createGroup: (name: string, projectId: string): Promise<ProjectGroupRecord | null> =>
-      ipcRenderer.invoke('projectGroups:create', name, projectId),
-    updateGroup: (id: string, patch: { name?: string; color?: string }): Promise<ProjectGroupRecord | null> =>
-      ipcRenderer.invoke('projectGroups:update', id, patch),
-    /** delete a group; its projects stay, ungrouped */
-    removeGroup: (id: string): Promise<boolean> => ipcRenderer.invoke('projectGroups:remove', id),
-    /** put a project in a group, or take it out with NULL */
-    setGroup: (projectId: string, groupId: string | null): Promise<boolean> =>
-      ipcRenderer.invoke('projects:setGroup', projectId, groupId),
-    /** move a project or a group: into a group or to the top level, before something or last */
-    arrange: (item: ProjectTopRef, to: ProjectMoveTarget): Promise<boolean> =>
-      ipcRenderer.invoke('projects:arrange', item, to),
     worktrees: (id: string): Promise<ProjectWorktrees | null> =>
       ipcRenderer.invoke('projects:worktrees', id),
     // ── step 2 (#1506): make a worktree ──

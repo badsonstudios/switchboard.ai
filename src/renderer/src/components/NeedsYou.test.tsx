@@ -11,7 +11,7 @@ import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
 import { pathKey } from '../../../shared/projects';
 import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { resetGroupColoursForTests } from '../lib/group-colours';
+import { resetProjectColoursForTests } from '../lib/project-colours';
 import { resetAnnouncementsForTest, subscribeAnnouncements } from '../lib/live-region';
 import { LOOK_MS } from '../lib/moved-under';
 import { needsYouLines } from '../lib/needs-you';
@@ -121,7 +121,7 @@ afterEach(async () => {
   sessionStore.setProjects([]);
   resetSessionOpenerForTest();
   resetAnnouncementsForTest();
-  resetGroupColoursForTests();
+  resetProjectColoursForTests();
   vi.useRealTimers();
 });
 

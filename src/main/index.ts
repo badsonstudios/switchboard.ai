@@ -1773,8 +1773,8 @@ app
         return true;
       }
     );
-    // persistent groups (E12-01)
-    registerGroupIpc(workspace, broker, createLogger(sink, 'workspace'));
+    // the old groups, read only, and the palette (issue 2257)
+    registerGroupIpc(workspace, broker);
     // the MCP Manager's read half (§5.17, #632)
     //
     // `isSessionFolder` is the §5.29 gate, and it is the SAME pair of lists

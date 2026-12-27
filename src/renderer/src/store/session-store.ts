@@ -5,8 +5,7 @@
 //
 //   • module-level mutable Maps and Sets in SessionGrid.tsx — app state in
 //     module scope, invisible to React and untestable without mounting a tree;
-//   • a DOM CustomEvent bus (`switchboard:groups-changed`) used to nudge App
-//     into re-reading, i.e. a pub/sub system built out of the window object;
+//   • a DOM CustomEvent bus used to nudge App into re-reading, i.e. a pub/sub system built out of the window object;
 //   • refs in App.tsx shadowing state, so keyboard handlers could read a value
 //     React had not committed yet.
 //
@@ -18,15 +17,14 @@
 //
 // Plain class + useSyncExternalStore. No new dependency: what we need is a
 // synchronous read and a subscription, and that is the whole of it.
-import { EventDto, RailGroup, RailProject, RailSession } from '../model/types';
+import { EventDto, RailProject, RailSession } from '../model/types';
 import type { BackgroundTask } from '../../../shared/background-tasks';
-import type { ProjectGroupRecord } from '../../../shared/project-groups';
 import {
   DEFAULT_TASK_LABEL_SIZE,
   taskLabelSizeOf,
   type TaskLabelSize,
 } from '../../../shared/task-label-size';
-import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/groups';
+import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/list-order';
 import { NO_PARENTS, NO_WORK, NONE_STAY, sameWork, stayingOf, type WorkByPm } from '../lib/session-tree';
 import { HOME, sameWorkspaces, workspacesOf, type WorkspaceId } from '../lib/workspaces';
 import {
@@ -96,14 +94,9 @@ import {
   withPin,
 } from '../lib/pinning';
 import {
-  groupBucket,
-  ManualOrder,
-  NO_ORDER,
-  persistableManualOrder,
-  pruneManualOrder,
-  stepReorder,
+  NO_PLAIN_ORDER,
   NO_PMS,
-  withBucketOrder,
+  stepReorder,
 } from '../lib/rail-order';
 
 /**
@@ -124,11 +117,8 @@ export interface SessionState {
    */
   readonly lastActiveCard: string | null;
   readonly sessions: readonly RailSession[];
-  readonly groups: readonly RailGroup[];
   /** projects (E42, #1637), with their worktrees as last read */
   readonly projects: readonly RailProject[];
-  /** project groups (#1801): which projects sit under one heading */
-  readonly projectGroups: readonly ProjectGroupRecord[];
   /** has the list of projects been read at all? An empty one says nothing until it has */
   readonly projectsRead: boolean;
   /** whose workspace is on screen (issue 2252): a project's id, or HOME */
@@ -172,19 +162,20 @@ export interface SessionState {
    */
   readonly pinned: PinSet;
   /**
-   * The order the user arranged the rail into by hand (#559), per bucket.
+   * The order the user put the plain sessions in (#559): card ids. What it does
+   * not name comes after it, in arrival order.
    *
    * In `state` for the same reason `pinned` is, and it is the same sentence:
    * rail order is DERIVED from it, and derived values here are recomputed on
    * mutation. It is read synchronously by the reorder commands too, which run
    * from a keydown handler outside React's commit.
    */
-  readonly manualOrder: ManualOrder;
+  readonly plainOrder: readonly string[];
   /**
    * Which session dispatched which (#951, §5.15) — child card id -> author card
    * id.
    *
-   * In `state` for the reason `pinned` and `manualOrder` are, and it is the same
+   * In `state` for the reason `pinned` and `plainOrder` are, and it is the same
    * sentence a third time: rail order is DERIVED from it, and derived values here
    * are recomputed on mutation. The rail's nesting, `Ctrl+1..9`'s numbering and
    * the reorder commands all read the one derive.
@@ -200,7 +191,8 @@ export interface SessionState {
   readonly starters: ReadonlyMap<string, string>;
   /**
    * The cards that are PM sessions (issue 2144). A MIRROR like `starters`, with
-   * one writer, `lib/pm-records`: a PM session stands first in its bucket and
+   * one writer, `lib/pm-records`: an older version's PM stands first among
+   * the plain sessions, and
    * the sessions it started are drawn under it.
    */
   readonly pmCards: ReadonlySet<string>;
@@ -301,9 +293,7 @@ const EMPTY: SessionState = {
   activeCard: null,
   lastActiveCard: null,
   sessions: [],
-  groups: [],
   projects: [],
-  projectGroups: [],
   projectsRead: false,
   showing: HOME,
   events: [],
@@ -313,7 +303,7 @@ const EMPTY: SessionState = {
   focusPolicies: DEFAULT_FOCUS_BOOK,
   layout: DEFAULT_LAYOUT,
   pinned: NO_PINS,
-  manualOrder: NO_ORDER,
+  plainOrder: NO_PLAIN_ORDER,
   lineage: NO_LINEAGE,
   starters: NO_STARTERS,
   pmCards: NO_PMS,
@@ -354,7 +344,7 @@ const NO_BATCHED_IDS: ReadonlySet<string> = new Set();
  * a comparison that can only ever be true.
  */
 function sameNotStartedRow(a: RailSession, b: RailSession): boolean {
-  return a.id === b.id && a.title === b.title && a.folder === b.folder && a.groupId === b.groupId;
+  return a.id === b.id && a.title === b.title && a.folder === b.folder;
 }
 
 export class SessionStore {
@@ -365,7 +355,7 @@ export class SessionStore {
   // useSyncExternalStore compares getSnapshot() by identity and loops forever
   // if it returns a fresh object each call — so a derived array has to be a
   // stored value with a stable reference, not a computation.
-  private derivedRail: RailOrderResult<RailSession> = railOrder<RailSession>([], []);
+  private derivedRail: RailOrderResult<RailSession> = railOrder<RailSession>([]);
   private derivedQueue: EventDto[] = [];
   // The feed minus the finished rows of sessions still running something in
   // the background (#1773): what the Events panel LISTS, and what the queue
@@ -419,9 +409,8 @@ export class SessionStore {
   private readonly hidingCards = new Set<string>();
   // Cards whose panel is being MOVED by us, for a ladder change (P2-E9-05).
   // Same shape and same reason as hidingCards: dockview fires the very events a
-  // user tab-drag fires, and two of our listeners act on them — one adopts the
-  // new neighbours' persistent group, the other reads a popout leaving its
-  // window as "the user closed it" and suspends the session. Neither is true of
+  // user tab-drag fires, and one of our listeners reads a popout leaving its
+  // window as "the user closed it" and suspends the session. That is not true of
   // a rung change, and presentation must never write session data.
   private readonly movingCards = new Set<string>();
 
@@ -462,7 +451,7 @@ export class SessionStore {
   }
 
   /**
-   * The cards with an outstanding demand — what the rail's group summaries, its
+   * The cards with an outstanding demand — what the rail's project summaries, its
    * footer and the urgency strip's aggregate all count (#621).
    *
    * A stored set with a stable identity, like every other derived value here:
@@ -711,19 +700,18 @@ export class SessionStore {
     // `pinned` is in the condition because a pinned session sorts first (E9-09):
     // rail order is a function of all three, and a pin that did not re-derive it
     // would leave the rail, Ctrl+1..9 and both strips reading last order.
-    // `manualOrder` joins the condition for the reason `pinned` did: rail order
+    // `plainOrder` joins the condition for the reason `pinned` did: rail order
     // is a function of all four now, and an arrangement that did not re-derive
     // it would be an order the user made and the rail never painted (#559).
     // `lineage` joins it for the same reason a fifth time (#951): the nesting IS
     // rail order, so a dispatch whose parentage did not re-derive would leave the
-    // reviewer sitting at the bottom of the bucket until the next status change
+    // reviewer sitting at the bottom of the list until the next status change
     // happened to recompute it.
     if (
       'sessions' in patch ||
-      'groups' in patch ||
       'projects' in patch ||
       'pinned' in patch ||
-      'manualOrder' in patch ||
+      'plainOrder' in patch ||
       'lineage' in patch ||
       'starters' in patch ||
       'pmCards' in patch ||
@@ -740,9 +728,8 @@ export class SessionStore {
   private rederiveRail(): void {
     this.derivedRail = railOrder(
       this.state.sessions,
-      this.state.groups,
       this.state.pinned,
-      this.state.manualOrder,
+      this.state.plainOrder,
       this.state.lineage,
       this.state.projects,
       this.state.starters,
@@ -985,9 +972,6 @@ export class SessionStore {
     this.rawSessions = sessions;
     this.publishSessions();
   }
-  setGroups(groups: RailGroup[]): void {
-    this.set({ groups });
-  }
   /** Projects and their worktrees (E42, #1637). */
   setProjects(projects: RailProject[]): void {
     this.set({ projects, projectsRead: true });
@@ -1036,10 +1020,6 @@ export class SessionStore {
   /** The one writer is `components/grid-workspaces`, which swaps the cards with it. */
   setShowing(showing: WorkspaceId): void {
     if (showing !== this.state.showing) this.set({ showing });
-  }
-  /** Project groups (#1801). */
-  setProjectGroups(projectGroups: ProjectGroupRecord[]): void {
-    this.set({ projectGroups });
   }
 
   // ── cards main has never heard of (#687) ──────────────────────────────────
@@ -1096,11 +1076,10 @@ export class SessionStore {
    * session to assign them for — and the rail already falls back to the neutral
    * edge for a row without one. The `autoKey` is the interesting absence: main
    * resolves it from the folder's git root (`sessions:cards` awaits `repoRoot`
-   * per card), so a not-started card sits in Ungrouped rather than in the
-   * emergent per-repo group its folder belongs to. Left that way on purpose —
-   * the renderer has no route to a git root, and inventing a second answer to
-   * "which repo is this" is how two surfaces start disagreeing about grouping.
-   * An explicit `groupId` IS carried, because the card was told one.
+   * per card), so whatever asks a row for its repository gets no answer for a
+   * not-started card. Left that way on purpose — the renderer has no route to a
+   * git root, and inventing a second answer to "which repo is this" is how two
+   * surfaces start disagreeing.
    */
   /**
    * Every card id this window has ever had in its list (#774 review).
@@ -1137,7 +1116,7 @@ export class SessionStore {
    * and re-publishing an identical row would hand `useSyncExternalStore` a new
    * array every time.
    */
-  markCardNotStarted(card: { id: string; title: string; folder?: string; groupId?: string }): void {
+  markCardNotStarted(card: { id: string; title: string; folder?: string }): void {
     const prior = this.notStarted.get(card.id);
     const row: RailSession = { ...card, status: 'not-started' };
     if (prior && sameNotStartedRow(prior, row)) return;
@@ -1572,40 +1551,40 @@ export class SessionStore {
     this.persistPins(persistablePins(next));
   }
 
-  // ── manual rail order (#559) ────────────────────────────────────────────
+  // ── the order of the plain sessions (#559) ────────────────────────────────
   // Persistence is INJECTED, exactly as it is for pins above and for the same
   // reason (P2-E15-07). The RULES are lib/rail-order's — including the one that
   // decides what happens when an arrangement meets a pin.
-  private persistManualOrder: (blob: Record<string, string[]> | null) => void = () => {};
+  private persistPlainOrder: (ids: string[]) => void = () => {};
 
-  setManualOrderPersister(fn: (blob: Record<string, string[]> | null) => void): void {
-    this.persistManualOrder = fn;
+  setPlainOrderPersister(fn: (ids: string[]) => void): void {
+    this.persistPlainOrder = fn;
   }
 
-  getManualOrder(): ManualOrder {
-    return this.state.manualOrder;
-  }
-
-  /** Seed from the ui blob at boot. Does not persist — it just read it. */
-  initManualOrder(order: ManualOrder): void {
-    this.set({ manualOrder: order });
-  }
+  /** Is the order on record? The first one is shown before it is sure (issue 2257). */
+  private plainOrderOnRecord = true;
 
   /**
-   * Record one bucket's arrangement — what a drop lands in.
-   *
-   * The caller hands the WHOLE resulting bucket, not a delta, because the whole
-   * bucket is what a rank list has to be: a delta would leave the store
-   * re-deriving a position from a list it cannot see, which is the same trap
-   * `railOrder` returning `buckets` exists to close.
+   * Seed from the ui blob at boot, or with the first order (`seedPlainOrder`).
+   * Does not persist. `onRecord` false: shown only, so that no tidying up may
+   * write it down.
    */
-  setBucketOrder(bucket: string, ids: readonly string[]): void {
-    this.writeManualOrder(withBucketOrder(this.state.manualOrder, bucket, ids));
+  initPlainOrder(ids: readonly string[], onRecord = true): void {
+    this.plainOrderOnRecord = onRecord;
+    if (!sameItems(ids, this.state.plainOrder)) this.set({ plainOrder: ids });
+  }
+
+  /** The WHOLE list as it is to stand, not a delta: what a drop, or a step, lands in. */
+  setPlainOrder(ids: readonly string[]): void {
+    if (sameItems(ids, this.state.plainOrder)) return;
+    this.set({ plainOrder: ids });
+    this.plainOrderOnRecord = true;
+    this.persistPlainOrder([...ids]);
   }
 
   /**
-   * Move one session a step up or down INSIDE its own group — the keyboard's
-   * whole vocabulary (§5.32: a drag is never the only way to do something).
+   * Move one plain session a step up or down — the keyboard's whole vocabulary
+   * (§5.32: a drag is never the only way to do something).
    *
    * Answers whether it moved, so the caller can announce a real change and stay
    * silent about a no-op. The rail's derived order is the list it steps in, so
@@ -1613,67 +1592,25 @@ export class SessionStore {
    * pin rule is enforced by `stepReorder` rather than re-guessed here.
    */
   reorderSession(cardId: string, delta: -1 | 1): boolean {
-    const bucket = this.derivedRail.bucketOf.get(cardId);
-    if (!bucket) return false;
-    const ids = this.derivedRail.buckets.get(bucket) ?? [];
-    const { links, carried } = this.derivedRail.nesting;
-    const next = stepReorder(ids, cardId, delta, this.state.pinned, links, this.state.pmCards, carried);
+    const { plainIds, nesting } = this.derivedRail;
+    const { links, carried } = nesting;
+    const next = stepReorder(plainIds, cardId, delta, this.state.pinned, links, this.state.pmCards, carried);
     if (!next) return false;
-    this.setBucketOrder(bucket, next);
+    this.setPlainOrder(next);
     return true;
   }
 
-  /**
-   * A session about to move INTO a group lands at the BOTTOM of it (#582).
-   *
-   * WITHOUT THIS IT LANDS WHEREVER IT WAS BORN. A group nobody has arranged
-   * has no stored order, so its members are shown in the order main's session
-   * list has them, which is the order they were opened. A session moved in
-   * was opened at SOME point in that order, so it appeared in the middle of
-   * the group, between two sessions it has nothing to do with, and the
-   * manual could only say "you arrange it from there".
-   *
-   * So the destination's order is written down as it is ON SCREEN now, with
-   * the newcomer added at the end. Called BEFORE the move is sent, which is
-   * why it is the screen's order: `derivedRail` is what the user was looking
-   * at when they let go. An order naming a session that is not a member yet
-   * is harmless (`applyManualOrder` skips ids with no member); the moment
-   * main says it is one, it ranks last.
-   *
-   * A pinned newcomer still shows first: the pin sort runs after this, and
-   * "pinned sorts first in its group" is the pin's promise, not this one's.
-   *
-   * `null` (out of every group) is deliberately a no-op. Where the session
-   * lands then is main's to say: the loose list, or a folder group that only
-   * exists because of where it lands. Guessing the bucket here would write
-   * an order for one it may not join.
-   */
-  landAtEndOf(cardId: string, groupId: string | null): void {
-    if (!groupId) return;
-    const bucket = groupBucket(groupId);
-    // already there: a move that is not a move must not reorder anything
-    if (this.derivedRail.bucketOf.get(cardId) === bucket) return;
-    const there = this.derivedRail.buckets.get(bucket) ?? [];
-    // the first member has nothing to be after
-    if (there.length === 0) return;
-    this.setBucketOrder(bucket, [...there.filter((id) => id !== cardId), cardId]);
-  }
-
-  /** Forget arrangements naming cards that no longer exist. Called from the
-   *  same boot sweep `prunePins` is, and for the same reason. */
-  pruneManualOrder(knownCardIds: Iterable<string>): void {
-    const next = pruneManualOrder(this.state.manualOrder, knownCardIds);
-    if (next) this.writeManualOrder(next);
-  }
-
-  private writeManualOrder(next: ManualOrder): void {
-    if (next === this.state.manualOrder) return;
-    this.set({ manualOrder: next });
-    this.persistManualOrder(persistableManualOrder(next));
+  /** Forget cards that no longer exist. Called from the same boot sweep
+   *  `prunePins` is, and for the same reason. */
+  prunePlainOrder(knownCardIds: Iterable<string>): void {
+    const known = new Set(knownCardIds);
+    const kept = this.state.plainOrder.filter((id) => known.has(id));
+    if (this.plainOrderOnRecord) this.setPlainOrder(kept);
+    else this.initPlainOrder(kept, false);
   }
 
   // ── dispatch lineage + ephemerality (#951, §5.15) ────────────────────────
-  // Both ride the ui-blob edge `pinned` and `manualOrder` do, and the lineage is
+  // Both ride the ui-blob edge `pinned` and `plainOrder` do, and the lineage is
   // in `state` for the same reason they are: the rail's NESTING is rail order, so
   // it has to re-derive on a write.
 
@@ -2142,30 +2079,6 @@ export class SessionStore {
   }
   isRestoringLayout(): boolean {
     return this.restoringLayout;
-  }
-
-  // ── membership changed ──────────────────────────────────────────────────
-  // Replaces a DOM CustomEvent bus (`switchboard:groups-changed`) — a pub/sub
-  // system built out of the window object. Its own listener set rather than
-  // the general subscription, because this means "go re-read from main", not
-  // "state changed": firing it on every store write would re-fetch the world
-  // several times a second.
-  private membershipListeners = new Set<() => void>();
-
-  subscribeMembership(listener: () => void): () => void {
-    this.membershipListeners.add(listener);
-    return () => this.membershipListeners.delete(listener);
-  }
-
-  /** A grid drag changed group membership in main — the rail should re-read. */
-  notifyMembershipChanged(): void {
-    for (const l of this.membershipListeners) {
-      try {
-        l();
-      } catch (err) {
-        console.error('[store] membership subscriber threw', err);
-      }
-    }
   }
 
   // ── "open the MCP manager" (§5.17, #632) ────────────────────────────────

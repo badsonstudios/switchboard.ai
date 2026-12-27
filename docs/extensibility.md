@@ -417,7 +417,7 @@ Three rules follow from it, and they are the whole contract:
 2. **A handler's own throw still rejects.** The broker refuses *on the caller's
    behalf* and knows nothing about what a handler failing halfway means, so it
    does not catch. Whether a *family* throws is that family's contract — see
-   `sessions/ipc.ts` and `workspace/group-ipc.ts`, both of which answer instead
+   `sessions/ipc.ts` and `workspace/project-ipc.ts`, both of which answer instead
    (#326, #347). A caller that is not first-party should still expect a
    rejection from a handler.
 3. **One-way channels drop a refusal silently.** `ipcMain.on` has no reply, so
@@ -435,9 +435,9 @@ pass-through is what buys the zero-churn contract, and this is what it costs, so
 put "the bridge checks `isIpcRefusal`" on the plugin-bridge work item rather than
 trusting this paragraph.
 
-- **Not bare `null`** (what `groups:*` and `sessions:*` answer). A handler knows
+- **Not bare `null`** (what `projects:*` and `sessions:*` answer). A handler knows
   what `null` means for its own channel; the broker is generic and does not.
-  `groups:update`, `pty:attach` and `sessions:create` all answer `null` for
+  `projects:update`, `pty:attach` and `sessions:create` all answer `null` for
   ordinary reasons, so a null refusal would be indistinguishable from success on
   the very channels most likely to be refused. A generic bridge can detect a
   brand; it cannot detect a null.
@@ -573,7 +573,7 @@ because every hit was one of these deliberate seams.
 | `events.read` / `.write` | the attention feed; write is ack/dismiss |
 | `settings.read` / `.write` | preferences, notification prefs, preflight |
 | `workspace.read` / `.write` | layout and ui blob |
-| `groups.read` / `.write` | session groups |
+| `groups.read` / `.write` | the projects, their jobs and items, and the colours one can wear. The name is from when they also covered session groups, which left with issue 2257 |
 | `mcp.read` | enumerate the MCP servers a session can see, across all three scopes, and ask the CLI whether it is connected to them (§5.17, #632). Its own capability rather than `environment.probe`, by the `fs.probe` / `fs.read` argument: this reveals **which tools a session is wired to** — server names, endpoints, and the **names** (never the values) of the credentials they carry |
 | `mcp.write` | **add or remove** an MCP server, reset a project's approvals, and type `/mcp` into a live session (§5.17, #714). Split from `mcp.read` for the reason the whole vocabulary is split, and this is the sharpest instance of it: reading tells you which tools a session has, while writing **defines a program the CLI will launch** — and at `project` scope that definition lands in a file which is checked in, so it runs on a teammate's machine when they next clone. Nearer `update.install` than `settings.write`, and never implied by holding `mcp.read` |
 | `app.window` | display geometry, popout movement, and the right-click menu's labels (#526) — note the labels are one **app-wide** setting, applied to every window, last writer wins |

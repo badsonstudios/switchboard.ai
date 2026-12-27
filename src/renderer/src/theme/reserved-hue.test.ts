@@ -241,7 +241,6 @@ describe('who paints with the "needs you" colours', () => {
     'lib/app-badge.ts',
     'components/SessionsRail.tsx',
     // a folded project group's heading counts the sessions that need you (#1801)
-    'components/ProjectGroupHeader.tsx',
     'components/SessionsStrip.tsx',
     'extensibility/status-bar-items.tsx',
     // an item of a PM session's job that needs the user (issue 2144): its row

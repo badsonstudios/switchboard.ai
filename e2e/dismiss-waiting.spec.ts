@@ -1,8 +1,8 @@
 // Click "waiting" to dismiss it (#1413).
 //
 // A session whose turn finished says "waiting" on its tab, its card header's
-// pill, its row in the left list and its pill on the strip, and its group's
-// heading counts it ("3 waiting"). The owner wants to click the word and have
+// pill, its row in the left list and its pill on the strip, and the foot of the
+// list counts it ("3 finished"). The owner wants to click the word and have
 // it go: back to normal colours everywhere, out of every count, until the
 // session's NEXT turn finishes. Dismissing in one place clears all of them.
 //
@@ -17,8 +17,7 @@ const rail = (w: Page) => w.locator('nav');
 const row = (w: Page, title: string) => rail(w).locator('.rail-row').filter({ hasText: title });
 const tab = (w: Page, title: string) =>
   w.locator('.dv-tabs-container .dv-tab').filter({ hasText: title }).locator('.identity-tab');
-const groupCard = (w: Page) => rail(w).locator('[data-group-card]').filter({ hasText: 'New group' });
-const summary = (w: Page) => groupCard(w).locator('[data-rail-group-summary]');
+const finished = (w: Page) => rail(w).locator('[data-rail-finished]');
 const strip = (w: Page) => w.getByTestId('sessions-strip');
 const pill = (w: Page, title: string) =>
   strip(w)
@@ -44,7 +43,7 @@ test.describe('dismissing "waiting" (#1413)', () => {
     await launched?.cleanup();
   });
 
-  test('a click on the word clears it everywhere and drops the group count; the next turn brings it back', async () => {
+  test('a click on the word clears it everywhere and drops the count; the next turn brings it back', async () => {
     test.setTimeout(240_000);
     const folder = tempProjectFolder();
     a = await launchApp({ seedFolder: folder, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream' } });
@@ -55,25 +54,19 @@ test.describe('dismissing "waiting" (#1413)', () => {
     const three = await addSession(a);
     const solo = await addSession(a);
 
-    // three of them in one group, so its heading has a count to drop
-    await w.getByTitle('Create a persistent group').click();
-    await expect(w.getByText('New group')).toBeVisible();
-    for (const title of [one, two, three]) {
-      await row(w, title).click({ button: 'right' });
-      await w.getByRole('menuitemradio', { name: 'New group' }).click();
-    }
-    await expect(groupCard(w).locator('.rail-row')).toHaveCount(3);
-
     const prompt = streamPrompter(a);
     for (const title of [one, two, three, solo]) await prompt(title, 'hello');
     for (const title of [one, two, three, solo]) {
       await expect(row(w, title)).toHaveAttribute('data-wait-state', 'waiting', { timeout: 30_000 });
     }
-    await expect(summary(w)).toHaveText('3 waiting');
+    // going to one is looking at it: it is not counted any more, and goes on saying "waiting"
+    await row(w, solo).locator('[data-rail-title]').click();
+    await expect(row(w, solo)).toHaveAttribute('data-wait-state', 'waiting');
+    await expect(finished(w)).toHaveAttribute('data-rail-finished', '3');
 
-    // ── on the TAB: the word goes everywhere, the heading drops, the tab opens ──
+    // ── on the TAB: the word goes everywhere, the count drops, the tab opens ──
     await tab(w, one).locator('[data-dismiss-waiting="tab"]').click();
-    await expect(summary(w)).toHaveText('2 waiting');
+    await expect(finished(w)).toHaveAttribute('data-rail-finished', '2');
     await expect(w.locator('.dv-active-tab')).toContainText(one);
     await expect(tab(w, one)).not.toHaveAttribute('data-wait-state', /./);
     await expect(tab(w, one).locator('[data-tab-state]')).toHaveCount(0);
@@ -86,24 +79,24 @@ test.describe('dismissing "waiting" (#1413)', () => {
 
     // ── on the ROW: the word only, it does not open the session ──
     await row(w, two).locator('[data-dismiss-waiting="row"]').click();
-    await expect(summary(w)).toHaveText('1 waiting');
+    await expect(finished(w)).toHaveAttribute('data-rail-finished', '1');
     await expect(row(w, two)).not.toHaveAttribute('data-wait-state', /./);
     await expect(tab(w, two).locator('[data-tab-state]')).toHaveCount(0);
     await expect(w.locator('.dv-active-tab')).toContainText(one);
 
-    // ── on the CARD HEADER's pill: the last one, so the clause goes ──
+    // ── on the CARD HEADER's pill ──
     await tab(w, three).click();
     const header = w.getByTestId('card-header').filter({ hasText: three });
     await expect(header.locator('.status-pill')).toHaveText('waiting for you');
     await header.locator('[data-dismiss-waiting="pill"]').click();
-    await expect(summary(w)).toHaveText('calm');
+    await expect(finished(w)).toHaveCount(0);
     await expect(header.locator('.status-pill')).toHaveText('calm');
     await expect(row(w, three)).not.toHaveAttribute('data-wait-state', /./);
 
     // ── the next turn that finishes is "waiting" again ──
     await prompt(one, 'hello');
     await expect(row(w, one)).toHaveAttribute('data-wait-state', 'waiting', { timeout: 30_000 });
-    await expect(summary(w)).toHaveText('1 waiting');
+    await expect(finished(w)).toHaveAttribute('data-rail-finished', '1');
     await expect(tab(w, one).locator('[data-tab-state]')).toHaveText('waiting for you');
 
     // ── on the STRIP's pill ──

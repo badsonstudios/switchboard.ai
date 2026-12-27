@@ -8,40 +8,25 @@
 //
 // Under it is the project's work that is still running, one line for each item,
 // drawn by the list itself (`rows`), and nothing else: the user's own sessions
-// are plain sessions, whichever folder they are in. The project's worktrees have
-// a line of their own at the end, for one more step (`WorktreeFold`).
+// are plain sessions, whichever folder they are in. The project's worktrees are
+// not here (issue 2257): "Manage worktrees…" in the menu opens them.
 //
 // The row moves among the other projects, by dragging it or from its menu
 // (#1714): the rail decides all of that (`reorder`).
 //
 // A worktree being built (#1506) shows here with its progress, until its session
 // starts or it fails. What was skipped when a worktree was made (issue 2175) is
-// a small "notes" button in ONE place: its box under "Worktrees", that line while
-// it is folded, and this row when several worktrees say the same.
+// a small "notes" button on the row.
 import React from 'react';
 import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import type { RailProject, RailSession } from '../model/types';
-import {
-  pathKey,
-  warningKey,
-  type ProjectPullRequests,
-  type ProjectStats,
-  type WorktreeInfo,
-  type WorktreeJob,
-} from '../../../shared/projects';
+import { pathKey, warningKey, type WorktreeJob } from '../../../shared/projects';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
-import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
+import { drawnProjectColour, useProjectColours } from '../lib/project-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
-import { dismissals, sortNotes, type NotePlace, type WorktreeNote } from '../lib/worktree-notes';
-import {
-  besideNotesBadge,
-  findNotesBadge,
-  NotesBadge,
-  NotesPanel,
-  notesHint,
-  type NotesBadgeProps,
-} from './WorktreeNotes';
+import { dismissals, sortNotes } from '../lib/worktree-notes';
+import { findNotesBadge, NotesBadge, NotesPanel, notesHint } from './WorktreeNotes';
 import { attentionPaint, presentStatus } from '../lib/rail-view';
 import { useListLook } from '../lib/list-look';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
@@ -54,7 +39,7 @@ import { AwayGlyph, RowMarks, useSpokenRow, WaitingCount } from './SessionRow';
 import { RemoteControlBadge } from './RemoteControl';
 import { HelpersLine } from './WorkerRow';
 import { ProjectSummary } from './ProjectSummary';
-import { WorktreeFold, worktreeName } from './WorktreeFold';
+import { worktreeName } from './WorktreeRow';
 
 /** What the row says and does as its PM's row. */
 export interface ProjectPm {
@@ -93,38 +78,10 @@ export interface ProjectCardProps {
   onRename: (name: string) => void;
   onRecolor: (color: string) => void;
   onRemove: () => void;
-  // ── the worktrees (one more step: issue 2257 takes these out) ──
-  /** the ones that are not hidden, in the order they are drawn */
-  worktrees: readonly WorktreeInfo[];
-  worktreesOpen: boolean;
-  onToggleWorktrees: () => void;
-  /** the sessions at work in this folder */
-  sessionsIn: (folder: string) => readonly RailSession[];
-  /** start a session in this folder (the ordinary flow: it asks for a name) */
-  onNewSessionIn: (folder: string) => void;
-  onSetHidden: (hiddenWorktrees: string[]) => void;
-  /** Save a new order for the worktrees (issue 1869). Absent: they do not move. */
-  onMoveWorktrees?: (order: string[]) => void;
-  /** "Open folder in editor" on a worktree; absent when no editor resolves */
-  onOpenInEditor?: (folder: string) => void;
-  /** ahead/behind and line counts per worktree, and whether the repo has a remote (#1638) */
-  stats?: ProjectStats | null;
-  onUpdateWorktree?: (folder: string) => void;
-  onOpenPr?: (folder: string) => void;
-  onMergeLocal?: (folder: string) => void;
-  onRemoveWorktree?: (folder: string) => void;
-  /** worktrees that are being removed right now, by `pathKey` (issue 2184) */
-  removing?: ReadonlySet<string>;
-  /** each worktree branch's pull request (issue 1667); absent or null: no labels */
-  pullRequests?: ProjectPullRequests | null;
-  /** open a PR page in the browser (the house external-link path) */
-  onOpenPullRequest?: (url: string) => void;
-  /** an open card's name and repo; undefined for a card that is gone (issue 1884) */
-  sessionOf?: (cardId: string) => { title: string; repoKey?: string } | undefined;
-  /** go to a session (the maker's name on an empty box). Absent: the name is plain text */
-  onGoToSession?: (cardId: string) => void;
   // ── building one (#1506) ──
   jobs?: readonly WorktreeJob[];
+  /** the Manage worktrees window (issue 2257) */
+  onWorktrees?: () => void;
   onNewWorktree?: () => void;
   /** Clean up finished worktrees… (#1666); absent, the menu has no such entry */
   onCleanupWorktrees?: () => void;
@@ -136,8 +93,6 @@ export interface ProjectCardProps {
   // ── reorder (#1714) ──
   /** Move up / Move down for the ⋯ menu, already decided by the rail */
   moveItems?: readonly RailGroupMenuItem[];
-  /** the "Project group" section of the ⋯ menu (#1801), already decided by the rail */
-  groupItems?: readonly RailGroupMenuItem[];
   /**
    * The row moves among the other projects. The rail owns what a drag means;
    * the card only wears the handlers and draws the line. Absent: not draggable
@@ -170,10 +125,10 @@ const SURFACE = 'var(--rail-card)';
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
   const { plain } = useListLook();
-  const { project, reorder, pm, worktrees } = props;
-  // a project's colour is the user's choice, like a group's: it follows
-  // Settings > Appearance > Group colours (#1637 review)
-  const color = drawnGroupColour('group', project.color, useGroupColours());
+  const { project, reorder, pm } = props;
+  // a project's colour is the user's choice: it follows Settings > Appearance >
+  // Project colours (#1637 review)
+  const color = drawnProjectColour(project.color, useProjectColours());
   const [menu, setMenu] = React.useState<{ x: number; y: number; label: string; items: RailGroupMenuItem[] } | null>(null);
   /** which name is being typed: the project's, or its PM session's own */
   const [editing, setEditing] = React.useState<'project' | 'pm' | null>(null);
@@ -200,67 +155,23 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const says =
     status === 'done' ? t('projects.stands.replied') : status === 'crashed' ? t(presentStatus(status).shortKey) : undefined;
 
-  // ── the worktrees, and their notes (issue 2175) ──
-  // only the hidden ones actually left out: "Show N hidden" must not promise more
-  const shown = new Set(worktrees.map((w) => pathKey(w.path)));
-  const hiddenCount = (project.worktrees ?? []).filter(
-    (w) => project.hiddenWorktrees.includes(pathKey(w.path)) && !shown.has(pathKey(w.path))
-  ).length;
+  // ── worktrees being built, and what was skipped on finished ones (issue 2175) ──
   const allJobs = useWorktreeJobs();
   const jobs = props.jobs ?? allJobs.filter((j) => j.projectId === project.id);
-  const boxPlace = (path: string): string => `box:${pathKey(path)}`;
-  const FOLD_PLACE = 'worktrees';
-  const placeOf = (key: string): NotePlace | undefined =>
-    !shown.has(key)
-      ? undefined
-      : // with the whole project folded there is no line of the worktrees either:
-        // what several of them say is on the project's row then too
-        props.worktreesOpen || props.collapsed
-        ? { at: boxPlace(key) }
-        : { at: FOLD_PLACE, away: true };
   const worktreeNames = new Map((project.worktrees ?? []).map((w) => [pathKey(w.path), worktreeName(t, w)]));
-  const sorted = sortNotes(jobs, { placeOf, nameOf: (k) => worktreeNames.get(k) });
-  /** the open notes panel, by its place ('' is the project's own), and the builds its notes came from */
-  const [notesAt, setNotesAt] = React.useState<{ of: string; label: string; jobs: string[] } | null>(null);
-  const notesOf = (of: string): readonly WorktreeNote[] => (of === '' ? sorted.shared : (sorted.own.get(of) ?? []));
-  const dismissNotes = (notes: readonly WorktreeNote[]): void => {
-    for (const [jobId, keys] of dismissals(notes)) props.onDismissJob?.(jobId, keys);
-  };
-  const badgeOf = (of: string, label: string): NotesBadgeProps | undefined => {
-    const notes = notesOf(of);
-    if (notes.length === 0) return undefined;
-    return {
-      at: of,
-      label,
-      hint: notesHint(t, notes),
-      open: notesAt?.of === of,
-      panelId: `${bodyId}-notes`,
-      onOpen: () =>
-        setNotesAt((was) =>
-          was?.of === of ? null : { of, label, jobs: notes.flatMap((n) => n.from.map((f) => f.jobId)) }
-        ),
-    };
-  };
-  const projectNotes = badgeOf('', t('worktrees.notes.labelProject', { name: project.name }));
-  const openNotes = notesAt ? notesOf(notesAt.of) : [];
+  const { notes, cards } = sortNotes(jobs, (k) => worktreeNames.get(k));
+  const [notesOpen, setNotesOpen] = React.useState(false);
+  const notesLabel = t('worktrees.notes.labelProject', { name: project.name });
   const cardEl = (): HTMLElement | null | undefined => bodyRef.current?.closest<HTMLElement>('[data-project-card]');
-  // its notes went elsewhere while it was open (a second worktree said the same,
-  // the fold they were in was closed, or they were dismissed): closed for good,
-  // not waiting to come back
-  const notesGone = notesAt !== null && openNotes.length === 0;
+  // the last of them went while the panel was open: closed for good, and the
+  // keyboard, which was in it, goes to the menu beside where the button was
+  const notesGone = notesOpen && notes.length === 0;
   React.useEffect(() => {
     if (!notesGone) return;
-    setNotesAt(null);
-    // the keyboard was in the panel that just went: to the button its notes are
-    // behind now, and never left nowhere
+    setNotesOpen(false);
     const card = cardEl();
     const doc = card?.ownerDocument;
-    if (doc && doc.activeElement === doc.body) {
-      const moved = [...sorted.own].find(([, notes]) =>
-        notes.some((n) => n.from.some((f) => notesAt.jobs.includes(f.jobId)))
-      );
-      (findNotesBadge(card, moved?.[0] ?? '') ?? card.querySelector<HTMLElement>('[data-project-menu]'))?.focus();
-    }
+    if (doc && doc.activeElement === doc.body) card.querySelector<HTMLElement>('[data-project-menu]')?.focus();
   }, [notesGone]);
 
   const openMenuAt = (e: React.MouseEvent<HTMLElement>, label: string, items: RailGroupMenuItem[]): void => {
@@ -295,6 +206,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       ...(props.onSettings
         ? [{ id: 'settings', label: t('worktrees.menu.settings'), title: t('worktrees.menu.settingsHint'), can: true, run: props.onSettings }]
         : []),
+      ...(props.onWorktrees
+        ? [{ id: 'worktrees', label: t('worktrees.menu.all'), can: true, run: props.onWorktrees }]
+        : []),
       ...(props.onCleanupWorktrees
         ? [{ id: 'cleanup-worktrees', label: t('worktrees.menu.cleanup'), can: true, run: props.onCleanupWorktrees }]
         : []),
@@ -306,36 +220,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       id: `pm:${item.id}`,
       ...(i === 0 ? { heading: t('projects.pmMenu') } : {}),
     }));
-    const last: RailGroupMenuItem[] = [
-      ...(worktrees.length > 0
-        ? [
-            {
-              id: props.worktreesOpen ? 'fold-worktrees' : 'unfold-worktrees',
-              label: t(props.worktreesOpen ? 'projects.foldWorktrees' : 'projects.unfoldWorktrees'),
-              can: true,
-              run: props.onToggleWorktrees,
-            },
-          ]
-        : []),
-      ...(props.moveItems ?? []),
-    ];
     return [
       ...first,
       ...pmOwn,
-      ...last.map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
-      ...(props.groupItems ?? []),
-      ...(hiddenCount > 0
-        ? [
-            {
-              id: 'show-hidden',
-              label: t('projects.showHidden', { count: hiddenCount }),
-              can: true,
-              divider: true,
-              run: () => props.onSetHidden([]),
-            },
-          ]
-        : []),
-      { id: 'remove', label: t('projects.remove'), can: true, divider: hiddenCount === 0, run: props.onRemove },
+      ...(props.moveItems ?? []).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
+      { id: 'remove', label: t('projects.remove'), can: true, divider: true, run: props.onRemove },
     ];
   };
 
@@ -362,7 +251,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       }}
     >
       {reorder?.dropEdge && (
-        // where the dragged project will land: the groups' line (#1144), in
+        // where the dragged project will land: a line in
         // the gap above or below this card, because a card goes BETWEEN cards
         <span
           aria-hidden
@@ -425,9 +314,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         <button
           className="rail-x"
           data-project-colour
-          // the group dot's gesture (E12): click to move to the next colour
-          title={t('rail.recolorGroup')}
-          aria-label={t('rail.recolorGroup')}
+          // click to move to the next colour
+          title={t('projects.recolor')}
+          aria-label={t('projects.recolor')}
           onClick={(e) => {
             e.stopPropagation();
             if (props.palette.length === 0) return;
@@ -555,7 +444,15 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               <WaitingCount cardId={pm.session.id} count={pm.waiting} />
             </span>
           )}
-          {projectNotes && <NotesBadge {...projectNotes} />}
+          {notes.length > 0 && (
+            <NotesBadge
+              label={notesLabel}
+              hint={notesHint(t, notes)}
+              open={notesOpen}
+              panelId={`${bodyId}-notes`}
+              onOpen={() => setNotesOpen((was) => !was)}
+            />
+          )}
         </span>
         {pm && (
           <span data-project-helpers>
@@ -582,36 +479,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             {props.rows}
           </div>
         )}
-        <WorktreeFold
-          project={project}
-          worktrees={worktrees}
-          open={props.worktreesOpen}
-          onToggle={props.onToggleWorktrees}
-          sessionsIn={props.sessionsIn}
-          notesOf={(info) => badgeOf(boxPlace(info.path), t('worktrees.notes.label', { name: worktreeName(t, info) }))}
-          foldedNotes={badgeOf(FOLD_PLACE, t('worktrees.notes.labelProject', { name: project.name }))}
-          openMenuAt={openMenuAt}
-          onNewSessionIn={props.onNewSessionIn}
-          onSetHidden={props.onSetHidden}
-          onOpenInEditor={props.onOpenInEditor}
-          stats={props.stats}
-          onUpdateWorktree={props.onUpdateWorktree}
-          onOpenPr={props.onOpenPr}
-          onMergeLocal={props.onMergeLocal}
-          onRemoveWorktree={props.onRemoveWorktree}
-          removing={props.removing}
-          pullRequests={props.pullRequests}
-          onOpenPullRequest={props.onOpenPullRequest}
-          onMoveWorktrees={props.onMoveWorktrees}
-          sessionOf={props.sessionOf}
-          onGoToSession={props.onGoToSession}
-        />
-        {sorted.cards.map((j) => (
+        {cards.map((j) => (
           <JobRow
             key={j.id}
             job={j}
             onStart={() => props.onStartJob?.(j.id)}
-            // a noted one says only its own notes here: the shared ones are on the row
             onDismiss={() =>
               j.phase === 'noted' ? props.onDismissJob?.(j.id, j.warnings.map(warningKey)) : props.onDismissJob?.(j.id)
             }
@@ -630,23 +502,20 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           onClose={() => setMenu(null)}
         />
       )}
-      {notesAt && openNotes.length > 0 && (
+      {notesOpen && notes.length > 0 && (
         <NotesPanel
-          key={notesAt.of}
           id={`${bodyId}-notes`}
-          button={() => findNotesBadge(cardEl(), notesAt.of)}
-          label={notesAt.label}
-          notes={openNotes}
+          button={() => findNotesBadge(cardEl())}
+          label={notesLabel}
+          notes={notes}
           onDismiss={() => {
-            const beside = besideNotesBadge(findNotesBadge(cardEl(), notesAt.of));
-            setNotesAt(null);
-            dismissNotes(openNotes);
-            beside?.focus();
+            setNotesOpen(false);
+            for (const [jobId, keys] of dismissals(notes)) props.onDismissJob?.(jobId, keys);
+            cardEl()?.querySelector<HTMLElement>('[data-project-menu]')?.focus();
           }}
           onClose={(restoreFocus) => {
-            const button = findNotesBadge(cardEl(), notesAt.of);
-            setNotesAt(null);
-            if (restoreFocus) button?.focus();
+            setNotesOpen(false);
+            if (restoreFocus) findNotesBadge(cardEl())?.focus();
           }}
         />
       )}
@@ -696,7 +565,7 @@ function JobRow(props: {
     <div
       data-worktree-job={job.phase}
       title={job.path}
-      // the same box as a worktree's (issue 1730): tokens.css, "worktree boxes"
+      // a box of its own (tokens.css)
       style={plain ? { fontSize: 11 } : { padding: '4px 6px 5px', fontSize: 11 }}
     >
       <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', minWidth: 0 }}>

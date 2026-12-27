@@ -38,6 +38,7 @@ import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
 import type { PmAway } from '../extensibility/contributions';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
+import { itemPr, prStateOf, useBoardProject, useItemPlace, type ItemPlace, type ItemPr } from '../lib/item-worktree';
 import { nowOf, sessionOnItem } from '../lib/pm-now';
 import { chipSaysStage, prLabel, stageAndRound, weekWords } from '../lib/pm-view';
 import { asPlanLimitReport, resetWhen } from '../lib/plan-limit-view';
@@ -47,11 +48,14 @@ import { useStartedBy, useStartedCounts } from '../lib/started-sessions';
 import { uiGet, uiSet } from '../lib/ui-state';
 import { useShownStatus } from '../lib/use-shown-status';
 import { sessionStore } from '../store/session-store';
-import type { RailSession } from '../model/types';
+import { useWorktreeFacts } from '../lib/worktree-facts';
+import { pathKey, type WorktreeInfo } from '../../../shared/projects';
+import type { RailProject, RailSession } from '../model/types';
 import { Fact, FilterBar, FinishedJobs, JobButtons, JobFacts, JobsStrip, jobLabel, LeftOpen, PausedLine } from './PmBoardJob';
 import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
 import { WorkerAsks } from './WorkerAsks';
+import { WorktreeRow } from './WorktreeRow';
 import '../theme/pm-board.css';
 
 const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
@@ -87,6 +91,7 @@ export function PmBoard(props: {
   const [said, setSaid] = React.useState('');
   const layout = picked ?? settings.boardLayout;
   const jobs = currentJobs(record);
+  const project = useBoardProject(props.cardId, (jobs[0] ?? record?.past[0])?.project?.id);
   const now = useMinuteNow(true);
   /** the job whose items alone are shown. It ends with the job's time on the board */
   const [only, setOnly] = React.useState<string | null>(null);
@@ -162,15 +167,15 @@ export function PmBoard(props: {
               {t(shown.every((j) => j.state === 'finished') ? 'pmBoard.finished.empty' : 'pmBoard.noItems')}
             </p>
           ) : layout === 'columns' ? (
-            <Columns jobs={shown} waiting={waiting} onOpen={open} labels />
+            <Columns project={project} jobs={shown} waiting={waiting} onOpen={open} labels />
           ) : (
-            <List jobs={shown} waiting={waiting} onOpen={open} labels asks={{ ...asks, inside, setInside }} />
+            <List project={project} jobs={shown} waiting={waiting} onOpen={open} labels asks={{ ...asks, inside, setInside }} />
           )}
           <LeftOpen jobs={shown} />
         </>
       )}
       <FinishedJobs past={record?.past ?? []} waiting={waiting} now={now}>
-        {(past) => <List jobs={[past]} waiting={waiting} onOpen={open} />}
+        {(past) => <List project={project} jobs={[past]} waiting={waiting} onOpen={open} />}
       </FinishedJobs>
     </section>
   );
@@ -284,6 +289,8 @@ function usePlanReports(): PlanLimitReport[] {
 // ── the two layouts ─────────────────────────────────────────────────────────
 
 interface LayoutProps {
+  /** whose worktrees the items are worked on in */
+  project: RailProject | undefined;
   jobs: readonly Job[];
   waiting: WaitingOf;
   onOpen: (row: BoardRow) => void;
@@ -335,35 +342,14 @@ function List(props: LayoutProps & { asks?: RowAsks }): React.JSX.Element {
         ))}
       </div>
       {rows.map((row) => (
-        <div
+        <ListRow
           key={rowKey(row)}
-          role="row"
-          className="pmb-row pmb-item"
-          data-pm-row={row.item.id}
-          data-pm-row-job={row.job.id}
-          data-tone={row.tone}
-          data-needs-you={row.needsYou ? 'true' : undefined}
-          onClick={() => props.onOpen(row)}
-        >
-          <div role="cell" className="pmb-cell-item">
-            <Title row={row} onOpen={props.onOpen} />
-            <Sub row={row} label={props.labels} />
-          </div>
-          <div role="cell" className="pmb-cell-stage">
-            <StageChip row={row} />
-            <StageStrip row={row} stages={row.job.template.stages} />
-          </div>
-          <div role="cell" className="pmb-cell-worker">
-            <Who row={row} />
-          </div>
-          <div role="cell" className="pmb-cell-now">
-            <Now row={row} />
-          </div>
-          <div role="cell" className="pmb-cell-pr">
-            <PrLink row={row} />
-          </div>
-          {props.asks && (
-            <div role="cell" className="pmb-cell-asks">
+          row={row}
+          project={props.project}
+          onOpen={props.onOpen}
+          labels={props.labels}
+          asks={
+            props.asks && (
               <WorkerAsks
                 {...asks}
                 place="row"
@@ -371,10 +357,60 @@ function List(props: LayoutProps & { asks?: RowAsks }): React.JSX.Element {
                 wait={inside !== null && inside !== row.item.id}
                 onInside={(yes) => setInside((was) => (yes ? row.item.id : was === row.item.id ? null : was))}
               />
-            </div>
-          )}
-        </div>
+            )
+          }
+        />
       ))}
+    </div>
+  );
+}
+
+function ListRow(props: {
+  row: BoardRow;
+  project: RailProject | undefined;
+  onOpen: (row: BoardRow) => void;
+  labels?: boolean;
+  asks?: React.ReactNode;
+}): React.JSX.Element {
+  const { row } = props;
+  const place = useWhere(row, props.project);
+  return (
+    <div
+      role="row"
+      className="pmb-row pmb-item"
+      data-pm-row={row.item.id}
+      data-pm-row-job={row.job.id}
+      data-tone={row.tone}
+      data-needs-you={row.needsYou ? 'true' : undefined}
+      onClick={() => props.onOpen(row)}
+    >
+      <div role="cell" className="pmb-cell-item">
+        <Title row={row} onOpen={props.onOpen} />
+        <Sub row={row} label={props.labels} where={place} />
+      </div>
+      <div role="cell" className="pmb-cell-stage">
+        <StageChip row={row} />
+        <StageStrip row={row} stages={row.job.template.stages} />
+      </div>
+      <div role="cell" className="pmb-cell-worker">
+        <Who row={row} />
+      </div>
+      <div role="cell" className="pmb-cell-now">
+        <Now row={row} />
+      </div>
+      <div role="cell" className="pmb-cell-pr">
+        <BranchAndPr where={place} />
+      </div>
+      {place.open && (
+        <div role="cell" className="pmb-cell-details">
+          <Details row={row} project={props.project} where={place} />
+        </div>
+      )}
+      {props.asks && (
+        <div role="cell" className="pmb-cell-asks">
+          {props.asks}
+        </div>
+      )}
     </div>
   );
 }
@@ -390,28 +426,42 @@ function Columns(props: LayoutProps): React.JSX.Element {
             <span data-pm-column-count>{c.rows.length}</span>
           </h3>
           {c.rows.map((row) => (
-            <div
-              key={rowKey(row)}
-              className="pmb-card pmb-item"
-              data-pm-row={row.item.id}
-              data-pm-row-job={row.job.id}
-              data-tone={row.tone}
-              data-needs-you={row.needsYou ? 'true' : undefined}
-              onClick={() => props.onOpen(row)}
-            >
-              <Title row={row} onOpen={props.onOpen} />
-              <Sub row={row} withPr label={props.labels} />
-              {/* the column says the stage; only what it does not say needs a chip, and that it went back is such a thing */}
-              {(!chipSaysStage(row) || wentBack(row.item)) && <StageChip row={row} />}
-              {!chipSaysStage(row) && roundOf(row.item) > 1 && <StageAt row={row} />}
-              <div className="pmb-card-now">
-                <Now row={row} />
-              </div>
-              {sessionOnItem(row) && <Who row={row} />}
-            </div>
+            <ColumnCard key={rowKey(row)} row={row} project={props.project} onOpen={props.onOpen} labels={props.labels} />
           ))}
         </section>
       ))}
+    </div>
+  );
+}
+
+function ColumnCard(props: {
+  row: BoardRow;
+  project: RailProject | undefined;
+  onOpen: (row: BoardRow) => void;
+  labels?: boolean;
+}): React.JSX.Element {
+  const { row } = props;
+  const place = useWhere(row, props.project);
+  return (
+    <div
+      className="pmb-card pmb-item"
+      data-pm-row={row.item.id}
+      data-pm-row-job={row.job.id}
+      data-tone={row.tone}
+      data-needs-you={row.needsYou ? 'true' : undefined}
+      onClick={() => props.onOpen(row)}
+    >
+      <Title row={row} onOpen={props.onOpen} />
+      <Sub row={row} label={props.labels} where={place} />
+      <BranchAndPr where={place} worded />
+      {/* the column says the stage; only what it does not say needs a chip, and that it went back is such a thing */}
+      {(!chipSaysStage(row) || wentBack(row.item)) && <StageChip row={row} />}
+      {!chipSaysStage(row) && roundOf(row.item) > 1 && <StageAt row={row} />}
+      <div className="pmb-card-now">
+        <Now row={row} />
+      </div>
+      {sessionOnItem(row) && <Who row={row} />}
+      {place.open && <Details row={row} project={props.project} where={place} />}
     </div>
   );
 }
@@ -454,9 +504,9 @@ function WebLink(props: { url: string; className?: string; children: React.React
   );
 }
 
-function Sub(props: { row: BoardRow; withPr?: boolean; label?: boolean }): React.JSX.Element {
+function Sub(props: { row: BoardRow; label?: boolean; where: Where }): React.JSX.Element {
   const { t } = useTranslation();
-  const { id, link, pr } = props.row.item;
+  const { id, link } = props.row.item;
   // a job from before they had numbers has none, and was alone on its board
   const label = props.label ? jobLabel(t, props.row.job) : undefined;
   return (
@@ -467,20 +517,118 @@ function Sub(props: { row: BoardRow; withPr?: boolean; label?: boolean }): React
         </span>
       )}
       {link ? <WebLink url={link}>{id}</WebLink> : <span>{id}</span>}
-      {props.withPr && pr && <PrLink row={props.row} worded />}
+      {/* with nobody started on it there is nothing to say yet */}
+      {props.where.place.at !== 'none' && (
+        <button
+          type="button"
+          className="pmb-details-button"
+          data-pm-details={id}
+          aria-expanded={props.where.open}
+          aria-controls={props.where.open ? props.where.id : undefined}
+          title={t('pmBoard.details.hint')}
+          onClick={(e) => {
+            // the row opens its worker session
+            e.stopPropagation();
+            props.where.toggle();
+          }}
+        >
+          {t('pmBoard.details.label')}
+        </button>
+      )}
     </div>
   );
 }
 
-function PrLink(props: { row: BoardRow; worded?: boolean }): React.JSX.Element | null {
+// ── where an item is worked on (issue 2257) ─────────────────────────────────
+
+/** What a row says about its item's branch, pull request and worktree, and whether its details are open. */
+interface Where {
+  place: ItemPlace;
+  info: WorktreeInfo | undefined;
+  /** the branch, when what stands in the worktree is this item's */
+  branch: string | undefined;
+  pr: ItemPr;
+  open: boolean;
+  toggle: () => void;
+  /** of the details, for the button that opens them */
+  id: string;
+}
+
+function useWhere(row: BoardRow, project: RailProject | undefined): Where {
+  const [open, setOpen] = React.useState(false);
+  const id = React.useId();
+  const place = useItemPlace(row.item, project);
+  const { prs } = useWorktreeFacts();
+  const info = place.at === 'worktree' ? project?.worktrees?.find((w) => pathKey(w.path) === pathKey(place.path)) : undefined;
+  const its = place.at === 'worktree' && place.sure ? info : undefined;
+  return {
+    place,
+    info,
+    branch: its?.branch ?? undefined,
+    pr: itemPr(row.item, its, project && prs.get(project.id)),
+    open: open && place.at !== 'none',
+    toggle: () => setOpen((was) => !was),
+    id,
+  };
+}
+
+/** `worded`: in a column nothing over it says that a number is a pull request's. */
+function BranchAndPr(props: { where: Where; worded?: boolean }): React.JSX.Element | null {
   const { t } = useTranslation();
-  const url = props.row.item.pr;
-  if (!url) return null;
-  const label = prLabel(t, url);
+  const { branch, pr } = props.where;
+  const state = pr.pr === undefined ? undefined : prStateOf(pr.pr);
+  if (!branch && !pr.url && !state) return null;
+  const label = pr.url && prLabel(t, pr.url);
   return (
-    <WebLink url={url} className="pmb-pr">
-      {props.worded && label.startsWith('#') ? t('pmBoard.prNumber', { number: label }) : label}
-    </WebLink>
+    <div className="pmb-place">
+      {branch && (
+        <span className="pmb-branch" data-pm-branch title={branch}>
+          {branch}
+        </span>
+      )}
+      {(label || state) && (
+        <span className="pmb-pr-line">
+          {pr.url && label && (
+            <WebLink url={pr.url} className="pmb-pr">
+              {props.worded && label.startsWith('#') ? t('pmBoard.prNumber', { number: label }) : label}
+            </WebLink>
+          )}
+          {state && (
+            <span data-pm-pr-state={state} title={t(`pmBoard.prState.${state}Hint`)}>
+              {t(`pmBoard.prState.${state}`)}
+            </span>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The item's worktree, with what can be done with it. */
+function Details(props: { row: BoardRow; project: RailProject | undefined; where: Where }): React.JSX.Element {
+  const { t } = useTranslation();
+  const { place, info, id } = props.where;
+  return (
+    <div
+      id={id}
+      role="group"
+      aria-label={t('pmBoard.details.of', { item: props.row.item.id })}
+      className="pmb-details"
+      data-pm-details-of={props.row.item.id}
+      // reading, copying and pressing in here is not "open its worker session"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <h4>{t('pmBoard.details.worktree')}</h4>
+      {props.project && info ? (
+        <WorktreeRow project={props.project} info={info} />
+      ) : (
+        <p data-pm-details-worktree={place.at}>
+          {place.at === 'gone'
+            ? t('pmBoard.details.gone', { folder: place.folder })
+            : t(place.at === 'unknown' ? 'pmBoard.details.unknown' : 'projects.unreadable')}
+        </p>
+      )}
+    </div>
   );
 }
 

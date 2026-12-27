@@ -1,4 +1,4 @@
-// #559 — the manual rail order model.
+// #559 — the order the user gives the plain sessions.
 //
 // The rules live here rather than in the rail, so the one question the issue
 // delegated — what happens when an arrangement meets a pin — is answered by a
@@ -9,44 +9,18 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyManualOrder,
-  autoBucket,
-  bucketLabel,
-  groupBucket,
-  LOOSE_BUCKET,
-  loadManualOrder,
-  ManualOrder,
-  NO_ORDER,
-  ORDER_KEY,
-  persistableManualOrder,
+  plainOrderFrom,
   planDrop,
   planReorder,
-  pruneManualOrder,
   sortFirst,
   stepReorder,
   subtreeSpan,
-  withBucketOrder,
 } from './rail-order';
 import { NO_PINS, PinSet } from './pinning';
 
 const rows = (...ids: string[]): Array<{ id: string }> => ids.map((id) => ({ id }));
 const ids = (list: Array<{ id: string }>): string[] => list.map((r) => r.id);
 const pins = (...list: string[]): PinSet => new Set(list);
-const order = (entries: Record<string, string[]>): ManualOrder =>
-  new Map(Object.entries(entries));
-
-describe('bucket keys', () => {
-  it('name the three kinds of bucket the rail paints, and nothing else', () => {
-    // The key is how a persisted arrangement finds its way back to the card it
-    // was made on, so these three spellings are a contract with SessionsRail's
-    // `groupCard({ key })` — two spellings of one bucket would silently store
-    // an order the rail never reads back.
-    expect(groupBucket('g1')).toBe('g1');
-    expect(autoBucket('C:\\Projects\\x')).toBe('auto:C:\\Projects\\x');
-    expect(LOOSE_BUCKET).toBe('ungrouped');
-    expect(ORDER_KEY).toBe('railOrder');
-  });
-});
-
 describe('applyManualOrder', () => {
   it('puts the arranged sessions in the arranged order', () => {
     expect(ids(applyManualOrder(rows('a', 'b', 'c'), ['c', 'a', 'b']))).toEqual(['c', 'a', 'b']);
@@ -76,7 +50,7 @@ describe('applyManualOrder', () => {
     const same = rows('a', 'b');
     expect(applyManualOrder(same, undefined)).toBe(same);
     expect(applyManualOrder(same, [])).toBe(same);
-    // an order naming no member of this bucket cannot reorder it
+    // an order naming none of these cannot reorder it
     expect(applyManualOrder(same, ['x', 'y'])).toBe(same);
     const one = rows('a');
     expect(applyManualOrder(one, ['a'])).toBe(one);
@@ -110,7 +84,7 @@ describe('planReorder', () => {
       // Dragged to the very top, `b` gets as far as a pin allows and stops —
       // the gesture still does the most it legally can rather than being
       // thrown away, which is what makes "drag it to the top" mean something
-      // in a group that has a pinned session in it.
+      // in a list that has a pinned session in it.
       expect(planReorder(['p', 'a', 'b'], 'b', 0, pins('p'))).toEqual(['p', 'b', 'a']);
     });
 
@@ -137,7 +111,7 @@ describe('planReorder', () => {
       expect(planReorder(['p', 'a', 'b'], 'p', 2, pins('p'))).toBeNull();
     });
 
-    it('is unconstrained when every session in the group is pinned', () => {
+    it('is unconstrained when every session in the list is pinned', () => {
       expect(planReorder(['p1', 'p2'], 'p2', 0, pins('p1', 'p2'))).toEqual(['p2', 'p1']);
     });
   });
@@ -149,7 +123,7 @@ describe('stepReorder', () => {
     expect(stepReorder(['a', 'b', 'c'], 'b', 1)).toEqual(['a', 'c', 'b']);
   });
 
-  it('answers null at the ends of the group', () => {
+  it('answers null at the ends of the list', () => {
     expect(stepReorder(['a', 'b'], 'a', -1)).toBeNull();
     expect(stepReorder(['a', 'b'], 'b', 1)).toBeNull();
   });
@@ -163,139 +137,16 @@ describe('stepReorder', () => {
   });
 });
 
-describe('withBucketOrder', () => {
-  it('records one bucket without touching the others', () => {
-    const next = withBucketOrder(order({ g1: ['a', 'b'] }), 'g2', ['c', 'd']);
-    expect(next.get('g1')).toEqual(['a', 'b']);
-    expect(next.get('g2')).toEqual(['c', 'd']);
+describe('plainOrderFrom: the stored order, made usable (fail-open, §4)', () => {
+  it('is the ids as they were written', () => {
+    expect(plainOrderFrom(['c', 'a', 'b'])).toEqual(['c', 'a', 'b']);
   });
 
-  it('hands the SAME map back when nothing changed', () => {
-    const before = order({ g1: ['a', 'b'] });
-    expect(withBucketOrder(before, 'g1', ['a', 'b'])).toBe(before);
-    expect(withBucketOrder(NO_ORDER, 'g1', ['a'])).toBe(NO_ORDER);
-  });
-
-  it('drops a bucket that no longer has an order worth keeping', () => {
-    // a list of one has no arrangement, and a workspace must not accrete a
-    // record per bucket it ever painted
-    const next = withBucketOrder(order({ g1: ['a', 'b'] }), 'g1', ['a']);
-    expect(next.has('g1')).toBe(false);
-  });
-
-  it('copies the ids in, so a later mutation of the caller\u2019s array cannot reach it', () => {
-    const live = ['a', 'b'];
-    const next = withBucketOrder(NO_ORDER, 'g1', live);
-    live.push('c');
-    expect(next.get('g1')).toEqual(['a', 'b']);
-  });
-});
-
-describe('pruneManualOrder', () => {
-  it('forgets cards that no longer exist', () => {
-    const next = pruneManualOrder(order({ g1: ['a', 'gone', 'b'] }), ['a', 'b']);
-    expect(next!.get('g1')).toEqual(['a', 'b']);
-  });
-
-  it('drops a bucket pruned down to nothing worth remembering', () => {
-    const next = pruneManualOrder(order({ g1: ['a', 'gone'] }), ['a']);
-    expect(next!.has('g1')).toBe(false);
-  });
-
-  it('answers null when there is nothing to drop — no write, no re-render', () => {
-    expect(pruneManualOrder(order({ g1: ['a', 'b'] }), ['a', 'b', 'c'])).toBeNull();
-    expect(pruneManualOrder(NO_ORDER, ['a'])).toBeNull();
-  });
-
-  it('keeps an EMPTY group\u2019s arrangement — a group can be empty and still be a group', () => {
-    // E12's "empty ≠ gone": only the cards are knowable here, so only the
-    // cards are retired. A bucket is never pruned for being unoccupied today.
-    const next = pruneManualOrder(order({ g1: ['a', 'b'], g2: ['c', 'd'] }), ['a', 'b', 'c', 'd']);
-    expect(next).toBeNull();
-  });
-});
-
-describe('persistence (the ui blob — P2-E15-06, never localStorage)', () => {
-  it('round-trips', () => {
-    const blob = persistableManualOrder(order({ g1: ['a', 'b'], ungrouped: ['c', 'd'] }));
-    expect(loadManualOrder(blob)).toEqual(order({ g1: ['a', 'b'], ungrouped: ['c', 'd'] }));
-  });
-
-  it('writes nothing at all when nobody has arranged anything', () => {
-    expect(persistableManualOrder(NO_ORDER)).toBeNull();
-  });
-
-  it('writes its bucket keys sorted, so an unchanged order does not churn the file', () => {
-    const blob = persistableManualOrder(order({ zz: ['a', 'b'], aa: ['c', 'd'] }))!;
-    expect(Object.keys(blob)).toEqual(['aa', 'zz']);
-    // ...and the IDS inside keep their order, because they ARE the data
-    expect(blob.zz).toEqual(['a', 'b']);
-  });
-
-  it('survives a blob written by code that no longer exists (fail-open, §4)', () => {
-    expect(loadManualOrder(null)).toBe(NO_ORDER);
-    expect(loadManualOrder('nonsense')).toBe(NO_ORDER);
-    expect(loadManualOrder(['a', 'b'])).toBe(NO_ORDER);
-    expect(loadManualOrder({ g1: 'not-a-list' })).toBe(NO_ORDER);
-    expect(loadManualOrder({ g1: ['a', 42, '', null, 'b'] })).toEqual(order({ g1: ['a', 'b'] }));
+  it('survives a value no version ever wrote', () => {
+    for (const raw of [null, undefined, 'nonsense', 7, { g1: ['a', 'b'] }]) expect(plainOrderFrom(raw)).toEqual([]);
+    expect(plainOrderFrom(['a', 42, '', null, 'b'])).toEqual(['a', 'b']);
     // a duplicate would give one card two ranks; the first wins
-    expect(loadManualOrder({ g1: ['a', 'b', 'a'] })).toEqual(order({ g1: ['a', 'b'] }));
-    // and a bucket that survives the filter with one id has no order left
-    expect(loadManualOrder({ g1: ['a', 42] })).toBe(NO_ORDER);
-  });
-});
-
-describe('bucketLabel — what a bucket is CALLED (#581)', () => {
-  // The rail had these rules inline while its menu was the only thing that spoke.
-  // The reorder CHORD announces from outside the rail now, and two copies of
-  // "what is this bucket called" is how one gesture ends up with two sentences.
-  const groups = [
-    { id: 'g1', name: 'Work' },
-    { id: 'g2', name: 'Side projects' },
-  ];
-
-  it('gives a persistent group its own name', () => {
-    expect(bucketLabel(groupBucket('g2'), groups, 'Ungrouped')).toBe('Side projects');
-  });
-
-  it('gives the loose bucket the caller’s word for it', () => {
-    // passed in rather than resolved here, so this module stays free of i18next
-    expect(bucketLabel(LOOSE_BUCKET, groups, 'Ungrouped')).toBe('Ungrouped');
-    expect(bucketLabel(LOOSE_BUCKET, groups, 'Sans groupe')).toBe('Sans groupe');
-  });
-
-  it('gives an auto-group the LEAF of its folder, not the whole path', () => {
-    // the key is `auto:C:\Projects\x` — reading that out loud is a sentence
-    // nobody can follow, and the card header shows the leaf for the same reason
-    expect(bucketLabel(autoBucket('C:/Projects/shared-repo'), groups, 'Ungrouped')).toBe(
-      'shared-repo'
-    );
-    expect(bucketLabel(autoBucket('C:\\Projects\\shared-repo'), groups, 'Ungrouped')).toBe(
-      'shared-repo'
-    );
-  });
-
-  it('trims a trailing separator before taking the leaf', () => {
-    // a folder recorded with its slash still on would otherwise leaf to '' and be
-    // announced as a session moving into nothing
-    expect(bucketLabel(autoBucket('C:/Projects/shared-repo/'), groups, 'Ungrouped')).toBe(
-      'shared-repo'
-    );
-    expect(bucketLabel(autoBucket('C:\\Projects\\shared-repo\\\\'), groups, 'Ungrouped')).toBe(
-      'shared-repo'
-    );
-  });
-
-  it('falls back to the key rather than to an empty sentence', () => {
-    // a drive root has no leaf at all; the key is ugly but it is not nothing
-    expect(bucketLabel(autoBucket('/'), groups, 'Ungrouped')).toBe('auto:/');
-  });
-
-  it('prefers a group whose id collides with the loose key', () => {
-    // 'ungrouped' is a legal group id, and the lookup runs first on purpose
-    expect(bucketLabel(LOOSE_BUCKET, [{ id: 'ungrouped', name: 'Odds and ends' }], 'Ungrouped')).toBe(
-      'Odds and ends'
-    );
+    expect(plainOrderFrom(['a', 'b', 'a'])).toEqual(['a', 'b']);
   });
 });
 

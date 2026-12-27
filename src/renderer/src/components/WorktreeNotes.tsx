@@ -1,7 +1,5 @@
-// What was skipped when a worktree was made, as a small "notes" button (issue
-// 2175) on the worktree's box, on the row of the worker session in it, or on
-// the project's header when several worktrees say the same thing. Which goes
-// where is `lib/worktree-notes`'s answer.
+// What was skipped when a worktree was made, as a small "notes" button on the
+// project's row (issue 2175). Which notes is `lib/worktree-notes`'s answer.
 //
 // The text is in the button's tooltip and its accessible name. A click, Enter
 // or Space opens it as a small panel, which is where Dismiss is: a tooltip
@@ -15,9 +13,7 @@ import { directionOf } from '../lib/writing-direction';
 import type { WorktreeNote } from '../lib/worktree-notes';
 
 export interface NotesBadgeProps {
-  /** which place's notes (`NotePlace.at`): what the button is found by when it has been redrawn */
-  at: string;
-  /** whose notes: "Notes on feat/login" */
+  /** whose notes: "Notes on the worktrees of webapp" */
   label: string;
   /** the notes, one to a line */
   hint: string;
@@ -28,11 +24,11 @@ export interface NotesBadgeProps {
 }
 
 /** A note as lines of text: what happened, the system's own words, and where. */
-export function noteLines(t: TFunction, n: WorktreeNote): { text: string; detail?: string; where?: string } {
+export function noteLines(t: TFunction, n: WorktreeNote): { text: string; detail?: string; where: string } {
   return {
     text: t(`worktrees.warning.${n.warning.code}`, { entry: n.warning.entry }),
     ...(n.warning.detail ? { detail: n.warning.detail } : {}),
-    ...(n.named ? { where: t('worktrees.notes.in', { list: n.from.map((f) => f.name).join(', ') }) } : {}),
+    where: t('worktrees.notes.in', { list: n.from.map((f) => f.name).join(', ') }),
   };
 }
 
@@ -44,20 +40,9 @@ export function notesHint(t: TFunction, notes: readonly WorktreeNote[]): string 
     .join('\n');
 }
 
-/** The button for `at` as it is drawn now: a row that moves in the list is a new one. */
-export function findNotesBadge(card: HTMLElement | null | undefined, at: string): HTMLElement | undefined {
-  return Array.from(card?.querySelectorAll<HTMLElement>('[data-worktree-notes]') ?? []).find(
-    (b) => b.dataset.worktreeNotes === at
-  );
-}
-
-/** Where the keyboard goes when the button leaves with its notes: the ⋯ beside it, else its row. */
-export function besideNotesBadge(button: HTMLElement | undefined): HTMLElement | null | undefined {
-  const holder = button?.closest('.rail-row, [data-worktree-head], [data-project-header]');
-  return (
-    holder?.querySelector<HTMLElement>('[data-worktree-menu], [data-project-menu]') ??
-    holder?.querySelector<HTMLElement>('[data-rail-open]')
-  );
+/** The button as it is drawn now: a row that moves in the list is a new one. */
+export function findNotesBadge(card: HTMLElement | null | undefined): HTMLElement | null | undefined {
+  return card?.querySelector<HTMLElement>('[data-worktree-notes]');
 }
 
 export function NotesBadge(props: NotesBadgeProps): React.JSX.Element {
@@ -66,7 +51,7 @@ export function NotesBadge(props: NotesBadgeProps): React.JSX.Element {
     <button
       type="button"
       className="worktree-notes-badge"
-      data-worktree-notes={props.at}
+      data-worktree-notes
       title={props.hint}
       aria-label={t('worktrees.notes.spoken', { label: props.label, notes: props.hint.split('\n').join('. ') })}
       aria-expanded={props.open}
@@ -91,7 +76,7 @@ export function NotesBadge(props: NotesBadgeProps): React.JSX.Element {
 export function NotesPanel(props: {
   id: string;
   /** the button it hangs from, looked up each time (`findNotesBadge`) */
-  button: () => HTMLElement | undefined;
+  button: () => HTMLElement | null | undefined;
   label: string;
   notes: readonly WorktreeNote[];
   onDismiss: () => void;
@@ -214,11 +199,9 @@ export function NotesPanel(props: {
             <li key={n.key} data-worktree-note={n.warning.code}>
               <div>{l.text}</div>
               {l.detail && <div style={{ color: 'var(--muted)' }}>{l.detail}</div>}
-              {l.where && (
-                <div data-worktree-note-where style={{ color: 'var(--muted)' }}>
-                  {l.where}
-                </div>
-              )}
+              <div data-worktree-note-where style={{ color: 'var(--muted)' }}>
+                {l.where}
+              </div>
             </li>
           );
         })}

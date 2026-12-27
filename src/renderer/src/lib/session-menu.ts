@@ -20,9 +20,6 @@
 //     the write for a card it has no record of, and an item must never be
 //     offered and then do nothing.
 //   * "Mark as seen" is there only while there is something to mark (#1219).
-//   * Move to group is ABSENT when it could do nothing — no groups, or a
-//     session that never started. One item unavailable right now dims; a
-//     whole set that can do nothing goes.
 import { editorAvailable, openFolderInEditor } from './editor';
 import {
   canCloseFinishedWorkers,
@@ -37,7 +34,7 @@ import { pmMenuItems } from './pm-role';
 import React from 'react';
 import type { DockviewApi } from 'dockview-react';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
-import type { RailGroup, RailSession } from '../model/types';
+import type { RailSession } from '../model/types';
 import type { ConversationHandle } from '../../../shared/sessions';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
@@ -50,16 +47,12 @@ export interface SessionMenuFacts {
     status?: string;
     /** which AI it is on (issue 2143): only a Claude session can be a PM session */
     providerId?: string;
-    groupId?: string;
     /** the conversation main says a start would reopen (#1694); absent = none yet */
     conversation?: ConversationHandle;
   };
-  groups: readonly RailGroup[];
   pinned: boolean;
   /** finished, and nobody has looked (#1219) */
   finished: boolean;
-  /** drawn in a project (#1637): its project places it, so no group moves */
-  inProject?: boolean;
   /**
    * The popped-out window the menu is drawn in, when it is one (#1844): a
    * question the menu leads to is asked there, not behind it in the main one.
@@ -74,9 +67,6 @@ export interface SessionMenuRuns {
   pin: () => void;
   close: () => void;
   seen: () => void;
-  /** `here` = the session is already in that group: the caller decides what
-   *  choosing it again does (nothing, or just handing focus back) */
-  move: (groupId: string | null, here: boolean) => void;
   /**
    * Put this text on the clipboard (#1694), from the window the menu is drawn
    * in: Chromium refuses a write from a document without focus, and a
@@ -213,30 +203,6 @@ export function sessionMenuItems(
         ]
       : []),
     ...(f.finished ? [{ id: 'seen', label: t('rail.menuSeen'), can: true, run: run.seen }] : []),
-    // one choice out of a known set: each of your groups, and none. The
-    // current one is checked. Auto-groups are not here — their membership is
-    // computed from the folder, so an entry for one would do nothing.
-    ...(f.groups.length > 0 && started && !f.inProject
-      ? [
-          ...f.groups.map(
-            (g, i): RailGroupMenuItem => ({
-              id: `move:${g.id}`,
-              label: g.name,
-              can: true,
-              checked: s.groupId === g.id,
-              ...(i === 0 ? { heading: t('rail.menuMove') } : {}),
-              run: () => run.move(g.id, s.groupId === g.id),
-            })
-          ),
-          {
-            id: 'move:none',
-            label: t('strip.menuNoGroup'),
-            can: true,
-            checked: !s.groupId,
-            run: () => run.move(null, !s.groupId),
-          },
-        ]
-      : []),
   ];
 }
 
@@ -277,7 +243,6 @@ export function sessionTabMenuItems(
 ): RailGroupMenuItem[] {
   const shared = sessionMenuItems(f, run, t);
   const take = (id: string): RailGroupMenuItem[] => shared.filter((i) => i.id === id);
-  const moves = shared.filter((i) => i.id.startsWith('move:'));
   /** the first item of a section draws a hairline above it */
   const section = (items: RailGroupMenuItem[]): RailGroupMenuItem[] =>
     items.map((item, i) => (i === 0 && item.heading === undefined ? { ...item, divider: true } : item));
@@ -289,7 +254,6 @@ export function sessionTabMenuItems(
     ...(x.fork ? [{ id: 'fork', label: t('tabMenu.fork'), can: true, run: x.fork }] : []),
     ...section([...take('diff'), ...take('editor'), ...take('pin'), ...take('seen'), ...take('go-starter')]),
     ...section(shared.filter((i) => i.id.startsWith('pm-'))),
-    ...moves,
     ...section([
       {
         id: 'popout',
@@ -349,7 +313,7 @@ export function plainTabMenuItems(
  * What a TAB's menu can ask of the app (#1281). A workspace tab is drawn by
  * dockview from a component map handed over once, so it receives a panel's
  * props and nothing else; the gestures it shares with the lists (rename, open
- * changes, move, pin) are App's, and the naming step for a new session is the
+ * changes, pin) are App's, and the naming step for a new session is the
  * grid's. Both reach it through this context, which flows into dockview's
  * portals — popped-out windows included — the way `EmptyWorkspaceActions` does.
  *
@@ -359,13 +323,12 @@ export function plainTabMenuItems(
 export interface SessionMenuActions {
   rename: (cardId: string, name: string) => void;
   diff: (session: RailSession) => void;
-  moveToGroup: (cardId: string, groupId: string | null) => void;
   togglePin: (cardId: string) => void;
   /** the naming dialog every human new session goes through (#1282) */
   askName?: (
     folder: string,
     /** `duplicate`: the ⋯ menu's Duplicate, which starts at ask (#1804) */
-    place: { into: DockviewApi['groups'][number] | null; groupId?: string; duplicate?: boolean }
+    place: { into: DockviewApi['groups'][number] | null; duplicate?: boolean }
   ) => Promise<void>;
   /**
    * The ONE close question every ✕ asks (#1728): today's plain confirm, or —

@@ -124,7 +124,7 @@ function spyPrunes(): Record<string, PruneSpy> {
     layout: vi.spyOn(sessionStore, 'pruneLayout'),
     focusPolicies: vi.spyOn(sessionStore, 'pruneFocusPolicies'),
     pins: vi.spyOn(sessionStore, 'prunePins'),
-    manualOrder: vi.spyOn(sessionStore, 'pruneManualOrder'),
+    plainOrder: vi.spyOn(sessionStore, 'prunePlainOrder'),
   };
 }
 

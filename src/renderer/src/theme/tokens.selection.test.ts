@@ -43,9 +43,7 @@ describe('controls are not selectable, content is (issue 1708)', () => {
       "[role='menuitemradio']",
       "[role='menuitemcheckbox']",
       '.rail-row',
-      '.rail-head',
       '[data-project-header]',
-      '[data-project-group-head]',
       '.dv-tabs-and-actions-container',
       "[data-testid='composer-options']",
       "[data-select='none']",
@@ -79,11 +77,8 @@ describe('controls are not selectable, content is (issue 1708)', () => {
     }
   });
 
-  it('is the only place the rail and project headers turn selection off', () => {
-    // the old per-place rules were folded into the base rule; a second copy
-    // would be a second scheme to keep in step
-    expect(css).not.toMatch(/\.rail-head\s*\{[^}]*user-select/);
-    for (const file of ['ProjectCard.tsx', 'ProjectGroupHeader.tsx']) {
+  it('is the only place a project header turns selection off', () => {
+    for (const file of ['ProjectCard.tsx']) {
       const src = fs.readFileSync(path.join(__dirname, '..', 'components', file), 'utf8');
       expect(src, file).not.toMatch(/userSelect:\s*'none'/);
     }

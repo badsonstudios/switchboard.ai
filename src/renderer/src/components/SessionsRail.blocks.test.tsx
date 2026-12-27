@@ -11,7 +11,6 @@ import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
 import type { RailProject, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
@@ -111,7 +110,6 @@ interface Given {
   projects?: RailProject[];
   needing?: string[];
   selected?: string;
-  groups?: Array<{ id: string; name: string; color: string }>;
 }
 async function mount(g: Given = {}): Promise<void> {
   const rec = record(g.items ?? ITEMS);
@@ -126,12 +124,11 @@ async function mount(g: Given = {}): Promise<void> {
     root.render(
       <SessionsRail
         sessions={sessions}
-        groups={g.groups ?? []}
         needing={needing}
         palette={['var(--status-working)']}
         selectedId={g.selected ?? null}
         pinned={new Set()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         lineage={new Map([['sent', 'w2']])}
         starters={new Map(Object.entries(STARTERS))}
         reviews={reviewTargets([rec])}
@@ -143,15 +140,9 @@ async function mount(g: Given = {}): Promise<void> {
         onFocus={focused}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
         projects={g.projects ?? [SHOP, GAME]}
-        projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop, move: moved }}
+        projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop, move: moved }}
       />
     );
   });
@@ -212,12 +203,16 @@ describe('the blocks, top to bottom', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('a group the user has is under the plain sessions, and with no project there is no heading', async () => {
-    const groups = [{ id: 'g', name: 'Reading', color: GROUP_PALETTE[1] }];
-    await mount({ groups, sessions: ALL.map((x) => (x.id === 'away' ? { ...x, groupId: 'g' } : x)) });
-    expect($('[data-plain-heading]')!.compareDocumentPosition($('[data-group-card="g"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it('a session an older version had in a group is a plain one, and with no project there is no heading', async () => {
+    await mount({ sessions: ALL.map((x) => (x.id === 'away' ? { ...x, groupId: 'g' } : x)) });
     // it takes what it started along
-    expect(rows($('[data-group-card="g"]')!)).toEqual(['0 away', '1 kid']);
+    expect(rows()).toEqual([
+      '[shop]', '1 w1', '2 r1', '1 w2', '2 sent', '1 j/103', '[game]',
+      '0 mine', '0 away', '1 kid',
+    ]);
+    // one box for all of them, and nothing of a group anywhere (issue 2257)
+    expect(host.querySelectorAll('[data-rail-body]')).toHaveLength(1);
+    expect($('[data-group-card], [data-rail-group-toggle], .rail-head')).toBeNull();
     await mount({ projects: [], sessions: [s('away'), s('kid')] });
     expect($('[data-plain-heading]')).toBeNull();
     expect(rows()).toEqual(['0 away', '1 kid']);
@@ -238,13 +233,11 @@ describe("a project's running work", () => {
     expect($('[data-rail-open="w1"]')!.getAttribute('aria-label')).toMatch(/101.*Cards at the till/);
   });
 
-  it("a worktree says who works in it, and the project's PM is not one of them", async () => {
+  it.each(LIST_LOOKS)('%s: nothing of a worktree is in the list: no box, branch, tag, numbers or pull request (issue 2257)', async (look) => {
+    resetListLookForTests(look);
     await mount();
-    await click($('[data-worktrees-toggle]', card('shop'))!);
-    const says = $('[data-worktree-sessions]', card('shop'))!;
-    expect(says.title.split('\n').sort()).toEqual(['mine', 'r1', 'sent', 'w1', 'w2', 'w4'].map((id) => `Card ${id}`));
-    await click($('[data-worktrees-toggle]', card('game'))!);
-    expect($('[data-worktree-sessions]', card('game'))).toBeNull();
+    expect($('[data-worktree], [data-worktree-branch], [data-worktree-numbers], [data-worktree-pr], [data-worktree-primary], [data-worktree-found]')).toBeNull();
+    expect(host.textContent).not.toMatch(/primary|found|worktree|main/i);
   });
 
   it('a line opens its worker session; one with none shows the board, and starts nothing', async () => {

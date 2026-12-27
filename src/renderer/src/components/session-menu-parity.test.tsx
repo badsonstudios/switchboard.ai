@@ -3,7 +3,7 @@
 //
 // Right-clicking a session gave a long menu in the list on the left and a short
 // one on the strip across the top. The owner picked the short one for both.
-// This file mounts both lists over the same sessions and groups and holds them
+// This file mounts both lists over the same sessions and holds them
 // to the same answer, so the next item added to one has to be added to the
 // other, or this goes red.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
@@ -14,9 +14,8 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { SessionsRail } from './SessionsRail';
 import { SessionsStrip } from './SessionsStrip';
 import { uiDelete } from '../lib/ui-state';
-import { NO_ORDER } from '../lib/rail-order';
-import { railOrder } from '../lib/groups';
-import { RailGroup, RailSession } from '../model/types';
+import { stripBox, stripOrder } from './test-strip-order';
+import { RailSession } from '../model/types';
 import { IdentityTab, type CardParams } from './SessionGrid';
 import { sessionStore } from '../store/session-store';
 import { SessionMenuActionsContext } from '../lib/session-menu';
@@ -27,17 +26,20 @@ declare global {
 }
 
 const noop = (): void => {};
-// a token, not a hex colour: the raw-colour lint cannot tell data from styling
-const BACK: RailGroup = { id: 'g1', name: 'Backend', color: 'var(--status-working)' };
-const DOCS: RailGroup = { id: 'g2', name: 'Docs', color: 'var(--status-working)' };
+/** a project: `lead` is its PM, which started `api` and `web` */
+const BOX = stripBox('p1', 'Backend', 'var(--status-working)', ['lead', 'api', 'web']);
+const STARTERS = new Map([
+  ['api', 'lead'],
+  ['web', 'lead'],
+]);
 const CONV_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const RESUME = `cd '/p/api' && claude --resume ${CONV_ID}`;
 const SESSIONS: RailSession[] = [
+  { id: 'lead', title: 'lead', status: 'idle' },
   {
     id: 'api',
     title: 'api',
     status: 'idle',
-    groupId: BACK.id,
     // #1694: a conversation, and the line that reopens it
     conversation: { id: CONV_ID, resumeCommand: RESUME, shell: 'posix' },
   },
@@ -45,7 +47,6 @@ const SESSIONS: RailSession[] = [
     id: 'web',
     title: 'web',
     status: 'idle',
-    groupId: BACK.id,
     // ...and one on an AI with no confirmed terminal form
     conversation: { id: 'web-conv', noCommand: 'ai' },
   },
@@ -59,7 +60,7 @@ let roots: Root[] = [];
 /** sessions with finished work nobody has looked at (#1219), for both mounts */
 let finishedIds: string[] = [];
 
-async function mountRail(groups: RailGroup[]): Promise<HTMLElement> {
+async function mountRail(): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -67,8 +68,10 @@ async function mountRail(groups: RailGroup[]): Promise<HTMLElement> {
   await act(async () => {
     root.render(
       <SessionsRail
-        sessions={SESSIONS.map((s) => (groups.length ? s : { ...s, groupId: undefined }))}
-        groups={groups}
+        sessions={SESSIONS}
+        projects={[BOX.project]}
+        projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
+        starters={STARTERS}
         needing={new Set<string>()}
         finished={new Set<string>(finishedIds)}
         palette={['var(--status-working)']}
@@ -76,15 +79,9 @@ async function mountRail(groups: RailGroup[]): Promise<HTMLElement> {
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         pinned={new Set()}
         onTogglePin={noop}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
       />
     );
@@ -92,12 +89,11 @@ async function mountRail(groups: RailGroup[]): Promise<HTMLElement> {
   return host;
 }
 
-async function mountStrip(groups: RailGroup[]): Promise<HTMLElement> {
+async function mountStrip(): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   roots.push(root);
-  const sessions = SESSIONS.map((s) => (groups.length ? s : { ...s, groupId: undefined }));
   const pinned = new Set<string>();
   await act(async () => {
     root.render(
@@ -105,28 +101,20 @@ async function mountStrip(groups: RailGroup[]): Promise<HTMLElement> {
         shown
         folded={new Set()}
         urgency={new Map()}
-        groups={groups}
-        order={railOrder(sessions, groups, pinned)}
+        projects={[BOX.project]}
+        order={stripOrder(SESSIONS, [BOX], pinned)}
         needing={new Set()}
         finished={new Set<string>(finishedIds)}
         pinned={pinned}
-        onCreateGroup={noop}
         onNewSession={noop}
-        onOpenInGroup={noop}
         onFocus={noop}
         onClose={noop}
         onDiff={noop}
         onRename={noop}
         onTogglePin={noop}
-        onMoveToGroup={noop}
-        onRenameGroup={noop}
-        palette={['var(--status-working)']}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
         onOpenAll={noop}
         onPlace={noop}
         onReorder={noop}
-        onMoveGroup={noop}
       />
     );
   });
@@ -172,8 +160,8 @@ async function closeMenu(): Promise<void> {
 }
 
 /** the session's menu in the left list, then on the strip */
-async function both(groups: RailGroup[], id: string): Promise<{ left: Entry[]; top: Entry[] }> {
-  const rail = await mountRail(groups);
+async function both(id: string): Promise<{ left: Entry[]; top: Entry[] }> {
+  const rail = await mountRail();
   await rightClick(
     rail.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!.closest<HTMLElement>('.rail-row')!
   );
@@ -182,12 +170,12 @@ async function both(groups: RailGroup[], id: string): Promise<{ left: Entry[]; t
   rail.remove();
   document.body.innerHTML = '';
 
-  const strip = await mountStrip(groups);
-  // a session in a group is a row in the group's list on the strip; a loose one
+  const strip = await mountStrip();
+  // a session in a project is a row in the project's list on the strip; a plain one
   // is a pill. Both open the same menu.
   let target = strip.querySelector<HTMLElement>(`[data-strip-pill="${id}"]`);
   if (!target) {
-    const open = strip.querySelector<HTMLElement>('[data-strip-group-open]')!;
+    const open = strip.querySelector<HTMLElement>('[data-strip-project-open]')!;
     await act(async () => open.click());
     target = document.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!;
   }
@@ -199,12 +187,11 @@ async function both(groups: RailGroup[], id: string): Promise<{ left: Entry[]; t
 
 /**
  * The same session's menu on its TAB in the workspace (#1281). The tab reads
- * the session, the groups and the pins from the store, as it does in the app,
+ * the session and the pins from the store, as it does in the app,
  * so they are published there first.
  */
-async function tabMenu(groups: RailGroup[], id: string): Promise<Entry[]> {
-  sessionStore.setSessions(SESSIONS.map((s) => (groups.length ? s : { ...s, groupId: undefined })));
-  sessionStore.setGroups(groups);
+async function tabMenu(id: string): Promise<Entry[]> {
+  sessionStore.setSessions(SESSIONS);
   const finished = vi
     .spyOn(sessionStore, 'getFinishedCards')
     .mockReturnValue(new Set<string>(finishedIds));
@@ -226,7 +213,7 @@ async function tabMenu(groups: RailGroup[], id: string): Promise<Entry[]> {
   await act(async () => {
     root.render(
       <SessionMenuActionsContext.Provider
-        value={{ rename: noop, diff: noop, moveToGroup: noop, togglePin: noop }}
+        value={{ rename: noop, diff: noop, togglePin: noop }}
       >
         <IdentityTab {...props} />
       </SessionMenuActionsContext.Provider>
@@ -260,8 +247,8 @@ afterEach(async () => {
 });
 
 describe('right-clicking a session, in the left list and on the strip (issue 1168)', () => {
-  it('is the short menu: seven actions, then the groups it could move to', async () => {
-    const { left } = await both([BACK, DOCS], 'scratch');
+  it('is the short menu: seven actions, and nothing about groups', async () => {
+    const { left } = await both('scratch');
     expect(left.map((e) => e.label)).toEqual([
       i18next.t('rail.menuDiff'),
       i18next.t('editor.openFolder'),
@@ -270,30 +257,26 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
       i18next.t('rail.menuCopyId'),
       i18next.t('rail.menuCopyResume'),
       i18next.t('rail.menuClose'),
-      'Backend',
-      'Docs',
-      i18next.t('strip.menuNoGroup'),
     ]);
   });
 
-  it('is the SAME menu in both places, for a loose session', async () => {
-    const { left, top } = await both([BACK, DOCS], 'scratch');
+  it('is the SAME menu in both places, for a plain session', async () => {
+    const { left, top } = await both('scratch');
     expect(left).toEqual(top);
-    expect(left.find((e) => e.label === i18next.t('strip.menuNoGroup'))!.checked).toBe('true');
   });
 
   it('offers "Mark as seen" in the same place in both, and only for a finished session (#1219)', async () => {
     finishedIds = ['scratch'];
     try {
-      const { left, top } = await both([BACK, DOCS], 'scratch');
+      const { left, top } = await both('scratch');
       expect(left).toEqual(top);
       const labels = left.map((e) => e.label);
       const seen = labels.indexOf(i18next.t('rail.menuSeen'));
       expect(seen).toBeGreaterThan(-1);
-      // straight after Close, before anything about groups
+      // straight after Close
       expect(labels[seen - 1]).toBe(i18next.t('rail.menuClose'));
       // not offered for a session with nothing to mark
-      const calm = await both([BACK, DOCS], 'api');
+      const calm = await both('api');
       expect(calm.left.map((e) => e.label)).not.toContain(i18next.t('rail.menuSeen'));
       expect(calm.top.map((e) => e.label)).not.toContain(i18next.t('rail.menuSeen'));
     } finally {
@@ -301,20 +284,13 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
     }
   });
 
-  it('is the same menu in both places for a session in a group, ticked at its group', async () => {
-    const { left, top } = await both([BACK, DOCS], 'api');
+  it('is the same menu in both places for a session in a project', async () => {
+    const { left, top } = await both('api');
     expect(left).toEqual(top);
-    expect(left.find((e) => e.label === 'Backend')!.checked).toBe('true');
   });
 
-  it('is the same with no groups at all: nothing about moving, in either', async () => {
-    const { left, top } = await both([], 'scratch');
-    expect(left).toEqual(top);
-    expect(left).toHaveLength(7);
-  });
-
-  it('is the same for a session that never started: Rename dimmed, nothing about moving', async () => {
-    const { left, top } = await both([BACK, DOCS], 'dud');
+  it('is the same for a session that never started: Rename dimmed', async () => {
+    const { left, top } = await both('dud');
     expect(left).toEqual(top);
     expect(left).toHaveLength(7);
     expect(left.find((e) => e.label === i18next.t('rail.menuRename'))!.dimmed).toBe(true);
@@ -325,7 +301,7 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
     const copyResume = (es: Entry[]): Entry => es.find((e) => e.label === i18next.t('rail.menuCopyResume'))!;
 
     it('offered for a session with a conversation, the same in both, each saying what it copies', async () => {
-      const { left, top } = await both([BACK, DOCS], 'api');
+      const { left, top } = await both('api');
       expect(left).toEqual(top);
       expect(copyId(left)).toMatchObject({ dimmed: false, title: CONV_ID });
       expect(copyResume(left).dimmed).toBe(false);
@@ -334,7 +310,7 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
 
     it('both dimmed, saying why, with no conversation yet: a session never talked to, or never started', async () => {
       for (const id of ['scratch', 'dud']) {
-        const { left, top } = await both([BACK, DOCS], id);
+        const { left, top } = await both(id);
         expect(left).toEqual(top);
         for (const e of [copyId(left), copyResume(left)]) {
           expect(e, id).toMatchObject({ dimmed: true, title: i18next.t('rail.menuNoConversation') });
@@ -343,7 +319,7 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
     });
 
     it('the command alone dimmed on Windows for a folder cmd.exe would split, saying why; the id still copies', async () => {
-      const { left, top } = await both([BACK, DOCS], 'rnd');
+      const { left, top } = await both('rnd');
       expect(left).toEqual(top);
       expect(copyId(left)).toMatchObject({ dimmed: false, title: 'rnd-conv' });
       expect(copyResume(left)).toMatchObject({ dimmed: true, title: i18next.t('rail.menuResumeNoCmd') });
@@ -351,7 +327,7 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
     });
 
     it('the command alone dimmed for an AI with no confirmed form; the id still copies', async () => {
-      const { left, top } = await both([BACK, DOCS], 'web');
+      const { left, top } = await both('web');
       expect(left).toEqual(top);
       expect(copyId(left)).toMatchObject({ dimmed: false, title: 'web-conv' });
       expect(copyResume(left)).toMatchObject({ dimmed: true, title: i18next.t('rail.menuResumeNoAi') });
@@ -359,7 +335,7 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
   });
 
   it('carries none of what was moved off it', async () => {
-    const { left, top } = await both([BACK, DOCS], 'api');
+    const { left, top } = await both('api');
     const words = [...left, ...top].map((e) => e.label);
     for (const gone of [
       'Move up',
@@ -376,27 +352,22 @@ describe('right-clicking a session, in the left list and on the strip (issue 116
 });
 
 describe('and on the session\'s tab in the workspace (issue 1281)', () => {
-  const cases: [string, RailGroup[], string, string[]][] = [
-    ['a loose session, with groups', [BACK, DOCS], 'scratch', []],
-    ['a session in a group', [BACK, DOCS], 'api', []],
-    ['a session whose AI has no resume form', [BACK, DOCS], 'web', []],
-    ['a session whose Windows folder cmd.exe would split', [BACK, DOCS], 'rnd', []],
-    ['no groups at all', [], 'scratch', []],
-    ['a session that never started', [BACK, DOCS], 'dud', []],
-    ['a finished session', [BACK, DOCS], 'scratch', ['scratch']],
+  const cases: [string, string, string[]][] = [
+    ['a plain session', 'scratch', []],
+    ['a session in a project', 'api', []],
+    ['a session whose AI has no resume form', 'web', []],
+    ['a session whose Windows folder cmd.exe would split', 'rnd', []],
+    ['a session that never started', 'dud', []],
+    ['a finished session', 'scratch', ['scratch']],
   ];
-  for (const [name, groups, id, done] of cases) {
+  for (const [name, id, done] of cases) {
     it(`carries every item the lists do, unchanged: ${name}`, async () => {
       finishedIds = done;
       try {
-        const { left } = await both(groups, id);
+        const { left } = await both(id);
         document.body.innerHTML = '';
-        const tab = await tabMenu(groups, id);
+        const tab = await tabMenu(id);
         expect(sharedWith(left, tab)).toEqual(left);
-        // and the move set keeps its order: your groups, then none
-        const moves = (es: Entry[]): string[] =>
-          es.filter((e) => e.checked !== null).map((e) => e.label);
-        expect(moves(tab)).toEqual(moves(left));
       } finally {
         finishedIds = [];
       }
@@ -404,7 +375,7 @@ describe('and on the session\'s tab in the workspace (issue 1281)', () => {
   }
 
   it('is the tab\'s order: rename and duplicate first, close last', async () => {
-    const tab = await tabMenu([BACK, DOCS], 'scratch');
+    const tab = await tabMenu('scratch');
     const labels = tab.map((e) => e.label);
     expect(labels[0]).toBe(i18next.t('rail.menuRename'));
     expect(labels[1]).toBe(i18next.t('tabMenu.duplicate'));
@@ -444,24 +415,23 @@ describe('what the conversation items copy, in all three places (issue 1694)', (
   /** open the session's menu in one place; the open menu is then in the document */
   async function open(place: 'rail' | 'strip' | 'tab', id: string): Promise<void> {
     if (place === 'rail') {
-      const rail = await mountRail([BACK, DOCS]);
+      const rail = await mountRail();
       await rightClick(
         rail.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!.closest<HTMLElement>('.rail-row')!
       );
       return;
     }
     if (place === 'strip') {
-      const strip = await mountStrip([BACK, DOCS]);
+      const strip = await mountStrip();
       let target = strip.querySelector<HTMLElement>(`[data-strip-pill="${id}"]`);
       if (!target) {
-        await act(async () => strip.querySelector<HTMLElement>('[data-strip-group-open]')!.click());
+        await act(async () => strip.querySelector<HTMLElement>('[data-strip-project-open]')!.click());
         target = document.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!;
       }
       await rightClick(target);
       return;
     }
     sessionStore.setSessions(SESSIONS);
-    sessionStore.setGroups([BACK, DOCS]);
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -473,7 +443,7 @@ describe('what the conversation items copy, in all three places (issue 1694)', (
     } as unknown as IDockviewPanelProps<CardParams>;
     await act(async () => {
       root.render(
-        <SessionMenuActionsContext.Provider value={{ rename: noop, diff: noop, moveToGroup: noop, togglePin: noop }}>
+        <SessionMenuActionsContext.Provider value={{ rename: noop, diff: noop, togglePin: noop }}>
           <IdentityTab {...props} />
         </SessionMenuActionsContext.Provider>
       );

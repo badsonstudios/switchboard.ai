@@ -40,17 +40,11 @@ async function mount(collapsed: boolean): Promise<HTMLElement> {
     root!.render(
       <ProjectCard
         project={project}
-        worktrees={worktrees}
-        worktreesOpen
-        onToggleWorktrees={() => {}}
-        sessionsIn={() => []}
         collapsed={collapsed}
         onToggle={() => {}}
         palette={GROUP_PALETTE}
-        onNewSessionIn={() => {}}
         onRename={() => {}}
         onRecolor={() => {}}
-        onSetHidden={() => {}}
         onRemove={() => {}}
       />
     );
@@ -91,10 +85,10 @@ describe("ProjectCard: the card's outline (issue 2062)", () => {
     );
   });
 
-  it('leaves the worktree boxes inside on their own 1px frame, so the card is the strongest line', () => {
+  it('leaves the box of a worktree being built inside it on its own 1px frame, so the card is the strongest line', () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'theme', 'tokens.css'), 'utf8');
-    const box = /:is\(\[data-project-worktree\], \[data-worktree-job\]\) \{[^}]*\}/.exec(css)?.[0] ?? '';
-    expect(box).toContain('border: 1px solid var(--wt-frame);');
+    const box = /\n\[data-worktree-job\] \{[^}]*\}/.exec(css)?.[0] ?? '';
+    expect(box).toMatch(/border: 1px solid color-mix\(in srgb, var\(--group-frame\) 55%, var\(--rail-card\)\);/);
     expect(css).toMatch(/--project-frame: color-mix\(in srgb, var\(--group-frame\) [\d.]+%, var\(--text\)\);/);
   });
 });

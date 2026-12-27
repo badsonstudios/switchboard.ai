@@ -49,7 +49,6 @@
   "--rail-divider": "#6b7483",
   "--rail-close": "#adb7c5",
   "--rail-close-hover": "#f08a83",
-  "--auto-ink": "#a8b6d6",
 
   "--ai-claude-code-ink": "#d97757",
   "--ai-codex-acp-ink": "#10a37f",

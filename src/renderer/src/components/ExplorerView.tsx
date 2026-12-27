@@ -13,7 +13,7 @@ import { refreshFileList } from '../lib/file-lists';
 import { openQuickOpen } from '../lib/quick-open';
 import { explorerTarget, livePick, type ExplorerPick } from '../lib/explorer-target';
 import { getGitStatus, subscribeGitStatus } from '../lib/git-status-store';
-import { workFolderOf } from '../lib/groups';
+import { workFolderOf } from '../lib/list-order';
 import type { RailSession } from '../model/types';
 
 const CHEVRON = '▾';

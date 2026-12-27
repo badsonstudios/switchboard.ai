@@ -26,7 +26,6 @@ import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
 import { RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { loadUiState, uiDelete } from '../lib/ui-state';
 import { LABEL_LINES } from '../../../shared/task-label-size';
@@ -57,24 +56,17 @@ async function mount(
     root.render(
       <SessionsRail
         sessions={sessions}
-        groups={[]}
         needing={needing}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         labelLines={labelLines}
         onReorder={noop}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         onTogglePin={noop}
       />
     );

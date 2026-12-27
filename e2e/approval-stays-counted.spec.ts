@@ -131,27 +131,16 @@ for (const kind of ['approval', 'question'] as const) {
     let a: LaunchedApp;
     test.afterEach(async () => a?.cleanup());
 
-    test(`"N need you" in the list and on the strip, on the group and on the pill`, async () => {
+    test(`"N need you" in the list and on the strip, and on both pills`, async () => {
       test.setTimeout(150_000);
       const folder = tempProjectFolder();
       a = await launchApp({ seedFolder: folder });
       const w = a.window;
-      const grouped = path.basename(folder);
-      await expect(row(w, grouped)).toBeVisible({ timeout: 25_000 });
-      const loose = await addSession(a);
+      const one = path.basename(folder);
+      await expect(row(w, one)).toBeVisible({ timeout: 25_000 });
+      const other = await addSession(a);
       const here = await addSession(a);
       await expect(tabs(w)).toHaveCount(3);
-
-      // one of the two that will ask is in a GROUP, so the group's own count
-      // has something to say; the other is loose, so it is a pill on the strip
-      await w.getByTitle('Create a persistent group').click();
-      await expect(w.getByText('New group')).toBeVisible();
-      await row(w, grouped).click({ button: 'right' });
-      await w.getByRole('menuitemradio', { name: 'New group' }).click();
-      // (the loose sessions sit in a card of their own, so name the group's)
-      await expect(
-        w.locator('[data-group-card]').filter({ hasText: 'New group' }).locator('.rail-row')
-      ).toHaveCount(1);
 
       // stand on the third: nothing below is about the session in front
       await row(w, here).click();
@@ -159,21 +148,19 @@ for (const kind of ['approval', 'question'] as const) {
       await expect(railNeed(w)).toHaveCount(0);
 
       const hold = kind === 'approval' ? streamingPermissionHolder(a) : streamingQuestionHolder(a);
-      await hold(grouped);
-      await hold(loose);
+      await hold(one);
+      await hold(other);
 
       // ── the list on the left ──────────────────────────────────────────────
       const leftSaysTwo = async (): Promise<void> => {
         await expect(railNeed(w)).toHaveAttribute('data-rail-need', '2', { timeout: 20_000 });
         await expect(railNeed(w)).toHaveText('2 need you');
-        await expect(row(w, grouped)).toHaveAttribute('data-needs-you', 'true');
-        await expect(row(w, loose)).toHaveAttribute('data-needs-you', 'true');
-        // the group's own line, which says WHAT it is waiting for since #1351
+        await expect(row(w, one)).toHaveAttribute('data-needs-you', 'true');
+        await expect(row(w, other)).toHaveAttribute('data-needs-you', 'true');
+        // the row's own word, which says WHAT it is waiting for since #1351
         // — and a held question says "question", though main holds it under
         // the same status an approval has
-        await expect(
-          w.locator('[data-group-card]').filter({ hasText: 'New group' }).locator('[data-rail-group-summary]')
-        ).toHaveText(kind === 'approval' ? '1 approval' : '1 question');
+        await expect(row(w, one).locator('[data-rail-state]')).toHaveText(kind === 'approval' ? /^approval/ : /^question/);
       };
       await leftSaysTwo();
       // …and STILL, a dozen frames later. This is the assertion that failed.
@@ -181,8 +168,8 @@ for (const kind of ['approval', 'question'] as const) {
 
       // the session's own word agrees with the count: it is waiting, not working
       const statuses = await sessionStatuses(a);
-      expect(statuses.get(grouped)).toBe('needs-permission');
-      expect(statuses.get(loose)).toBe('needs-permission');
+      expect(statuses.get(one)).toBe('needs-permission');
+      expect(statuses.get(other)).toBe('needs-permission');
       expect(statuses.get(here)).not.toBe('needs-permission');
 
       // the Events list is what every count reads: two rows, both demands
@@ -196,12 +183,8 @@ for (const kind of ['approval', 'question'] as const) {
       await expect(strip(w)).toBeVisible();
       const topSaysTwo = async (): Promise<void> => {
         await expect(stripNeed(w)).toHaveText('2 need you', { timeout: 20_000 });
-        // the group's entry carries its one; the loose session is a lit pill
-        await expect(strip(w).locator('[data-strip-group]')).toHaveAttribute(
-          'data-strip-item-need',
-          '1'
-        );
-        await expect(pill(w, loose)).toHaveAttribute('data-needs-you', 'true');
+        await expect(pill(w, one)).toHaveAttribute('data-needs-you', 'true');
+        await expect(pill(w, other)).toHaveAttribute('data-needs-you', 'true');
         await expect(pill(w, here)).toHaveAttribute('data-needs-you', 'false');
       };
       await topSaysTwo();
@@ -214,13 +197,13 @@ for (const kind of ['approval', 'question'] as const) {
       await expect(stripNeed(w)).toHaveCount(0, { timeout: 20_000 });
       await w.locator('[data-placement="left"]').click();
       await expect(railNeed(w)).toHaveCount(0);
-      await expect(row(w, grouped)).toHaveAttribute('data-needs-you', 'false');
+      await expect(row(w, one)).toHaveAttribute('data-needs-you', 'false');
 
       // THE POSITIVE CONTROL: the stream really did go on while it was held.
       // Without this, a fake that had stopped streaming would leave every
       // assertion above true of the old, broken build too.
-      await row(w, grouped).click();
-      await expect(w.locator('.dv-active-tab')).toContainText(grouped);
+      await row(w, one).click();
+      await expect(w.locator('.dv-active-tab')).toContainText(one);
       await expect(w.getByText('STREAMING-ON 8', { exact: true }).first()).toBeVisible({
         timeout: 15_000,
       });

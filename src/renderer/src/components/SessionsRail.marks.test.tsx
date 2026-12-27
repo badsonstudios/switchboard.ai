@@ -12,7 +12,6 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { SessionsRail } from './SessionsRail';
 import { uiDelete } from '../lib/ui-state';
-import { NO_ORDER } from '../lib/rail-order';
 import { RailSession } from '../model/types';
 
 declare global {
@@ -38,22 +37,15 @@ async function mountRail(over: Partial<RailProps> = {}): Promise<HTMLElement> {
     root!.render(
       <SessionsRail
         sessions={SESSIONS}
-        groups={[]}
         needing={new Set<string>()}
         palette={['var(--status-working)']}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onOpenInGroup={noop}
-        onMoveToGroup={noop}
         pinned={new Set()}
         onTogglePin={noop}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={noop}
         {...over}
       />
@@ -140,51 +132,6 @@ describe('how many need you (issue 1164)', () => {
   it('is not there at all when nobody is waiting', async () => {
     const host = await mountRail();
     expect(host.querySelector('[data-rail-need]')).toBeNull();
-  });
-});
-
-describe('a group in the list, for sessions whose rows may not be drawn (issue 1164)', () => {
-  // A token, not a hex colour: this is renderer TSX and the raw-colour lint
-  // cannot tell data from styling. Nothing here asserts on the colour.
-  const GROUP = { id: 'g1', name: 'api', color: 'var(--status-working)' };
-  const grouped: RailSession[] = SESSIONS.map((x) => ({ ...x, groupId: GROUP.id }));
-  const card = (host: HTMLElement): HTMLElement =>
-    host.querySelector<HTMLElement>('[data-group-card="g1"]')!;
-
-  it('says how many of its sessions are folded away', async () => {
-    // the Collapsed strip listed these whatever the group was doing; closed,
-    // the group draws no rows, so the header is the only place left to say it
-    const host = await mountRail({ sessions: grouped, groups: [GROUP], folded: new Set(['a', 'c']) });
-    const chip = card(host).querySelector<HTMLElement>('[data-rail-group-folded]')!;
-    expect(chip.textContent).toBe('2 folded away');
-  });
-
-  it('says nothing about folding when none of its sessions is', async () => {
-    const host = await mountRail({ sessions: grouped, groups: [GROUP], folded: new Set() });
-    expect(card(host).querySelector('[data-rail-group-folded]')).toBeNull();
-  });
-
-  it('is outlined when the last jump landed on one of its sessions', async () => {
-    const host = await mountRail({
-      sessions: grouped,
-      groups: [GROUP],
-      urgency: new Map([['b', null]]),
-    });
-    expect(card(host).dataset.flash).toBe('true');
-    expect(card(host).getAttribute('style')).toContain('outline');
-  });
-
-  it('is not outlined for a jump that landed somewhere else', async () => {
-    const loose: RailSession[] = [
-      ...grouped.slice(0, 2),
-      { id: 'z', title: 'zeta', status: 'idle' },
-    ];
-    const host = await mountRail({
-      sessions: loose,
-      groups: [GROUP],
-      urgency: new Map([['z', null]]),
-    });
-    expect(card(host).dataset.flash).toBeUndefined();
   });
 });
 

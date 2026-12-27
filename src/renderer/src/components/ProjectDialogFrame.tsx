@@ -71,6 +71,15 @@ export function ProjectDialogFrame(props: ProjectDialogFrameProps): React.JSX.El
     (first ?? dialog.current)?.focus();
   }, []);
 
+  // On top again after a dialog that was opened from it: that one gives the
+  // keyboard back when it is cancelled, and not when it is accepted.
+  const lastIn = React.useRef<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!top || !el || el.ownerDocument.activeElement !== el.ownerDocument.body) return;
+    (lastIn.current && el.contains(lastIn.current) ? lastIn.current : el).focus();
+  }, [top]);
+
   const cancel = (): void => {
     if (props.busy) return;
     const view = dialog.current?.ownerDocument.defaultView ?? window;
@@ -106,6 +115,7 @@ export function ProjectDialogFrame(props: ProjectDialogFrameProps): React.JSX.El
         aria-label={props.title}
         data-testid={props.testId}
         tabIndex={-1}
+        onFocus={(e) => (lastIn.current = e.target)}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();

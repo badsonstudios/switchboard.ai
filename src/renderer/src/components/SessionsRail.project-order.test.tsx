@@ -1,20 +1,16 @@
 // @vitest-environment jsdom
-// #1714 — project cards in the Sessions list can be put in a different order,
-// the way groups can (#1144).
+// #1714 — project cards in the Sessions list can be put in a different order.
 //
-// The arithmetic is `lib/group-order`'s, shared with the groups and tested
-// there; what main does with the answer is `project-ipc.test.ts`'s. This file
+// The arithmetic is `lib/project-order`'s and tested there; what main does with the answer is `project-ipc.test.ts`'s. This file
 // owns what only a mounted rail can answer: that the menu and the drag reach
 // the move with that answer, that neither is offered where it would do
-// nothing, and that projects and groups never land among each other, nor a
-// session row's drag become a card's.
+// nothing, and that a session row's drag never becomes a card's.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import i18next from 'i18next';
 import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
-import { RailGroup, RailProject, RailSession } from '../model/types';
-import { NO_ORDER } from '../lib/rail-order';
+import { RailProject, RailSession } from '../model/types';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
@@ -25,14 +21,11 @@ declare global {
 
 const noop = (): void => {};
 const PROJECT_TYPE = 'application/x-switchboard-project';
-const GROUP_TYPE = 'application/x-switchboard-group';
 const CARD_TYPE = 'application/x-switchboard-card';
 
 let host: HTMLDivElement;
 let root: Root;
 let moveProject: ReturnType<typeof vi.fn>;
-let moveGroup: ReturnType<typeof vi.fn>;
-let moveToGroup: ReturnType<typeof vi.fn>;
 let reorder: ReturnType<typeof vi.fn>;
 
 const project = (id: string): RailProject => ({
@@ -48,8 +41,6 @@ const P = project('p');
 const Q = project('q');
 const R = project('r');
 
-const group = (id: string): RailGroup => ({ id, name: id.toUpperCase(), color: 'var(--status-working)' });
-
 /** a session working in a project's primary checkout */
 const inProject = (id: string, p: RailProject): RailSession => ({
   id,
@@ -62,39 +53,29 @@ const inProject = (id: string, p: RailProject): RailSession => ({
 
 async function mount(
   projects: RailProject[],
-  opts: { groups?: RailGroup[]; sessions?: RailSession[]; canMove?: boolean } = {}
+  opts: { sessions?: RailSession[]; canMove?: boolean } = {}
 ): Promise<void> {
   const canMove = opts.canMove ?? true;
   await act(async () => {
     root.render(
       <SessionsRail
         sessions={opts.sessions ?? []}
-        groups={opts.groups ?? []}
         needing={new Set<string>()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
-        manualOrder={NO_ORDER}
+        plainOrder={[]}
         onReorder={reorder}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
-        onCreateGroup={noop}
-        onRenameGroup={noop}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
-        onMoveGroup={moveGroup}
-        onOpenInGroup={noop}
-        onMoveToGroup={moveToGroup}
         onTogglePin={noop}
         projects={projects}
         projectActions={{
           open: noop,
-          newSessionIn: noop,
           rename: noop,
           recolor: noop,
-          setHidden: noop,
           remove: noop,
           ...(canMove ? { move: moveProject } : {}),
         }}
@@ -106,8 +87,6 @@ async function mount(
 const card = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-project-card="${id}"]`)!;
 const head = (id: string): HTMLElement => card(id).querySelector<HTMLElement>('[data-project-header]')!;
 const toggle = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-project-toggle="${id}"]`)!;
-const groupCard = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-group-card="${id}"]`)!;
-const groupHead = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-group-head="${id}"]`)!;
 const item = (id: 'move-up' | 'move-down'): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-testid="project-menu"] [data-group-menu-item="${id}"]`);
 const line = (): HTMLElement | null => host.querySelector<HTMLElement>('[data-project-drop-line]');
@@ -155,8 +134,6 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
   moveProject = vi.fn();
-  moveGroup = vi.fn();
-  moveToGroup = vi.fn();
   reorder = vi.fn();
 });
 
@@ -273,34 +250,20 @@ describe('dragging a project card by its header (#1714)', () => {
     }
   });
 
-  it('a project cannot be dropped among the groups', async () => {
-    await mount([P, Q], { groups: [group('a'), group('b')] });
+  it('a project cannot be dropped among the plain sessions', async () => {
+    await mount([P, Q], { sessions: [inProject('s1', Q)] });
     const { types, data } = await pickUp(head('q'));
+    const row = host.querySelector<HTMLElement>('.rail-row')!;
     const over = dragEvent('dragover', types, data, -1);
     await act(async () => {
-      groupCard('a').dispatchEvent(over);
-      groupCard('a').dispatchEvent(dragEvent('drop', types, data, -1));
-    });
-    expect(over.defaultPrevented).toBe(false);
-    expect(host.querySelector('[data-group-drop-line]')).toBeNull();
-    expect(moveGroup).not.toHaveBeenCalled();
-    expect(moveProject).not.toHaveBeenCalled();
-    expect(moveToGroup).not.toHaveBeenCalled();
-  });
-
-  it('a group cannot be dropped among the projects', async () => {
-    await mount([P, Q], { groups: [group('a'), group('b')] });
-    const { types, data } = await pickUp(groupHead('b'));
-    expect(types).toEqual([GROUP_TYPE]);
-    const over = dragEvent('dragover', types, data, -1);
-    await act(async () => {
-      card('p').dispatchEvent(over);
-      card('p').dispatchEvent(dragEvent('drop', types, data, -1));
+      row.dispatchEvent(over);
+      row.dispatchEvent(dragEvent('drop', types, data, -1));
     });
     expect(over.defaultPrevented).toBe(false);
     expect(line()).toBeNull();
-    expect(moveGroup).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-drop-line]')).toBeNull();
     expect(moveProject).not.toHaveBeenCalled();
+    expect(reorder).not.toHaveBeenCalled();
   });
 
   it('dragging a plain session reorders the plain ones, and never a project', async () => {
@@ -322,7 +285,7 @@ describe('dragging a project card by its header (#1714)', () => {
     await act(async () => {
       rows[0].dispatchEvent(dragEvent('drop', types, data, -1));
     });
-    expect(reorder).toHaveBeenCalledWith('ungrouped', ['s2', 's1']);
+    expect(reorder).toHaveBeenCalledWith(['s2', 's1']);
     expect(moveProject).not.toHaveBeenCalled();
 
     // and a session passing over another project card draws no card line
@@ -349,5 +312,53 @@ describe('a refused project move (issue 1731)', () => {
     await mount([Q, R, P]);
     expect(document.activeElement).toBe(toggle('p'));
     expect(host.querySelector('[role="status"]')!.textContent).toBe('');
+  });
+
+  it('a move that landed is still announced when it lands after a redraw, or with a project somebody opened meanwhile', async () => {
+    const said = (): string => host.querySelector('[role="status"]')!.textContent;
+    await mount([P, Q, R]);
+    await openMenu('r');
+    await act(async () => item('move-up')!.click());
+    await mount([P, Q, R]); // a redraw before main's answer arrives
+    await mount([P, R, Q, project('s')]);
+    expect(document.activeElement).toBe(toggle('r'));
+    expect(said()).toBe(i18next.t('projects.reordered', { name: 'R', position: 2, count: 4 }));
+  });
+
+  it('a drag that makes the same move later is not announced as the refused one', async () => {
+    await mount([P, Q, R]);
+    await openMenu('r');
+    await act(async () => item('move-up')!.click());
+    await mount([P, Q, R]); // refused
+    const { types, data } = await pickUp(head('r'));
+    await act(async () => {
+      card('q').dispatchEvent(dragEvent('dragover', types, data, -1));
+      card('q').dispatchEvent(dragEvent('drop', types, data, -1));
+    });
+    expect(moveProject).toHaveBeenLastCalledWith('r', 'q');
+    await act(async () => toggle('p').focus());
+    await mount([P, R, Q]);
+    expect(document.activeElement).toBe(toggle('p'));
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('');
+  });
+
+  it.each(['dragend', 'drop'])('a drag that ends at the window (%s) takes its drop line down and forgets the project', async (ending) => {
+    await mount([P, Q, R]);
+    const { types, data } = await pickUp(head('r'));
+    await act(async () => {
+      card('q').dispatchEvent(dragEvent('dragover', types, data, -1));
+    });
+    expect(line()).not.toBeNull();
+    // the row's own dragend never comes (it may have unmounted mid-drag)
+    await act(async () => {
+      window.dispatchEvent(new Event(ending));
+    });
+    expect(line()).toBeNull();
+    const over = dragEvent('dragover', types, data, -1);
+    await act(async () => {
+      card('q').dispatchEvent(over);
+    });
+    expect(over.defaultPrevented).toBe(false);
+    expect(line()).toBeNull();
   });
 });

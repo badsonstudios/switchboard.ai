@@ -55,9 +55,8 @@ describe('list-look.css', () => {
     expect(bare).toMatch(/\[data-rail-state\]\[data-stage\] \{\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
   });
 
-  it('draws what a drag says: the row in flight is pale, the group it would land in has a line', () => {
-    expect(bare).toMatch(/:is\(\.rail-row, \[data-project-worktree\]\)\[data-dragging='true'\] > \* \{\s*opacity: 0\.4;/);
-    expect(bare).toMatch(/\[data-group-card\]\[data-drop-target='true'\] > \.rail-head \{\s*box-shadow: inset 0 -2px 0 /);
+  it('draws what a drag says: the row in flight is pale', () => {
+    expect(bare).toMatch(/\.rail-row\[data-dragging='true'\] > \* \{\s*opacity: 0\.4;/);
   });
 
   it('switches off everything that moves, for whoever asked for less movement', () => {

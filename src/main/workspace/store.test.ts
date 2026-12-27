@@ -14,9 +14,9 @@ import {
   displayFingerprint,
   PersistedSession,
   CURRENT_VERSION,
-  PLACEHOLDER_GROUP_NAME,
   type NotificationPrefs,
 } from './store';
+import { PLACEHOLDER_GROUP_NAME } from './stored-groups';
 // TYPE-ONLY, and it must stay that way: `preload/index.ts` calls
 // `contextBridge.exposeInMainWorld` at import time and there is no
 // contextBridge in a vitest process. `import type` is erased entirely.
@@ -385,97 +385,136 @@ describe('per-arrangement window memory (#864: monitor sleep)', () => {
   });
 });
 
-describe('persistent groups (P2-E12-01: durable containers, empty ≠ gone)', () => {
-  const grp = (id: string, name = id) => ({ id, name, color: '#4a90d9' });
+// Issue 2257. Groups left the app; what 0.8.167 stored about them did not. Going
+// back to that version has to work, and issue 2260 turns them into the new shape,
+// so the app running and saving must give them back as it found them.
+describe('what 0.8.167 stored about groups comes out as it went in (issue 2257)', () => {
+  const project = (id: string, more: object = {}) => ({
+    id,
+    name: `Project ${id}`,
+    color: '#4a90d9',
+    commonDir: `c:/work/${id}/.git`,
+    primaryPath: `c:/work/${id}`,
+    hiddenWorktrees: [],
+    ...more,
+  });
+  /** A file as 0.8.167 writes it, and with what a hand or an older version left in it. */
+  const old = () => ({
+    version: 1,
+    sessions: [
+      { ...sess('a', 1), groupId: 'g2' },
+      { ...sess('b', 2) },
+      { ...sess('c', 3), groupId: 'g1' },
+      // its group is not there: that version would have dropped this on load
+      { ...sess('d', 4), groupId: 'gone' },
+    ],
+    groups: [
+      { id: 'g2', name: 'Docs', color: '#d98f3d', notifyScope: 'muted' },
+      { id: 'g1', name: '', color: '#4A90D9' },
+      { id: 7, name: 'not a group this version can read' },
+    ],
+    projects: [
+      project('one', {
+        worktreeOrder: ['c:/work/one-b', 'c:/work/one-gone', 'c:/work/one'],
+        hiddenWorktrees: ['c:/work/one-c'],
+      }),
+      project('two'),
+      project('three'),
+    ],
+    // its two projects are not beside each other, and one it names is gone
+    projectGroups: [
+      { id: 'pg1', name: 'Together', color: '#8f6fd8', projectIds: ['three', 'one', 'left'] },
+      { id: 'pg2', name: 'Nobody', color: '#8f6fd8', projectIds: ['left'] },
+    ],
+    window: null,
+    ui: {
+      theme: 'nordic',
+      railOrder: { 'group:g2': ['a'], 'group:g1': ['c'], ungrouped: ['d', 'b'], 'auto:c:/work/x': ['z'] },
+      railCollapsed: ['group:g1', 'worktrees-open:one', 'project-group:pg1'],
+      groupStyle: 'header',
+      projectGroupStyle: 'box',
+      groupColours: 'edge',
+    },
+  });
+  interface OldFile {
+    sessions: Array<{ id: string; groupId?: string }>;
+    groups: unknown;
+    projects: Array<{ id: string; worktreeOrder?: unknown; hiddenWorktrees?: unknown }>;
+    projectGroups: unknown;
+    ui: Record<string, unknown>;
+  }
+  /** Everything of the old arrangement, as text: order of keys and entries included. */
+  const kept = (f: OldFile): string =>
+    JSON.stringify([
+      f.groups,
+      f.projectGroups,
+      ['a', 'b', 'c', 'd'].map((id) => [id, f.sessions.find((x) => x.id === id)?.groupId ?? null]),
+      ['one', 'two', 'three'].map((id) => {
+        const p = f.projects.find((x) => x.id === id);
+        return [id, p?.worktreeOrder ?? null, p?.hiddenWorktrees];
+      }),
+      f.ui.railOrder,
+      f.ui.railCollapsed,
+      f.ui.groupStyle,
+      f.ui.projectGroupStyle,
+      f.ui.groupColours,
+    ]);
+  const onDisk = (): OldFile => JSON.parse(fs.readFileSync(file, 'utf8')) as OldFile;
 
-  it('groups round-trip a save/load; an EMPTY group persists', () => {
-    const a = makeStore(file);
-    a.load();
-    a.upsertGroup(grp('g1', 'IT'));
-    a.save();
-    const b = makeStore(file);
-    expect(b.load().groups).toEqual([grp('g1', 'IT')]);
+  it('through a load and a save, twice', () => {
+    fs.writeFileSync(file, JSON.stringify(old()));
+    for (let i = 0; i < 2; i++) {
+      const st = makeStore(file);
+      st.load();
+      st.save();
+      expect(kept(onDisk())).toBe(kept(old()));
+    }
   });
 
-  it('membership round-trips; delete-group drops members to ungrouped', () => {
+  it('through everything the app does beside them: sessions, projects, their order, the settings', () => {
+    fs.writeFileSync(file, JSON.stringify(old()));
     const st = makeStore(file);
     st.load();
-    st.upsertGroup(grp('g1'));
-    st.upsertSession({ ...sess('a'), groupId: 'g1' });
-    st.upsertSession(sess('b'));
-    expect(st.snapshot().sessions[0].groupId).toBe('g1');
-    st.removeGroup('g1');
-    const s = st.snapshot();
-    expect(s.groups).toEqual([]);
-    expect(s.sessions.every((x) => x.groupId === undefined)).toBe(true);
-  });
-
-  // #1144. The array's own order is the order the rail draws, so a move is a
-  // splice — and it must survive a restart and leave membership alone.
-  it('moveGroup reorders, survives a reload, and does not touch members', () => {
-    const st = makeStore(file);
-    st.load();
-    for (const id of ['a', 'b', 'c']) st.upsertGroup(grp(id));
-    st.upsertSession({ ...sess('s1'), groupId: 'c' });
-    const ids = (): string[] => st.snapshot().groups.map((g) => g.id);
-
-    // the owner's example: the bottom group becomes second
-    expect(st.moveGroup('c', 'b')).toBe(true);
-    expect(ids()).toEqual(['a', 'c', 'b']);
-    // null = last
-    expect(st.moveGroup('a', null)).toBe(true);
-    expect(ids()).toEqual(['c', 'b', 'a']);
-    // to where it already is: fine, and nothing moves
-    expect(st.moveGroup('c', 'b')).toBe(true);
-    expect(st.moveGroup('a', null)).toBe(true);
-    expect(ids()).toEqual(['c', 'b', 'a']);
-    // refused: unknown group, unknown neighbour, before itself
-    expect(st.moveGroup('nope', 'a')).toBe(false);
-    expect(st.moveGroup('a', 'nope')).toBe(false);
-    expect(st.moveGroup('a', 'a')).toBe(false);
-    expect(ids()).toEqual(['c', 'b', 'a']);
-
-    expect(st.snapshot().sessions[0].groupId).toBe('c');
+    st.upsertSession({ ...st.listSessions().find((x) => x.id === 'a')!, nativeSessionId: 'native-later' });
+    st.upsertSession(sess('new', 9));
+    st.upsertProject({ ...st.listProjects().find((x) => x.id === 'one')!, name: 'Renamed', color: '#8f6fd8' });
+    expect(st.moveProject('two', 'one')).toBe(true);
+    // what `workspace:setUi` does with one key: the rest of the settings stand
+    st.setUi({ ...(st.snapshot().ui as object), theme: 'daylight', plainOrder: ['d', 'a', 'b', 'c', 'new'] });
     st.save();
-    const again = makeStore(file);
-    expect(again.load().groups.map((g) => g.id)).toEqual(['c', 'b', 'a']);
+    const now = onDisk();
+    expect(kept(now)).toBe(kept(old()));
+    // ...and a session made now is in no group
+    expect(now.sessions.find((x) => x.id === 'new')).not.toHaveProperty('groupId');
+    // projects stand where they are put: a group of them no longer holds them together
+    expect(now.projects.map((x) => x.id)).toEqual(['two', 'one', 'three']);
   });
 
-  it('setSessionGroup validates: unknown group is a no-op, null clears', () => {
+  it('through a session and a project being removed: only their own records go', () => {
+    fs.writeFileSync(file, JSON.stringify(old()));
     const st = makeStore(file);
     st.load();
-    st.upsertGroup(grp('g1'));
-    st.upsertSession(sess('a'));
-    st.setSessionGroup('a', 'nope');
-    expect(st.snapshot().sessions[0].groupId).toBeUndefined();
-    st.setSessionGroup('a', 'g1');
-    expect(st.snapshot().sessions[0].groupId).toBe('g1');
-    st.setSessionGroup('a', null);
-    expect(st.snapshot().sessions[0].groupId).toBeUndefined();
+    st.removeSession('c');
+    st.removeProject('three');
+    st.save();
+    const now = onDisk();
+    expect(JSON.stringify(now.groups)).toBe(JSON.stringify(old().groups));
+    expect(JSON.stringify(now.projectGroups)).toBe(JSON.stringify(old().projectGroups));
+    expect(now.projects.map((x) => x.id)).toEqual(['one', 'two']);
+    expect(now.sessions.map((x) => x.groupId)).toEqual(['g2', undefined, 'gone']);
   });
 
-  it('load filters garbage groups and clears dangling groupIds', () => {
-    fs.writeFileSync(
-      file,
-      JSON.stringify({
-        version: 1,
-        sessions: [{ ...sess('a'), groupId: 'ghost' }],
-        groups: [grp('g1'), { id: 1 }, 'x', { id: 'g2' }],
-        window: null,
-      })
-    );
-    const st = makeStore(file);
-    const s = st.load();
-    expect(s.groups.map((g) => g.id)).toEqual(['g1']);
-    expect(s.sessions[0].groupId).toBeUndefined(); // 'ghost' didn't survive
-  });
-
-  it('update-in-place: rename/recolor via upsert keeps one record', () => {
+  it('and what can be read of them is there for the step that converts them (issue 2260)', () => {
+    fs.writeFileSync(file, JSON.stringify(old()));
     const st = makeStore(file);
     st.load();
-    st.upsertGroup(grp('g1', 'Dev'));
-    st.upsertGroup({ id: 'g1', name: 'DevOps', color: '#aa3366' });
-    expect(st.snapshot().groups).toEqual([{ id: 'g1', name: 'DevOps', color: '#aa3366' }]);
+    expect(st.listGroups().map((g) => [g.id, g.name])).toEqual([
+      ['g2', 'Docs'],
+      ['g1', PLACEHOLDER_GROUP_NAME],
+    ]);
+    expect(st.listProjectGroups()).toEqual([
+      { id: 'pg1', name: 'Together', color: '#8f6fd8', projectIds: ['three', 'one'] },
+    ]);
   });
 });
 
@@ -1880,34 +1919,33 @@ describe('saving that keeps failing is said on screen (#207)', () => {
   });
 });
 
-// The app cannot write one of these: `groups:create`/`groups:update` have
-// always refused an empty name. A hand-edited or half-written file can, and a
-// group's name IS the thing you double-click to rename it — blank renders
-// zero-width, so the group becomes unreachable. Load has to hold the invariant
-// too, and it has to REPAIR rather than drop: dropping the group takes its
-// membership with it (every session inside falls back to ungrouped), which
-// spends real structure to pay for one bad field.
-describe('a blank group name is repaired on load (#327)', () => {
+// A hand-edited or half-written file can hold a group with no name. The reader
+// gives it one, so a product made from it (issue 2260) has a name to show; the
+// file stays as it is (issue 2257).
+describe('a blank group name is read as a placeholder (#327)', () => {
   const write = (groups: unknown[], sessions: PersistedSession[] = []): void =>
     fs.writeFileSync(file, JSON.stringify({ version: 1, sessions, groups, window: null }));
+  const read = (warns: Line[] = []) => {
+    const st = makeStore(file, fakeLogger(warns));
+    st.load();
+    return st;
+  };
 
   it('an empty name becomes a placeholder — the group and its members survive', () => {
     write(
       [{ id: 'g1', name: '', color: '#4a90d9', notifyScope: 'muted' }],
       [{ ...sess('a'), groupId: 'g1' }]
     );
-    const s = makeStore(file).load();
-
-    expect(s.groups).toEqual([
+    const st = read();
+    expect(st.listGroups()).toEqual([
       { id: 'g1', name: 'Untitled group', color: '#4a90d9', notifyScope: 'muted' },
     ]);
-    // the whole point of repairing instead of dropping
-    expect(s.sessions[0].groupId).toBe('g1');
+    expect(st.listSessions()[0].groupId).toBe('g1');
   });
 
   it('a whitespace-only name counts as blank — it renders just as empty', () => {
     write([{ id: 'g1', name: ' \t\n ', color: '#4a90d9' }]);
-    expect(makeStore(file).load().groups[0].name).toBe(PLACEHOLDER_GROUP_NAME);
+    expect(read().listGroups()[0].name).toBe(PLACEHOLDER_GROUP_NAME);
   });
 
   it('a name that renders is left exactly as written, padding and all', () => {
@@ -1916,35 +1954,13 @@ describe('a blank group name is repaired on load (#327)', () => {
       { id: 'g2', name: '  Dev  ', color: '#8f6fd8' },
     ]);
     const warns: Line[] = [];
-    const s = makeStore(file, fakeLogger(warns)).load();
-    expect(s.groups.map((g) => g.name)).toEqual(['IT', '  Dev  ']);
+    expect(read(warns).listGroups().map((g) => g.name)).toEqual(['IT', '  Dev  ']);
     expect(warns).toEqual([]);
   });
 
-  it('the repair is audible, naming the group it renamed', () => {
-    write([
-      { id: 'g1', name: 'IT', color: '#4a90d9' },
-      { id: 'g2', name: '', color: '#8f6fd8' },
-    ]);
-    const warns: Line[] = [];
-    makeStore(file, fakeLogger(warns)).load();
-    expect(warns).toHaveLength(1);
-    expect(warns[0].msg).toMatch(/blank name/i);
-    expect(warns[0].fields).toMatchObject({ file, groupId: 'g2' });
-  });
-
-  it('the repaired name is what the next save writes — the file heals', () => {
-    write([{ id: 'g1', name: '', color: '#4a90d9' }]);
-    const st = makeStore(file);
-    st.load();
-    st.save();
-    expect(makeStore(file).load().groups[0].name).toBe(PLACEHOLDER_GROUP_NAME);
-    expect(fs.readFileSync(file, 'utf8')).toContain(PLACEHOLDER_GROUP_NAME);
-  });
-
-  it('a structurally broken group is still DROPPED — repair is for recoverable fields', () => {
+  it('a structurally broken group is still left out — a placeholder is for recoverable fields', () => {
     write([{ id: 'g1', name: 42, color: '#4a90d9' }, { id: 'g2', color: '#8f6fd8' }]);
-    expect(makeStore(file).load().groups).toEqual([]);
+    expect(read().listGroups()).toEqual([]);
   });
 });
 
@@ -2045,27 +2061,9 @@ describe('load-time repairs are audible (#344)', () => {
       expect(warns[0].fields).toMatchObject({ file, dropped: 2, kept: 1 });
     });
 
-    it('dropped group entries are counted, and dangling members are named', () => {
-      write({
-        version: 1,
-        sessions: [{ ...sess('a'), groupId: 'ghost' }],
-        groups: [{ id: 'g1', name: 'IT', color: '#4a90d9' }, { id: 'g2' }],
-      });
-      const warns = loadWarns();
-      expect(warns.map((w) => w.msg)).toEqual([
-        stringMatching(/group entries .* were unusable/),
-        stringMatching(/named a group that is not in it/),
-      ]);
-      expect(warns[0].fields).toMatchObject({ dropped: 1, kept: 1 });
-      expect(warns[1].fields).toMatchObject({ file, sessionIds: ['a'] });
-    });
-
     it('a list that is not a list loses everything in it — and says which list', () => {
-      write({ version: 1, sessions: { a: 1 }, groups: 'nope' });
-      expect(loadWarns().map((w) => w.msg)).toEqual([
-        stringMatching(/^the group list .* was not a list/),
-        stringMatching(/^the session list .* was not a list/),
-      ]);
+      write({ version: 1, sessions: { a: 1 } });
+      expect(loadWarns().map((w) => w.msg)).toEqual([stringMatching(/^the session list .* was not a list/)]);
     });
 
     it('an ignored window rect says so, and which field was unusable', () => {
@@ -2325,7 +2323,6 @@ describe('load-time repairs are audible (#344)', () => {
   it('a file this app just wrote reloads silently — the repairs never fire on our own output', () => {
     const a = makeStore(file);
     a.load();
-    a.upsertGroup({ id: 'g1', name: 'IT', color: '#4a90d9' });
     a.upsertSession({ ...sess('a'), groupId: 'g1' });
     a.setWindow({
       bounds: { x: 10, y: 20, width: 1200, height: 800 },
@@ -2916,7 +2913,7 @@ describe('schema version dispatch (P2-E15-13, §5.26 / AR-P2-9)', () => {
 
     expect(s.version).toBe(CURRENT_VERSION);
     expect(s.sessions.map((x) => x.id)).toEqual(['a']);
-    expect(s.groups.map((g) => g.id)).toEqual(['g1']);
+    expect(s.groups).toEqual([{ id: 'g1', name: 'IT', color: '#4a90d9' }]);
     expect(s.layout).toEqual({ grid: 'opaque' });
     expect(st.isReadOnly()).toBe(false);
     expect(warns).toEqual([]);
@@ -2935,7 +2932,7 @@ describe('schema version dispatch (P2-E15-13, §5.26 / AR-P2-9)', () => {
 
     // fail-open: the app still boots on what it recognizes
     expect(s.sessions.map((x) => x.id)).toEqual(['a']);
-    expect(s.groups.map((g) => g.id)).toEqual(['g1']);
+    expect(s.groups).toEqual([{ id: 'g1', name: 'IT', color: '#4a90d9' }]);
     expect(st.isReadOnly()).toBe(true);
 
     // ...but nothing this run does can overwrite the newer file
@@ -3009,12 +3006,11 @@ describe('schema version dispatch (P2-E15-13, §5.26 / AR-P2-9)', () => {
 
   // Latent since P1-E2-04, surfaced by the stores this suite builds: the
   // fresh-start state used to alias the module-level EMPTY, so one store's
-  // groups leaked into the next store's "empty" workspace.
+  // sessions leaked into the next store's "empty" workspace.
   it('two stores that both start empty do not share state', () => {
     fs.writeFileSync(file, '{not json'); // forces the fresh-start path
     const a = makeStore(file);
     a.load();
-    a.upsertGroup({ id: 'g1', name: 'IT', color: '#4a90d9' });
     a.upsertSession(sess('a'));
 
     const other = path.join(dir, 'other.json');

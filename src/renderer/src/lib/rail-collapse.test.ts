@@ -1,11 +1,11 @@
 // Folding many things at once in the Sessions list (issue 1725): the pure half.
 import { describe, it, expect } from 'vitest';
-import { canFold, foldKeys, foldState, foldedIn, helpersKey, pmFoldKey, projectFoldKey, treeFoldKey, worktreesKey } from './rail-collapse';
+import { canFold, foldKeys, foldState, foldedIn, helpersKey, pmFoldKey, projectFoldKey, treeFoldKey } from './rail-collapse';
 
 describe('the fold keys', () => {
   it('names each thing that folds apart', () => {
     expect(projectFoldKey('p1')).toBe('project:p1');
-    const all = [projectFoldKey('x'), pmFoldKey('x'), treeFoldKey('x'), helpersKey('x'), worktreesKey('x')];
+    const all = [projectFoldKey('x'), pmFoldKey('x'), treeFoldKey('x'), helpersKey('x')];
     expect(new Set(all).size).toBe(all.length);
   });
 });
@@ -44,8 +44,8 @@ describe('foldKeys', () => {
     expect([...before]).toEqual(['a']);
   });
 
-  it('leaves the keys an older version wrote where they are (issue 2256)', () => {
-    const old = ['worktree:p1:c:/wt/fix', 'worktree-open:p1:c:/wt/w|w1', 'pm:x'];
+  it('leaves the keys an older version wrote where they are (issues 2256 and 2257)', () => {
+    const old = ['worktree:p1:c:/wt/fix', 'worktree-open:p1:c:/wt/w|w1', 'pm:x', 'worktrees-open:p1', 'g1', 'auto:c:/x', 'ungrouped'];
     expect([...foldKeys(new Set(old), ['a'], true)!]).toEqual([...old, 'a']);
   });
 });
@@ -53,7 +53,6 @@ describe('foldKeys', () => {
 // What starts out folded has a key that reads the other way round (issues 1893 and 2256).
 describe.each([
   ['a session’s helpers', helpersKey('w')],
-  ['a project’s worktrees', worktreesKey('p1')],
 ])('%s: the key that means "opened"', (_what, k) => {
   it('is folded while it is NOT in the set, and open once it is', () => {
     expect(foldedIn(k, new Set())).toBe(true);

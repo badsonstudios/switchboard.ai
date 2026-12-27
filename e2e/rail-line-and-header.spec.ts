@@ -1,15 +1,11 @@
-// Three faults of the Sessions list that only the real app can show (issue 2188):
+// Two faults of the Sessions list that only the real app can show (issue 2188):
 //
 //  1. a real drag: the line shows where the row lands, at its level, in the
 //     three looks. Which place that is, for every pair of rows, is a unit test
 //     (`SessionsRail.drop-line.test`); this is that it is DRAWN there;
-//  2. the heading of a worktree keeps its branch name beside its numbers and its
-//     pull request, at any depth and width, with wider text too, and gets a
-//     second line for that and for nothing else;
-//  3. the counts line of an open project stays inside its card.
+//  2. the counts line of an open project stays inside its card.
 //
-// The fake AI and no real turns. The links of the nested worktrees are written
-// into the saved file by hand, for the reason `rail-tree.spec` gives.
+// The fake AI and no real turns.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
@@ -23,7 +19,6 @@ import {
   streamPrompter,
 } from './fixtures/app';
 import { makePm } from './fixtures/pm-job';
-import { openWorktrees } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -193,231 +188,6 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
         await drop(['boss', 'kid a', 'kid b', X, Y]);
       });
     }
-  });
-
-  test('the branch name keeps its room at every width, in the three looks', async () => {
-    test.setTimeout(360_000);
-    const BRANCHES = {
-      zero: 'feature/2101-a-first-level-box',
-      one: 'feature/2102-one-level-further-in',
-      two: 'feature/2103-two-levels-further-in',
-      three: 'feature/2104-three-levels-further-in',
-      plain: 'feature/2105-nothing-to-say',
-    };
-    const { repo, at } = makeRepo('names', BRANCHES);
-    a = await launchApp({ seedFolder: repo, env: ENV });
-    await expect(row(a.window, 'names')).toBeVisible({ timeout: 25_000 });
-    await openProject(a, repo);
-    const w = a.window;
-    await openWorktrees(w.locator('[data-project-card]'));
-    const heads = w.locator('nav [data-worktree-head]');
-    await expect(heads).toHaveCount(6, { timeout: 40_000 });
-    // the numbers of the ticket, and a draft pull request, on all but one
-    const says = Object.entries(BRANCHES).filter(([n]) => n !== 'plain');
-    await a.app.evaluate(
-      ({ ipcMain }, list) => {
-        const stats = list.map(([folder]) => ({ path: folder, base: 'main', ahead: 12, behind: 3, added: 412, removed: 86, unpushed: 0 }));
-        const branches = Object.fromEntries(
-          list.map(([, branch], i) => [branch, { number: 7 + i, url: `https://github.com/o/r/pull/${7 + i}`, state: 'OPEN', draft: true }])
-        );
-        ipcMain.removeHandler('projects:worktreeStats');
-        ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: stats }));
-        ipcMain.removeHandler('projects:worktreePrs');
-        ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({ projectId, branches }));
-      },
-      says.map(([n, branch]) => [at(n), branch] as const)
-    );
-    await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
-    await expect(w.locator('nav [data-worktree-pr="draft"]')).toHaveCount(4, { timeout: 15_000 });
-    await expect(w.locator('nav [data-worktree-numbers]')).toHaveCount(4);
-
-    /** each heading's faults: a name with too little room, and any part of it outside it or on another */
-    const faults = (least: number): Promise<string[]> =>
-      heads.evaluateAll((els, min) =>
-        els.flatMap((head) => {
-          const out: string[] = [];
-          const name = head.querySelector<HTMLElement>('[data-worktree-branch]')!;
-          const who = name.textContent ?? '';
-          const range = document.createRange();
-          // the branch, without the folder that may come after it
-          range.selectNodeContents(document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!);
-          const whole = range.getBoundingClientRect().width;
-          const room = name.getBoundingClientRect().width;
-          if (room < Math.min(whole, min) - 1) out.push(`${who}: ${room.toFixed(0)} px of ${whole.toFixed(0)}`);
-          const edge = head.getBoundingClientRect();
-          const parts = [...head.querySelectorAll<HTMLElement>('[data-worktree-branch], [data-worktree-numbers], [data-worktree-pr], [data-worktree-primary], [data-worktree-found], [data-worktree-buttons]')]
-            // the buttons of the looks with no boxes lie over the line, and only on hover
-            .filter((e) => getComputedStyle(e).opacity !== '0')
-            .map((e) => ({ e, r: e.getBoundingClientRect() }))
-            .filter(({ r }) => r.width > 0);
-          for (const { e, r } of parts) {
-            const what = Object.keys(e.dataset)[0];
-            if (r.left < edge.left - 0.5 || r.right > edge.right + 0.5) out.push(`${who}: ${what} over the edge`);
-            for (const other of parts) {
-              if (other.e === e || other.r.left < r.left) continue;
-              if (other.r.left < r.right - 0.5 && other.r.top < r.bottom - 2 && other.r.bottom > r.top + 2) out.push(`${who}: ${what} under ${Object.keys(other.e.dataset)[0]}`);
-            }
-          }
-          return out;
-        }),
-        least
-      );
-    const wrong: string[] = [];
-    for (const look of LOOKS) {
-      await choose(w, look);
-      for (const wide of WIDER) {
-        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
-        for (const px of [286, 240, 200]) {
-          await widen(w, px);
-          await w.mouse.move(700, 400);
-          for (const f of await faults(look === 'boxed' ? 84 : 70)) wrong.push(`${look}, ${px} px, text ${wide}% wider: ${f}`);
-          // the pull request goes to the second line with the buttons, and never leaves them there alone
-          if (look === 'boxed' && px === 286) {
-            const apart = await heads.evaluateAll((els) =>
-              els.flatMap((head) => {
-                const [pr, menu] = ['[data-worktree-pr]', '[data-worktree-menu]'].map((q) => head.querySelector(q)?.getBoundingClientRect());
-                return pr && menu && Math.abs(pr.top + pr.height / 2 - menu.top - menu.height / 2) > 6 ? [head.textContent] : [];
-              })
-            );
-            expect(apart, `text ${wide}% wider: a pull request on another line than the buttons`).toEqual([]);
-          }
-        }
-        await style?.evaluate((el) => (el as Element).remove());
-      }
-    }
-    expect(wrong).toEqual([]);
-
-    // a heading with nothing much to say is one line, as it was
-    await choose(w, 'boxed');
-    await widen(w, 286);
-    const line = (branch: string): Promise<number> =>
-      heads.filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) }).locator('[data-worktree-line]').first().evaluate((e) => e.getBoundingClientRect().height);
-    for (const branch of ['main', BRANCHES.plain]) expect(await line(branch), branch).toBeLessThan(26);
-  });
-
-  test('a heading gets a second line only for its branch name, and that line is a whole one', async () => {
-    test.setTimeout(240_000);
-    const LONG = 'feature/2106-a-name-with-no-room';
-    // two branches named as their folder is, and a short one in a folder with a longer name
-    const BRANCHES = { '1': 'heads-wt-1', '2': 'heads-wt-2', '17': 'fix/17-log', long: LONG, deep: 'feature/2107-one-level-in' };
-    const { repo, at } = makeRepo('heads', BRANCHES);
-    a = await launchApp({ seedFolder: repo, env: ENV });
-    const w = a.window;
-    await expect(row(w, 'heads')).toBeVisible({ timeout: 25_000 });
-    await openProject(a, repo);
-    const boss = await liveOf(a, 'heads');
-    // two with a session at work in them, which they say
-    for (const n of ['2', 'deep']) await start(a, boss.liveId, at(n), `S ${n}`);
-    await openWorktrees(w.locator('[data-project-card]'));
-    const heads = w.locator('nav [data-worktree-head]');
-    await expect(heads).toHaveCount(6, { timeout: 40_000 });
-    await a.app.evaluate(
-      ({ ipcMain }, { folders, names }) => {
-        const pr = (number: number, draft: boolean) => ({ number, url: `https://github.com/o/r/pull/${number}`, state: 'OPEN', draft });
-        const stats = folders.map((folder) => ({ path: folder, base: 'main', ahead: 2, behind: 3, added: 0, removed: 0, unpushed: 0 }));
-        ipcMain.removeHandler('projects:worktreeStats');
-        ipcMain.handle('projects:worktreeStats', (_e, projectId: string) => ({ projectId, hasRemote: true, base: 'main', worktrees: stats }));
-        ipcMain.removeHandler('projects:worktreePrs');
-        ipcMain.handle('projects:worktreePrs', (_e, projectId: string) => ({
-          projectId,
-          branches: { [names['1']]: null, [names['2']]: pr(2, true), [names['17']]: pr(17, false), [names.long]: pr(6, true), [names.deep]: pr(7, true) },
-        }));
-      },
-      // nothing to count for the short one: its pull request is all it says
-      { folders: ['1', '2', 'long', 'deep'].map(at), names: BRANCHES }
-    );
-    await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
-    await expect(w.locator('nav [data-worktree-pr]')).toHaveCount(5, { timeout: 15_000 });
-    await expect(w.locator('nav [data-worktree-numbers]')).toHaveCount(4);
-
-    interface Head {
-      branch: string;
-      height: number;
-      /** how much of the branch there is no room for, in px: from the least bit on it ends in "…" */
-      short: number;
-      /** what is wrong with its second line */
-      second: string[];
-    }
-    const look = (): Promise<Head[]> =>
-      heads.evaluateAll((els) =>
-        els.map((head) => {
-          const name = head.querySelector<HTMLElement>('[data-worktree-branch]')!;
-          const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!;
-          const range = document.createRange();
-          range.selectNodeContents(text);
-          const n = name.getBoundingClientRect();
-          const parts = [...name.parentElement!.querySelectorAll<HTMLElement>('[data-worktree-numbers], [data-worktree-pr], [data-worktree-primary], [data-worktree-found]')].map((e) => ({ e, r: e.getBoundingClientRect() }));
-          const below = parts.filter(({ r }) => r.top > n.bottom - 3).sort((x, y) => x.r.left - y.r.left);
-          const second: string[] = [];
-          if (below.length > 0) {
-            if (!['none', 'normal'].includes(getComputedStyle(below[0].e, '::before').content)) second.push('it starts with a loose dot');
-            if (head.closest('nav')!.dataset.listLook === 'tree' && Math.abs(below[0].r.left - n.left) > 1) second.push(`it starts ${(below[0].r.left - n.left).toFixed(0)} px from the name`);
-          }
-          return {
-            branch: text.textContent!,
-            height: name.parentElement!.getBoundingClientRect().height,
-            short: range.getBoundingClientRect().width - n.width,
-            second,
-          };
-        })
-      );
-    // One line whatever it costs the name, as it was before headings could wrap:
-    // what a heading is held against. The attributes again and again are for
-    // the weight, over the rules of the looks.
-    const line = '[data-worktree-line]'.repeat(5);
-    const name = '[data-worktree-branch]'.repeat(5);
-    const oneLine = `${line} { flex-wrap: nowrap !important }
-      ${name} { min-inline-size: 0 !important; max-inline-size: none !important }
-      ${name}::before { inline-size: 0 !important }
-      [data-list-look='column'] ${name} { flex: 0 1 auto !important }
-      ${'[data-worktree-end]'.repeat(5)} { display: contents !important }`;
-    // a shorter list may lose its scrollbar, and its width is what is measured
-    await w.addStyleTag({ content: 'nav .rail-scroll { overflow-y: scroll !important }' });
-    const width = (): Promise<number> => w.locator('nav .rail-scroll').evaluate((el) => el.clientWidth);
-    // the browser's own steps are of 1/64 px
-    const whole = (h: Head): boolean => h.short < 0.02;
-    const wrong: string[] = [];
-    let wrapped = 0;
-    for (const which of LOOKS) {
-      await choose(w, which);
-      for (const wide of WIDER) {
-        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
-        // Where a name just fits depends on the fonts, so with the plain text this
-        // goes past that place in small steps, whatever the fonts are
-        for (const px of wide ? [286, 270, 330, 245] : [286, 262, 270, 278, 294, 302, 310, 318, 330, 245]) {
-          await widen(w, px);
-          await w.mouse.move(700, 400);
-          // a list of 240 px or less has a layout of its own, with two lines of old
-          const narrow = await w.locator('nav .rail-scroll').evaluate((el) => {
-            const cs = getComputedStyle(el);
-            return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) <= 240;
-          });
-          if (px > 280 || px === 245) expect(narrow, `${px} px`).toBe(px === 245);
-          const now = await look();
-          const wideNow = await width();
-          const flat = await w.addStyleTag({ content: oneLine });
-          const was = await look();
-          expect(await width()).toBe(wideNow);
-          await flat.evaluate((el) => (el as Element).remove());
-          now.forEach((h, i) => {
-            const where = `${which}, ${px} px, text ${wide}% wider: ${h.branch}`;
-            const more = h.height > was[i].height + 1;
-            if (more && !narrow) wrapped++;
-            if (more && !narrow && whole(was[i])) wrong.push(`${where}: ${h.height} px high, and its name was whole at ${was[i].height} (${was[i].short.toFixed(3)} px short)`);
-            for (const s of h.second) wrong.push(`${where}: a second line, and ${s}`);
-          });
-          // the three that were seen: they have room, so this says something of them
-          if (px === 330 && wide < 20) {
-            const seen = which === 'boxed' ? ['fix/17-log'] : which === 'tree' ? ['heads-wt-2'] : ['heads-wt-1'];
-            for (const b of seen) expect(whole(was.find((h) => h.branch === b)!), `${which}, text ${wide}% wider: ${b}`).toBe(true);
-          }
-        }
-        await style?.evaluate((el) => (el as Element).remove());
-      }
-    }
-    expect(wrong).toEqual([]);
-    // or this has said nothing of a second line
-    expect(wrapped).toBeGreaterThan(3);
   });
 
   test('what a project’s row says of its PM’s helpers stays inside its card, at any width', async () => {

@@ -1,24 +1,20 @@
 // "Open project" (E42 step 1, #1637; mockup screen B in `mockups/projects.html`).
 //
 // Pick a repo folder; main answers what it is as a project (its worktrees, and
-// whether it is already open). Opening starts no session and moves nothing:
-// sessions already working in the repo show under the project because
-// membership is derived from their folders, which is what the "N open sessions
-// move into the project" line says out loud.
+// whether it is already open). Opening starts no session and moves nothing: the
+// sessions already at work in the repo stay where they are in the list.
 //
 // The same modal contract as `NameSessionDialog`: the modal layer, Escape and a
 // click on the scrim cancel, focus goes back where it came from.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useModalLayer } from '../lib/modal-layer';
-import { pathKey, type ProjectInspection } from '../../../shared/projects';
+import type { ProjectInspection } from '../../../shared/projects';
 
 export interface OpenProjectDialogProps {
   /** main's folder picker; null when the user cancelled it */
   pickFolder: () => Promise<string | null>;
   inspect: (folder: string) => Promise<ProjectInspection | null>;
-  /** session folders' repo keys, to count the sessions that will show under it */
-  sessionRepoKeys: readonly (string | undefined)[];
   /** names of projects already open, by id, for the "already open" line */
   projectNames: ReadonlyMap<string, string>;
   /** Open (or Show, for a repo that already is a project) */
@@ -75,10 +71,6 @@ export function OpenProjectDialog(props: OpenProjectDialogProps): React.JSX.Elem
   const accept = (): void => {
     if (found.state === 'repo' && ready) props.onConfirm(found.folder, name.trim());
   };
-  const sessionsHere =
-    found.state === 'repo'
-      ? props.sessionRepoKeys.filter((k) => k === pathKey(found.info.commonDir)).length
-      : 0;
 
   const button: React.CSSProperties = {
     background: 'var(--chip)',
@@ -247,11 +239,6 @@ export function OpenProjectDialog(props: OpenProjectDialogProps): React.JSX.Elem
                   ))}
                 </div>
               </div>
-              {sessionsHere > 0 && !existing && (
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                  {t('projects.dialog.openSessions', { count: sessionsHere })}
-                </div>
-              )}
             </>
           )}
         </div>

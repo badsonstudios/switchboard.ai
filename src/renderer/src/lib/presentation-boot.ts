@@ -10,7 +10,8 @@ import { loadPresentation, persistablePresentation, PRESENTATION_KEY } from './p
 import { FOCUS_POLICY_KEY, loadFocusBook } from './focus-policy';
 import { LAYOUT_KEY, loadLayout } from './layout-mode';
 import { loadPins, PIN_KEY } from './pinning';
-import { loadManualOrder, ORDER_KEY } from './rail-order';
+import { PLAIN_ORDER_KEY, plainOrderFrom } from './rail-order';
+import { firstPlainOrder, OLD_ORDER_KEY, unansweredFolders, type OldArrangement } from './plain-order';
 import { LINEAGE_KEY, loadLineage } from './dispatch-lineage';
 import { DISPATCH_RETIRE_KEY } from './dispatch-ephemeral';
 import { uiAll, uiDelete, uiGet, uiSet } from './ui-state';
@@ -63,22 +64,15 @@ export function initPresentation(): void {
     if (blob) uiSet(PIN_KEY, blob);
     else uiDelete([PIN_KEY]);
   });
-  // #559's MANUAL RAIL ORDER rides the same edge, and is seeded here for the
-  // pin's reason exactly: rail order is derived from it, so an arrangement that
-  // arrived after the first session list would paint the rail — and number
-  // Ctrl+1..9 — in arrival order and reshuffle it in front of the user. The
-  // same honesty applies too: nothing ORDERS this against the first session
-  // refresh, and the real guarantee is the store's derive, which recomputes
-  // rail order on a `manualOrder` write as well as on a `sessions` one.
-  sessionStore.initManualOrder(loadManualOrder(uiGet<unknown>(ORDER_KEY, null)));
-  sessionStore.setManualOrderPersister((blob) => {
-    if (blob) uiSet(ORDER_KEY, blob);
-    else uiDelete([ORDER_KEY]);
-  });
+  // THE ORDER OF THE PLAIN SESSIONS (#559) rides the same edge, and is seeded
+  // here for the pin's reason exactly.
+  const plain = uiGet<unknown>(PLAIN_ORDER_KEY, null);
+  sessionStore.initPlainOrder(plainOrderFrom(plain), plain !== null);
+  sessionStore.setPlainOrderPersister((ids) => uiSet(PLAIN_ORDER_KEY, ids));
   // #951's DISPATCH LINEAGE rides the same edge, and is seeded here for the pin's
   // reason a third time: the rail's nesting IS rail order, so a parentage that
   // arrived after the first session list would paint a reviewer at the bottom of
-  // its bucket and slide it under its author a moment later, in front of the user.
+  // the list and slide it under its author a moment later, in front of the user.
   // The real guarantee is the same one too — the store re-derives rail order on a
   // `lineage` write as well as on a `sessions` one, so whichever lands second, the
   // nesting is right.
@@ -102,4 +96,50 @@ export function initPresentation(): void {
     // and only then forget the old home: one fact, one place
     uiDelete(legacyKeys);
   }
+}
+
+/** Is the order of the plain sessions on record, the first one or one the user made? */
+export const hasPlainOrder = (): boolean => uiGet<unknown>(PLAIN_ORDER_KEY, null) !== null;
+
+/**
+ * The first start of a version without groups (issue 2257): put the plain
+ * sessions in the order they had on the screen, and keep that order. Once, and
+ * the key being there is what says it was done, so an empty list is written too.
+ * The old order is read and left alone.
+ *
+ * NEVER A GUESS ON RECORD. While git has not said where a session is, and still
+ * may (`unansweredFolders`), the order is shown and not written, and the next
+ * answer makes it again. `gone`: is this folder certainly not there any more?
+ * Nothing it says then counts when the sessions or the projects moved meanwhile.
+ *
+ * Answers whether the order is on record.
+ */
+export async function seedPlainOrder(
+  groupIds: readonly string[],
+  gone: (folder: string) => Promise<boolean>
+): Promise<boolean> {
+  if (hasPlainOrder()) return true;
+  const { sessions, projects, starters, reviews, pmCards } = sessionStore.getState();
+  const old: OldArrangement = {
+    groupIds,
+    order: uiGet<unknown>(OLD_ORDER_KEY, null),
+    projects,
+    starters,
+    reviews,
+    pms: pmCards,
+  };
+  const ids = firstPlainOrder(sessions, old);
+  sessionStore.initPlainOrder(ids, false);
+  const open = unansweredFolders(sessions, old);
+  if (open.length > 0) {
+    const answers = await Promise.all(open.map((f) => gone(f).catch(() => false)));
+    const now = sessionStore.getState();
+    const moved = now.sessions !== sessions || now.projects !== projects || now.starters !== starters;
+    if (moved || !answers.every(Boolean)) return hasPlainOrder();
+    // the user moved a session while the disk was asked: that is the order
+    if (hasPlainOrder()) return true;
+  }
+  sessionStore.initPlainOrder(ids);
+  uiSet(PLAIN_ORDER_KEY, ids);
+  return true;
 }

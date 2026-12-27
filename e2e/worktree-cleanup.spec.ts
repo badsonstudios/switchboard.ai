@@ -16,7 +16,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp } from './fixtures/app';
-import { openWorktrees } from './fixtures/two-projects';
+import { closeWorktrees, openWorktrees } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -75,8 +75,8 @@ test.describe('clean up finished worktrees (#1666)', () => {
     await open.locator('[data-open-project-ok]').click();
 
     const card = w.locator('[data-project-card]');
-    await openWorktrees(card);
-    await expect(card.locator('[data-project-worktree]')).toHaveCount(6, { timeout: 20_000 });
+    await expect((await openWorktrees(w)).locator('[data-worktree]')).toHaveCount(6, { timeout: 20_000 });
+    await closeWorktrees(w);
 
     // ── the project's own menu ──
     await card.locator('[data-project-menu]').first().click();
@@ -119,7 +119,8 @@ test.describe('clean up finished worktrees (#1666)', () => {
     await dlg.locator('[data-cleanup-confirm]').click();
     await expect(dlg).toBeHidden();
 
-    await expect(card.locator('[data-project-worktree]')).toHaveCount(4, { timeout: 45_000 });
+    await expect((await openWorktrees(w)).locator('[data-worktree]')).toHaveCount(4, { timeout: 45_000 });
+    await closeWorktrees(w);
     await expect.poll(() => fs.existsSync(at('cu-done')), { timeout: 15_000 }).toBe(false);
     expect(fs.existsSync(at('cu-pool'))).toBe(false);
     expect(fs.existsSync(at('cu-ahead'))).toBe(true);

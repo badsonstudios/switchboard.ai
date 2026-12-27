@@ -1,10 +1,9 @@
-// The rename box for something on the sessions strip (#1143): a pill, or a
-// group's entry.
+// The rename box for a pill on the sessions strip (#1143), and for a workspace's
+// tab.
 //
 // It takes the PLACE of the thing being renamed rather than sitting inside it.
-// A pill and a group entry are both buttons, and a text box cannot live inside
-// a button; a row in a group's list is not a button, so it keeps using
-// `SessionRow`'s own field.
+// A pill is a button, and a text box cannot live inside a button; a row in a
+// project's list is not a button, so it keeps using `SessionRow`'s own field.
 //
 // The rules are the rail's, in the rail's idiom (#294, #311): a blank name is
 // not a rename, the name is trimmed on the way through, and Escape and blur
@@ -19,7 +18,7 @@ export function StripRenameBox(props: {
   /** a non-blank, trimmed name; the edit ends either way */
   onRename: (name: string) => void;
   onEnd: () => void;
-  /** the e2e handle: the id of the session or group being renamed */
+  /** the e2e handle: the id of the thing being renamed */
   target: string;
   /**
    * Drawn INSIDE a workspace tab (#1281) rather than in place of a pill: no
@@ -59,10 +58,10 @@ export function StripRenameBox(props: {
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             // CONSUMED, and it has to be. Ending the edit hands the keyboard
-            // back to the pill or the group, which is a button — and a button
-            // that gains focus while Enter is still going down is "clicked" by
-            // that same Enter. Found in the real app: renaming a group opened
-            // its list. jsdom does not do this, so only the flag can be tested.
+            // back to the pill, which is a button — and a button that gains
+            // focus while Enter is still going down is "clicked" by that same
+            // Enter. Found in the real app. jsdom does not do this, so only the
+            // flag can be tested.
             e.preventDefault();
             const name = draft.trim();
             if (name) props.onRename(name);

@@ -2,10 +2,10 @@
 // The sessions strip's right-click menus (#1143).
 //
 // Three menus, one per thing you can right-click: a session (its pill, or its
-// row in an open list), a group, and an empty part of the strip. There is no
-// menu icon anywhere, so these ARE the way to rename, pin, move, close and
-// delete from the strip — which is why this file checks what each item does and
-// to WHICH session or group, and not only that the items are listed.
+// row in an open list), a project, and an empty part of the strip. There is no
+// menu icon anywhere, so these ARE the way to rename, pin and close from the
+// strip — which is why this file checks what each item does and
+// to WHICH session or project, and not only that the items are listed.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import type React from 'react';
 import { act } from 'react';
@@ -13,8 +13,8 @@ import { createRoot, Root } from 'react-dom/client';
 import i18next from 'i18next';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { SessionsStrip } from './SessionsStrip';
-import { railOrder } from '../lib/groups';
-import { RailGroup, RailSession } from '../model/types';
+import { stripBox, stripOrder, type StripBox } from './test-strip-order';
+import { RailSession } from '../model/types';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -23,10 +23,15 @@ declare global {
 let root: Root | null = null;
 const noop = (): void => {};
 
-// Tokens, not `#rrggbb`: see SessionsStrip.test.tsx for why.
-const BACK: RailGroup = { id: 'g-back', name: 'Backend', color: 'var(--status-working)' };
-const DOCS: RailGroup = { id: 'g-docs', name: 'Docs', color: 'var(--status-done)' };
-const PALETTE = ['var(--status-working)', 'var(--status-done)', 'var(--status-idle)'];
+const BACK = 'p-back';
+const DOCS = 'p-docs';
+const MON = 'p-mon';
+/** the first of each is its PM */
+const BOXES: StripBox[] = [
+  stripBox(BACK, 'Backend', 'var(--status-working)', ['api', 'worker']),
+  stripBox(DOCS, 'Docs', 'var(--status-done)', ['manual']),
+  stripBox(MON, 'PropaneMon', 'var(--status-idle)', ['mon-a', 'mon-b']),
+];
 
 const s = (id: string, over: Partial<RailSession> = {}): RailSession => ({
   id,
@@ -35,13 +40,13 @@ const s = (id: string, over: Partial<RailSession> = {}): RailSession => ({
   ...over,
 });
 
-/** two groups, one automatic folder group, and two loose sessions */
+/** those in the three projects, and two plain ones */
 const SESSIONS: RailSession[] = [
-  s('api', { groupId: BACK.id }),
-  s('worker', { groupId: BACK.id }),
-  s('manual', { groupId: DOCS.id }),
-  s('mon-a', { folder: 'C:/proj/PropaneMon' }),
-  s('mon-b', { folder: 'C:/proj/PropaneMon' }),
+  s('api'),
+  s('worker'),
+  s('manual'),
+  s('mon-a'),
+  s('mon-b'),
   s('scratch', { folder: 'C:/proj/scratch' }),
   s('notes', { folder: 'C:/proj/notes' }),
 ];
@@ -61,7 +66,6 @@ async function mount(
     document.body.appendChild(host);
     root = createRoot(host);
   }
-  const groups = [BACK, DOCS];
   const pinned = new Set(pinnedIds);
   await act(async () => {
     root!.render(
@@ -69,27 +73,19 @@ async function mount(
         shown
         folded={new Set(foldedIds)}
         urgency={new Map()}
-        groups={groups}
-        order={railOrder(sessions, groups, pinned)}
+        projects={BOXES.map((b) => b.project)}
+        order={stripOrder(sessions, BOXES, pinned)}
         needing={new Set()}
         pinned={pinned}
-        onCreateGroup={noop}
         onNewSession={noop}
-        onOpenInGroup={noop}
         onFocus={noop}
         onClose={noop}
         onDiff={noop}
         onRename={noop}
         onTogglePin={noop}
-        onMoveToGroup={noop}
-        onRenameGroup={noop}
-        palette={PALETTE}
-        onRecolorGroup={noop}
-        onDeleteGroup={noop}
         onOpenAll={noop}
         onPlace={noop}
         onReorder={noop}
-        onMoveGroup={noop}
         {...over}
       />
     );
@@ -101,8 +97,8 @@ const by = (host: HTMLElement, sel: string, attr: string, want: string): HTMLEle
   Array.from(host.querySelectorAll<HTMLElement>(sel)).find((el) => el.getAttribute(attr) === want)!;
 const pill = (host: HTMLElement, id: string): HTMLElement =>
   by(host, '[data-strip-pill]', 'data-strip-pill', id);
-const group = (host: HTMLElement, key: string): HTMLElement =>
-  by(host, '[data-strip-group]', 'data-strip-group', key);
+const project = (host: HTMLElement, key: string): HTMLElement =>
+  by(host, '[data-strip-project]', 'data-strip-project', key);
 const menu = (host: HTMLElement): HTMLElement | null =>
   host.querySelector<HTMLElement>('[data-testid="strip-menu"]');
 const items = (host: HTMLElement): HTMLElement[] =>
@@ -156,7 +152,7 @@ afterEach(async () => {
 });
 
 describe('right-click on a session', () => {
-  it('lists the session’s actions, then the groups it could move to, and nothing about order', async () => {
+  it('lists the session’s actions, and nothing about order', async () => {
     const host = await mount();
     await rightClick(pill(host, 'scratch'));
     // (the tick on the choice in force is decoration; `aria-checked` says it)
@@ -168,25 +164,12 @@ describe('right-click on a session', () => {
       i18next.t('rail.menuCopyId'),
       i18next.t('rail.menuCopyResume'),
       i18next.t('rail.menuClose'),
-      'Backend',
-      'Docs',
-      i18next.t('strip.menuNoGroup'),
     ]);
-    expect(menu(host)!.querySelector('[data-menu-heading]')!.textContent).toBe(
-      i18next.t('rail.menuMove')
-    );
     // order is by dragging: no "Move up" / "Move down" here
     expect(menu(host)!.textContent).not.toContain('Move up');
     expect(menu(host)!.getAttribute('aria-label')).toBe(
       i18next.t('rail.menuLabel', { title: 'scratch' })
     );
-  });
-
-  it('checks the group the session is in now: none, for a loose one', async () => {
-    const host = await mount();
-    await rightClick(pill(host, 'scratch'));
-    expect(item(host, 'move:none').getAttribute('aria-checked')).toBe('true');
-    expect(item(host, `move:${BACK.id}`).getAttribute('aria-checked')).toBe('false');
   });
 
   it('Close session closes THAT session, and no other', async () => {
@@ -228,47 +211,16 @@ describe('right-click on a session', () => {
     expect(item(host, 'pin').textContent).toBe(i18next.t('rail.menuUnpin'));
   });
 
-  it('moves it into a group, and out of every group', async () => {
-    const moves: Array<[string, string | null]> = [];
-    const host = await mount({ onMoveToGroup: (id, gid) => moves.push([id, gid]) });
-    await rightClick(pill(host, 'scratch'));
-    await click(item(host, `move:${DOCS.id}`));
-    expect(moves).toEqual([['scratch', DOCS.id]]);
-
-    // from a row in an open list, the other way
-    await click(group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!);
-    const row = host.querySelector<HTMLElement>('[data-strip-list] .rail-row')!;
-    await rightClick(row);
-    expect(item(host, `move:${BACK.id}`).getAttribute('aria-checked')).toBe('true');
-    await click(item(host, 'move:none'));
-    expect(moves).toEqual([
-      ['scratch', DOCS.id],
-      ['api', null],
-    ]);
-  });
-
-  it('choosing the group it is already in does nothing', async () => {
-    const moves: Array<[string, string | null]> = [];
-    const host = await mount({ onMoveToGroup: (id, gid) => moves.push([id, gid]) });
-    await rightClick(pill(host, 'scratch'));
-    await click(item(host, 'move:none'));
-    expect(moves).toEqual([]);
-  });
-
-  it('dims Rename for a session that never started, and offers no move at all', async () => {
-    // main has no record of such a card, and declines both writes: an item that
-    // is offered and then silently does nothing is the thing to avoid. Rename
-    // is one item, so it dims; the move set could do nothing as a whole, so it
-    // is absent, which is what the list on the left does (#1168: one menu).
+  it('dims Rename for a session that never started', async () => {
+    // main has no record of such a card, and declines the write: an item that is
+    // offered and then silently does nothing is the thing to avoid
     const said: string[] = [];
-    const host = await mount(
-      { onMoveToGroup: () => said.push('move'), onRename: () => said.push('rename') },
-      [...SESSIONS, s('dud', { status: 'not-started', folder: 'C:/proj/dud' })]
-    );
+    const host = await mount({ onRename: () => said.push('rename') }, [
+      ...SESSIONS,
+      s('dud', { status: 'not-started', folder: 'C:/proj/dud' }),
+    ]);
     await rightClick(pill(host, 'dud'));
     expect(item(host, 'rename').getAttribute('aria-disabled')).toBe('true');
-    expect(menu(host)!.querySelector('[data-group-menu-item^="move:"]')).toBeNull();
-    expect(menu(host)!.querySelector('[data-menu-heading]')).toBeNull();
     await click(item(host, 'rename'));
     expect(said).toEqual([]);
     expect(host.querySelector('[data-strip-rename]')).toBeNull();
@@ -327,7 +279,7 @@ describe('renaming a session from the menu', () => {
     // the session and closes the list
     const renames: Array<[string, string]> = [];
     const host = await mount({ onRename: (id, name) => renames.push([id, name]) });
-    await click(group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!);
+    await click(project(host, BACK).querySelector<HTMLElement>('[data-strip-project-open]')!);
     const rows = Array.from(host.querySelectorAll<HTMLElement>('[data-strip-list] .rail-row'));
     await rightClick(rows[1]);
     await click(item(host, 'rename'));
@@ -344,7 +296,7 @@ describe('renaming a session from the menu', () => {
 
   it('Escape in a row’s rename box ends the edit and leaves the list open', async () => {
     const host = await mount();
-    await click(group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!);
+    await click(project(host, BACK).querySelector<HTMLElement>('[data-strip-project-open]')!);
     await rightClick(host.querySelector<HTMLElement>('[data-strip-list] .rail-row')!);
     await click(item(host, 'rename'));
     const field = host.querySelector<HTMLInputElement>('[data-strip-list] .rail-row input')!;
@@ -354,84 +306,23 @@ describe('renaming a session from the menu', () => {
   });
 });
 
-describe('right-click on a group', () => {
-  it('lists the group’s actions, and nothing about order', async () => {
-    const host = await mount();
-    await rightClick(group(host, BACK.id));
-    expect(items(host).map((el) => el.getAttribute('data-group-menu-item'))).toEqual([
-      'new',
-      'open-all',
-      'rename',
-      'recolor',
-      'delete',
-    ]);
-    expect(menu(host)!.textContent).not.toContain(i18next.t('rail.groupMoveUp'));
-    expect(menu(host)!.getAttribute('aria-label')).toBe(
-      i18next.t('rail.groupMenuLabel', { name: 'Backend' })
-    );
-  });
-
-  it('each action reaches THAT group', async () => {
-    const said: string[] = [];
-    const over: Partial<StripProps> = {
-      onOpenInGroup: (id) => said.push(`new:${id}`),
-      onOpenAll: (ids) => said.push(`open:${ids.join(',')}`),
-      onRecolorGroup: (id, color) => said.push(`colour:${id}:${color}`),
-      onDeleteGroup: (id) => said.push(`delete:${id}`),
-    };
-    const host = await mount(over, SESSIONS, [], ['manual']);
-    for (const id of ['new', 'open-all', 'recolor', 'delete']) {
-      await rightClick(group(host, DOCS.id));
-      await click(item(host, id));
-    }
-    expect(said).toEqual([
-      `new:${DOCS.id}`,
-      'open:manual',
-      // Docs is the second colour, so "Change colour" takes it to the third
-      `colour:${DOCS.id}:${PALETTE[2]}`,
-      `delete:${DOCS.id}`,
-    ]);
-  });
-
-  it('Rename group puts a box where the group was; Enter commits it', async () => {
-    const renames: Array<[string, string]> = [];
-    const host = await mount({ onRenameGroup: (id, name) => renames.push([id, name]) });
-    await rightClick(group(host, BACK.id));
-    await click(item(host, 'rename'));
-    const field = host.querySelector<HTMLInputElement>(`[data-strip-rename="${BACK.id}"] input`)!;
-    expect(field.value).toBe('Backend');
-    await type(field, 'Services');
-    await press(field, 'Enter');
-    expect(renames).toEqual([[BACK.id, 'Services']]);
-    expect(group(host, BACK.id)).toBeTruthy();
-  });
-
-  it('an automatic group can only be opened: there is nothing of it to rename or delete', async () => {
-    const opened: string[] = [];
-    const host = await mount(
-      { onOpenAll: (ids) => opened.push(ids.join(',')) },
-      SESSIONS,
-      [],
-      ['mon-a', 'mon-b']
-    );
-    await rightClick(group(host, 'auto:C:/proj/PropaneMon'));
-    expect(items(host).map((el) => el.getAttribute('data-group-menu-item'))).toEqual(['open-all']);
-    await click(item(host, 'open-all'));
-    expect(opened).toEqual(['mon-a,mon-b']);
-  });
-
+describe('right-click on a project', () => {
   it('Open all brings back only what is folded away, and is dimmed when nothing is', async () => {
-    // a session on screen, or behind a tab you can see, is not something to
+    // ...and it is the one thing the menu has: renaming, colouring and removing a
+    // project are in the list on the left and in its own settings.
+    // A session on screen, or behind a tab you can see, is not something to
     // "open": asking the grid to expand a tabbed card pulls it out of its stack
     const opened: string[] = [];
     const over: Partial<StripProps> = { onOpenAll: (ids) => opened.push(ids.join(',')) };
     const host = await mount(over, SESSIONS, [], ['worker']);
-    await rightClick(group(host, BACK.id));
+    await rightClick(project(host, BACK));
+    expect(items(host).map((el) => el.getAttribute('data-group-menu-item'))).toEqual(['open-all']);
+    expect(menu(host)!.getAttribute('aria-label')).toBe(i18next.t('projects.menuLabel', { name: 'Backend' }));
     await click(item(host, 'open-all'));
     expect(opened).toEqual(['worker']);
 
     await mount(over, SESSIONS, [], []);
-    await rightClick(group(host, BACK.id));
+    await rightClick(project(host, BACK));
     expect(item(host, 'open-all').getAttribute('aria-disabled')).toBe('true');
     await click(item(host, 'open-all'));
     expect(opened).toEqual(['worker']);
@@ -439,13 +330,12 @@ describe('right-click on a group', () => {
 });
 
 describe('right-click on an empty part of the strip', () => {
-  it('offers where the sessions are listed, and the two "new" buttons', async () => {
+  it('offers where the sessions are listed, and a new session', async () => {
     const host = await mount();
     await rightClick(host.querySelector<HTMLElement>('[data-strip-scroller]')!);
     expect(labels(host).map((l) => l.replace('✓', ''))).toEqual([
       i18next.t('strip.menuPlaceLeft'),
       i18next.t('strip.menuPlaceTop'),
-      i18next.t('strip.menuNewGroup'),
       i18next.t('strip.menuNewSession'),
     ]);
     // the placement in force is the checked one
@@ -453,30 +343,29 @@ describe('right-click on an empty part of the strip', () => {
     expect(item(host, 'place:left').getAttribute('aria-checked')).toBe('false');
   });
 
-  it('moves the list to the left, makes a group, opens a session', async () => {
+  it('moves the list to the left, opens a session', async () => {
     const said: string[] = [];
     const host = await mount({
       onPlace: (p) => said.push(`place:${p}`),
-      onCreateGroup: (name) => said.push(`group:${name}`),
       onNewSession: () => said.push('session'),
     });
     const line = host.querySelector<HTMLElement>('[data-strip-line]')!;
-    for (const id of ['place:left', 'new-group', 'new-session']) {
+    for (const id of ['place:left', 'new-session']) {
       // the line above the row counts as an empty part of the strip too
       await rightClick(line);
       await click(item(host, id));
     }
-    expect(said).toEqual(['place:left', `group:${i18next.t('rail.newGroup')}`, 'session']);
+    expect(said).toEqual(['place:left', 'session']);
   });
 
-  it('a right-click on a pill or a group is THEIR menu, never this one as well', async () => {
+  it('a right-click on a pill or a project is THEIR menu, never this one as well', async () => {
     const host = await mount();
     await rightClick(pill(host, 'scratch'));
     expect(host.querySelectorAll('[data-testid="strip-menu"]')).toHaveLength(1);
     expect(item(host, 'close')).toBeTruthy();
-    await rightClick(group(host, BACK.id));
+    await rightClick(project(host, BACK));
     expect(host.querySelectorAll('[data-testid="strip-menu"]')).toHaveLength(1);
-    expect(item(host, 'delete')).toBeTruthy();
+    expect(item(host, 'open-all')).toBeTruthy();
   });
 });
 
@@ -485,7 +374,7 @@ describe('a right-click is only a right-click', () => {
     const focused: string[] = [];
     const host = await mount({ onFocus: (id) => focused.push(id) });
     await rightClick(pill(host, 'scratch'));
-    await click(group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!);
+    await click(project(host, BACK).querySelector<HTMLElement>('[data-strip-project-open]')!);
     await rightClick(host.querySelector<HTMLElement>('[data-strip-list] .rail-row')!);
     expect(focused).toEqual([]);
     // …and the list the row is in is still open under its menu
@@ -508,7 +397,7 @@ describe('a right-click is only a right-click', () => {
 
   it('on an open list’s own heading it opens nothing, rather than the strip’s menu over the list', async () => {
     const host = await mount();
-    await click(group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!);
+    await click(project(host, BACK).querySelector<HTMLElement>('[data-strip-project-open]')!);
     await rightClick(host.querySelector<HTMLElement>('[data-strip-list-head]')!);
     expect(menu(host)).toBeNull();
   });
@@ -526,21 +415,20 @@ describe('nothing outlives what it was about', () => {
     expect(menu(host)).toBeNull();
   });
 
-  it('a rename box is dropped when its pill stops being a pill, and stays dropped', async () => {
-    // nobody did anything: a second session opened in the same folder, and the
-    // app grouped the two. Kept, the box would reappear with the keyboard in it
-    // the moment the session was loose again — in the middle of other typing.
+  it('a rename box is dropped when its pill goes, and stays dropped', async () => {
+    // Kept, the box would reappear with the keyboard in it the moment the session
+    // was back, in the middle of other typing.
     const renames: Array<[string, string]> = [];
-    const host = await mount({ onRename: (id, name) => renames.push([id, name]) });
+    const onRename = (id: string, name: string): void => void renames.push([id, name]);
+    const host = await mount({ onRename });
     await rightClick(pill(host, 'scratch'));
     await click(item(host, 'rename'));
     expect(host.querySelector('[data-strip-rename]')).not.toBeNull();
 
-    const twin = s('scratch-2', { folder: 'C:/proj/scratch' });
-    await mount({ onRename: (id, name) => renames.push([id, name]) }, [...SESSIONS, twin]);
+    await mount({ onRename }, SESSIONS.filter((x) => x.id !== 'scratch'));
     expect(host.querySelector('[data-strip-rename]')).toBeNull();
 
-    await mount({ onRename: (id, name) => renames.push([id, name]) });
+    await mount({ onRename });
     expect(host.querySelector('[data-strip-rename]')).toBeNull();
     expect(pill(host, 'scratch')).toBeTruthy();
     expect(renames).toEqual([]);
@@ -548,7 +436,7 @@ describe('nothing outlives what it was about', () => {
 
   it('a row’s rename box goes with its list, and is not waiting when the list reopens', async () => {
     const host = await mount();
-    const opener = group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!;
+    const opener = project(host, BACK).querySelector<HTMLElement>('[data-strip-project-open]')!;
     await click(opener);
     await rightClick(host.querySelector<HTMLElement>('[data-strip-list] .rail-row')!);
     await click(item(host, 'rename'));
@@ -593,37 +481,35 @@ describe('the keyboard goes back to what was acted on', () => {
     expect(document.activeElement).toBe(pill(host, 'scratch'));
   });
 
-  it('to the group, after changing its colour', async () => {
-    const host = await mount();
-    await rightClick(group(host, BACK.id));
-    await click(item(host, 'recolor'));
+  it('to the project, after Open all', async () => {
+    const host = await mount({}, SESSIONS, [], ['worker']);
+    await rightClick(project(host, BACK));
+    await click(item(host, 'open-all'));
     await mount();
-    expect(document.activeElement).toBe(group(host, BACK.id).querySelector('[data-strip-group-open]'));
+    expect(document.activeElement).toBe(project(host, BACK).querySelector('[data-strip-project-open]'));
   });
 
   it('Enter in a rename box is consumed, so it cannot also press what gets the keyboard next', async () => {
-    // Found in the real app: renaming a group opened its list. Ending the edit
-    // hands the keyboard to the group's button while Enter is still going
-    // down, and a real browser then "clicks" a button that is focused when
-    // the keypress completes. jsdom does not synthesize that click, so what
-    // can be pinned here is the cause: the keydown must be cancelled.
+    // Found in the real app: ending the edit hands the keyboard to a button
+    // while Enter is still going down, and a real browser then "clicks" a button
+    // that is focused when the keypress completes. jsdom does not synthesize that
+    // click, so what can be pinned here is the cause: the keydown must be
+    // cancelled.
     const host = await mount();
     const enter = (): KeyboardEvent =>
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
 
-    await rightClick(group(host, BACK.id));
+    await rightClick(pill(host, 'scratch'));
     await click(item(host, 'rename'));
-    const groupKey = enter();
+    const pillKey = enter();
     await act(async () => {
-      host.querySelector<HTMLInputElement>('[data-strip-rename] input')!.dispatchEvent(groupKey);
+      host.querySelector<HTMLInputElement>('[data-strip-rename] input')!.dispatchEvent(pillKey);
     });
-    expect(groupKey.defaultPrevented).toBe(true);
-    // …and the list did not open
-    expect(host.querySelector('[data-strip-list]')).toBeNull();
+    expect(pillKey.defaultPrevented).toBe(true);
 
     // the same for a row in a list, where the "click" would mean "go to this
     // session" and close the list
-    await click(group(host, BACK.id).querySelector<HTMLElement>('[data-strip-group-open]')!);
+    await click(project(host, BACK).querySelector<HTMLElement>('[data-strip-project-open]')!);
     await rightClick(host.querySelector<HTMLElement>('[data-strip-list] .rail-row')!);
     await click(item(host, 'rename'));
     const rowKey = enter();
@@ -644,19 +530,5 @@ describe('the keyboard goes back to what was acted on', () => {
     });
     expect(menu(host)).toBeNull();
     expect(document.activeElement).toBe(elsewhere);
-  });
-});
-
-describe('a worker session under a PM session (issue 2144)', () => {
-  it('is not offered a group to move to: it is listed where its PM session is', async () => {
-    const list = [s('lead'), s('w1'), s('other')];
-    const order = railOrder(list, [BACK, DOCS], new Set(), undefined, undefined, [], new Map([['w1', 'lead']]), new Set(['lead']));
-    const host = await mount({ order }, list);
-    const moves = async (id: string): Promise<number> => {
-      await rightClick(pill(host, id));
-      return items(host).filter((el) => el.hasAttribute('data-move-item') || el.dataset.groupMenuItem?.startsWith('move:')).length;
-    };
-    expect(await moves('other')).toBeGreaterThan(0);
-    expect(await moves('w1')).toBe(0);
   });
 });

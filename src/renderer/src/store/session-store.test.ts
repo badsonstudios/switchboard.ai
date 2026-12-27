@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SessionStore } from './session-store';
-import { EventDto, RailGroup, RailSession } from '../model/types';
+import { EventDto, RailSession } from '../model/types';
 import { DEFAULT_PRESENTATION } from '../lib/presentation';
 import { DEFAULT_LAYOUT, withMaximized, withMode } from '../lib/layout-mode';
 import { DEFAULT_FOCUS_BOOK, withFocusCard, withFocusGlobal } from '../lib/focus-policy';
@@ -155,23 +155,15 @@ describe('SessionStore', () => {
     store.setSessions([session('a')]);
     const rail = store.getRailOrder();
     expect(store.getRailOrder()).toBe(rail);
-    store.setCards(['unrelated']); // does not touch sessions or groups
+    store.setCards(['unrelated']); // does not touch sessions
     expect(store.getRailOrder()).toBe(rail);
     store.setSessions([session('a'), session('b')]);
     expect(store.getRailOrder()).not.toBe(rail);
   });
 
-  it('derives rail order from sessions + groups — the Ctrl+1..9 numbering', () => {
-    const groups: RailGroup[] = [{ id: 'g1', name: 'Work', color: 'var(--accent-test)' }];
-    store.setGroups(groups);
-    store.setSessions([
-      session('loose-1', { folder: 'C:/one' }),
-      session('in-group', { groupId: 'g1', folder: 'C:/two' }),
-    ]);
-    const rail = store.getRailOrder();
-    expect(rail.groups.map((g) => g.id)).toEqual(['g1']);
-    expect(rail.groups[0].members.map((m) => m.id)).toEqual(['in-group']);
-    expect(rail.loose.map((m) => m.id)).toEqual(['loose-1']);
+  it('derives the order from the sessions, whatever group one was once in (issue 2257)', () => {
+    store.setSessions([session('a', { folder: 'C:/one' }), session('b', { groupId: 'g1', folder: 'C:/one' })]);
+    expect(store.getRailOrder().plain.map((m) => m.id)).toEqual(['a', 'b']);
   });
 
   it('the queue keeps a stable identity until events change it', () => {
@@ -397,7 +389,7 @@ describe('a dismissed "waiting" (#1413)', () => {
   it('keeps the finished set stable across an unrelated write', () => {
     store.dismissWait('a');
     const f = store.getFinishedCards();
-    store.setGroups([]);
+    store.setCards(['unrelated']);
     expect(store.getFinishedCards()).toBe(f);
   });
 });
@@ -445,44 +437,6 @@ describe('the attention walk (the batching behaviour the refs protected)', () =>
     // the process
     store.setEvents([event(9, 'first', 'needs-permission')]);
     expect(store.advanceQueue()?.sessionId).toBe('first');
-  });
-});
-
-describe('membership changes (the DOM CustomEvent bus this replaced)', () => {
-  let store: SessionStore;
-  beforeEach(() => {
-    store = new SessionStore();
-  });
-
-  it('does NOT fire on ordinary state writes — that is its whole design', () => {
-    // it means "go re-read from main", not "state changed". Firing it on every
-    // write would re-fetch the world several times a second.
-    let fired = 0;
-    store.subscribeMembership(() => fired++);
-    store.setSessions([session('a')]);
-    store.setEvents([event(1, 'a', 'done')]);
-    store.setCards(['c1']);
-    expect(fired).toBe(0);
-  });
-
-  it('fires when a grid drag changed membership, and stops after unsubscribe', () => {
-    let fired = 0;
-    const off = store.subscribeMembership(() => fired++);
-    store.notifyMembershipChanged();
-    expect(fired).toBe(1);
-    off();
-    store.notifyMembershipChanged();
-    expect(fired).toBe(1);
-  });
-
-  it('a membership listener that throws does not stop the others', () => {
-    const seen: string[] = [];
-    store.subscribeMembership(() => {
-      throw new Error('boom');
-    });
-    store.subscribeMembership(() => seen.push('second'));
-    store.notifyMembershipChanged();
-    expect(seen).toEqual(['second']);
   });
 });
 
@@ -1229,115 +1183,34 @@ describe('SessionStore — pinning (P2-E9-09)', () => {
   });
 });
 
-describe('SessionStore — the manual rail order (#559)', () => {
+describe('SessionStore — the order of the plain sessions (#559)', () => {
   let store: SessionStore;
-  let persisted: Array<Record<string, string[]> | null>;
+  let persisted: string[][];
   beforeEach(() => {
     store = new SessionStore();
     persisted = [];
-    store.setManualOrderPersister((blob) => persisted.push(blob));
+    store.setPlainOrderPersister((ids) => persisted.push(ids));
   });
 
   it('starts with nothing arranged and nothing written', () => {
-    expect(store.getManualOrder().size).toBe(0);
+    expect(store.getState().plainOrder).toEqual([]);
     expect(persisted).toEqual([]);
   });
 
   it('init seeds the arrangement without writing it back', () => {
-    store.initManualOrder(new Map([['ungrouped', ['b', 'a']]]));
+    store.initPlainOrder(['b', 'a']);
     store.setSessions([session('a'), session('b')]);
     expect(store.getRailOrder().flat.map((s) => s.id)).toEqual(['b', 'a']);
     expect(persisted).toEqual([]); // it just READ the blob
   });
 
   it('re-derives rail order the moment an arrangement is written', () => {
-    // the whole reason `manualOrder` is in `state` and not a registry
+    // the whole reason `plainOrder` is in `state` and not a registry
     store.setSessions([session('a'), session('b'), session('c')]);
     expect(store.getRailOrder().flat.map((s) => s.id)).toEqual(['a', 'b', 'c']);
-    store.setBucketOrder('ungrouped', ['c', 'b', 'a']);
+    store.setPlainOrder(['c', 'b', 'a']);
     expect(store.getRailOrder().flat.map((s) => s.id)).toEqual(['c', 'b', 'a']);
-    expect(persisted.at(-1)).toEqual({ ungrouped: ['c', 'b', 'a'] });
-  });
-
-  describe('a session moved into a group lands at the bottom of it (issue 582)', () => {
-    const G1 = { id: 'g1', name: 'Backend', color: 'var(--status-working)' };
-    const G2 = { id: 'g2', name: 'Frontend', color: 'var(--status-done)' };
-    const inGroup = (id: string, groupId?: string) => ({ ...session(id), groupId });
-    const order = (): string[] => store.getRailOrder().flat.map((s) => s.id);
-
-    it('THE DEFECT, shown first: with nothing written, it lands in the middle, where it was opened', () => {
-      // opened in this order: a, x, b. `x` starts in the other group.
-      store.setGroups([G1, G2]);
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g2'), inGroup('b', 'g1')]);
-      // main moves `x` into g1 and says so; nobody told the store where it lands
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g1'), inGroup('b', 'g1')]);
-      expect(order()).toEqual(['a', 'x', 'b']); // between two strangers
-    });
-
-    it('with landAtEndOf called before the move, it is last', () => {
-      store.setGroups([G1, G2]);
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g2'), inGroup('b', 'g1')]);
-      store.landAtEndOf('x', 'g1');
-      // not a member yet: nothing on screen has moved
-      expect(order()).toEqual(['a', 'b', 'x']);
-      expect(store.getRailOrder().bucketOf.get('x')).toBe('g2');
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g1'), inGroup('b', 'g1')]);
-      expect(order()).toEqual(['a', 'b', 'x']);
-      expect(store.getRailOrder().bucketOf.get('x')).toBe('g1');
-      expect(persisted.at(-1)).toEqual({ g1: ['a', 'b', 'x'] });
-    });
-
-    it('keeps the order the group was ALREADY in on screen, arranged or not', () => {
-      store.setGroups([G1, G2]);
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g2'), inGroup('b', 'g1'), inGroup('c', 'g1')]);
-      store.setBucketOrder('g1', ['c', 'a', 'b']); // the user's own arrangement
-      store.landAtEndOf('x', 'g1');
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g1'), inGroup('b', 'g1'), inGroup('c', 'g1')]);
-      expect(order()).toEqual(['c', 'a', 'b', 'x']);
-    });
-
-    it('a session that came back to a group it had been in before is last again, not where it used to be', () => {
-      store.setGroups([G1, G2]);
-      store.setSessions([inGroup('x', 'g2'), inGroup('a', 'g1'), inGroup('b', 'g1')]);
-      store.setBucketOrder('g1', ['x', 'a', 'b']); // a stale place for x from an earlier stay
-      store.landAtEndOf('x', 'g1');
-      store.setSessions([inGroup('x', 'g1'), inGroup('a', 'g1'), inGroup('b', 'g1')]);
-      expect(order()).toEqual(['a', 'b', 'x']);
-    });
-
-    it('a move that is not a move reorders nothing and writes nothing', () => {
-      store.setGroups([G1]);
-      store.setSessions([inGroup('a', 'g1'), inGroup('b', 'g1'), inGroup('c', 'g1')]);
-      const before = persisted.length;
-      store.landAtEndOf('a', 'g1'); // already in g1
-      expect(order()).toEqual(['a', 'b', 'c']);
-      expect(persisted.length).toBe(before);
-    });
-
-    it('the first session into an empty group writes nothing: there is nothing to be after', () => {
-      store.setGroups([G1, G2]);
-      store.setSessions([inGroup('x', 'g2')]);
-      const before = persisted.length;
-      store.landAtEndOf('x', 'g1');
-      expect(persisted.length).toBe(before);
-    });
-
-    it('moving OUT of every group is left to main: nothing is guessed', () => {
-      store.setGroups([G1]);
-      store.setSessions([inGroup('a', 'g1'), session('loose')]);
-      const before = persisted.length;
-      store.landAtEndOf('a', null);
-      expect(persisted.length).toBe(before);
-    });
-
-    it('a PINNED newcomer still shows first: that is the pin’s rule, and it is untouched', () => {
-      store.setGroups([G1, G2]);
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g2'), inGroup('b', 'g1')]);
-      store.togglePin('x');
-      store.landAtEndOf('x', 'g1');
-      store.setSessions([inGroup('a', 'g1'), inGroup('x', 'g1'), inGroup('b', 'g1')]);
-      expect(order()).toEqual(['x', 'a', 'b']);
-    });
+    expect(persisted.at(-1)).toEqual(['c', 'b', 'a']);
   });
 
   it('steps one session and answers whether it moved', () => {
@@ -1348,17 +1221,13 @@ describe('SessionStore — the manual rail order (#559)', () => {
     expect(store.reorderSession('nobody', 1)).toBe(false);
   });
 
-  it('steps within the session’s OWN group and no further', () => {
-    store.setGroups([{ id: 'g1', name: 'Backend', color: 'var(--status-working)' }]);
-    store.setSessions([
-      { ...session('a'), groupId: 'g1' },
-      { ...session('b'), groupId: 'g1' },
-      session('loose'),
-    ]);
+  it('steps among all the plain sessions, and never moves one its PM started', () => {
+    store.setSessions([session('a', { groupId: 'g1' }), session('b'), session('pm'), session('w')]);
+    store.setStarters(new Map([['w', 'pm']]));
+    store.setPmCards(new Set(['pm']));
     expect(store.reorderSession('b', -1)).toBe(true);
-    expect(persisted.at(-1)).toEqual({ g1: ['b', 'a'] });
-    // the loose session is alone in its bucket, so there is nowhere to step
-    expect(store.reorderSession('loose', -1)).toBe(false);
+    expect(persisted.at(-1)).toEqual(['pm', 'b', 'a']);
+    expect(store.reorderSession('w', -1)).toBe(false);
   });
 
   it('§5.8 wins: a pin blocks the step that would displace it', () => {
@@ -1371,21 +1240,21 @@ describe('SessionStore — the manual rail order (#559)', () => {
 
   it('a no-op arrangement is not a write and not a re-render', () => {
     store.setSessions([session('a'), session('b')]);
-    store.setBucketOrder('ungrouped', ['b', 'a']);
+    store.setPlainOrder(['b', 'a']);
     let notifications = 0;
     store.subscribe(() => notifications++);
-    store.setBucketOrder('ungrouped', ['b', 'a']);
+    store.setPlainOrder(['b', 'a']);
     expect(notifications).toBe(0);
     expect(persisted.length).toBe(1);
   });
 
-  it('prunes cards that no longer exist, and writes null once nothing is left', () => {
-    store.setBucketOrder('g1', ['a', 'b']);
-    store.pruneManualOrder(['a', 'b']); // nothing stale: no second write
+  it('prunes cards that no longer exist, and an empty order is written as one', () => {
+    store.setPlainOrder(['a', 'b']);
+    store.prunePlainOrder(['a', 'b']); // nothing stale: no second write
     expect(persisted.length).toBe(1);
-    store.pruneManualOrder([]);
-    expect(store.getManualOrder().size).toBe(0);
-    expect(persisted.at(-1)).toBeNull();
+    store.prunePlainOrder([]);
+    // `[]` and not nothing: a key that is there says the old order was read already
+    expect(persisted.at(-1)).toEqual([]);
   });
 });
 
@@ -1769,17 +1638,10 @@ describe('SessionStore — not-started cards (#687)', () => {
     expect(store.getState().sessions[0].title).toBe('renamed');
   });
 
-  it('carries the card into its group, so the row lands in the right bucket', () => {
-    // a TOKEN and not `#rrggbb`: group colors are main-owned data, but the
-    // no-raw-hex lint rule does not know that and nothing here reads the color
-    const groups: RailGroup[] = [{ id: 'g1', name: 'Work', color: 'var(--status-working)' }];
-    store.setGroups(groups);
-    store.setSessions([session('a', { groupId: 'g1' })]);
-    store.markCardNotStarted(notStarted('ghost', { groupId: 'g1' }));
-
-    const order = store.getRailOrder();
-    expect(order.buckets.get('g1')).toEqual(['a', 'ghost']);
-    expect(order.bucketOf.get('ghost')).toBe('g1');
+  it('one that did not start is a plain session, last', () => {
+    store.setSessions([session('a')]);
+    store.markCardNotStarted(notStarted('ghost'));
+    expect(store.getRailOrder().plain.map((s) => s.id)).toEqual(['a', 'ghost']);
   });
 });
 

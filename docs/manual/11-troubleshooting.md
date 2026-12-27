@@ -119,7 +119,7 @@ so there was no crash, no exit code, and nothing was lost. Check the folder:
   conversation history are all still there.
 - **Folder renamed or moved?** Click **Choose its new folder…** and pick the
   folder where it is now. The same card starts there and goes on with its
-  conversation. Its name, colour, group and note stay as they were. See
+  conversation. Its name, colour and note stay as they were. See
   [Moving a session to its new folder](#moving-a-session-to-its-new-folder).
 - **Folder deleted?** Click **Close**. The conversation stays in
   [History](02-sessions.md#opening-a-conversation-you-had-before), and you can
@@ -132,11 +132,10 @@ The card is also **in the Sessions list**, like every other session, with the
 status *not started*. That matters more than it sounds: it means you can find
 it, click it to bring it back to the front, close it from the list, pin it, and
 give it a number for `Ctrl+1`…`Ctrl+9` — and that maximizing another session
-arranges the workspace around it properly instead of ignoring it. Two things in
-its right-click menu are **greyed out or missing**: you can't **Rename** it and
-you can't move it into a group, because switchboard has nothing to remember
-those against until the session actually starts. Click **Try again**
-successfully and both come straight back.
+arranges the workspace around it properly instead of ignoring it. One thing in
+its right-click menu is **greyed out**: you can't **Rename** it, because switchboard has nothing to
+remember the name against until the session actually starts. Click **Try again**
+successfully and it comes straight back.
 
 Any other reason a session can't start writes a line to the log too, so if the
 folder is definitely there, that line is what to report.
@@ -322,7 +321,7 @@ failed; relaunching is enough.
 
 **My computer crashed, and afterwards switchboard was missing my last few
 changes.**
-Everything on the [workspace page](07-workspace.md) — your sessions, groups,
+Everything on the [workspace page](07-workspace.md) — your sessions, projects,
 layout and settings, the theme included — is kept in one file, `workspace.json`.
 Switchboard makes sure every save has actually reached the disk before it
 replaces the old file, so a crash, a power cut or a blue screen should leave you
@@ -333,7 +332,7 @@ As a second line, it also keeps the save *before* that one, as
 or unreadable when switchboard starts, it opens that backup instead, and the
 log has a line from `workspace` saying it restored from the last good backup and
 when that backup was saved. The backup is one save behind, so you may find the
-last thing you changed — a renamed session, a group you just made — needs
+last thing you changed — a renamed session, a project you just opened — needs
 doing again. Everything older than that is back. The damaged file is still kept
 aside, as described below.
 
@@ -385,20 +384,17 @@ Windows, `~/Library/Application Support/switchboard` on macOS,
 `~/.config/switchboard` on Linux.
 
 **Your work isn't lost.** Conversations belong to Claude Code and are untouched;
-what's gone is the arrangement — which sessions were open, your groups, the
+what's gone is the arrangement — which sessions and projects were open, the
 layout. If you want to keep a copy for a bug report, move it out of that folder
 (or rename it — switchboard only ever deletes the dated names it wrote itself),
 then open the sessions you need again.
 
-**A group came back called "Untitled group", or a session lost its group.**
+**Something small in my workspace changed after a restart.**
 When the file *does* read but a piece of it doesn't make sense, switchboard
 repairs that piece rather than throwing the whole file away. You only ever see
 the result:
 
-- a group whose name was blank comes back as **Untitled group** — rename it and
-  it stays renamed;
-- a session pointing at a group that no longer exists comes back **ungrouped**;
-- a session or group missing something it can't do without — no folder, no
+- a session missing something it can't do without — no folder, no
   colour — is dropped entirely;
 - a saved window position that isn't a sensible rectangle is ignored, so that
   window opens centred at its default size;
@@ -501,7 +497,7 @@ just like that. The card names both remotes. Check the folder, then click
   [Opening a conversation you had before](02-sessions.md#opening-a-conversation-you-had-before).
 
 **If the folder was a project,** the project in the Sessions list moves with it:
-its name, colour, settings, worktrees and their order. A
+its name, colour, settings and worktrees. A
 [job of its PM](26-projects.md#the-projects-pm) that names the old folder follows too. If the
 new folder already belongs to another project, or is another repository, the
 project stays as it was and the card says so.

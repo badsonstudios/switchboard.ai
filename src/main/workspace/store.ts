@@ -28,22 +28,9 @@ import { SessionIdentity } from '../sessions/session-manager';
 import { sanitizeLineage, type ParkedConversation } from '../sessions/lineage';
 import { MAX_AI_SWITCHES, isProviderIdShape, isSaneAiSwitchMark, type AiSwitchMark } from '../../shared/ai-switch';
 import { ACCENTS, RETIRED_ACCENTS } from '../../shared/accents';
-import { GROUP_PALETTE, RETIRED_GROUP_COLORS } from '../../shared/group-palette';
-import {
-  arrange,
-  createProjectGroup as createGroupIn,
-  flatten,
-  moveItem,
-  projectGroupNameOf,
-  removeProjectGroup as removeGroupIn,
-  sameArrangement,
-  sanitizeProjectGroups,
-  setProjectGroup as setGroupIn,
-  type ProjectArrangement,
-  type ProjectGroupRecord,
-  type ProjectMoveTarget,
-  type ProjectTopRef,
-} from '../../shared/project-groups';
+import { GROUP_PALETTE } from '../../shared/group-palette';
+import type { ProjectGroupRecord } from '../../shared/project-groups';
+import { storedGroupsOf, storedProjectGroupsOf, type PersistedGroup } from './stored-groups';
 import { outOfReserved } from '../../shared/reserved-hue';
 import { UntangleChange, untangleDuplicateConversations } from '../sessions/untangle';
 // #877: the size is a NAMED value shared with the renderer, so the rail and the
@@ -284,7 +271,8 @@ export interface PersistedSession {
    * the user's; nothing here needs a migration because that rule is exact.
    */
   labelSource?: 'auto' | 'user';
-  /** persistent-group membership (E12); absent/null = ungrouped */
+  /** the group it was in while there were session groups (E12). Kept as it was
+   *  stored and never set on a new session: issue 2260 reads it. */
   groupId?: string;
   /**
    * The notification cue this card rings (P2-E14-05a, §5.9 + §5.11) — a name
@@ -382,20 +370,6 @@ export interface PersistedParked extends ParkedConversation {
   conversationSettings?: ConversationSettings;
 }
 
-/**
- * A persistent group (E12, DESIGN "Persistent groups as containers"): a
- * durable first-class container — it exists independently of its members and
- * survives being empty. Distinct from emergent repo/folder auto-groups,
- * which are computed and never persisted.
- */
-export interface PersistedGroup {
-  id: string;
-  name: string;
-  color: string;
-  /** notification scoping consumed by the E14 rules engine; stored now so the record is complete */
-  notifyScope?: 'all' | 'important' | 'muted';
-}
-
 export interface PersistedWindow extends WindowState {
   displayFingerprint: string;
   /**
@@ -424,7 +398,13 @@ export type { NotificationPrefs };
 export interface WorkspaceState {
   version: typeof CURRENT_VERSION;
   sessions: PersistedSession[];
-  groups: PersistedGroup[];
+  /**
+   * The session groups of 0.8.167 and before, AS THE FILE HAS THEM (issue 2257):
+   * no part of the app shows or changes them any more, so they are carried and
+   * written back untouched, for that version and for the step that turns them
+   * into the new shape (issue 2260). Read them with `listGroups`.
+   */
+  groups: unknown;
   window: PersistedWindow | null;
   /** opaque grid-layout JSON owned by the renderer (Dockview serialization) */
   layout: unknown;
@@ -695,14 +675,8 @@ export interface WorkspaceState {
    * from folders, never stored here, so losing this list costs only the cards.
    */
   projects: ProjectRecord[];
-  /**
-   * Project groups (#1801): several projects under one heading that folds.
-   * The order of the Projects block is still the order of `projects` above; a
-   * group's projects sit together in it (`shared/project-groups.ts`). Absent
-   * in every file written before this: no groups. An older build rewrites the
-   * file without the key, which loses the groups and nothing else.
-   */
-  projectGroups: ProjectGroupRecord[];
+  /** Project groups (#1801), kept exactly as `groups` above is. Read them with `listProjectGroups`. */
+  projectGroups: unknown;
   /**
    * The app-wide project settings (#1506): where new worktrees go when a
    * project does not say. Unset = `~/switchboard-worktrees`. Additive.
@@ -1243,8 +1217,8 @@ export class WorkspaceStore {
         fields: { sessions: lifted },
       });
     }
-    // YELLOW AND ORANGE MEAN "A SESSION NEEDS YOU" (#1165). Groups and
-    // sessions are saved with their colour, so a workspace from before the
+    // YELLOW AND ORANGE MEAN "A SESSION NEEDS YOU" (#1165). Sessions
+    // are saved with their colour, so a workspace from before the
     // rule carries colours no palette offers any more. They are moved here,
     // once, as the file is read: a retired colour to its named successor,
     // anything else in the reserved family to the nearest allowed colour.
@@ -1254,24 +1228,8 @@ export class WorkspaceStore {
     // not a damaged file, and a warning on every upgraded workspace would be
     // noise about nothing the user did.
     const accentValues = ACCENTS.map((a) => a.value);
-    const groups = keepSane(raw.groups, isSaneGroup, 'group', note).map((g0) => {
-      const moved = outOfReserved(g0.color, GROUP_PALETTE, RETIRED_GROUP_COLORS);
-      const g = moved === g0.color ? g0 : { ...g0, color: moved };
-      const repaired = repairGroupName(g);
-      // identity compare: the repair hands BACK the same object when the
-      // name was fine, so a new one means it stepped in
-      if (repaired !== g)
-        note('a group in the workspace file had a blank name — using a placeholder', {
-          groupId: g.id,
-          name: PLACEHOLDER_GROUP_NAME,
-        });
-      return repaired;
-    });
-    const groupIds = new Set(groups.map((g) => g.id));
-    // a dangling groupId (group gone, e.g. hand-edited file) degrades to ungrouped
-    const orphaned: string[] = [];
     const loaded = keepSane(raw.sessions, isSaneSession, 'session', note).map((s0) => {
-      // the session's own colour, off the reserved family (see the groups above)
+      // the session's own colour, off the reserved family (see above)
       const accent = s0.identity.accentColor;
       const movedAccent =
         typeof accent === 'string' ? outOfReserved(accent, accentValues, RETIRED_ACCENTS) : accent;
@@ -1331,10 +1289,8 @@ export class WorkspaceStore {
       const withKept = withStarter.keptNews === undefined ? withStarter : withKeptNews(withStarter);
       // the PM role (issue 2143): only a literal `true` is it
       const withRole = withKept.pm === undefined || withKept.pm === true ? withKept : withoutRole(withKept);
-      const withPlace = sanitizeWorkPlace(withRole);
-      if (!withPlace.groupId || groupIds.has(withPlace.groupId)) return withPlace;
-      orphaned.push(withPlace.id);
-      return { ...withPlace, groupId: undefined };
+      // `groupId` is left as it is, also when it names no group (issue 2257)
+      return sanitizeWorkPlace(withRole);
     });
     // TWO CARDS, ONE CONVERSATION — untied here, once, at the only moment the
     // whole card list is in one place (#539). The policy and every reason for
@@ -1359,14 +1315,6 @@ export class WorkspaceStore {
         'two cards pointed at the same conversation — one of them has given it up and can be reattached to its own',
         { cardId: c.cardId, gaveUp: c.nativeSessionId, keptBy: c.keptByCardId }
       );
-    if (orphaned.length > 0)
-      note(
-        'sessions in the workspace file named a group that is not in it — loading them ungrouped',
-        // bounded like everything else this file writes: one bad `groups`
-        // entry can orphan every session in the workspace
-        { sessionIds: orphaned.slice(0, MAX_LISTED_IDS), count: orphaned.length }
-      );
-
     const window = sanitizeWindow(raw.window);
     if (window.repaired.length > 0)
       note(
@@ -1446,7 +1394,7 @@ export class WorkspaceStore {
     return {
       version: CURRENT_VERSION,
       sessions,
-      groups,
+      groups: raw.groups ?? [],
       window: window.value,
       layout: raw.layout ?? null,
       workspaces: raw.workspaces ?? null,
@@ -1510,10 +1458,8 @@ export class WorkspaceStore {
         'history repair notice',
         note
       ).slice(0, MAX_HISTORY_REPAIR_NOTICES),
-      ...projectsAndGroupsOf(
-        dedupeProjects(keepSane(raw.projects, isSaneProject, 'project', note)),
-        raw.projectGroups
-      ),
+      projects: dedupeProjects(keepSane(raw.projects, isSaneProject, 'project', note)),
+      projectGroups: raw.projectGroups ?? [],
       projectDefaults: projectDefaultsOf(raw.projectDefaults),
       pinnedConversations: pinnedFoldersOf(
         keepSane(raw.pinnedConversations, isSanePinnedFolder, 'pinned conversation folder', note)
@@ -1871,54 +1817,17 @@ export class WorkspaceStore {
     this.saveSoon();
   }
 
+  /** The old session groups that can be read, in their order. There is no writer (issue 2257). */
   listGroups(): PersistedGroup[] {
-    return this.state.groups.map((g) => ({ ...g }));
+    return storedGroupsOf(this.state.groups);
   }
 
-  upsertGroup(g: PersistedGroup): void {
-    const copy = { ...g };
-    const i = this.state.groups.findIndex((x) => x.id === g.id);
-    if (i >= 0) this.state.groups[i] = copy;
-    else this.state.groups.push(copy);
-    this.saveSoon();
-  }
-
-  /**
-   * Move a group to sit just BEFORE another one, or to the end (#1144).
-   *
-   * The order of `state.groups` IS the order the rail draws them in — there is
-   * no separate index to keep in step, which is why this is a splice and not a
-   * field. `beforeId: null` means "last".
-   *
-   * "Before this group" rather than "to index N" because an index means two
-   * different things depending on whether the moved group has been taken out
-   * yet, and the caller is a renderer whose copy of the list may be a refresh
-   * behind. A neighbour's id cannot be off by one.
-   *
-   * Returns false, and changes nothing, for a group that does not exist, a
-   * neighbour that does not exist, or a group moved before itself. Members are
-   * untouched: membership is `groupId` on the session, not position here.
-   */
-  moveGroup(id: string, beforeId: string | null): boolean {
-    const from = this.state.groups.findIndex((g) => g.id === id);
-    if (from < 0 || beforeId === id) return false;
-    if (beforeId !== null && !this.state.groups.some((g) => g.id === beforeId)) return false;
-    const next = this.state.groups.slice();
-    const [moved] = next.splice(from, 1);
-    const to = beforeId === null ? next.length : next.findIndex((g) => g.id === beforeId);
-    next.splice(to, 0, moved);
-    // a move to where it already is writes nothing
-    if (next.every((g, i) => g === this.state.groups[i])) return true;
-    this.state.groups = next;
-    this.saveSoon();
-    return true;
-  }
-
-  /** Delete a group; its members fall back to ungrouped (empty ≠ gone, delete = gone). */
-  removeGroup(id: string): void {
-    this.state.groups = this.state.groups.filter((g) => g.id !== id);
-    for (const s of this.state.sessions) if (s.groupId === id) s.groupId = undefined;
-    this.saveSoon();
+  /** The same for the old project groups: only those with a project that is still there. */
+  listProjectGroups(): ProjectGroupRecord[] {
+    return storedProjectGroupsOf(
+      this.state.projectGroups,
+      this.state.projects.map((p) => p.id)
+    );
   }
 
   listProjects(): ProjectRecord[] {
@@ -1943,8 +1852,9 @@ export class WorkspaceStore {
   /**
    * Move a project card to sit just BEFORE another one, or last (#1714).
    *
-   * `moveGroup`'s rule exactly, for the same reasons: the order of
-   * `state.projects` IS the order the Sessions list draws the cards in, so
+   * "Before this one", never "to index N": the caller is a renderer whose
+   * copy of the list may be a refresh behind, and a neighbour's id cannot be
+   * off by one. The order of `state.projects` IS the order the Sessions list draws the cards in, so
    * this is a splice and not a field. Nothing goes on the per-project record
    * (its settings stay what they are), and there is no separate list of ids
    * that could name a project that is gone: a new project lands last because
@@ -1963,82 +1873,9 @@ export class WorkspaceStore {
     next.splice(to, 0, moved);
     // a move to where it already is writes nothing
     if (next.every((p, i) => p === this.state.projects[i])) return true;
-    // a group's projects stay together whatever a plain splice did (#1801)
-    this.state.projects = projectsAndGroupsOf(next, this.state.projectGroups).projects;
+    this.state.projects = next;
     this.saveSoon();
     return true;
-  }
-
-  // ── project groups (#1801) ────────────────────────────────────────────────
-  // Every change is made on the ARRANGEMENT (`shared/project-groups.ts`) and
-  // written back as the two things kept here: the order of `projects`, and
-  // the groups. So no change can leave a group's projects apart, a project in
-  // two groups, or a group with none.
-
-  listProjectGroups(): ProjectGroupRecord[] {
-    return this.state.projectGroups.map((g) => ({ ...g, projectIds: [...g.projectIds] }));
-  }
-
-  private projectArrangement(): ProjectArrangement {
-    return arrange(
-      this.state.projects.map((p) => p.id),
-      this.state.projectGroups
-    );
-  }
-
-  /** Keep `next` if it is a real change. FALSE for null (a refused change). */
-  private keepArrangement(next: ProjectArrangement | null): boolean {
-    if (!next) return false;
-    const now = this.projectArrangement();
-    if (sameArrangement(now, next) && next.groups.length === this.state.projectGroups.length) return true;
-    const byId = new Map(this.state.projects.map((p) => [p.id, p]));
-    const projects = flatten(next).flatMap((id) => {
-      const p = byId.get(id);
-      return p ? [p] : [];
-    });
-    // never lose a project to a bad arrangement
-    if (projects.length !== this.state.projects.length) return false;
-    this.state.projects = projects;
-    this.state.projectGroups = next.groups.map((g) => ({ ...g, projectIds: [...g.projectIds] }));
-    this.saveSoon();
-    return true;
-  }
-
-  /** A new group holding `projectId`. NULL when the project is not there or the name is empty. */
-  createProjectGroup(group: { id: string; name: string; color: string }, projectId: string): ProjectGroupRecord | null {
-    const name = projectGroupNameOf(group.name);
-    if (!name) return null;
-    if (!this.keepArrangement(createGroupIn(this.projectArrangement(), { ...group, name }, projectId))) return null;
-    return this.listProjectGroups().find((g) => g.id === group.id) ?? null;
-  }
-
-  /** Rename or recolour a group. NULL when it is not there, or the new name is empty. */
-  updateProjectGroup(id: string, patch: { name?: string; color?: string }): ProjectGroupRecord | null {
-    const g = this.state.projectGroups.find((x) => x.id === id);
-    if (!g) return null;
-    if (patch.name !== undefined) {
-      const name = projectGroupNameOf(patch.name);
-      if (!name) return null;
-      g.name = name;
-    }
-    if (patch.color !== undefined) g.color = patch.color;
-    this.saveSoon();
-    return { ...g, projectIds: [...g.projectIds] };
-  }
-
-  /** Delete a group; its projects stay, ungrouped, where it was. */
-  removeProjectGroup(id: string): boolean {
-    return this.keepArrangement(removeGroupIn(this.projectArrangement(), id));
-  }
-
-  /** Put a project in a group (last), or take it out with `null`. An emptied group goes. */
-  setProjectGroup(projectId: string, groupId: string | null): boolean {
-    return this.keepArrangement(setGroupIn(this.projectArrangement(), projectId, groupId));
-  }
-
-  /** Move a project or a group: into a group or to the top level, before something or last. */
-  moveProjectItem(item: ProjectTopRef, to: ProjectMoveTarget): boolean {
-    return this.keepArrangement(moveItem(this.projectArrangement(), item, to));
   }
 
   /** The app-wide project settings (#1506). */
@@ -2056,19 +1893,8 @@ export class WorkspaceStore {
     const before = this.state.projects.length;
     this.state.projects = this.state.projects.filter((p) => p.id !== id);
     if (this.state.projects.length === before) return false;
-    // it leaves its group with it, and a group left empty goes (#1801)
-    this.state.projectGroups = projectsAndGroupsOf(this.state.projects, this.state.projectGroups).projectGroups;
     this.saveSoon();
     return true;
-  }
-
-  /** Set (or clear, with null) a session card's group membership. */
-  setSessionGroup(cardId: string, groupId: string | null): void {
-    const s = this.state.sessions.find((x) => x.id === cardId);
-    if (!s) return;
-    if (groupId !== null && !this.state.groups.some((g) => g.id === groupId)) return; // unknown group: no-op
-    s.groupId = groupId ?? undefined;
-    this.saveSoon();
   }
 
   setWindow(w: PersistedWindow): void {
@@ -3162,7 +2988,6 @@ const MAX_LISTED_ERRORS = 3;
 /** What each list costs the user when entries in it cannot be read. */
 type SaneList =
   | 'session'
-  | 'group'
   | 'rule'
   | 'dispatch template'
   | 'held notification'
@@ -3172,7 +2997,6 @@ type SaneList =
 
 const LOST: Record<SaneList, string> = {
   session: 'those cards do not come back',
-  group: 'any sessions in them load ungrouped',
   rule: 'those notifications stop firing',
   // Names the floor rather than the loss, because there IS a floor: the three
   // built-ins are code, so a user who loses every template of their own can
@@ -3237,39 +3061,6 @@ export function isSaneProject(p: unknown): p is ProjectRecord {
  * dialogs) could carry two records for one common dir, and two cards would
  * each claim the same sessions. The first one in the list wins.
  */
-/**
- * The projects and their groups as they are kept (#1801), from what a file
- * held: the groups made sane (`sanitizeProjectGroups`: a project that is gone
- * is dropped, a group left empty is dropped, a project in two groups stays in
- * the first), and the projects put in the order that keeps each group's
- * members together. With no groups the projects come back exactly as given.
- */
-function projectsAndGroupsOf(
-  projects: ProjectRecord[],
-  rawGroups: unknown
-): { projects: ProjectRecord[]; projectGroups: ProjectGroupRecord[] } {
-  const palette = GROUP_PALETTE as readonly string[];
-  const groups = sanitizeProjectGroups(
-    rawGroups,
-    projects.map((p) => p.id),
-    (c) => typeof c === 'string' && palette.includes(c.toLowerCase()),
-    GROUP_PALETTE[0]
-  );
-  if (groups.length === 0) return { projects, projectGroups: [] };
-  const a = arrange(
-    projects.map((p) => p.id),
-    groups
-  );
-  const byId = new Map(projects.map((p) => [p.id, p]));
-  return {
-    projects: flatten(a).flatMap((id) => {
-      const p = byId.get(id);
-      return p ? [p] : [];
-    }),
-    projectGroups: a.groups,
-  };
-}
-
 function dedupeProjects(list: ProjectRecord[]): ProjectRecord[] {
   const seen = new Set<string>();
   const ids = new Set<string>();
@@ -3481,43 +3272,6 @@ function sanitizeAiSwitches(v: unknown): AiSwitchMark[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const kept = v.filter(isSaneAiSwitchMark).slice(-MAX_AI_SWITCHES);
   return kept.length > 0 ? kept : undefined;
-}
-
-function isSaneGroup(g: unknown): g is PersistedGroup {
-  const x = g as Partial<PersistedGroup>;
-  return typeof x?.id === 'string' && typeof x?.name === 'string' && typeof x?.color === 'string';
-}
-
-/**
- * Stand-in name for a group that arrived nameless (#327). Hardcoded English
- * like the rest of main (see `app-menu.ts`) — i18n lives in the renderer, and
- * this is DATA on its way into the store, not a rendered label.
- */
-export const PLACEHOLDER_GROUP_NAME = 'Untitled group';
-
-/**
- * Give a blank-named group a name on the way in (#327).
- *
- * `groups:create` and `groups:update` have always refused an empty name, so
- * this cannot come from the app — but a hand-edited or half-written
- * `workspace.json` can still carry `name: ""`, and the group's name IS its
- * button in the sessions rail: blank renders zero-width, and double-click to
- * rename lands on nothing. The invariant "no group has a blank name" has to
- * hold on the way in too, not only on the write paths.
- *
- * REPAIR, not reject. Dropping the group would take its membership with it —
- * every session inside it silently degrades to ungrouped (see the dangling-id
- * mapping in `load`) — so one bad field would cost the user real structure.
- * Fail-open (P6): the same call this file makes for a bad window rectangle or
- * a nonsense notification pref, which are sanitized rather than fatal.
- *
- * Only a BLANK name is touched. Padding is left exactly as written: the write
- * path trims, but a name with spaces around it still renders and still has
- * something to grab, and rewriting a user's file beyond the defect is not this
- * function's business.
- */
-function repairGroupName(g: PersistedGroup): PersistedGroup {
-  return g.name.trim().length > 0 ? g : { ...g, name: PLACEHOLDER_GROUP_NAME };
 }
 
 /** Which of `keys` are present in `o` but the wrong type, in the order given. */

@@ -20,7 +20,6 @@ import {
   captureSlots,
   cardOnScreen,
   cardWouldShow,
-  clusterCardWithGroup,
   cycleLayoutMode,
   endedCopy,
   forgetClosedCard,
@@ -75,7 +74,6 @@ function place(cardId: string, ladder: Ladder, poppedOut = false): void {
 // need `vi.resetModules()` and a dynamic import to get a clean one.
 beforeEach(() => {
   sessionStore.setSessions([]);
-  sessionStore.setGroups([]);
   sessionStore.setActiveCard(null);
   sessionStore.initPresentation(new Map());
   sessionStore.setLayout(DEFAULT_LAYOUT);
@@ -1977,107 +1975,3 @@ describe('revealing a card whose start was refused (#687)', () => {
 
 // ── CLUSTERING A CARD WITH ITS GROUP-MATES (#503) ───────────────────────────
 //
-// The un-hardened twin of the lookup #501 fixed in `addSessionCardTo`: same
-// rule, one path over, without the `isVisible` guard — and with the ordering
-// argument that guard belongs to (`sessionCardHome` MUTATES, so it may only be
-// asked after the sibling lookup, or a minted group is left in the grid empty
-// for ever).
-describe('clusterCardWithGroup — the E12-02 sibling lookup (#503)', () => {
-  afterEach(() => {
-    sessionStore.forgetPresentation('a');
-    delete (window as unknown as { switchboard?: unknown }).switchboard;
-  });
-
-  it('joins a group-mate that is on screen', async () => {
-    const grid = fakeGrid();
-    grid.addGroups({ id: 'g-left' }, { id: 'g-right' });
-    grid.addPanel('session-a', 'g-left');
-    grid.addPanel('session-b', 'g-right');
-    stubBridge([
-      { cardId: 'a', groupId: 'team' },
-      { cardId: 'b', groupId: 'team' },
-    ]);
-
-    await clusterCardWithGroup(grid.api, 'a', 'team');
-
-    expect(grid.groupOf('session-a')).toBe('g-right');
-  });
-
-  it('refuses a group-mate sitting in an INVISIBLE grid group', async () => {
-    // The husk blindness, one path over. A hidden grid group is a dock-back
-    // shell or a leaf squeezed out by a maximize (E9-07); clustering is a
-    // reason to land beside a group-mate, never a reason to land off-screen.
-    const grid = fakeGrid();
-    grid.addGroups({ id: 'g-left' }, { id: 'g-hidden', hidden: true });
-    grid.addPanel('session-a', 'g-left');
-    grid.addPanel('session-b', 'g-hidden');
-    stubBridge([
-      { cardId: 'a', groupId: 'team' },
-      { cardId: 'b', groupId: 'team' },
-    ]);
-
-    await clusterCardWithGroup(grid.api, 'a', 'team');
-
-    expect(grid.groupOf('session-a')).toBe('g-left');
-  });
-
-  it('LEAKS NO GROUP when there is no group-mate to join', async () => {
-    // The regression this exists for: the shape #501 had to fix next door was
-    // `find(...) ?? addGroup()`, where a sibling win left the minted group in
-    // the grid, empty, for ever. This path has no fallback at all and must
-    // never grow one — the card stays exactly where the user left it.
-    const grid = fakeGrid();
-    grid.addGroups({ id: 'g-left' });
-    grid.addPanel('session-a', 'g-left');
-    const groupsBefore = grid.api.groups.length;
-    stubBridge([{ cardId: 'a', groupId: 'team' }]);
-
-    await clusterCardWithGroup(grid.api, 'a', 'team');
-
-    expect(grid.groupOf('session-a')).toBe('g-left');
-    expect(grid.api.groups.length).toBe(groupsBefore);
-  });
-
-  it('does nothing at all for an UNGROUPING, or with no panel', async () => {
-    const grid = fakeGrid();
-    grid.addGroups({ id: 'g-left' }, { id: 'g-right' });
-    grid.addPanel('session-a', 'g-left');
-    grid.addPanel('session-b', 'g-right');
-    stubBridge([
-      { cardId: 'a', groupId: 'team' },
-      { cardId: 'b', groupId: 'team' },
-    ]);
-
-    await clusterCardWithGroup(grid.api, 'a', null);
-    await clusterCardWithGroup(null, 'a', 'team');
-    await clusterCardWithGroup(grid.api, 'ghost', 'team');
-
-    expect(grid.groupOf('session-a')).toBe('g-left');
-    expect(grid.api.groups.length).toBe(2);
-  });
-
-  it('never reads its own move as a user drag', async () => {
-    // the rail drop has ALREADY written the membership; E12-04 adopting from
-    // the destination would let a group-mate's neighbours overwrite it
-    const grid = fakeGrid();
-    grid.addGroups({ id: 'g-left' }, { id: 'g-right' });
-    grid.addPanel('session-a', 'g-left');
-    grid.addPanel('session-b', 'g-right');
-    const a = grid.api.getPanel('session-a')!;
-    let movingDuringMove = false;
-    const moveTo = a.api.moveTo.bind(a.api);
-    a.api.moveTo = (opts) => {
-      movingDuringMove = sessionStore.isMoving('a');
-      moveTo(opts);
-    };
-    stubBridge([
-      { cardId: 'a', groupId: 'team' },
-      { cardId: 'b', groupId: 'team' },
-    ]);
-
-    await clusterCardWithGroup(grid.api, 'a', 'team');
-
-    expect(movingDuringMove).toBe(true);
-    expect(sessionStore.isMoving('a')).toBe(false);
-  });
-});

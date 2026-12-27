@@ -1,6 +1,6 @@
-// One session that is not in a group, as a pill on the sessions strip (#1143).
+// One session that is part of no project, as a pill on the sessions strip (#1143).
 //
-// The strip's answer to a rail row for a loose session: the same facts in a
+// The strip's answer to a rail row for a plain session: the same facts in a
 // two-line cell — name and the state as one short word, what it is working on
 // underneath, the status mark at the end, the session's colour as a bar down
 // the start edge. It carries the same live status looks as a row in every
@@ -48,7 +48,7 @@ export function StripPill(props: {
   flash: boolean;
   onFocus: () => void;
   onContextMenu?: React.MouseEventHandler<HTMLButtonElement>;
-  /** the drag handlers: a pill is dragged sideways to reorder, or onto a group */
+  /** the drag handlers: a pill is dragged sideways to reorder */
   dragProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   /** a dragged pill would land on this side of it */
   dropEdge?: 'before' | 'after';

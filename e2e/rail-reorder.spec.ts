@@ -1,16 +1,17 @@
-// #559 — reordering a group by dragging, and the order surviving a relaunch.
+// #559 — reordering the plain sessions by dragging, and the order surviving a
+// relaunch.
 //
 // The RULES are unit-tested: lib/rail-order.test.ts (the model, including the
 // decision about what happens when an arrangement meets a pin),
-// lib/groups.test.ts (railOrder applies it per bucket, pin sort still last),
-// store/session-store.test.ts (derives + persists),
-// components/SessionsRail.reorder.test.tsx (the drop hit test, the menu).
+// lib/list-order.test.ts (pin sort still last), store/session-store.test.ts
+// (derives + persists), components/SessionsRail.reorder.test.tsx (the drop hit
+// test).
 //
-// This file owns the two claims none of those can make: a REAL drag, taken with
-// real sessions in a real group, reorders the rail — and the order reaches the
-// ui blob on disk and is read back before the first session push, so the rail
-// paints in the arranged order on the next launch instead of shuffling itself
-// in front of the user a moment later.
+// This file owns the two claims none of those can make: a drag, taken with real
+// sessions, reorders the rail — and the order reaches the ui blob on disk and is
+// read back before the first session push, so the rail paints in the arranged
+// order on the next launch instead of shuffling itself in front of the user a
+// moment later. The same with a real pointer is `rail-line-and-header.spec`.
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 import { launchApp, LaunchedApp, tempProjectFolder } from './fixtures/app';
@@ -28,7 +29,7 @@ async function railTitles(w: Page): Promise<string[]> {
   );
 }
 
-/** open one more session, in its own folder (so nothing auto-groups) */
+/** open one more session, in its own folder */
 async function addSession(a: LaunchedApp): Promise<string> {
   const dir = tempProjectFolder();
   await a.app.evaluate(({ dialog }, d) => {
@@ -43,10 +44,8 @@ async function addSession(a: LaunchedApp): Promise<string> {
 /**
  * Drag `from` onto the given half of `to`.
  *
- * The same synthesized-DataTransfer shape groups.spec.ts uses (Playwright
- * cannot drive a real HTML5 drag), plus the one thing this gesture needs that a
- * membership drop does not: a `clientY`, because "above or below the middle of
- * that row" is the whole question a reorder asks.
+ * A synthesized DataTransfer, and a `clientY`, because "above or below the
+ * middle of that row" is the whole question a reorder asks.
  */
 async function dragOnto(
   w: Page,
@@ -64,24 +63,11 @@ async function dragOnto(
   await dst.dispatchEvent('drop', { dataTransfer: dt, clientY });
 }
 
-/** put every session in one persistent group, by the drag that already worked */
-async function groupThemAll(w: Page, titles: string[]): Promise<void> {
-  await w.getByTitle('Create a persistent group').click();
-  const header = w.getByText('New group', { exact: true });
-  await expect(header).toBeVisible();
-  for (const title of titles) {
-    const dt = await w.evaluateHandle(() => new DataTransfer());
-    await row(w, title).dispatchEvent('dragstart', { dataTransfer: dt });
-    await header.dispatchEvent('drop', { dataTransfer: dt });
-    await expect(row(w, title)).toBeVisible();
-  }
-}
-
-test.describe('reordering a group (#559)', () => {
+test.describe('reordering the plain sessions (#559)', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
-  test('a drag reorders a group, and the order survives a relaunch', async () => {
+  test('a drag moves a session, and the order survives a relaunch', async () => {
     const folder = tempProjectFolder();
     // assigned IMMEDIATELY, and reassigned after the relaunch: `afterEach` is
     // the only thing that kills the Electron process and deletes its temp home,
@@ -95,9 +81,8 @@ test.describe('reordering a group (#559)', () => {
     titles.push(await addSession(first));
     titles.push(await addSession(first));
 
-    await groupThemAll(w, titles);
     const before = await railTitles(w);
-    expect(before).toHaveLength(3);
+    expect(before).toEqual(titles);
 
     // the LAST session, dragged onto the top half of the FIRST — the move that
     // proves both halves of the hit test at once
