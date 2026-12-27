@@ -885,3 +885,5 @@ deleted; they revive if PTY-transport sessions come back into use.
 | 2026-11-10 | The waiting note stays up after a new prompt is sent with Enter or the send arrow; it should clear on send | #1600 |
 | 2026-11-13 | Can't drag a session into an automatic folder group (AUTO), and it has no ⊕ (open a session here). Looked like a group-style regression; it is how AUTO groups have always worked, and Dan wants them changed | #1603 (enhancement) |
 | 2026-11-30 | Picked an older conversation from one card's History; every other session's panel closed out of the grid (still listed in the sessions list). It was a DOUBLE-CLICK on the row: the first click picked it, the double-click then reached the card header and maximized the card, which folds every other card away | #1695 — FIXED, NOT released → RE-TEST |
+| 2026-12-27 | 0.9.0, laptop: the line that joins a project's items breaks at a running item (Tree lines look) | #2330 |
+| 2026-12-27 | 0.9.0, laptop: he could not tell which row is the PM; nothing says that a project's row is its PM | #2331 |
