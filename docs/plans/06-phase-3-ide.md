@@ -440,6 +440,12 @@ workspace, and a pinned session stays on screen through every switch.
 
 **Group 2: the switch. Merges on green CI as usual; NO RELEASE until all seven are in.**
 
+> **All seven merged, 2026-12-26 and 27**, each on green CI after a separate
+> review, and released together as **0.9.0** (Dan, 2026-12-27: *"This is a big
+> release. I'm going to say, 'Go to 0.9.0.'"*). What each worker decided where the
+> ticket was silent is in `PROGRESS.md`, under "To flip if Dan wants". Clean-up of
+> the upgrade code, once both of his machines have moved: issue 2321.
+
 9. **#2254** one standing PM per project; a job is a message; the job form, + PM
    and the role switch go (after 3). First: a few real Claude turns. M
 10. **#2255** one board per project: Jobs strip, Finished jobs, a report per job (after 9). M
@@ -489,9 +495,9 @@ owner's go** (owner, 2026-12-25: *"Before we start development, though, I need
 to update Switchboard."*). Take its steps in the epic's order. Cut 0.8.167
 before step 9, and cut no release between step 9 and step 15.
 
-**E45 group 1 is merged (2026-12-26), and so are the fixes queued for 0.8.167.**
-Next for E45: cut 0.8.167, then group 2 from step 9 (#2254), with no release
-until step 15 is in.
+**E45 groups 1 and 2 are merged and released** (0.8.167 on 2026-12-26, 0.9.0 on
+2026-12-27). Next for E45: Dan uses 0.9.0, then group 3, the Operator, from step
+16 (#2261), when he gives the word.
 
 **E43 (Files & editor) is approved and queued** (owner, 2026-12-21). Its steps
 are ordinary tickets — no `needs-discussion` — so a run may pick them up; take

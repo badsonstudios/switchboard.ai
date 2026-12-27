@@ -7319,11 +7319,11 @@ runs once when the last item has ended, before the final report is asked for.
 
 ### 5.40 The simpler session model: Operator, PM, work
 
-**A spec, not yet built (2026-12-25).** It was decided on the map "Wayfinder: a
+**Built in 0.9.0 (2026-12-27), but for the Operator (part B and what rests on it).** It was decided on the map "Wayfinder: a
 simpler session model (Operator, PM, work)" (issue 2208), one question at a
 time, thirteen in all. Each part below names the ticket that holds the full
-answer, with what was rejected and why. When this is built it replaces the parts
-of §5.38 and §5.39 it contradicts; until then those sections describe the app.
+answer, with what was rejected and why. Where it contradicts
+§5.38 and §5.39, this section describes the app and those are history.
 
 **Why.** The agents now work mostly unattended. What costs the user time is the
 steps: making a PM session, filling in a job form, minding groups and worktree
