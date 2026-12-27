@@ -1,0 +1,237 @@
+/* A project's row in the Sessions list, which is its PM's (issue 2256), what
+ * folds out under it, and the heading over the plain sessions. For all three
+ * looks: the two with no boxes (list-look.css) keep the project's card, and say
+ * at the end of this file what they do with the rows in it. */
+[data-project-header] {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 7px;
+  row-gap: 2px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+[data-project-name-line] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+[data-project-ai] {
+  display: grid;
+  flex-shrink: 0;
+}
+[data-project-name] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-project-header]:is([data-selected='true'], [data-needs-you='true'], [data-finished='true']) [data-project-name] {
+  font-weight: 700;
+}
+[data-project-header][data-folded='true'] {
+  outline: 1px dashed var(--group-frame);
+  outline-offset: -1px;
+}
+/* under the colour dot */
+[data-project-showing] {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  justify-items: center;
+}
+[data-project-line] {
+  grid-column: 3 / -1;
+  grid-row: 2;
+  display: flex;
+  /* what does not fit goes onto a line of its own (issues 1982, 2188) */
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+[data-project-line] [data-tone] {
+  color: var(--tone-ink);
+  font-weight: 600;
+}
+[data-project-line] > [data-rail-state] {
+  /* in the plain looks a state takes its ink from here */
+  --word: var(--tone-ink);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: inherit;
+  cursor: pointer;
+}
+[data-project-line] > [data-rail-state]:hover {
+  text-decoration: underline;
+}
+/* on the stronger wash of the open one the inks are short of 4.5:1 */
+[data-project-header][data-selected='true'] :is([data-project-line], .helpers-line, .worktree-notes-badge, .rail-x) {
+  color: var(--text);
+}
+[data-project-header][data-selected='true'] :is([data-project-line] [data-tone], .worker-count) {
+  color: color-mix(in srgb, var(--tone-ink, var(--worker-ink, var(--text))) 45%, var(--text));
+}
+[data-project-marks] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+[data-project-helpers] {
+  grid-column: 3 / -1;
+  min-inline-size: 0;
+}
+:is([data-project-marks], [data-project-helpers]):empty {
+  display: none;
+}
+@container rail-list (max-width: 215px) {
+  /* the name first: the ring says no more than the words under it */
+  [data-project-ai] {
+    display: none;
+  }
+  [data-project-header] {
+    column-gap: 5px;
+    padding-inline: 6px;
+  }
+}
+
+/* ── under it ─────────────────────────────────────────────────────────────── */
+[data-rail-children][data-project-rows] {
+  margin-inline-start: 3px;
+  margin-block-end: 0;
+  border-inline-start: 2px solid color-mix(in srgb, var(--p) 50%, var(--rail-card));
+}
+/* the item it stands for has no session to have a ring */
+.item-glyph {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  inline-size: 10px;
+  block-size: 10px;
+  margin-block: 3px;
+  margin-inline: 3px 9px;
+  border: 1.4px dashed var(--muted);
+  border-radius: 50%;
+}
+
+/* "▸ 3 helpers: 2 working · 1 done" */
+.helpers-line {
+  align-items: baseline;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.helpers-line:hover {
+  text-decoration: underline;
+}
+:is([data-helpers-caret], [data-worktrees-caret]) {
+  display: inline-block;
+  inline-size: 8px;
+  font-size: 7px;
+  text-align: center;
+}
+[aria-expanded='false'] > :is([data-helpers-caret], [data-worktrees-caret]) {
+  transform: rotate(-90deg);
+}
+
+/* the project's worktrees: goes with step 12 (issue 2257) */
+[data-worktrees-line] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+[data-worktrees-toggle] {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+[data-worktrees-toggle]:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+[data-worktrees-body] {
+  margin-block-start: 3px;
+}
+[data-worktrees-body] > * + * {
+  margin-block-start: 5px;
+}
+
+/* ── the plain sessions ───────────────────────────────────────────────────── */
+[data-plain-heading] {
+  margin-block: 12px 6px;
+  padding-inline: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+/* ── the looks with no boxes ──────────────────────────────────────────────── */
+[data-plain-list] [data-project-rows] {
+  /* the first level hangs off the project's own row */
+  --base: 0;
+  --lvl: 1;
+}
+[data-plain-list] [data-worktrees-line] {
+  padding-block: 3px;
+}
+[data-plain-list] [data-worktrees-body] {
+  margin-block-start: 0;
+}
+[data-plain-list] [data-worktrees-body] > * + * {
+  margin-block-start: 0;
+}
+[data-plain-list] [data-row-helpers] {
+  display: flex;
+  flex-basis: 100%;
+  min-inline-size: 0;
+  padding-inline-start: 22px;
+}
+[data-plain-list] .helpers-line {
+  line-height: 14px;
+}
+[data-list-look='column'][data-plain-list] [data-project-rows] {
+  /* a heading there, and not a level of the tree */
+  --base: -1;
+}
+[data-list-look='column'][data-plain-list] [data-row-helpers] {
+  padding-inline-start: 0;
+}
+[data-list-look='column'][data-plain-list] .item-glyph {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: var(--ico);
+}
+/* the project's card has no column to put its mark in */
+[data-plain-list] [data-project-name-line] > .need-mark {
+  position: static !important;
+}

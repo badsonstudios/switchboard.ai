@@ -1,16 +1,14 @@
-// `railOrder`'s fifth input: projects (E42 step 1, #1637).
-//
-// A session whose repo key is a project's lands in that project, in the
-// worktree its folder is in, and nowhere else: not in the group it is filed in,
-// not in an automatic folder group. Projects come first in `flat`, which is
-// what Ctrl+1..9 counts.
+// `railOrder` and projects (issue 2256): a project's row is its PM, its running
+// work is under it, and the user's own sessions are none of its business,
+// whichever folder they are in. Projects come first in `flat`, which is what
+// Ctrl+1..9 counts.
 import { describe, it, expect } from 'vitest';
-import { isProjectMember, projectBucket, railOrder, workFolderOf, type ProjectForOrder } from './groups';
-import { bucketLabel } from './rail-order';
+import { railOrder, workFolderOf, type ProjectForOrder } from './groups';
 import { NO_PINS } from './pinning';
 import { NO_ORDER } from './rail-order';
 import { NO_LINEAGE } from './dispatch-lineage';
 import { pathKey } from '../../../shared/projects';
+import { stayingOf, type PmWork } from './session-tree';
 
 const REPO = 'C:\\Projects\\Switchboard.ai';
 const COMMON = `${REPO}\\.git`;
@@ -37,136 +35,224 @@ const inRepo = (id: string, folder: string, extra: Record<string, unknown> = {})
   ...extra,
 });
 
-const order = (sessions: Parameters<typeof railOrder>[0], projects: ProjectForOrder[], groups = [] as { id: string }[]) =>
-  railOrder(sessions, groups, NO_PINS, NO_ORDER, NO_LINEAGE, projects);
+type Sessions = Parameters<typeof railOrder>[0];
+interface With {
+  groups?: Array<{ id: string }>;
+  starters?: Record<string, string>;
+  sent?: Record<string, string>;
+  reviews?: Record<string, string>;
+  pms?: string[];
+  pins?: string[];
+  work?: Record<string, PmWork>;
+  /** needs the user, in the words of the counters */
+  needing?: string[];
+}
+const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) => {
+  const work = new Map(Object.entries(w.work ?? {}));
+  const staying = stayingOf(sessions, work, {
+    pinned: new Set(w.pins ?? []),
+    needing: new Set(w.needing ?? []),
+    background: new Map(),
+    held: [],
+  });
+  return railOrder(
+    sessions,
+    w.groups ?? [],
+    w.pins ? new Set(w.pins) : NO_PINS,
+    NO_ORDER,
+    w.sent ? new Map(Object.entries(w.sent)) : NO_LINEAGE,
+    projects,
+    new Map(Object.entries(w.starters ?? {})),
+    new Set(w.pms ?? []),
+    new Map(Object.entries(w.reviews ?? {})),
+    work,
+    staying
+  );
+};
+const ids = (list: ReadonlyArray<{ id: string }>): string[] => list.map((s) => s.id);
+/** the rows as they are painted, each with its depth in front: "0 pm", "1 w1" */
+const drawn = (r: ReturnType<typeof order>): string[] =>
+  r.listed.map((s) => `${r.depthOf.get(s.id) ?? 0} ${s.id}`);
 
 describe('railOrder with projects', () => {
-  it('puts each session under the worktree its folder is in', () => {
+  it("the user's own sessions are plain ones, whichever of the project's folders they are in", () => {
     const r = order(
-      [inRepo('a', REPO), inRepo('b', WT1), inRepo('c', `${WT1}\\src`), { id: 'z', folder: 'C:\\elsewhere' }],
-      [project()]
+      [inRepo('a', REPO), inRepo('b', WT1), inRepo('pm', REPO), { id: 'z', folder: 'C:\\elsewhere' }],
+      [project({ pm: 'pm' })],
+      { pms: ['pm'] }
     );
     expect(r.projects).toHaveLength(1);
-    const byPath = new Map(r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)]));
-    expect(byPath.get(REPO)).toEqual(['a']);
-    expect(byPath.get(WT1)).toEqual(['b', 'c']);
-    expect(byPath.get(WT2)).toEqual([]); // an empty worktree is still drawn
-    expect(r.loose.map((s) => s.id)).toEqual(['z']);
+    expect(r.projects[0].pm?.id).toBe('pm');
+    expect(ids(r.projects[0].members)).toEqual(['pm']);
+    expect(ids(r.loose)).toEqual(['a', 'b', 'z']);
   });
 
-  it("places by git's toplevel when the folder is spelled differently (8.3 short names)", () => {
-    // the session was started in the short spelling; git answers the long one
-    const r = order(
-      [{ id: 'a', folder: 'C:\\Users\\RUNNER~1\\wt', repoKey: pathKey(COMMON), autoKey: WT1.toLowerCase() }],
-      [project()]
-    );
-    expect(r.projects[0].worktrees.find((w) => w.path === WT1)?.members.map((m) => m.id)).toEqual(['a']);
-    expect(r.projects[0].worktrees.some((w) => w.path === '')).toBe(false);
+  it('two of them in one folder of a project are not an automatic group: they are at the bottom, one by one', () => {
+    const r = order([inRepo('a', REPO), inRepo('b', REPO)], [project()]);
+    expect(r.autoGroups).toEqual([]);
+    expect(ids(r.loose)).toEqual(['a', 'b']);
   });
 
   it('draws projects first in flat, so Ctrl+1..9 counts them first', () => {
-    const r = order([{ id: 'z', folder: 'C:\\elsewhere' }, inRepo('b', WT1), inRepo('a', REPO)], [project()]);
-    expect(r.flat.map((s) => s.id)).toEqual(['a', 'b', 'z']);
+    const r = order([{ id: 'z', folder: 'C:\\elsewhere' }, inRepo('b', WT1), inRepo('pm', REPO)], [project({ pm: 'pm' })]);
+    expect(ids(r.flat)).toEqual(['pm', 'z', 'b']);
   });
 
-  it('wins over a group the session is filed in, and over the automatic folder group', () => {
+  it('a group the user filed one in is kept, until groups go', () => {
     const r = order(
-      [
-        inRepo('a', REPO, { groupId: 'g1' }),
-        inRepo('b', REPO), // with `a`, would have made an automatic group
-        { id: 'c', folder: 'C:\\other', groupId: 'g1' },
-      ],
+      [inRepo('a', REPO, { groupId: 'g1' }), inRepo('b', REPO), { id: 'c', folder: 'C:\\other', groupId: 'g1' }],
       [project()],
-      [{ id: 'g1' }]
+      { groups: [{ id: 'g1' }] }
     );
-    expect(r.projects[0].worktrees[0].members.map((m) => m.id)).toEqual(['a', 'b']);
-    expect(r.groups[0].members.map((m) => m.id)).toEqual(['c']);
-    expect(r.autoGroups).toEqual([]);
+    expect(ids(r.groups[0].members)).toEqual(['a', 'c']);
+    expect(ids(r.loose)).toEqual(['b']);
   });
 
-  it('leaves out a hidden worktree, unless a session is in it', () => {
-    const hidden = project({ hiddenWorktrees: [pathKey(WT1), pathKey(WT2)] });
-    const r = order([inRepo('b', WT2)], [hidden]);
-    expect(r.projects[0].worktrees.map((w) => w.path)).toEqual([REPO, WT2]);
+  it("a project's PM is on the project's row and nowhere else, whatever group it was filed in", () => {
+    const r = order([inRepo('pm', REPO, { groupId: 'g1' })], [project({ pm: 'pm' })], { groups: [{ id: 'g1' }], pms: ['pm'] });
+    expect(ids(r.projects[0].members)).toEqual(['pm']);
+    expect(ids(r.groups[0].members)).toEqual([]);
+    expect(r.bucketOf.has('pm')).toBe(false);
+    expect(r.flat).toHaveLength(1);
   });
 
-  it('still lists a project whose worktrees cannot be read, with its sessions unplaced', () => {
-    const r = order([inRepo('a', REPO), inRepo('b', WT1)], [project({ worktrees: null })]);
-    expect(r.projects[0].worktrees).toHaveLength(1);
-    expect(r.projects[0].worktrees[0]).toMatchObject({ path: '', info: null });
-    expect(r.projects[0].worktrees[0].members.map((m) => m.id)).toEqual(['a', 'b']);
+  it('a project with no PM yet has a row all the same', () => {
+    for (const pm of [undefined, 'closed long ago']) {
+      const r = order([inRepo('a', REPO)], [project(pm ? { pm } : {})]);
+      expect(r.projects.map((p) => [p.id, p.pm, p.members])).toEqual([['p1', undefined, []]]);
+    }
   });
 
-  it('draws no section for a bare repo entry, and still places sessions in its worktrees', () => {
-    const BARE = 'C:\\Projects\\bare.git';
+  it("an older version's PM that is no project's stands with the plain sessions, its tree under it", () => {
     const r = order(
-      [inRepo('b', WT1), inRepo('x', 'C:\\Projects\\unknown-wt')],
-      [
-        project({
-          worktrees: [
-            { path: BARE, primary: true, bare: true, branch: null, head: null, detached: false },
-            { path: WT1, primary: false, branch: 'feat/x', head: 'b', detached: false },
-          ],
-        }),
-      ]
+      [inRepo('mine', REPO), inRepo('w', WT2), inRepo('old', REPO), inRepo('pm', REPO)],
+      [project({ pm: 'pm' })],
+      { pms: ['pm', 'old'], starters: { w: 'old' } }
     );
-    expect(r.projects[0].worktrees.map((w) => w.path)).toEqual([WT1, '']);
-    expect(r.projects[0].worktrees[1].members.map((m) => m.id)).toEqual(['x']);
-    expect(r.flat.map((s) => s.id).sort()).toEqual(['b', 'x']);
+    expect(drawn(r)).toEqual(['0 pm', '0 old', '1 w', '0 mine']);
+    expect(ids(r.loose)).toEqual(['old', 'w', 'mine']);
   });
 
-  it('gives every worktree its own reorder bucket', () => {
-    const r = order([inRepo('a', WT1), inRepo('b', WT1)], [project()]);
-    const bucket = projectBucket('p1', WT1);
-    expect(r.bucketOf.get('a')).toBe(bucket);
-    expect(r.buckets.get(bucket)).toEqual(['a', 'b']);
-  });
-
-  it('draws one card for two records of the same repo (the first wins)', () => {
-    const r = order([inRepo('a', REPO)], [project(), project({ id: 'p2' })]);
+  it('draws one row for two records of the same repo (the first wins), and nobody is lost', () => {
+    const r = order(
+      [inRepo('pm', REPO), inRepo('pm2', REPO)],
+      [project({ pm: 'pm' }), project({ id: 'p2', pm: 'pm2' })]
+    );
     expect(r.projects.map((p) => p.id)).toEqual(['p1']);
+    expect(ids(r.loose)).toEqual(['pm2']);
   });
 
-  it('changes nothing for sessions with no repo key, or with no projects at all', () => {
-    const sessions = [inRepo('a', REPO), inRepo('b', REPO), { id: 'c', folder: 'C:\\x' }];
-    const without = railOrder(sessions, [], NO_PINS, NO_ORDER, NO_LINEAGE);
-    expect(without.projects).toEqual([]);
-    expect(without.autoGroups.map((g) => g.members.map((m) => m.id))).toEqual([['a', 'b']]);
+  it('with no projects at all, two in one folder are an automatic group as ever', () => {
+    const r = order([inRepo('a', REPO), inRepo('b', REPO), { id: 'c', folder: 'C:\\x' }], []);
+    expect(r.projects).toEqual([]);
+    expect(r.autoGroups.map((g) => ids(g.members))).toEqual([['a', 'b']]);
   });
 });
 
-describe('bucketLabel for a project worktree', () => {
-  it('names the worktree folder', () => {
-    expect(bucketLabel(projectBucket('p1', WT1), [], 'Ungrouped')).toBe('sb-wt-1');
+describe("a project's running work (issue 2256)", () => {
+  const p = project({ pm: 'pm' });
+  const line = (key: string, work: string[] = [], cards = work): PmWork['lines'][number] => ({ key, work, cards });
+  const works = (lines: PmWork['lines'], ended: string[] = []): With['work'] => ({ pm: { lines, ended: new Set(ended) } });
+  const at = (id: string) => inRepo(id, WT1);
+
+  it('one line for each item, in the order of the PM; the line is the row of its worker session', () => {
+    const r = order([at('w2'), at('w1'), at('pm')], [p], {
+      starters: { w1: 'pm', w2: 'pm' },
+      work: works([line('j/1', ['w1']), line('j/2', ['w2']), line('j/3')]),
+    });
+    expect(r.bodyOf.get('pm')!.lines.map((l) => [l.key, l.lead?.id])).toEqual([
+      ['j/1', 'w1'],
+      ['j/2', 'w2'],
+      ['j/3', undefined],
+    ]);
+    expect([...r.leads]).toEqual(['w1', 'w2']);
+    expect(drawn(r)).toEqual(['0 pm', '1 w1', '1 w2']);
   });
-  it('falls back for the unplaced section', () => {
-    expect(bucketLabel(projectBucket('p1', ''), [], 'Ungrouped')).toBe('Ungrouped');
+
+  it('a retry is the line, and the first try is one step in under it with the reviewer of each', () => {
+    const r = order([at('pm'), at('first'), at('look'), at('again'), at('look2')], [p], {
+      starters: { first: 'pm', look: 'pm', again: 'pm', look2: 'pm' },
+      reviews: { look: 'first', look2: 'again' },
+      work: works([line('j/1', ['again', 'first'], ['first', 'look', 'again', 'look2'])]),
+    });
+    expect(drawn(r)).toEqual(['0 pm', '1 again', '2 first', '3 look', '2 look2']);
   });
-  it('names the unplaced section with its own words when given them', () => {
-    expect(bucketLabel(projectBucket('p1', ''), [], 'Ungrouped', 'Somewhere in this repo')).toBe(
-      'Somewhere in this repo'
-    );
+
+  it("a session the user dispatched from a worker session is under that item's line, and so is one it started", () => {
+    const r = order([at('pm'), at('w'), at('sent'), at('kid')], [p], {
+      starters: { w: 'pm', kid: 'w' },
+      sent: { sent: 'w' },
+      work: works([line('j/1', ['w'])]),
+    });
+    expect(drawn(r)).toEqual(['0 pm', '1 w', '2 sent', '2 kid']);
+  });
+
+  it('with its worker session closed, what is left of an item is under the line itself', () => {
+    const r = order([at('pm'), at('look'), at('sent')], [p], {
+      starters: { w: 'pm', look: 'pm' },
+      sent: { sent: 'w' },
+      reviews: { look: 'w' },
+      work: works([line('j/1', ['w'], ['w', 'look'])]),
+    });
+    const [l] = r.bodyOf.get('pm')!.lines;
+    expect([l.lead, ids(l.under)]).toEqual([undefined, ['look', 'sent']]);
+    expect(drawn(r)).toEqual(['0 pm', '2 look', '2 sent']);
+    expect(r.parentOf.get('look')).toBe('pm');
+  });
+
+  it('the session of an ended item leaves the list, and what it started goes up to the PM', () => {
+    const r = order([at('pm'), at('done'), at('kid'), at('w')], [p], {
+      starters: { done: 'pm', kid: 'done', w: 'pm' },
+      work: works([line('j/2', ['w'])], ['done']),
+    });
+    expect(drawn(r)).toEqual(['0 pm', '1 w', '1 kid']);
+    expect(ids(r.bodyOf.get('pm')!.rest)).toEqual(['kid']);
+    // it is still a session of the workspace: last, and in nobody's count
+    expect([...r.offList]).toEqual(['done']);
+    expect(ids(r.flat)).toEqual(['pm', 'w', 'kid', 'done']);
+    expect(ids(r.listed)).toEqual(['pm', 'w', 'kid']);
+    expect(r.projects.flatMap((x) => ids(x.members))).not.toContain('done');
+  });
+
+  it('...but not one that stays (`stayingOf`): it is a row of the PM like any other', () => {
+    const crashed = order([at('pm'), at('done')], [p], { starters: { done: 'pm' }, work: works([], ['done']), needing: ['done'] });
+    expect(drawn(crashed)).toEqual(['0 pm', '1 done']);
+    expect(crashed.flat).toBe(crashed.listed);
+    const pinned = order([at('pm'), at('done')], [p], { starters: { done: 'pm' }, work: works([], ['done']), pins: ['done'] });
+    expect(drawn(pinned)).toEqual(['0 pm', '1 done']);
+  });
+
+  it('a review still at work when its item was cancelled goes up to the PM, and leaves when it stops', () => {
+    const given = (status: string) =>
+      order([at('pm'), at('w'), { ...at('look'), status }], [p], {
+        starters: { w: 'pm', look: 'pm' },
+        reviews: { look: 'w' },
+        work: works([], ['w', 'look']),
+      });
+    expect(drawn(given('working'))).toEqual(['0 pm', '1 look']);
+    expect(drawn(given('idle'))).toEqual(['0 pm']);
+  });
+
+  it('a closed PM: its sessions are the plain ones they would be without it, and none is dropped', () => {
+    const r = order([at('w'), at('done'), at('look')], [p], {
+      starters: { w: 'pm', done: 'pm', look: 'pm' },
+      reviews: { look: 'w' },
+      work: works([line('j/1', ['w'], ['w', 'look'])], ['done']),
+    });
+    expect(r.offList.size).toBe(0);
+    expect(drawn(r)).toEqual(['0 w', '1 look', '0 done']);
+  });
+
+  it('a pinned worker session comes before the other lines', () => {
+    const r = order([at('pm'), at('w1'), at('w2')], [p], {
+      work: works([line('j/1', ['w1']), line('j/2', ['w2'])]),
+      pins: ['w2'],
+    });
+    expect(drawn(r)).toEqual(['0 pm', '1 w2', '1 w1']);
   });
 });
 
-describe('isProjectMember (group moves do not apply to a project member)', () => {
-  it('is true only when the repo key is one of the projects', () => {
-    expect(isProjectMember(pathKey(COMMON), [project()])).toBe(true);
-    expect(isProjectMember(pathKey('C:\\other\\.git'), [project()])).toBe(false);
-    expect(isProjectMember(undefined, [project()])).toBe(false);
-    expect(isProjectMember(pathKey(COMMON), [])).toBe(false);
-  });
-});
-
-describe('a session whose agent moved into a worktree (#1616)', () => {
-  it('sits under the worktree it works in, not the one it started in', () => {
-    // no toplevel key yet (git not asked), so the folder decides: the WORK folder
-    const r = order([{ id: 'a', folder: REPO, workFolder: WT2, repoKey: pathKey(COMMON) }], [project()]);
-    const byPath = new Map(r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)]));
-    expect(byPath.get(WT2)).toEqual(['a']);
-    expect(byPath.get(REPO)).toEqual([]);
-  });
-
+describe('the folder a session works in (#1616)', () => {
   it('workFolderOf: the work folder, else the start folder', () => {
     expect(workFolderOf({ folder: REPO, workFolder: WT1 })).toBe(WT1);
     expect(workFolderOf({ folder: REPO })).toBe(REPO);

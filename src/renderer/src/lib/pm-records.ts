@@ -14,7 +14,7 @@ import { currentJobs, pmDefaults, type JobItem, type PmChange, type PmRecord, ty
 import { workOfSession, type WaitingOf, type WorkerWait } from '../../../shared/pm-board';
 import { sessionStore } from '../store/session-store';
 import { shownStatus } from './rail-view';
-import { reviewTargets } from './session-tree';
+import { pmWork, reviewTargets } from './session-tree';
 import { uiDelete } from './ui-state';
 
 /** ui key: the layout the user picked on this PM session's board (List or Columns) */
@@ -34,10 +34,12 @@ const subscribe = (l: () => void): (() => void) => {
 function hold(next: ReadonlyMap<string, PmRecord>): void {
   byCard = next;
   // the Sessions list's order is derived from WHICH cards are PM sessions, and
-  // from which session reviews which (issue 2183); this module is the store's
-  // only writer of both, and an unchanged answer costs nothing
+  // from which session reviews which (issue 2183), and from which items are still
+  // running (issue 2256); this module is the store's only writer of the three,
+  // and an unchanged answer costs nothing
   sessionStore.setPmCards(new Set(byCard.keys()));
   sessionStore.setReviews(reviewTargets(byCard.values()));
+  sessionStore.setPmWork(pmWork(byCard.values()));
   emit();
 }
 
@@ -158,6 +160,31 @@ export function useWaiting(): WaitingOf {
     }
     return (cardId: string) => by.get(cardId);
   }, [now]);
+}
+
+/**
+ * The sessions of this project that need the user, for whatever reason: the ones
+ * every "N need you" counts, and any that waits for an answer now. Those under
+ * its PM, and the others of its workspace.
+ */
+export function useNeedingIn(projectId: string, pm: string | undefined): readonly string[] {
+  const now = React.useSyncExternalStore(
+    subscribeStore,
+    () => {
+      const needing = sessionStore.getNeedingCards();
+      const { listed, underPm } = sessionStore.getRailOrder();
+      const here = (id: string): boolean => {
+        const top = underPm.get(id)?.pm;
+        return top !== undefined && top === pm ? true : sessionStore.workspaceOf(top ?? id) === projectId;
+      };
+      return listed
+        .filter((s) => (needing.has(s.id) || waitOf(s.id, s.status)) && here(s.id))
+        .map((s) => s.id)
+        .join('\n');
+    },
+    () => ''
+  );
+  return React.useMemo(() => (now === '' ? [] : now.split('\n')), [now]);
 }
 
 /** Tests only. */

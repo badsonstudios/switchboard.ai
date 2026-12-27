@@ -16,7 +16,8 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { SessionGrid, keepClosed, startOffScreen, type CardParams } from './SessionGrid';
+import { SessionGrid, keepClosed, putPmAway, startOffScreen, type CardParams } from './SessionGrid';
+import { loadPresentation, persistablePresentation } from '../lib/presentation';
 import { restoredStarts, START_BATCH } from '../lib/start-queue';
 import { wakeCard } from '../lib/wake-cards';
 
@@ -265,7 +266,8 @@ describe('the card work is handed to is not started by being shown', () => {
   const kept = (id: string): boolean => {
     keepClosed(id);
     const { suspended, keptClosed } = sessionStore.getPresentation(id);
-    expect(keptClosed).toBe(suspended);
+    // only the user's own closing is saved
+    expect(keptClosed).toBe(false);
     return suspended;
   };
   const lay = (id: string, row: object): void => sessionStore.setSessions([{ id, title: 'acme', ...row }] as never);
@@ -286,6 +288,33 @@ describe('the card work is handed to is not started by being shown', () => {
       await act(async () => root!.unmount());
       root = createRoot(host);
     }
+  });
+
+  it('closed by the user: saved with its card, so nothing starts it by showing it, until Resume (issue 2256)', async () => {
+    for (const status of ['idle', 'working', 'crashed', 'ended', 'suspended']) {
+      const id = `card-${++seq}`;
+      lay(id, { status, conversation: true });
+      putPmAway(id);
+      const closed = { ladder: 'hidden', suspended: true, keptClosed: true };
+      expect(sessionStore.getPresentation(id), status).toMatchObject(closed);
+      // the next window
+      const { map } = loadPresentation({ presentation: persistablePresentation(sessionStore.getState().presentation) });
+      expect(map.get(id), status).toMatchObject(closed);
+      await mountCard(id, true);
+      expect(created, status).toEqual([]);
+      await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Resume')!.click());
+      await flush();
+      expect(created, status).toEqual([id]);
+      expect(sessionStore.getPresentation(id), status).toMatchObject({ suspended: false, keptClosed: false });
+      created = [];
+      await act(async () => root!.unmount());
+      root = createRoot(host);
+    }
+    // nobody has written to it: there was no session to close, and its card waits for the first message
+    const id = `card-${++seq}`;
+    lay(id, { status: 'not-started' });
+    putPmAway(id);
+    expect(sessionStore.getPresentation(id)).toMatchObject({ ladder: 'hidden', suspended: false, keptClosed: false });
   });
 
   it('ended on screen: it goes on saying why', async () => {

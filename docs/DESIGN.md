@@ -7598,9 +7598,8 @@ field. What this left open was settled so:
   because it can differ from job to job.
 - **Without a running PM** its card has two tabs, Session and Board: not started,
   suspended, and could not start. One whose session ended has all its tabs, and what the card
-  says about that no longer covers the board. A closed PM's row still starts it, so its menu
-  has **Show the board**, which does not: it goes through the same `keptClosed` as a
-  hand-over (step 14), so the PM is still closed after a relaunch. The board's own button is **Start the PM**, because
+  says about that no longer covers the board. Its menu has **Show the board**, which
+  starts no PM, as a hand-over does not (step 14). The board's own button is **Start the PM**, because
   **Resume** beside it lets paused work go on.
 - **The Jobs strip** takes at most about a third of the board and then scrolls by itself, so
   that items stay in view under many jobs.
@@ -7637,6 +7636,39 @@ otherwise flat; nothing draws a product in it (part H).
 prototype's boxes and colours. Version 0.8.166 (2026-12-25) shipped a plainer
 look, including three looks for the Sessions list (Boxed, Tree lines, Status
 column).
+
+**As built (step 11, issue 2256, 2026-12-26):** the blocks stand in the order above; the
+Operator's row comes with step 16.
+
+- **What a project's summary counts.** "Working" is counted with the function the board and
+  the Jobs strip count with: every stage but Queued, so it says what the board says also while
+  a session sleeps. "Needs you" is every session of the project that needs the user, for
+  whatever reason (a wait, a crash, a loop, a returned review), one by one as the total at the
+  foot of the list counts them, plus the items the PM says it of with no such session. An item
+  with such a session is not "working" as well; the board, which shows the session itself,
+  still has it at its stage. The words are the same folded and open, in every look: a folded
+  project never hides that something under it needs the user.
+- **An item is a line whether or not it has a session.** With a worker session the line is that
+  session's row, under the item's title and stage. With none yet, or with a closed one, a click
+  shows the board and starts nothing.
+- **A session whose item has ended leaves the list with it**, unless it is pinned, anything in it
+  still runs (a background job too), or it needs the user for whatever reason. `stayingOf` is
+  the one answer to that. The list, its totals, the list across the top, the badge on the
+  app's icon, the number keys and the status bar all count the sessions that have a row
+  (`RailOrderResult.listed`), and Needs you never has a line for one that has none. A turn
+  that is over and was not looked at keeps no session there: that is how every item ends.
+- **A click never starts a PM the user closed**: its card says so and has **Resume**, also after a
+  relaunch. Closing it saves that with the card (`keptClosed`), and nothing else does. One that
+  was running when the app quit was closed by nobody, wherever its card was (hidden, collapsed,
+  behind a tab, in another workspace), and comes back in its turn or at the click. One that
+  ended or crashed by itself is shown closed as well, until the app is started again.
+- **One place for each session.** The PM's work is under its project; everything else is with
+  the plain sessions, under the session it was started for. A PM of 0.8.167 that is not its
+  project's, and one outside every project, is a plain session with its work under it, until
+  step 15.
+- **Until step 12:** the worktrees are behind one line at the end of a project, with their
+  numbers, labels, menus and order as they were, and each says who works in it. Groups hold
+  plain sessions, project groups hold projects, and neither got anything new.
 
 Rejected: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).
@@ -7739,9 +7771,9 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
   menu (list, strip and tab), not in the palette.
 - **It takes the user to the PM's card and never starts the PM.** Showing a card that is
   not running starts its session, so a closed PM is first marked as suspended: it comes up
-  closed, with Resume, and says that an unsent message is in its box. That mark is saved
-  for this card (`keptClosed` in its presentation), or the next launch would start it.
-  Opening the card in any way takes it off, and so does a start that was already under way.
+  closed, with Resume, and says that an unsent message is in its box. For one the user closed
+  that is saved with its card (`keptClosed`, set by closing it since step 11), or the next
+  launch would start it. Resume takes it off, and so does a start that was already under way.
 - **What is typed in the PM's box stays in front.** When both do not fit, nothing is
   put in and the user is told, because a draft over the limit is not saved at all.
 - **A second hand-over of the same session replaces its first**, as long as that still

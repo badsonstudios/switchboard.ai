@@ -23,6 +23,7 @@ import {
   uiValue,
 } from './fixtures/app';
 import { makePm, startJob } from './fixtures/pm-job';
+import { openWorktrees, worksIn } from './fixtures/two-projects';
 
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
@@ -306,20 +307,21 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await w.keyboard.press('Tab');
       await expect(actions).toHaveCSS('opacity', '1');
 
-      // ── fold a worktree and a group, and open them again ────────────────────
-      const main = w.locator('nav [data-project-worktree]').first();
-      await main.locator('[data-worktree-toggle]').click();
-      await expect(main.locator('[data-worktree-rows]')).toBeHidden();
+      // ── the project's worktrees and a group, opened and folded ─────────────
+      const card = w.locator('nav [data-project-card]');
+      const main = card.locator('[data-project-worktree]').first();
+      await expect(main).toBeHidden();
+      await openWorktrees(card);
       await expect(main.locator('[data-worktree-line] [data-worktree-branch]')).toContainText('main');
-      // the session, and the project's PM
-      await expect(main.locator('[data-worktree-folded-line]')).toContainText('2 sessions');
-      await main.locator('[data-worktree-toggle]').click();
-      await expect(row(w, 'looks')).toBeVisible();
+      await worksIn(main, 1, 'looks');
+      await card.locator('[data-worktrees-toggle]').click();
+      await expect(main).toBeHidden();
+      await openWorktrees(card); // and open for the widths below
       await group.locator('[data-rail-group-chevron]').click();
       await expect(row(w, one)).toBeHidden();
       await group.locator('[data-rail-group-chevron]').click();
       await expect(row(w, one)).toBeVisible();
-      expect(await titles(w)).toEqual(['PM: looks', 'looks', 'renamed', one]);
+      expect(await titles(w)).toEqual(['renamed', one, 'looks']);
 
       // ── nothing runs over an edge, at any width, with wider text too ────────
       const wider = await w.addStyleTag({ content: 'nav * { letter-spacing: 0.55px !important }' });
@@ -538,9 +540,9 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(row(w, 'looks')).toHaveAttribute('data-selected', 'true');
     });
 
-    test(`${look}: a PM session's workers: the notes button, the item, the stage and the name, down to 200 px`, async () => {
+    test(`${look}: a PM's work: the item, the stage and the title, down to 200 px`, async () => {
       test.setTimeout(180_000);
-      const { repo } = makeRepo();
+      const { repo, tree } = makeRepo();
       a = await launchApp({
         seedFolder: repo,
         env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
@@ -549,10 +551,6 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(row(w, 'looks')).toBeVisible({ timeout: 25_000 });
       await makePm(a, (await liveOf(a, 'looks')).cardId);
       await openProject(a, repo);
-      await w.evaluate(async () => {
-        const [p] = await window.switchboard.projects.list();
-        await window.switchboard.projects.configure(p.id, { copyFiles: ['.claude/.env'] });
-      });
       await choose(w, look);
       const boss = await liveOf(a, 'looks');
       await startJob(a, boss, { words: 'Two tickets', atOnce: 3 });
@@ -562,12 +560,11 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
         [boss.liveId, items] as const
       );
       expect(added.ok, added.reason).toBe(true);
-      await start(a, boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one', item: '#2198' });
-      const one = row(w, 'Ticket one');
-      await expect(one.locator('[data-worktree-notes]')).toBeVisible({ timeout: 30_000 });
-      const folder = await w.evaluate(async () => (await window.switchboard.projects.jobs())[0].path);
-      await start(a, boss.liveId, { folder, prompt: 'go', name: 'Working one', item: '#2199' });
-      const busy = row(w, 'Working one');
+      await start(a, boss.liveId, { folder: repo, prompt: 'go', name: 'Ticket one', item: '#2198' });
+      await start(a, boss.liveId, { folder: tree, prompt: 'go', name: 'Working one', item: '#2199' });
+      // a line of the project's work has its item's title
+      const one = row(w, 'One');
+      const busy = row(w, 'Two');
       await expect(busy).toHaveAttribute('data-session-status', 'waiting', { timeout: 30_000 });
       const worker = await liveOf(a, 'Working one');
       await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!hang', undefined, true), worker.liveId);
@@ -606,11 +603,6 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
             }
             expect(beside, `${at}: what the number stands beside`).not.toEqual([]);
           }
-          const badge = (await one.locator('[data-worktree-notes]').boundingBox())!;
-          for (const part of ['[data-rail-title]', '[data-rail-state]', '.ai-badge']) {
-            const b = (await one.locator(part).first().boundingBox())!;
-            expect(badge.y, `${at}: notes under ${part}`).toBeGreaterThanOrEqual(b.y + b.height - 1);
-          }
         }
         await style?.evaluate((el) => (el as Element).remove());
       }
@@ -641,7 +633,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       );
       expect(added.ok, added.reason).toBe(true);
       await start(a, boss.liveId, { folder: tree, prompt: 'go', name: 'Ticket one', item: '#2198' });
-      const one = row(w, 'Ticket one');
+      const one = row(w, 'One');
       const says = `${look === 'column' ? 'stage: ' : ''}${stage.toLowerCase()}`;
       const word = one.locator('[data-rail-state]');
       await expect(word).toHaveText(new RegExp(`^${says}$`, 'i'), { timeout: 30_000 });
@@ -677,7 +669,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(w.locator('[data-last-prompt-says]')).toContainText(new RegExp(`stage: ${stage}`, 'i'), { timeout: 5_000 });
     });
 
-    test(`${look}: the notes of a worktree are clear of the heading's buttons, open and folded, down to 200 px`, async () => {
+    test(`${look}: the notes of a worktree are clear of the heading's buttons, and on the fold's line while it is folded, down to 200 px`, async () => {
       test.setTimeout(150_000);
       const { repo } = makeRepo();
       a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1' } });
@@ -691,6 +683,10 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await choose(w, look);
       const boss = await liveOf(a, 'looks');
       await start(a, boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one' });
+      const fold = w.locator('nav [data-worktrees-line]');
+      await expect(fold.locator('[data-worktree-notes]')).toBeVisible({ timeout: 30_000 });
+      await openWorktrees(w.locator('[data-project-card]'));
+      await expect(fold.locator('[data-worktree-notes]')).toHaveCount(0);
       const box = w.locator('nav [data-project-worktree]').filter({ has: w.locator('[data-worktree-notes]') });
       await expect(box).toHaveCount(1, { timeout: 30_000 });
       const folder = (await box.getAttribute('data-project-worktree'))!;
@@ -712,14 +708,14 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
         const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {
           await widen(w, px);
-          for (const turn of [0, 1]) {
-            const open = await box.locator('[data-worktree-toggle]').getAttribute('aria-expanded');
-            const at = `${px} px${wide ? `, text ${wide}% wider` : ''}, open: ${open}, ${turn}`;
-            expect(await underButtons(w, head, '[data-worktree-buttons]'), at).toEqual([]);
-            expect(await over(w), at).toEqual([]);
-            expect(await seen(box.locator('[data-worktree-notes]')), at).toBe(true);
-            await box.locator('[data-worktree-toggle]').click();
-          }
+          const at = `${px} px${wide ? `, text ${wide}% wider` : ''}`;
+          expect(await underButtons(w, head, '[data-worktree-buttons]'), at).toEqual([]);
+          expect(await over(w), at).toEqual([]);
+          expect(await seen(box.locator('[data-worktree-notes]')), at).toBe(true);
+          await fold.locator('[data-worktrees-toggle]').click();
+          expect(await over(w), `${at}, folded`).toEqual([]);
+          expect(await seen(fold.locator('[data-worktree-notes]')), `${at}, folded`).toBe(true);
+          await fold.locator('[data-worktrees-toggle]').click();
         }
         await style?.evaluate((el) => (el as Element).remove());
       }
@@ -747,6 +743,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       );
       await openProject(a, repo);
       await choose(w, look);
+      await openWorktrees(w.locator('[data-project-card]'));
       await w.evaluate(() => void window.dispatchEvent(new Event('focus')));
       const box = w.locator('nav [data-project-worktree]').filter({ has: w.locator('button[data-worktree-pr]') });
       await expect(box).toHaveCount(1, { timeout: 15_000 });

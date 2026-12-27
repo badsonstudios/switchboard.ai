@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 // Moving a project's worktree sections (issue 1869): Move worktree up / down on
-// a section's ⋯ menu, dimmed at the ends, absent on a section the app places;
-// dragging a section's header onto another; and a section from another card is
-// never taken.
+// a section's ⋯ menu, dimmed at the ends; dragging a section's header onto
+// another; and a section from another card is never taken. No session places one
+// any more (issue 2256), so every one of them moves.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
-import type { RailProject, RailSession } from '../model/types';
-import type { ProjectWorktreeRows } from '../lib/groups';
+import type { RailProject } from '../model/types';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { WORKTREE_DND_TYPE } from '../lib/rail-dnd';
 
@@ -34,18 +33,9 @@ const project: RailProject = {
   ],
 };
 
-const sectionsOf = (placed: string[] = []): Array<ProjectWorktreeRows<RailSession>> =>
-  project.worktrees!.map((w) => ({
-    path: w.path,
-    bucket: `wt:${w.path}`,
-    info: w,
-    members: [],
-    ...(placed.includes(w.path) ? { placed: true } : {}),
-  }));
-
 async function mount(
   saved: string[][],
-  opts: { placed?: string[]; canMove?: boolean; sections?: Array<ProjectWorktreeRows<RailSession>> } = {}
+  opts: { canMove?: boolean } = {}
 ): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -54,11 +44,12 @@ async function mount(
     root!.render(
       <ProjectCard
         project={project}
-        sections={opts.sections ?? sectionsOf(opts.placed)}
-        renderRows={() => []}
+        worktrees={project.worktrees!}
+        worktreesOpen
+        onToggleWorktrees={() => {}}
+        sessionsIn={() => []}
         collapsed={false}
         onToggle={() => {}}
-        needing={new Set()}
         palette={GROUP_PALETTE}
         onNewSessionIn={() => {}}
         onRename={() => {}}
@@ -139,23 +130,6 @@ describe('ProjectCard: moving worktree sections', () => {
     expect(items.get('move-worktree-down')?.getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('a section the app places has no move items and no drag; the others step over it', async () => {
-    const saved: string[][] = [];
-    await mount(saved, { placed: ['/wt/tickets'] });
-    expect(document.querySelector('[data-project-worktree="/wt/tickets"] [data-worktree-head]')?.getAttribute('draggable')).toBe('false');
-    const placedItems = await openMenu('/wt/tickets');
-    expect(placedItems.has('move-worktree-up')).toBe(false);
-    await act(async () => {
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    const items = await openMenu('/wt/worker');
-    await act(async () => {
-      items.get('move-worktree-up')!.click();
-    });
-    // tickets takes no slot in what is saved
-    expect(saved).toEqual([['/r', '/wt/worker', '/wt/orch']]);
-  });
-
   it('offers nothing when the order cannot be saved', async () => {
     await mount([], { canMove: false });
     const items = await openMenu('/wt/orch');
@@ -180,49 +154,18 @@ describe('ProjectCard: moving worktree sections', () => {
     expect(document.querySelector('[data-worktree-drop-line]')).toBeNull();
   });
 
-  // issue 1868: railOrder has put the orchestrator's workers under its section
-  const underOrch = (): Array<ProjectWorktreeRows<RailSession>> => {
-    const [r, orch, tickets, worker] = sectionsOf(['/wt/tickets', '/wt/worker']);
-    return [r, orch, { ...tickets, under: '/wt/orch' }, { ...worker, under: '/wt/orch' }];
-  };
-
-  it('a worker’s section is marked as hanging off its starter’s, the last one ending the line', async () => {
-    await mount([], { sections: underOrch() });
-    const box = (p: string): HTMLElement => document.querySelector<HTMLElement>(`[data-project-worktree="${p}"]`)!;
-    expect(box('/wt/orch').hasAttribute('data-worktree-under')).toBe(false);
-    expect(box('/wt/tickets').getAttribute('data-worktree-under')).toBe('/wt/orch');
-    expect(box('/wt/tickets').hasAttribute('data-worktree-under-end')).toBe(false);
-    expect(box('/wt/worker').getAttribute('data-worktree-under')).toBe('/wt/orch');
-    expect(box('/wt/worker').getAttribute('data-worktree-under-end')).toBe('true');
-    expect(box('/r').hasAttribute('data-worktree-under')).toBe(false);
-    // the header says why it sits there
-    expect(box('/wt/tickets').querySelector('[data-worktree-head]')?.getAttribute('title')).toBe(
-      '/wt/tickets\nStarted by a session in orchestrate: it sits under that worktree and moves with it'
-    );
-    expect(box('/wt/orch').querySelector('[data-worktree-head]')?.getAttribute('title')).toBe('/wt/orch');
-  });
-
-  it('the drop line "after" a starter is drawn after its last worker, never between them; the drop carries them', async () => {
+  it('onto the lower half it lands below it, and the line is on that edge', async () => {
     const saved: string[][] = [];
-    await mount(saved, { sections: underOrch() });
+    await mount(saved);
     const head = document.querySelector('[data-project-worktree="/r"] [data-worktree-head]')!;
     const orch = document.querySelector('[data-project-worktree="/wt/orch"]')!;
     const dt = transfer();
     await act(async () => fire(head, 'dragstart', dt));
     // y >= 0 on a 0-high box is the lower half
     await act(async () => fire(orch, 'dragover', dt, 1));
-    expect(orch.querySelector('[data-worktree-drop-line]')).toBeNull();
-    expect(
-      document.querySelector('[data-project-worktree="/wt/worker"] [data-worktree-drop-line]')?.getAttribute('data-worktree-drop-line')
-    ).toBe('after');
-    // over a worker's section: no line at all
-    const tickets = document.querySelector('[data-project-worktree="/wt/tickets"]')!;
-    await act(async () => fire(tickets, 'dragover', dt, -1));
-    expect(document.querySelector('[data-worktree-drop-line]')).toBeNull();
-    // dropped after the starter: main goes below the starter and its workers
-    await act(async () => fire(orch, 'dragover', dt, 1));
+    expect(orch.querySelector('[data-worktree-drop-line]')?.getAttribute('data-worktree-drop-line')).toBe('after');
     await act(async () => fire(orch, 'drop', dt, 1));
-    expect(saved).toEqual([['/wt/orch', '/r']]);
+    expect(saved).toEqual([['/wt/orch', '/r', '/wt/tickets', '/wt/worker']]);
   });
 
   it('a section in flight from another card is not taken', async () => {

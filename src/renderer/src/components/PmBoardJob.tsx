@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { answered } from '../../../shared/ipc/refusal';
 import { effectivePolicy, openJobs, ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem, type PmRecord } from '../../../shared/pm';
-import { jobCounts, jobStands, type WaitingOf } from '../../../shared/pm-board';
+import { jobControls, jobCounts, jobStands, type WaitingOf } from '../../../shared/pm-board';
 import { resetWhen } from '../lib/plan-limit-view';
 import { usePmSettings } from '../lib/pm-records';
 import { pmRefusalWords } from '../lib/pm-role';
@@ -30,11 +30,7 @@ export function JobButtons(props: { record: PmRecord; onSaid: (words: string) =>
   const { cardId } = props.record;
   const open = openJobs(props.record);
   if (open.length === 0) return null;
-  // the pause is the project's: its jobs are paused together
-  const paused = open.every((j) => j.state === 'paused');
-  const stopped = open.every((j) => j.paused?.why === 'stop');
   const items = open.some((j) => j.items.length > 0);
-  const shown: JobControl[] = paused ? ['resume', ...(stopped ? [] : ['stop' as const])] : ['pause', 'stop'];
   const ask = async (what: JobControl): Promise<void> => {
     setBusy(true);
     try {
@@ -50,7 +46,7 @@ export function JobButtons(props: { record: PmRecord; onSaid: (words: string) =>
   };
   return (
     <div role="group" aria-label={t('pmBoard.control.label')} className="pmb-control">
-      {shown.map((what) => (
+      {jobControls(props.record).map((what) => (
         <button
           key={what}
           type="button"

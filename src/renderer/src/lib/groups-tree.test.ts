@@ -41,8 +41,6 @@ const order = (sessions: AutoGroupable[], g: Given = {}) =>
 type Order = ReturnType<typeof order>;
 /** the rows as they are painted, each with its depth in front: "0 pm", "1 w1" */
 const drawn = (r: Order): string[] => r.flat.map((s) => `${r.depthOf.get(s.id) ?? 0} ${s.id}`);
-const boxes = (r: Order): Array<[string, string[]]> =>
-  r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)]);
 
 describe('under a PM session', () => {
   // the run the owner saw: six workers and their reviews, all started by the PM session
@@ -61,17 +59,14 @@ describe('under a PM session', () => {
     expect(drawn(r)).toEqual(['0 pm', '1 w1', '2 r1', '1 w2', '2 r2', '1 w3', '2 r3', '1 w4', '2 r4', '1 w5', '2 r5', '1 w6']);
     expect(r.childrenOf.get('pm')!.map((s) => s.id)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     expect(r.childrenOf.get('w1')!.map((s) => s.id)).toEqual(['r1']);
-    // one box: every worktree of theirs is reached from a row
-    expect(boxes(r).map(([p]) => p)).toEqual(['/p']);
-    expect(r.underPm.get('r1')).toMatchObject({ pm: 'pm', section: { path: '/t1' } });
+    expect(r.underPm.get('r1')).toEqual({ pm: 'pm' });
   });
 
   it('what a worker session started is under it, in any worktree and at any depth', () => {
     const list = [at('pm', '/p'), at('w1', '/w1'), at('deep', '/w3'), at('own', '/w1'), at('kid', '/w2')];
     const r = order(list, { starters: { w1: 'pm', own: 'w1', kid: 'w1', deep: 'kid' }, pms: ['pm'] });
     expect(drawn(r)).toEqual(['0 pm', '1 w1', '2 own', '2 kid', '3 deep']);
-    expect(boxes(r)).toEqual([['/p', ['pm', 'w1', 'own', 'kid', 'deep']]]);
-    expect(r.underPm.get('deep')).toMatchObject({ pm: 'pm', section: { path: '/w3' } });
+    expect(r.underPm.get('deep')).toEqual({ pm: 'pm' });
     expect(r.bucketOf.has('deep')).toBe(false);
   });
 
@@ -89,40 +84,21 @@ describe('under a PM session', () => {
 });
 
 describe('under a plain session', () => {
-  it('in the same worktree it is a row under its starter; in another, its box is under the starter’s', () => {
+  it('is a row under its starter, whichever worktree either of them is in', () => {
     const list = [at('boss', '/p'), at('mine', '/p'), at('w', '/w1'), at('here', '/p'), at('rev', '/w1')];
     const r = order(list, { starters: { w: 'boss', here: 'boss', rev: 'w' } });
-    expect(boxes(r)).toEqual([
-      ['/p', ['boss', 'here', 'mine']],
-      ['/w1', ['w', 'rev']],
-      ['/w2', []],
-      ['/w3', []],
-    ]);
-    expect(r.parentOf.get('here')).toBe('boss');
-    expect(r.parentOf.get('rev')).toBe('w');
-    // `w` is not a row under `boss`: its box is
-    expect(r.parentOf.has('w')).toBe(false);
-    expect(r.projects[0].worktrees[1]).toMatchObject({ under: '/p', underDepth: 1 });
+    expect(drawn(r)).toEqual(['0 boss', '1 w', '2 rev', '1 here', '0 mine']);
+    expect(['here', 'rev', 'w'].map((id) => r.parentOf.get(id))).toEqual(['boss', 'w', 'boss']);
+    expect(r.projects[0].members).toEqual([]);
   });
 
-  it('boxes go as deep as the sessions in them, and move up when the one between is closed', () => {
+  it('goes as deep as they do, and moves up when the one between is closed', () => {
     const list = [at('boss', '/p'), at('a', '/w1'), at('b', '/w3'), at('c', '/w2')];
     const starters = { a: 'boss', b: 'a', c: 'b' };
-    const r = order(list, { starters });
-    expect(r.projects[0].worktrees.map((w) => [w.path, w.under, w.underDepth])).toEqual([
-      ['/p', undefined, undefined],
-      ['/w1', '/p', 1],
-      ['/w3', '/w1', 2],
-      ['/w2', '/w3', 3],
-    ]);
-    const without = order(list.filter((s) => s.id !== 'a'), { starters });
-    expect(without.projects[0].worktrees.map((w) => [w.path, w.under])).toEqual([
-      ['/p', undefined],
-      ['/w3', '/p'],
-      ['/w2', '/w3'],
-      // empty now, and the user's again
-      ['/w1', undefined],
-    ]);
+    expect(drawn(order(list, { starters }))).toEqual(['0 boss', '1 a', '2 b', '3 c']);
+    expect(drawn(order(list.filter((s) => s.id !== 'a'), { starters }))).toEqual(['0 boss', '1 b', '2 c']);
+    // nothing open above it: a plain session at the top
+    expect(drawn(order(list.slice(3), { starters }))).toEqual(['0 c']);
   });
 
   it('a session with no project and no group of its own goes with its starter, whatever its folder', () => {
@@ -136,7 +112,7 @@ describe('under a plain session', () => {
     const starters = { w: 'boss', w2: 'boss', deep: 'w' };
     const r = order(list, { starters });
     expect(drawn(r)).toEqual(['0 boss', '1 w', '2 deep', '1 w2', '0 other']);
-    // ...also into the group the starter is in, or its worktree's box
+    // ...also into the group the starter is in
     expect(drawn(order([{ ...list[0], groupId: 'g' }, ...list.slice(1)], { starters, groups: ['g'] }))).toEqual([
       '0 boss',
       '1 w',
@@ -144,26 +120,27 @@ describe('under a plain session', () => {
       '1 w2',
       '0 other',
     ]);
-    const inBox = order([at('boss', '/p'), ...list.slice(1)], { starters });
-    expect(boxes(inBox)[0]).toEqual(['/p', ['boss', 'w', 'deep', 'w2']]);
   });
 
-  it('two in one folder are still an automatic group, and a third from elsewhere goes with its starter there', () => {
+  it('two of the user’s own in one folder are still an automatic group, with what each started in it', () => {
     const list: AutoGroupable[] = [
       { id: 'boss', folder: '/a' },
       { id: 'w', folder: '/a' },
       { id: 'far', folder: '/b' },
+      { id: 'mine', folder: '/a' },
     ];
     const r = order(list, { starters: { w: 'boss', far: 'w' } });
-    expect(r.autoGroups.map((g) => [g.key, g.members.map((m) => m.id)])).toEqual([['/a', ['boss', 'w', 'far']]]);
+    expect(r.autoGroups.map((g) => [g.key, g.members.map((m) => m.id)])).toEqual([['/a', ['boss', 'w', 'far', 'mine']]]);
     expect(r.loose).toEqual([]);
     expect(r.depthOf.get('far')).toBe(2);
+    // a session and the ones it started are its tree, and no group
+    expect(order(list.slice(0, 3), { starters: { w: 'boss', far: 'w' } }).autoGroups).toEqual([]);
   });
 
-  it('the group the user put it in wins over its starter', () => {
+  it('it stays with its starter, whatever group it was filed in before', () => {
     const r = order([{ id: 'boss' }, { id: 'w', groupId: 'g' }], { starters: { w: 'boss' }, groups: ['g'] });
-    expect(r.groups[0].members.map((m) => m.id)).toEqual(['w']);
-    expect(r.depthOf.size).toBe(0);
+    expect(r.groups[0].members).toEqual([]);
+    expect(drawn(r)).toEqual(['0 boss', '1 w']);
   });
 
   it('a pinned starter brings its sessions along; a pinned one of them stands at the top instead', () => {
@@ -177,7 +154,7 @@ describe('under a plain session', () => {
   it('it lives beside a session that was dispatched (#951)', () => {
     const r = order([{ id: 'a' }, { id: 'sent' }, { id: 'w' }, { id: 'b' }], { starters: { w: 'a' }, lineage: { sent: 'a' } });
     expect(drawn(r)).toEqual(['0 a', '1 sent', '1 w', '0 b']);
-    expect([...r.nesting.carried]).toEqual(['w']);
+    expect([...r.nesting.carried]).toEqual(['sent', 'w']); // one rule for both (issue 2256)
   });
 });
 

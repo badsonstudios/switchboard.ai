@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { RailSession } from '../model/types';
 import { MAX_RAIL_DEPTH, railDepthIndent } from '../lib/dispatch-lineage';
+import { useItemOfWorker } from '../lib/pm-records';
 import { useListLook } from '../lib/list-look';
 import { attentionPaint, presentStatus, waitPaint, type RailStatusName } from '../lib/rail-view';
 import { useBackgroundTasks } from '../lib/use-background';
@@ -38,10 +39,10 @@ import { tint } from '../lib/tint';
 import { AiBadge, useAiName } from './AiBadge';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
 import { useSessionNote } from '../lib/session-notes';
-import { WorkerRollup } from './WorkerRow';
+import { useHasWorkers } from '../lib/session-workers';
+import { HelpersLine, WorkerRollup } from './WorkerRow';
 import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
 import { openStarterOf } from '../lib/started-sessions';
-import { NotesBadge, type NotesBadgeProps } from './WorktreeNotes';
 import { FOLD_ROOM, PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
@@ -229,12 +230,146 @@ export function DropLine(props: { edge: 'before' | 'after' }): React.JSX.Element
   );
 }
 
-/** A worktree's own menu, opened from the row of the one session in it (issue 2144). */
-export interface WorktreeMenuOpener {
-  label: string;
-  /** its branch and folder, for the hover */
-  hint: string;
-  open: (e: React.MouseEvent<HTMLElement>) => void;
+/**
+ * What a session is called out loud on a row of its own, or on the row of the
+ * project it is the PM of: `sessionSpokenName`, and with it everything the
+ * row's marks say, which are decoration.
+ */
+export function useSpokenRow(
+  s: ShownSession,
+  f: { pinned: boolean; waiting: number; folded?: boolean; /** how many folded away under it need the user */ under?: number }
+): string {
+  const { t } = useTranslation();
+  const ai = useAiName(s.providerId);
+  const remoteOn = useRemoteControlOn(s.id);
+  const { note, waiting } = useSessionNote(s.id);
+  const plain = sessionSpokenName(t, s, f.pinned, f.waiting, ai);
+  const name = remoteOn ? t('remoteControl.spoken', { label: plain }) : plain;
+  // the sticky note (#1544) is said too: its marker is decoration
+  const noted = note ? t(note.by === 'ai' ? 'rail.rowNoteAi' : 'rail.rowNote', { label: name, note: note.text }) : name;
+  // the waiting note (#1544 part 4) leads: it is what the AI needs
+  const asked = waiting ? t('rail.rowWaitingNote', { label: noted, note: waiting.text }) : noted;
+  const under = f.under ?? 0;
+  const said = under > 0 ? t('rail.rowDetail', { detail: t('rail.tree.needYou', { n: under }), state: asked }) : asked;
+  return f.folded ? t('strip.pillFolded', { name: said }) : said;
+}
+
+/** The small marks after a session's name: its two notes, and the pin. */
+export function RowMarks(props: { cardId: string; pinned: boolean }): React.JSX.Element {
+  const { t } = useTranslation();
+  const { note, waiting } = useSessionNote(props.cardId);
+  // #1601: the markers wear the picked note colours too
+  const waitingVars = useNoteVars('waiting');
+  const noteVars = useNoteVars('session');
+  return (
+    <>
+      {/* The waiting note's marker (#1544 part 4): the "needs you" yellow,
+          because the AI stopped needing something from you. */}
+      {waiting && (
+        <span
+          aria-hidden
+          data-rail-waiting-note={props.cardId}
+          title={t('sessionNote.railWaitingHint', { note: waiting.text })}
+          style={{
+            inlineSize: 11,
+            blockSize: 11,
+            flexShrink: 0,
+            borderRadius: 2,
+            ...waitingVars,
+            background: 'var(--waiting-paper, color-mix(in srgb, var(--status-needs-input) 42%, white))',
+            boxShadow: 'inset 0 -2px 0 var(--status-needs-input)',
+          }}
+        />
+      )}
+      {/* The sticky note's marker (#1544): a small square of the note's mint
+          paper, the note on hover, a blue ring when the AI wrote it.
+          Decoration to a screen reader — the note is in the row's name. */}
+      {note && (
+        <span
+          aria-hidden
+          data-rail-note={props.cardId}
+          data-note-by={note.by}
+          title={t(note.by === 'ai' ? 'sessionNote.railHintAi' : 'sessionNote.railHint', { note: note.text })}
+          style={{
+            inlineSize: 11,
+            blockSize: 11,
+            flexShrink: 0,
+            borderRadius: 2,
+            ...noteVars,
+            background: 'var(--note-paper)',
+            boxShadow: 'inset 0 -2px 0 var(--note-paper-edge)',
+            outline: note.by === 'ai' ? '2px solid var(--note-ai)' : undefined,
+            outlineOffset: 1,
+          }}
+        />
+      )}
+      {/* §5.8's pin (E9-09), on the row itself. AFTER the name block and
+          not before it: a marker in front of the title would indent the
+          pinned row's name away from every other row's, so the one row
+          you pinned is the one that no longer lines up. Decoration to a
+          screen reader — the fact is folded into the row button's own
+          accessible name, where it is read as part of "this
+          session" rather than as a loose glyph beside it. */}
+      {props.pinned && (
+        <span
+          aria-hidden
+          title={t('rail.pinnedHint')}
+          style={{ fontSize: 9, lineHeight: 1, flexShrink: 0, color: 'var(--muted)' }}
+        >
+          {t('rail.pinIcon')}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * #774: what other sessions have left here. Decoration, like
+ * every other mark on the row — the count is in the row button's
+ * accessible name.
+ *
+ * IN THE STATUS COLUMN, NOT REPLACING THE STATUS GLYPH: what the
+ * session is doing and what is waiting for you in it are
+ * independent facts, and a working session with a message in it
+ * is the normal case rather than a corner. It sits ABOVE the
+ * glyph so the status column still ends on the glyph every row
+ * has, and it is BLUE, the same ink the Session tab's badge
+ * uses. It was the "needs input" yellow until #1165: a message
+ * waiting to be read is something to read, not a session
+ * blocked on you (it is kept out of the "N need you" count for
+ * the same reason), and yellow is now for that and nothing
+ * else. Rule 3 of SessionsRail.tsx's header holds: no
+ * animation.
+ */
+export function WaitingCount(props: { cardId: string; count: number }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const { count } = props;
+  if (count === 0) return null;
+  return (
+    <span
+      aria-hidden
+      data-rail-waiting={props.cardId}
+      title={t('rail.waitingHint', { count })}
+      style={{
+        minInlineSize: 16,
+        blockSize: 16,
+        borderRadius: 8,
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingInline: 4,
+        fontFamily: 'var(--font-ui)',
+        fontWeight: 700,
+        fontSize: 9.5,
+        lineHeight: 1,
+        color: 'var(--status-working-ink)',
+        background: tint('var(--status-working)', 18),
+      }}
+    >
+      {count}
+    </span>
+  );
 }
 
 export function SessionRow(props: {
@@ -256,12 +391,17 @@ export function SessionRow(props: {
    * item it is on. "Started by" is not said again: the tree says it.
    */
   underPm?: string;
-  worktreeMenu?: WorktreeMenuOpener;
   /**
-   * What was skipped when a worktree was made (issue 2175), when this row is
-   * the place for it: the worktree has no box, or its rows are folded into this one.
+   * This row IS its item's line under the PM (issue 2256): the item's number
+   * and title, where another row has the session's name.
    */
-  notes?: NotesBadgeProps;
+  line?: boolean;
+  /**
+   * The line that counts its helpers, and folds their rows open and shut
+   * (issue 2256). Absent where those rows have no place (the strip's lists):
+   * the row then only counts them.
+   */
+  helpers?: { open: boolean; controls: string; onToggle: () => void };
   /** is this session one of the N its list's "N need you" is counting (#1137) */
   needsYou: boolean;
   /** finished, and nobody has looked (#1219): the OTHER count, never both */
@@ -271,21 +411,13 @@ export function SessionRow(props: {
   pinned: boolean;
   /** messages other sessions have left here, waiting for the user (#774) */
   waiting: number;
-  /** how deep the list nested this row under the session that dispatched it
-   *  (#951); `undefined` for a row that is not nested at all */
-  depth: number | undefined;
   /**
-   * How deep the row is in the tree of who started whom (issue 2183); absent
-   * at the top. The list it is in draws that: `treeIndent` for one with no
-   * containers of its own to indent (the strip's lists).
+   * How deep the row is in the tree of who was started for whom (issue 2183);
+   * absent at the top. The list it is in draws that: `treeIndent` for one with
+   * no containers of its own to indent (the strip's lists).
    */
   treeDepth?: number;
   treeIndent?: boolean;
-  /**
-   * The workers it started have rows of their own in this list (a project's
-   * card draws them), so the looks with no boxes do not count them again here.
-   */
-  workersListed?: boolean;
   /**
    * How many lines the task label may take (#877) — `LABEL_LINES` from the
    * shared size vocabulary, never a number invented by a caller. Omitted reads
@@ -362,18 +494,15 @@ export function SessionRow(props: {
   const accent = s.accent ?? 'var(--faint)';
   const selected = props.selected;
   const isPinned = props.pinned;
-  const aiName = useAiName(s.providerId);
-  // the card's sticky note, for the marker and the spoken name (#1544)
-  const { note: rowNote, waiting: rowWaiting } = useSessionNote(s.id);
-  // #1601: the markers wear the picked note colours too
-  const waitingVars = useNoteVars('waiting');
-  const noteVars = useNoteVars('session');
   const waiting = props.waiting;
-  const depth = props.depth;
-  const indent = railDepthIndent(depth ?? (props.treeIndent ? props.treeDepth : undefined));
+  const indent = railDepthIndent(props.treeIndent ? props.treeDepth : undefined);
+  const helped = useHasWorkers(props.helpers ? s.id : undefined);
+  // the line of an item says the item; its session is what a click opens
+  const lineOf = useItemOfWorker(props.line ? props.underPm : undefined, s.id);
+  const title = lineOf?.title.trim() || s.title;
   // a row under another keeps the arrow's place when it has none, so its name
   // starts further in than the name above it, which does have one (issue 2183)
-  const noArrow = !props.fold && depth === undefined && (props.underPm !== undefined || props.treeDepth !== undefined);
+  const noArrow = !props.fold && (props.underPm !== undefined || props.treeDepth !== undefined);
   // SELECTION OWNS THE FILL (#1405). A waiting row used to outrank selection
   // with a gold wash, so two waiting rows looked the same and the list could
   // not say which session was open. Waiting is said by the word (in its ink)
@@ -390,13 +519,17 @@ export function SessionRow(props: {
   // what it is waiting on, when that is background work (#1752)
   const background = useBackgroundTasks(s.id);
   const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
-  // Remote Control (#1782): the badge is decoration inside this labelled
-  // button, so the label says it
-  const remoteOn = useRemoteControlOn(s.id);
   // under a PM session, where its item stands says more than "working" does
   // (unless the row is one of the N that need you: then the count and the word agree)
   const itemWord = useItemWord(props.needsYou ? undefined : props.underPm, s.id, s.status);
   const summaryId = React.useId();
+  const spoken = useSpokenRow(lineOf ? { ...s, title: t('rail.lineOf', { id: lineOf.id, title, session: s.title }) } : s, {
+    pinned: isPinned,
+    waiting,
+    folded: props.folded,
+    // the PM's own line says how many
+    under: props.isPm ? 0 : (props.hides?.needing.length ?? 0),
+  });
 
   // ── the pieces, each made once and placed by the look ──
   // Why it needs you, or why a session folded away under it does: a mark with
@@ -413,7 +546,7 @@ export function SessionRow(props: {
     : look === 'column' && itemWord.stage
       ? t('rail.stage', { stage: itemWord.word })
       : itemWord.word;
-  const level = Math.min(depth ?? props.treeDepth ?? 0, MAX_RAIL_DEPTH);
+  const level = Math.min(props.treeDepth ?? 0, MAX_RAIL_DEPTH);
   // the tree says who started it, when that session is the one above it
   const underStarter = plain && props.treeDepth !== undefined && props.treeDepth > 0;
   const stateEl = (
@@ -454,83 +587,15 @@ export function SessionRow(props: {
       {railWord}
     </span>
   );
-  const item = props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={s.title} id={summaryId} />;
+  const item = props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={title} id={summaryId} />;
   const pmTag = props.isPm ? <PmTag id={`${summaryId}-tag`} /> : null;
   // beside the name; in a list too narrow for that, in front of the counts
   const pmTagBelow = plain && narrow;
   const marks = (
     <>
       <ShowingMark cards={[s.id]} />
-      {/* The waiting note's marker (#1544 part 4): the "needs you" yellow,
-          because the AI stopped needing something from you. */}
-      {rowWaiting && (
-        <span
-          aria-hidden
-          data-rail-waiting-note={s.id}
-          title={t('sessionNote.railWaitingHint', { note: rowWaiting.text })}
-          style={{
-            inlineSize: 11,
-            blockSize: 11,
-            flexShrink: 0,
-            borderRadius: 2,
-            ...waitingVars,
-            background: 'var(--waiting-paper, color-mix(in srgb, var(--status-needs-input) 42%, white))',
-            boxShadow: 'inset 0 -2px 0 var(--status-needs-input)',
-          }}
-        />
-      )}
-      {/* The sticky note's marker (#1544): a small square of the note's mint
-          paper, the note on hover, a blue ring when the AI wrote it.
-          Decoration to a screen reader — the note is in the row's name. */}
-      {rowNote && (
-        <span
-          aria-hidden
-          data-rail-note={s.id}
-          data-note-by={rowNote.by}
-          title={t(rowNote.by === 'ai' ? 'sessionNote.railHintAi' : 'sessionNote.railHint', { note: rowNote.text })}
-          style={{
-            inlineSize: 11,
-            blockSize: 11,
-            flexShrink: 0,
-            borderRadius: 2,
-            ...noteVars,
-            background: 'var(--note-paper)',
-            boxShadow: 'inset 0 -2px 0 var(--note-paper-edge)',
-            outline: rowNote.by === 'ai' ? '2px solid var(--note-ai)' : undefined,
-            outlineOffset: 1,
-          }}
-        />
-      )}
-      {/* §5.8's pin (E9-09), on the row itself. AFTER the name block and
-          not before it: a marker in front of the title would indent the
-          pinned row's name away from every other row's, so the one row
-          you pinned is the one that no longer lines up. Decoration to a
-          screen reader — the fact is folded into the row button's own
-          accessible name, where it is read as part of "this
-          session" rather than as a loose glyph beside it. */}
-      {isPinned && (
-        <span
-          aria-hidden
-          title={t('rail.pinnedHint')}
-          style={{ fontSize: 9, lineHeight: 1, flexShrink: 0, color: 'var(--muted)' }}
-        >
-          {t('rail.pinIcon')}
-        </span>
-      )}
+      <RowMarks cardId={s.id} pinned={isPinned} />
     </>
-  );
-  const worktreeMenuButton = props.worktreeMenu && (
-    <button
-      className="rail-x"
-      data-worktree-menu
-      title={`${props.worktreeMenu.label}\n${props.worktreeMenu.hint}`}
-      aria-label={props.worktreeMenu.label}
-      aria-haspopup="menu"
-      onClick={props.worktreeMenu.open}
-      style={{ fontSize: 11 }}
-    >
-      {t('projects.moreIcon')}
-    </button>
   );
   const closeButton = (
     <button
@@ -546,47 +611,7 @@ export function SessionRow(props: {
       {t('rail.closeSessionIcon')}
     </button>
   );
-  // #774: what other sessions have left here. Decoration, like
-  // every other mark on the row — the count is in the row button's
-  // accessible name.
-  //
-  // IN THE STATUS COLUMN, NOT REPLACING THE STATUS GLYPH: what the
-  // session is doing and what is waiting for you in it are
-  // independent facts, and a working session with a message in it
-  // is the normal case rather than a corner. It sits ABOVE the
-  // glyph so the status column still ends on the glyph every row
-  // has, and it is BLUE, the same ink the Session tab's badge
-  // uses. It was the "needs input" yellow until #1165: a message
-  // waiting to be read is something to read, not a session
-  // blocked on you (it is kept out of the "N need you" count for
-  // the same reason), and yellow is now for that and nothing
-  // else. Rule 3 of SessionsRail.tsx's header holds: no
-  // animation.
-  const waitingCount = waiting > 0 && (
-    <span
-      aria-hidden
-      data-rail-waiting={s.id}
-      title={t('rail.waitingHint', { count: waiting })}
-      style={{
-        minInlineSize: 16,
-        blockSize: 16,
-        borderRadius: 8,
-        flexShrink: 0,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingInline: 4,
-        fontFamily: 'var(--font-ui)',
-        fontWeight: 700,
-        fontSize: 9.5,
-        lineHeight: 1,
-        color: 'var(--status-working-ink)',
-        background: tint('var(--status-working)', 18),
-      }}
-    >
-      {waiting}
-    </span>
-  );
+  const waitingCount = <WaitingCount cardId={s.id} count={waiting} />;
   // The AI's icon in its status ring (#1293), where the status
   // glyph was. The state is still in the row button's own name and
   // in the short word on line 1; the badge is an image named
@@ -595,6 +620,8 @@ export function SessionRow(props: {
   const remoteBadge = <RemoteControlBadge cardId={s.id} decorative />;
   const aiBadge = <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />;
   const hintLines = [
+    // the session's own name, where the row has its item's
+    ...(lineOf ? [t('rail.lineSession', { session: s.title })] : []),
     ...(pulse.active ? [approvalHint(t, pulse)] : []),
     ...(props.folded && !pulse.active ? [t('strip.pillFoldedHint')] : []),
     // all of a stage's name, which the row may have cut
@@ -641,6 +668,7 @@ export function SessionRow(props: {
       data-pinned={isPinned}
       data-pm={props.isPm ? 'true' : undefined}
       data-under-pm={props.underPm}
+      data-item-line={lineOf?.id}
       // the looks with no boxes (list-look.css)
       data-dragging={dragging ? 'true' : undefined}
       data-need={need}
@@ -665,14 +693,16 @@ export function SessionRow(props: {
         // of the two entry points would just move the silent no-op behind a
         // gesture with no label on it. Per ROW, not the rail menu's `notStartedRow`
         // — that one is about whichever row the menu was opened on.
-        if (s.status === 'not-started') return;
+        // Nor on an item's line (issue 2256): it says the item's title, and the
+        // field would change the session's name, which the line does not show.
+        if (s.status === 'not-started' || props.line) return;
         props.onStartRename();
       }}
       onContextMenu={props.onContextMenu}
       // #951: how deep the nesting put this row. An attribute because the e2e
       // has to be able to ask — indentation is a few pixels of padding and
       // nothing else on the page can be asked whether it is right.
-      data-rail-depth={depth ?? props.treeDepth}
+      data-rail-depth={props.treeDepth}
       data-flash={props.flash ? 'true' : undefined}
       // hover shows this session's last prompt (#631, `LastPromptHover`)
       data-last-prompt-for={s.id}
@@ -689,8 +719,8 @@ export function SessionRow(props: {
         display: 'flex',
         alignItems: 'center',
         columnGap: 9,
-        // only for the line the notes have (issue 2175); every other row is one line
-        flexWrap: props.notes && !props.editing ? 'wrap' : undefined,
+        // only for the line that counts its helpers; every other row is one line
+        flexWrap: helped && !props.editing ? 'wrap' : undefined,
         rowGap: 3,
         // LOGICAL padding, and the inline-start edge carries the nesting indent
         // (#951). Logical rather than `padding: '8px 8px 8px 13px'` because the
@@ -731,21 +761,6 @@ export function SessionRow(props: {
       {look === 'column' && need && <NeedMark kind={need} />}
       {props.fold && <PmFold {...props.fold} name={s.title} />}
       {plain && aiBadge}
-      {!plain && depth !== undefined && (
-        // THE CONNECTOR. `aria-hidden` like every other glyph on the row: the
-        // relationship is already in the card's own TITLE, which
-        // `dispatchedTitle` built as "<role> of <session>" back at #948 and
-        // which the row label reads out. A second spoken "nested under" would
-        // say the same thing twice to the one user who cannot see the indent
-        // doing the work.
-        <span
-          aria-hidden
-          data-rail-lineage={s.id}
-          style={{ fontSize: 11, lineHeight: 1, color: 'var(--muted)', flex: 'none' }}
-        >
-          {t('rail.lineageMark')}
-        </span>
-      )}
       {props.editing ? (
         <RenameField
           draft={props.draft}
@@ -777,26 +792,13 @@ export function SessionRow(props: {
             // exactly as `rowDetail` already does for the task label — and it
             // has to be here at all because the mark beside the row is
             // `aria-hidden` decoration like every other glyph on the row.
-            aria-label={((): string => {
-              const plain = sessionSpokenName(t, s, isPinned, waiting, aiName);
-              const name = remoteOn ? t('remoteControl.spoken', { label: plain }) : plain;
-              // the sticky note (#1544) is said too: its marker is decoration
-              const noted = rowNote
-                ? t(rowNote.by === 'ai' ? 'rail.rowNoteAi' : 'rail.rowNote', { label: name, note: rowNote.text })
-                : name;
-              // the waiting note (#1544 part 4) leads: it is what the AI needs
-              const asked = rowWaiting ? t('rail.rowWaitingNote', { label: noted, note: rowWaiting.text }) : noted;
-              // ...and what is folded away under it: the label replaces the words on the row
-              const under = props.isPm ? 0 : (props.hides?.needing.length ?? 0);
-              const said = under > 0 ? t('rail.rowDetail', { detail: t('rail.tree.needYou', { n: under }), state: asked }) : asked;
-              return props.folded ? t('strip.pillFolded', { name: said }) : said;
-            })()}
+            aria-label={spoken}
             // "this is the session the grid is showing" — a fact about the
             // rail's own list, which is what aria-current is for
             aria-current={selected ? 'true' : undefined}
             // the label replaces what is inside, and how the job stands, or
             // which item it is on and where that is, are inside
-            aria-describedby={props.isPm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${summaryId} ${summaryId}-state` : undefined}
+            aria-describedby={props.isPm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${lineOf ? '' : `${summaryId} `}${summaryId}-state` : undefined}
             onClick={(e) => {
               // the row div below already focuses on click; without this the
               // mouse would run it twice
@@ -882,7 +884,7 @@ export function SessionRow(props: {
               {plain ? (
                 <span data-row-name>
                   {item}
-                  <span data-rail-title={s.id}>{s.title}</span>
+                  <span data-rail-title={s.id}>{title}</span>
                 </span>
               ) : (
               <span
@@ -906,7 +908,7 @@ export function SessionRow(props: {
                   whiteSpace: 'nowrap',
                 }}
               >
-                {s.title}
+                {title}
               </span>
               )}
               {/* where the buttons end when the next word is one itself (list-look.css) */}
@@ -972,10 +974,8 @@ export function SessionRow(props: {
                 {t('rail.tree.needYou', { n: props.hides!.needing.length })}
               </span>
             )}
-            {/* the workers this session started (#1776): nothing for none */}
-            {/* where the workers and the started sessions have rows of their own
-                below, the looks with no boxes leave the counting to those */}
-            {!(plain && props.workersListed) && <WorkerRollup cardId={s.id} />}
+            {/* the helpers this session started (#1776): nothing for none */}
+            {!props.helpers && <WorkerRollup cardId={s.id} />}
             {/* the real sessions this one started (#1800), and who started it */}
             {!props.isPm && (
               <StartedRollup
@@ -1000,7 +1000,6 @@ export function SessionRow(props: {
               alignSelf: 'stretch',
             }}
           >
-            {worktreeMenuButton}
             {closeButton}
             {!plain && (
               <>
@@ -1012,11 +1011,9 @@ export function SessionRow(props: {
           </div>
           {look === 'tree' && need && <NeedMark kind={need} />}
           {look === 'column' && selected && <span aria-hidden data-row-notch />}
-          {props.notes && (
-            // a line of its own under the name: beside it, the button takes the
-            // name's room, and in a narrow list lies on top of the state's word
-            <span data-row-notes style={plain ? undefined : { flexBasis: '100%', display: 'flex', paddingInlineStart: props.fold ? FOLD_ROOM : 0 }}>
-              <NotesBadge {...props.notes} />
+          {helped && props.helpers && (
+            <span data-row-helpers style={plain ? undefined : { flexBasis: '100%', display: 'flex', paddingInlineStart: props.fold ? FOLD_ROOM : 0 }}>
+              <HelpersLine cardId={s.id} name={s.title} {...props.helpers} />
             </span>
           )}
         </>

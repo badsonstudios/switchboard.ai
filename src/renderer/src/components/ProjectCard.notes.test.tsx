@@ -2,15 +2,14 @@
 // What was skipped when a worktree was made, on the card (issue 2175): on the
 // worktree's own box, once on the header when several say the same, and in a
 // card of its own only when the worktree is not drawn or the build failed.
-// The row of a PM session's worker is SessionsRail.pm.test.tsx's.
+// While the worktrees are folded away it is on their line.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
-import type { RailProject, RailSession } from '../model/types';
-import type { ProjectWorktreeRows } from '../lib/groups';
-import { warningKey, type WorktreeJob, type WorktreeWarning } from '../../../shared/projects';
+import type { RailProject } from '../model/types';
+import { warningKey, type WorktreeInfo, type WorktreeJob, type WorktreeWarning } from '../../../shared/projects';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 declare global {
@@ -31,9 +30,7 @@ const project: RailProject = {
   hiddenWorktrees: ['/wt/9'],
   worktrees: [{ path: '/r', primary: true, branch: 'main', head: 'a', detached: false }, wt(1), wt(2), wt(9)],
 };
-const sections: Array<ProjectWorktreeRows<RailSession>> = project
-  .worktrees!.filter((w) => w.path !== '/wt/9')
-  .map((w) => ({ path: w.path, bucket: `wt:${w.path}`, info: w, members: [] }));
+const worktrees: WorktreeInfo[] = project.worktrees!.filter((w) => w.path !== '/wt/9');
 const job = (n: number, warnings: WorktreeWarning[], over: Partial<WorktreeJob> = {}): WorktreeJob => ({
   id: `j${n}`,
   projectId: 'p1',
@@ -49,19 +46,18 @@ let root: Root;
 let dismissed: Array<[string, string[] | undefined]>;
 let toggled: string[];
 
-async function mount(jobs: WorktreeJob[], over: { project?: RailProject; sections?: typeof sections; folded?: boolean } = {}): Promise<void> {
+async function mount(jobs: WorktreeJob[], over: { project?: RailProject; worktrees?: WorktreeInfo[]; folded?: boolean; projectFolded?: boolean } = {}): Promise<void> {
   await act(async () => {
     root.render(
       <ProjectCard
         project={over.project ?? project}
-        sections={over.sections ?? sections}
-        renderRows={() => []}
-        collapsed={false}
+        worktrees={over.worktrees ?? worktrees}
+        worktreesOpen={!over.folded}
+        onToggleWorktrees={() => toggled.push('worktrees')}
+        sessionsIn={() => []}
+        collapsed={over.projectFolded ?? false}
         onToggle={() => toggled.push('card')}
-        onToggleSection={(p) => toggled.push(p)}
-        sectionFolded={() => !!over.folded}
         onMoveWorktrees={() => {}}
-        needing={new Set()}
         palette={GROUP_PALETTE}
         onNewSessionIn={() => {}}
         onRename={() => {}}
@@ -176,44 +172,56 @@ describe('ProjectCard: the notes of a new worktree (issue 2175)', () => {
     expect(document.activeElement).toBe(onHeader());
   });
 
-  it('a button redrawn while its panel is open gets the keyboard back, and Dismiss still finds the ⋯ beside it', async () => {
-    // a box that moves in the list is a new element
-    const moved = (n: number) => sections.map((s) => ({ ...s, bucket: `${s.bucket}#${n}` }));
+  it('Dismiss leaves the keyboard on the ⋯ beside the button it was opened from', async () => {
     await mount([job(1, [ENV])]);
-    const before = onBox(1);
-    await click(before);
-    await mount([job(1, [ENV])], { sections: moved(1) });
-    expect(onBox(1)).not.toBe(before);
-    expect(panel()).not.toBeNull();
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    });
-    expect(panel()).toBeNull();
-    expect(document.activeElement).toBe(onBox(1));
-
     await click(onBox(1));
-    await mount([job(1, [ENV])], { sections: moved(2) });
     await click($('[data-worktree-notes-dismiss]'));
     expect(document.activeElement).toBe($('[data-project-worktree="/wt/1"] [data-worktree-menu]'));
   });
 
-  it('have a line of their own in the box’s header, folded and open; a press beside the button does nothing to the box', async () => {
-    for (const isFolded of [false, true]) {
-      toggled = [];
-      await mount([job(1, [ENV])], { folded: isFolded });
-      const line = $('[data-project-worktree="/wt/1"] [data-worktree-head] > [data-worktree-notes-line]')!;
-      expect(line.contains(onBox(1))).toBe(true);
-      expect($('[data-worktree-menu]', line)).toBeNull();
-      await click(line);
-      expect(toggled).toEqual([]);
-      // the box itself still drags by its header; this line does not start one
-      expect(line.parentElement!.draggable).toBe(true);
-      const drag = new Event('dragstart', { bubbles: true, cancelable: true });
-      await act(async () => void onBox(1)!.dispatchEvent(drag));
-      expect(drag.defaultPrevented).toBe(true);
-      await click(line.parentElement);
-      expect(toggled).toEqual(['/wt/1']);
-    }
+  it('with the worktrees folded away they are on that line, together, and a panel open in a box closes with the fold (issue 2256)', async () => {
+    const onFold = (): HTMLElement | null => $('[data-worktrees-line] [data-worktree-notes]');
+    const jobs = [job(1, [ENV]), job(2, [OFFLINE])];
+    await mount(jobs);
+    expect(onFold()).toBeNull();
+    await click(onBox(1));
+    await mount(jobs, { folded: true });
+    expect(badges()).toBe(1);
+    expect(onFold()!.title).toContain(ENV_WORDS);
+    expect(onFold()!.title).toContain("Couldn't fetch origin/main");
+    expect(panel()).toBeNull();
+    // the keyboard was in that panel: it is on the button its notes are behind now
+    expect(document.activeElement).toBe(onFold());
+    await click(onFold());
+    expect(toggled).toEqual([]);
+    expect(panel()?.querySelectorAll('[data-worktree-note]')).toHaveLength(2);
+    await click($('[data-worktree-notes-dismiss]'));
+    expect(dismissed).toEqual([
+      ['j1', [warningKey(ENV)]],
+      ['j2', [warningKey(OFFLINE)]],
+    ]);
+  });
+
+  it('with the whole project folded, what two worktrees share is on its row, and what one says waits inside (issue 2256)', async () => {
+    const folded = { folded: true, projectFolded: true };
+    await mount([job(1, [ENV]), job(2, [ENV])], folded);
+    expect(onHeader()?.title.split('\n')).toEqual([ENV_WORDS, 'In feature/1, feature/2']);
+    await mount([job(1, [ENV])], folded);
+    expect(onHeader()).toBeNull();
+  });
+
+  it('have a line of their own in the box’s header; a press beside the button does nothing, and does not drag the box', async () => {
+    await mount([job(1, [ENV])]);
+    const line = $('[data-project-worktree="/wt/1"] [data-worktree-head] > [data-worktree-notes-line]')!;
+    expect(line.contains(onBox(1))).toBe(true);
+    expect($('[data-worktree-menu]', line)).toBeNull();
+    await click(line);
+    expect(toggled).toEqual([]);
+    // the box itself still drags by its header; this line does not start one
+    expect(line.parentElement!.draggable).toBe(true);
+    const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+    await act(async () => void onBox(1)!.dispatchEvent(drag));
+    expect(drag.defaultPrevented).toBe(true);
     // a box with nothing to say has no such line
     expect($('[data-project-worktree="/wt/2"] [data-worktree-notes-line]')).toBeNull();
   });

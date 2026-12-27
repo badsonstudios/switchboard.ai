@@ -13,6 +13,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { closeSettings, launchApp, type LaunchedApp, openSettingsTab, permissionHolder, pollAsync, tempProjectFolder } from './fixtures/app';
+import { openWorktrees } from './fixtures/two-projects';
 import { makePm, startJob } from './fixtures/pm-job';
 
 const git = (cwd: string, ...args: string[]): void => {
@@ -139,6 +140,7 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
 
     // ── nothing is open: no block, and no room taken ─────────────────────────
     await comeBack();
+    await openWorktrees(w.locator('[data-project-card]'));
     await expect(w.locator('[data-worktree-pr="none"]').first()).toBeVisible({ timeout: 20_000 });
     await expect(block(w)).toHaveCount(0);
     expect((await w.locator('nav .rail-waits').boundingBox())!.height).toBe(0);

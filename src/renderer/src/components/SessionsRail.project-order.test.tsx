@@ -15,7 +15,6 @@ import { act } from 'react';
 import { SessionsRail } from './SessionsRail';
 import { RailGroup, RailProject, RailSession } from '../model/types';
 import { NO_ORDER } from '../lib/rail-order';
-import { projectBucket } from '../lib/groups';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
@@ -304,11 +303,11 @@ describe('dragging a project card by its header (#1714)', () => {
     expect(moveProject).not.toHaveBeenCalled();
   });
 
-  it('dragging a session row inside a project reorders the row, not the card', async () => {
+  it('dragging a plain session reorders the plain ones, and never a project', async () => {
     const s1 = inProject('s1', Q);
     const s2 = inProject('s2', Q);
     await mount([P, Q], { sessions: [s1, s2] });
-    const rows = card('q').querySelectorAll<HTMLElement>('.rail-row');
+    const rows = host.querySelectorAll<HTMLElement>('.rail-row');
     expect(rows).toHaveLength(2);
     const { types, data } = await pickUp(rows[1]);
     expect(types).toEqual([CARD_TYPE]);
@@ -323,7 +322,7 @@ describe('dragging a project card by its header (#1714)', () => {
     await act(async () => {
       rows[0].dispatchEvent(dragEvent('drop', types, data, -1));
     });
-    expect(reorder).toHaveBeenCalledWith(projectBucket('q', Q.primaryPath), ['s2', 's1']);
+    expect(reorder).toHaveBeenCalledWith('ungrouped', ['s2', 's1']);
     expect(moveProject).not.toHaveBeenCalled();
 
     // and a session passing over another project card draws no card line

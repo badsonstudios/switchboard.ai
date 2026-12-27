@@ -5,13 +5,11 @@
 // is what the done-when asks for and which is where a regression in the rule would
 // come from. This file owns the two things only the component can be asked:
 //
-//   • the connector and the indent come from the ORDER's `depthOf`, so a row the
-//     nesting could not place — an author closed, an author in another bucket, an
-//     author on the other side of a pin — gets no arrow pointing at nothing;
-//   • the connector is decoration. The relationship is already in the card's own
-//     title ("Code Reviewer of Alpha"), which the row label reads out, so a second
-//     spoken "nested under" would say the same thing twice to the one user who
-//     cannot see the indent doing the work.
+//   • it stands one step in under its author, in a group a screen reader hears by
+//     the author's name, exactly as a session the author started by itself does
+//     (issue 2256: one rule, and no ↳ of its own any more);
+//   • a row the nesting could not place — an author closed, an author on the
+//     other side of a pin — is a row of its own, under nothing.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
@@ -87,9 +85,11 @@ const painted = (): string[] =>
 const row = (id: string): HTMLElement =>
   host.querySelector<HTMLElement>(`[data-rail-open="${id}"]`)!.closest<HTMLElement>('.rail-row')!;
 
-const connectors = (): string[] =>
-  Array.from(host.querySelectorAll<HTMLElement>('[data-rail-lineage]')).map(
-    (el) => el.getAttribute('data-rail-lineage') ?? ''
+/** the rows that stand under another, each with the one it is under */
+const under = (): string[] =>
+  Array.from(host.querySelectorAll<HTMLElement>('[data-rail-children] .rail-row')).map(
+    (el) =>
+      `${el.querySelector('[data-rail-open]')!.getAttribute('data-rail-open')} < ${el.closest<HTMLElement>('[data-rail-children]')!.dataset.railChildren}`
   );
 
 beforeAll(async () => {
@@ -111,17 +111,17 @@ afterEach(async () => {
 });
 
 describe('a dispatched session nests under the session that sent it', () => {
-  it('⭐ DRAWS THE CONNECTOR AND INDENTS, directly under its author', async () => {
+  it('⭐ STANDS ONE STEP IN, directly under its author', async () => {
     await mount({
       sessions: [session('author'), session('other'), session('reviewer')],
       lineage: new Map([['reviewer', 'author']]),
     });
     expect(painted()).toEqual(['author', 'reviewer', 'other']);
-    expect(connectors()).toEqual(['reviewer']);
+    expect(under()).toEqual(['reviewer < author']);
+    expect(host.querySelector('[data-rail-lineage]')).toBeNull();
     expect(row('reviewer').getAttribute('data-rail-depth')).toBe('1');
     expect(row('author').hasAttribute('data-rail-depth')).toBe(false);
-    // the indent is the only visible difference between a nested row and a
-    // top-level one, and jsdom can at least be asked whether it was applied
+    // it starts further in than its author does, inside the author's own list
     const nested = Number.parseFloat(row('reviewer').style.paddingInlineStart);
     const top = Number.parseFloat(row('author').style.paddingInlineStart);
     expect(nested).toBeGreaterThan(top);
@@ -139,13 +139,13 @@ describe('a dispatched session nests under the session that sent it', () => {
     expect([row('b'), row('c')].map((el) => el.getAttribute('data-rail-depth'))).toEqual(['1', '2']);
   });
 
-  it('⚠️ DRAWS NOTHING FOR A CHILD WHOSE AUTHOR IS GONE — no arrow pointing at nothing', async () => {
+  it('⚠️ A CHILD WHOSE AUTHOR IS GONE IS A ROW OF ITS OWN', async () => {
     await mount({
       sessions: [session('reviewer'), session('other')],
       lineage: new Map([['reviewer', 'author-that-was-closed']]),
     });
     expect(painted()).toEqual(['reviewer', 'other']);
-    expect(connectors()).toEqual([]);
+    expect(under()).toEqual([]);
     expect(row('reviewer').hasAttribute('data-rail-depth')).toBe(false);
   });
 
@@ -159,13 +159,10 @@ describe('a dispatched session nests under the session that sent it', () => {
       lineage: new Map([['reviewer', 'author']]),
     });
     expect(painted()).toEqual(['reviewer', 'author']);
-    expect(connectors()).toEqual([]);
+    expect(under()).toEqual([]);
   });
 
-  it('nests inside an auto-group, which is where a same-folder dispatch lands', async () => {
-    // §5.15 v1 is `same-folder` (#949): the reviewer runs in the author's folder,
-    // so the two emerge as one auto-group. This is the real shape, not a contrived
-    // one, and the nesting has to survive it.
+  it('the two of them in one folder are the author and its session, and no automatic group', async () => {
     await mount({
       sessions: [
         session('author', { folder: 'C:\\p\\app' }),
@@ -173,25 +170,25 @@ describe('a dispatched session nests under the session that sent it', () => {
       ],
       lineage: new Map([['reviewer', 'author']]),
     });
-    expect(painted()).toEqual(['author', 'reviewer']);
-    expect(connectors()).toEqual(['reviewer']);
+    expect(under()).toEqual(['reviewer < author']);
+    expect(host.querySelector('[data-group-card^="auto:"]')).toBeNull();
   });
 
-  it('the connector is aria-hidden — the relationship is in the title, spoken once', async () => {
+  it('a screen reader hears whose list it is in, and its own title', async () => {
     await mount({
       sessions: [session('author'), session('reviewer', { title: 'Code Reviewer of author' })],
       lineage: new Map([['reviewer', 'author']]),
     });
-    const glyph = host.querySelector<HTMLElement>('[data-rail-lineage]')!;
-    expect(glyph.getAttribute('aria-hidden')).not.toBeNull();
+    const list = row('reviewer').closest<HTMLElement>('[role="group"]')!;
+    expect(list.getAttribute('aria-label')).toBe('Under author');
     expect(
       host.querySelector<HTMLElement>('[data-rail-open="reviewer"]')!.getAttribute('aria-label')
     ).toContain('Code Reviewer of author');
   });
 
-  it('a workspace that has never dispatched draws no connectors at all', async () => {
+  it('a workspace that has never dispatched has nothing under anything', async () => {
     await mount({ sessions: [session('a'), session('b')] });
-    expect(connectors()).toEqual([]);
+    expect(under()).toEqual([]);
     expect(painted()).toEqual(['a', 'b']);
   });
 });

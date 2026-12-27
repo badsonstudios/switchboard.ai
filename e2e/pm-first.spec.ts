@@ -16,7 +16,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openProject, project, row, screen, tabsOn } from './fixtures/two-projects';
+import { addSession, makeRepo, openPm, openProject, pmMenu, project, row, screen, tabsOn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -56,21 +56,20 @@ test.describe('a project’s PM (issue 2254)', () => {
     await openProject(a, repo);
 
     // ── in the list, under its project, and nothing runs ─────────────────────
-    const pmRow = project(w, 'shop').locator('.rail-row');
-    await expect(pmRow).toHaveCount(1);
-    await expect(row(w, 'PM: shop')).toBeVisible();
-    await expect(pmRow).toHaveAttribute('data-pm', 'true');
+    const { cardId } = (await named(w, 'PM: shop'))!;
+    await expect(project(w, 'shop').locator('[data-project-header]')).toHaveAttribute('data-pm', cardId);
+    await expect(project(w, 'shop').locator('.rail-row')).toHaveCount(0);
+    await expect(project(w, 'shop').locator('[data-project-summary]')).toHaveText('idle');
     expect(await named(w, 'PM: shop')).toMatchObject({ notStarted: true });
 
     // ── the ways in to a job form are gone ───────────────────────────────────
     await expect(w.locator('[data-rail-add-buttons]')).not.toContainText('PM');
-    await row(w, 'PM: shop').click({ button: 'right' });
-    await expect(w.locator('[data-rail-menu-item]').first()).toBeVisible();
-    await expect(w.locator('[data-rail-menu-item^="pm-"]')).toHaveCount(0);
+    await pmMenu(w, 'shop');
+    await expect(w.locator('[data-group-menu-item*="pm-"]')).toHaveCount(0);
     await w.keyboard.press('Escape');
 
     // ── looking at its card starts none ──────────────────────────────────────
-    await row(w, 'PM: shop').locator('[data-rail-title]').click();
+    await openPm(w, 'shop');
     await expect(first(w)).toBeVisible({ timeout: 15_000 });
     await expect(first(w)).toContainText('This project’s PM has not started');
     expect(await tabsOn(w)).toEqual(['PM: shop*']);
@@ -79,9 +78,9 @@ test.describe('a project’s PM (issue 2254)', () => {
 
     // ── typed, and gone away from: the words stay ────────────────────────────
     await first(w).locator('textarea').fill('Do tickets 12 and 13');
-    await w.locator('nav .rail-row').filter({ hasNotText: 'PM: shop' }).locator('[data-rail-title]').click();
+    await w.locator('nav .rail-row').locator('[data-rail-title]').click();
     await expect(first(w)).toBeHidden();
-    await row(w, 'PM: shop').locator('[data-rail-title]').click();
+    await openPm(w, 'shop');
     await expect(first(w).locator('textarea')).toHaveValue('Do tickets 12 and 13', { timeout: 15_000 });
 
     // ── sent: it starts, with the words as its first message ─────────────────
@@ -116,7 +115,7 @@ test.describe('a project’s PM (issue 2254)', () => {
     await start.close();
     a = await launchApp({ home: start.home, env: ENV });
     const again = a.window;
-    await expect(row(again, 'PM: shop')).toBeVisible({ timeout: 25_000 });
+    await expect(project(again, 'shop').locator('[data-project-header]')).toHaveAttribute('data-pm', pm.cardId, { timeout: 25_000 });
     expect((await cards(again)).filter((c) => c.title === 'PM: shop').map((c) => c.cardId)).toEqual([pm.cardId]);
     expect((await records(again)).map((r) => [r.job?.text, r.also?.map((j) => j.text)])).toEqual([
       ['Do tickets 12 and 13', ['And the import tickets']],
@@ -148,17 +147,21 @@ test.describe('a project’s PM (issue 2254)', () => {
     await first(w).locator('[data-pm-first-send]').click();
     const pm = await live(w, 'PM: mill');
     await expect(says(w, 'PM: mill')).toContainText('hello there', { timeout: 25_000 });
-    await row(w, 'PM: mill').hover();
-    await row(w, 'PM: mill').getByTitle('Close session').click();
+    await pmMenu(w, 'mill', 'close');
     await expect.poll(async () => (await named(w, 'PM: mill'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     expect((await named(w, 'PM: mill'))?.cardId).toBe(pm.cardId);
-    await row(w, 'PM: mill').locator('[data-rail-title]').click();
+    // looking at it is not starting it (issue 2256)
+    await openPm(w, 'mill');
+    const closed = w.getByTestId('card-overlay');
+    await expect(closed).toBeVisible({ timeout: 15_000 });
+    expect((await named(w, 'PM: mill'))?.liveId).toBeUndefined();
+    await closed.getByRole('button', { name: 'Resume' }).click();
     await live(w, 'PM: mill');
     await expect(says(w, 'PM: mill')).toContainText('hello there', { timeout: 25_000 });
 
     // ── a project taken off the list: a PM nobody wrote to goes with it ──────
     await openProject(a, other.repo);
-    await row(w, 'PM: barn').locator('[data-rail-title]').click();
+    await openPm(w, 'barn');
     await expect(first(w)).toBeVisible({ timeout: 15_000 });
     const remove = async (name: string): Promise<void> => {
       await project(w, name).locator('[data-project-menu]').click();
@@ -182,7 +185,7 @@ test.describe('a project’s PM (issue 2254)', () => {
     a = await launchApp({ env: ENV });
     const w = a.window;
     await openProject(a, repo);
-    await row(w, 'PM: kiln').locator('[data-rail-title]').click();
+    await openPm(w, 'kiln');
     await expect(first(w)).toBeVisible({ timeout: 15_000 });
     await w.locator('.dv-tab .identity-tab').filter({ hasText: 'PM: kiln' }).click({ button: 'right' });
     await w.getByTestId('tab-menu').getByRole('menuitem', { name: 'Pop out to a new window', exact: true }).click();

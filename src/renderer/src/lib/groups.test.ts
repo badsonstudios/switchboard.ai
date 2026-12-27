@@ -295,39 +295,34 @@ describe('railOrder — #951 dispatch nesting (§5.15 "↳ Review of X")', () =>
     expect(r.depthOf.has('author')).toBe(false);
   });
 
-  it('nests inside an auto-group, which is where a same-folder dispatch actually lands', () => {
-    // §5.15 v1 is `same-folder` (#949), so the author and its reviewer share an
-    // `autoKey` and emerge as one auto-group. This is the common real shape.
-    const r = railOrder(
-      [
-        { id: 'author', autoKey: 'c:/app' },
-        { id: 'reviewer', autoKey: 'c:/app' },
-      ],
-      [],
-      undefined,
-      undefined,
-      lineage({ reviewer: 'author' })
-    );
-    expect(r.autoGroups[0].members.map((s) => s.id)).toEqual(['author', 'reviewer']);
+  it('nests inside an automatic group, and does not make one by itself', () => {
+    const list = [
+      { id: 'author', autoKey: 'c:/app' },
+      { id: 'reviewer', autoKey: 'c:/app' },
+    ];
+    // the two are one session and the one started for it: a tree, not a group (issue 2256)
+    const two = railOrder(list, [], undefined, undefined, lineage({ reviewer: 'author' }));
+    expect(two.autoGroups).toEqual([]);
+    expect(two.loose.map((s) => s.id)).toEqual(['author', 'reviewer']);
+    // a second one of the user's own in the folder makes the group
+    const r = railOrder([...list, { id: 'mine', autoKey: 'c:/app' }], [], undefined, undefined, lineage({ reviewer: 'author' }));
+    expect(r.autoGroups[0].members.map((s) => s.id)).toEqual(['author', 'reviewer', 'mine']);
     expect(r.depthOf.get('reviewer')).toBe(1);
   });
 
-  it('⚠️ AN AUTHOR IN ANOTHER BUCKET IS NOT A PARENT — no nesting, and NO DEPTH', () => {
-    // A connector is only ever drawn from `depthOf`, so a child whose author is
-    // in a named group renders top-level rather than as an arrow pointing at a
-    // row that is somewhere else entirely.
-    const r = railOrder(
-      [
-        { id: 'author', groupId: 'g1' },
-        { id: 'reviewer' },
-      ],
-      [{ id: 'g1' }],
-      undefined,
-      undefined,
-      lineage({ reviewer: 'author' })
-    );
-    expect(r.loose.map((s) => s.id)).toEqual(['reviewer']);
-    expect(r.depthOf.size).toBe(0);
+  it('it goes with its author, whatever group the author is in and it was filed in (issue 2256)', () => {
+    for (const own of [{}, { groupId: 'g2' }]) {
+      const r = railOrder(
+        [{ id: 'author', groupId: 'g1' }, { id: 'reviewer', ...own }],
+        [{ id: 'g1' }, { id: 'g2' }],
+        undefined,
+        undefined,
+        lineage({ reviewer: 'author' })
+      );
+      expect(r.groups.map((g) => g.members.map((s) => s.id))).toEqual([['author', 'reviewer'], []]);
+      expect(r.loose).toEqual([]);
+      expect(r.depthOf.get('reviewer')).toBe(1);
+    }
   });
 
   it('⚠️ THE AUTHOR BEING CLOSED LEAVES AN ORDINARY TOP-LEVEL ROW (the done-when)', () => {
@@ -441,32 +436,14 @@ describe('railOrder: a PM session and the sessions it started (issue 2144)', () 
   it('it stands first, its worker sessions right under it, wherever they work', () => {
     const r = order([at('mine', '/p'), at('w1', '/w1'), at('pm', '/p'), at('w2', '/w2')], { w1: 'pm', w2: 'pm' });
     expect(flat(r)).toEqual(['pm', 'w1', 'w2', 'mine']);
-    expect(r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)])).toEqual([['/p', ['pm', 'w1', 'w2', 'mine']]]);
+    expect(r.loose.map((s) => s.id)).toEqual(['pm', 'w1', 'w2', 'mine']);
   });
 
   it('a worker session is in no bucket, so there is nothing to drag it to', () => {
     const r = order([at('mine', '/p'), at('pm', '/p'), at('w1', '/w1')], { w1: 'pm' });
-    const key = r.projects[0].worktrees[0].bucket;
-    expect(r.buckets.get(key)).toEqual(['pm', 'mine']);
+    expect(r.buckets.get('ungrouped')).toEqual(['pm', 'mine']);
     expect(r.bucketOf.has('w1')).toBe(false);
-    expect(r.underPm.get('w1')).toMatchObject({ pm: 'pm', section: { projectId: 'p', path: '/w1' } });
-  });
-
-  it('a worktree somebody else works in too keeps its own section', () => {
-    const r = order([at('pm', '/p'), at('w1', '/w1'), at('other', '/w1')], { w1: 'pm' });
-    expect(r.projects[0].worktrees.map((w) => [w.path, w.members.map((m) => m.id)])).toEqual([
-      ['/p', ['pm', 'w1']],
-      ['/w1', ['other']],
-      ['/w2', []],
-    ]);
     expect(r.underPm.get('w1')).toEqual({ pm: 'pm' });
-  });
-
-  it('a hidden worktree keeps its menu too, on the row of the session in it', () => {
-    const hidden = { ...P, hiddenWorktrees: [pathKey('/w1'), pathKey('/w2')] };
-    const r = railOrder([at('pm', '/p'), at('w1', '/w1')], [], undefined, undefined, undefined, [hidden], by({ w1: 'pm' }), new Set(['pm']));
-    expect(r.projects[0].worktrees.map((w) => w.path)).toEqual(['/p']);
-    expect(r.underPm.get('w1')?.section?.path).toBe('/w1');
   });
 
   it('nobody is lost: every session is in the list once', () => {
@@ -484,11 +461,11 @@ describe('railOrder: a PM session and the sessions it started (issue 2144)', () 
     expect(flat(order(list, { w1: 'pm' }, ['pm'], ['pm']))).toEqual(['pm', 'w1', 'mine', 'pin']);
   });
 
-  it('when the PM session is closed, or is none, its worker sessions go back where they work', () => {
+  it('when the PM session is closed, or is none, its worker sessions are plain ones', () => {
     const list = [at('mine', '/p'), at('w1', '/w1')];
     for (const r of [order(list, { w1: 'pm' }), order([...list, at('pm', '/p')], { w1: 'pm' }, [])]) {
       expect(r.underPm.size).toBe(0);
-      expect(r.projects[0].worktrees.find((w) => w.path === '/w1')!.members.map((m) => m.id)).toEqual(['w1']);
+      expect(r.loose.map((s) => s.id)).toContain('w1');
     }
   });
 

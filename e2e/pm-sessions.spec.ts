@@ -13,6 +13,7 @@ import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, workspaceJsonPath } from './fixtures/app';
 import { makePm, startJob } from './fixtures/pm-job';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -105,7 +106,7 @@ test.describe('PM sessions (issue 2143)', () => {
     await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
     await dlg.locator('[data-open-project-ok]').click();
     await expect(dlg).toBeHidden();
-    await expect(w.locator('.rail-row[data-pm]').filter({ hasText: 'PM: who-repo' })).toBeVisible({ timeout: 25_000 });
+    await expect(w.locator('[data-project-header][data-pm]')).toHaveCount(1, { timeout: 25_000 });
     const named = await start(plain.liveId, ask);
     expect(named.ok).toBe(false);
     expect(named.reason).toContain('This project\'s PM is "PM: who-repo". Do the work here, or tell the user');
@@ -163,7 +164,7 @@ test.describe('PM sessions (issue 2143)', () => {
 
     const worker = await cardOf('T-12');
     // the edited brief went in with the task: the fake CLI repeats its prompt
-    await w.locator('.rail-row').filter({ hasText: 'T-12' }).locator('[data-rail-title]').click();
+    await sessionRow(w, 'T-12').locator('[data-rail-title]').click();
     await expect(w.getByText('My own brief').first()).toBeVisible({ timeout: 25_000 });
 
     // ── the worker session moves its own item, by a name the job has ─────────

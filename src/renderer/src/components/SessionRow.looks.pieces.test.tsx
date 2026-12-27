@@ -4,7 +4,7 @@
 // Control), in the two looks of the list with no boxes. Each is held to where
 // the look puts it, and to its words: a piece that goes missing in one look
 // only is what these are for.
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
@@ -43,7 +43,7 @@ async function row(look: ListLook, over: Partial<RowProps>, narrow = false): Pro
   const host = await mount(
     look,
     <SessionRow
-      session={session('idle')} needsYou={false} selected={false} pinned={false} waiting={0} depth={undefined}
+      session={session('idle')} needsYou={false} selected={false} pinned={false} waiting={0}
       editing={false} draft="" onDraftChange={noop} onFocus={noop} onClose={noop} onRename={noop} onStartRename={noop} onEndRename={noop}
       {...over}
     />,
@@ -190,7 +190,9 @@ describe('a worker that is a subagent', () => {
   const at = (state: SessionWorker['state']): React.JSX.Element => (
     <WorkerRow
       now={Date.parse(AT) + 12 * 60_000}
-      row={{ cardId: 'c1', sessionTitle: 'shop', folder: '/p', worker: { id: 'w', description: 'Look', state, startedAt: Date.parse(AT) } } as unknown as React.ComponentProps<typeof WorkerRow>['row']}
+      cardId="c1"
+      sessionTitle="shop"
+      worker={{ id: 'w', description: 'Look', state, startedAt: Date.parse(AT) }}
     />
   );
 
@@ -209,12 +211,23 @@ describe('a worker that is a subagent', () => {
     expect(text(await mount('column', at('failed')), '[data-worker-status]')).toMatch(/^failed/);
   });
 
-  it.each(LIST_LOOKS)('%s: is counted on the row of its session where it has no row of its own', async (look) => {
+  it.each(LIST_LOOKS)('%s: is counted on the row of its session, on a button that opens the line of each (issue 2256)', async (look) => {
     act(() => setWorkers('c1', [{ id: 'w', description: 'Look', state: 'working', startedAt: 1 }]));
-    expect(text(await row(look, {}), '[data-rail-workers="c1"]')).toContain('1 working');
-    // a project's card lists them
-    const listed = q(await row(look, { workersListed: true }), '[data-rail-workers="c1"]');
-    expect(listed !== null).toBe(look === 'boxed');
+    const onToggle = vi.fn();
+    const r = await row(look, { helpers: { open: false, controls: 'its-list', onToggle } });
+    const line = q(r, '[data-rail-workers="c1"]')!;
+    expect(line.textContent).toContain('1 helper');
+    expect(line.textContent).toContain('1 working');
+    expect([line.tagName, line.getAttribute('aria-expanded'), line.getAttribute('aria-controls')]).toEqual(['BUTTON', 'false', 'its-list']);
+    act(() => line.click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    // the strip's lists have no place for the lines: there it only counts
+    const only = q(await row(look, {}), '[data-rail-workers="c1"]')!;
+    expect([only.tagName, only.textContent]).toEqual(['SPAN', line.textContent.replace(/^[^0-9]+/, '')]);
+  });
+
+  it.each(LIST_LOOKS)('%s: a session with none says nothing about helpers', async (look) => {
+    expect(q(await row(look, { helpers: { open: false, controls: 'x', onToggle: noop } }), '[data-rail-workers]')).toBeNull();
   });
 });
 

@@ -16,6 +16,7 @@ import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
+import { pmOpener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -141,7 +142,7 @@ test.describe('the PM board (issue 2144)', () => {
   const railTitles = (w: Page): Promise<string[]> =>
     w.locator('nav [data-rail-title]').evaluateAll((els) => els.map((e) => e.textContent?.trim() ?? ''));
   const openBoard = async (w: Page): Promise<void> => {
-    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await pmOpener(w).click();
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-board]')).toBeVisible();
   };
@@ -154,11 +155,11 @@ test.describe('the PM board (issue 2144)', () => {
     // ── the row: first, its worker sessions under it, the job in one line ────
     const summary = w.locator('nav .pm-counts');
     await expect(summary).toHaveText('2 working · 1 needs you · 1 cancelled · 0 done of 4', { timeout: 15_000 });
-    await expect.poll(() => railTitles(w)).toEqual(['board-repo', 'W-one', 'W-two']);
+    await expect.poll(() => railTitles(w)).toEqual(['board-repo', 'First ticket', 'Second ticket', 'Third ticket']);
     await expect(w.locator('nav [data-pm-bar] > *')).toHaveCount(3);
     await tool('setItemStage', (await cardOf('W-two')).liveId, { stage: 'QA' });
     await expect(summary).toHaveText('1 working · 1 QA · 1 needs you · 1 cancelled · 0 done of 4');
-    await expect(w.locator('nav [data-under-pm]').filter({ hasText: 'W-two' }).locator('[data-rail-state]')).toHaveText('QA');
+    await expect(sessionRow(w, 'W-two').locator('[data-rail-state]')).toHaveText('QA');
 
     // ── the list ─────────────────────────────────────────────────────────────
     await openBoard(w);
@@ -183,7 +184,7 @@ test.describe('the PM board (issue 2144)', () => {
     await w.locator('[data-pm-open="#3"]').click();
     await expect(w.locator('[data-pm-said]')).toContainText('No worker session has started on #3');
     await w.locator('[data-pm-open="#1"]').click();
-    await expect(w.locator('nav [data-under-pm]').filter({ hasText: 'W-one' }).locator('[aria-current="true"]')).toHaveCount(1);
+    await expect(sessionRow(w, 'W-one').locator('[aria-current="true"]')).toHaveCount(1);
     await expect(w.getByPlaceholder(/^Message W-one/)).toBeVisible();
 
     // ── folded: the sessions go, the line and the bar stay and still move ────

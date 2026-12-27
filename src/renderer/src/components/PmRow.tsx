@@ -188,7 +188,8 @@ export function useItemWord(
   const { t } = useTranslation();
   const on = workOfSession(usePmRecord(pmCard), cardId);
   if (!on) return undefined;
-  if (!['working', 'starting', 'idle', 'done', 'background'].includes(status ?? '')) return undefined;
+  // (a sleeping one keeps the stage: its item is where it was, and a click wakes it)
+  if (!['working', 'starting', 'idle', 'done', 'background', 'suspended'].includes(status ?? '')) return undefined;
   // its own state, not a sibling's: the other session on this item says its own
   const row = boardRow(on.job, on.item, () => undefined);
   const word = chipWord(t, row);

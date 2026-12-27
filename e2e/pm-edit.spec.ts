@@ -16,6 +16,7 @@ import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { makePm, startJob } from './fixtures/pm-job';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { opener } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -64,7 +65,7 @@ test.describe('a running job and changed rules (issue 2194)', () => {
 
   const says = (w: Page, title: string): Locator => w.getByRole('region', { name: `Conversation — ${title}` });
   const show = (w: Page, title: string): Promise<void> =>
-    w.locator('nav .rail-row').filter({ hasText: title }).locator('[data-rail-title]').first().click();
+    opener(w, title).click();
   const tab = async (w: Page, id: 'feed' | 'pm-board'): Promise<void> => {
     await show(w, 'edit-repo');
     await w.locator(`[data-vtab="${id}"]`).click();

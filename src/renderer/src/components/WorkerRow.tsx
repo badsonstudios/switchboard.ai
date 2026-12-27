@@ -1,6 +1,6 @@
-// A WORKER in the Sessions list (#1776): one of the subagents a session
-// started, drawn under the worktree it works in, and the one-line count the
-// starting session's own row carries.
+// A HELPER in the Sessions list (#1776; in code a "worker"): one of the
+// subagents a session started. Its session's row counts them on a line of its
+// own, and that line folds open to one slim line for each (issue 2256).
 //
 // LIGHTER THAN A SESSION ROW ON PURPOSE: no card, a dashed edge, no status
 // pill. A worker is not a session. You cannot type into it, stop it or answer
@@ -13,20 +13,39 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { countWorkers, type SessionWorker, type WorkerState } from '../../../shared/session-workers';
 import { backgroundElapsed } from '../lib/background-view';
-import { useMinuteNow, useWorkers, type WorkerRow as WorkerRowModel } from '../lib/session-workers';
+import { useMinuteNow, useWorkers } from '../lib/session-workers';
 import { useListLook } from '../lib/list-look';
 
 /** The order the count reads in: what is moving first, then how the rest ended. */
 const COUNT_ORDER: readonly WorkerState[] = ['working', 'done', 'failed', 'stopped', 'unknown'];
 
+/** One line for each helper of this session. */
+export function HelperRows(props: {
+  cardId: string;
+  sessionTitle: string;
+  onOpen?: (cardId: string, workerId: string) => void;
+}): React.JSX.Element {
+  const workers = useWorkers(props.cardId);
+  const now = useMinuteNow(workers.some((w) => w.state === 'working' || w.state === 'unknown'));
+  return (
+    <>
+      {workers.map((worker) => (
+        <WorkerRow key={worker.id} worker={worker} now={now} {...props} />
+      ))}
+    </>
+  );
+}
+
 export function WorkerRow(props: {
-  row: WorkerRowModel;
+  cardId: string;
+  sessionTitle: string;
+  worker: SessionWorker;
   now: number;
   onOpen?: (cardId: string, workerId: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const { look, plain } = useListLook();
-  const { worker, sessionTitle, cardId } = props.row;
+  const { worker, sessionTitle, cardId } = props;
   const state = t(`workers.state.${worker.state}`);
   // Status column does not write "working" (issue 2198): the mark turns, and
   // the tooltip and the row's name say it
@@ -68,27 +87,18 @@ export function WorkerRow(props: {
         <span className="worker-what" data-worker-activity>
           {worker.activity ?? ''}
         </span>
-        <span className="worker-by">{t('workers.of', { session: sessionTitle })}</span>
       </span>
     </button>
   );
 }
 
-/**
- * "2 working · 1 done", each in its own state's ink. Nothing for no workers.
- * `withoutWorking`: leave "N working" out, for a header that already says it
- * in its one working count (issue 2043).
- */
-export function WorkerCountsLine(props: {
-  workers: readonly SessionWorker[];
-  withoutWorking?: boolean;
-}): React.JSX.Element | null {
+/** "2 working · 1 done", each in its own state's ink. */
+function WorkerCountsLine(props: { workers: readonly SessionWorker[] }): React.JSX.Element {
   const { t } = useTranslation();
-  if (props.workers.length === 0) return null;
   const counts = countWorkers(props.workers);
   return (
     <>
-      {COUNT_ORDER.filter((s) => counts[s] > 0 && !(props.withoutWorking && s === 'working')).map((s) => (
+      {COUNT_ORDER.filter((s) => counts[s] > 0).map((s) => (
         <span key={s} className="worker-count" data-worker-state={s} data-worker-count={s}>
           {t(`workers.count.${s}`, { n: counts[s] })}
         </span>
@@ -97,12 +107,7 @@ export function WorkerCountsLine(props: {
   );
 }
 
-/**
- * The count a session's own row carries for the workers it started: "3
- * workers: 2 working · 1 done". On the row and not only in the project card,
- * because a session outside any project has workers too, and a folded card
- * still has to say its run is going.
- */
+/** "3 helpers: 2 working · 1 done", where it is only a count: the strip's lists. */
 export function WorkerRollup(props: { cardId: string }): React.JSX.Element | null {
   const { t } = useTranslation();
   const workers = useWorkers(props.cardId);
@@ -115,7 +120,39 @@ export function WorkerRollup(props: { cardId: string }): React.JSX.Element | nul
   );
 }
 
-/** The clock a list of worker rows shares: it only runs while something is. */
-export function useWorkerClock(rows: readonly WorkerRowModel[]): number {
-  return useMinuteNow(rows.some((r) => r.worker.state === 'working' || r.worker.state === 'unknown'));
+/** The same, as the button that folds a line for each of them open and shut. */
+export function HelpersLine(props: {
+  cardId: string;
+  name: string;
+  open: boolean;
+  /** the id of the list they are in */
+  controls: string;
+  onToggle: () => void;
+}): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const workers = useWorkers(props.cardId);
+  if (workers.length === 0) return null;
+  return (
+    <button
+      type="button"
+      className="worker-rollup helpers-line"
+      data-rail-workers={props.cardId}
+      data-helpers-toggle={props.cardId}
+      aria-expanded={props.open}
+      aria-controls={props.controls}
+      title={t(props.open ? 'workers.fold' : 'workers.unfold', { name: props.name })}
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onToggle();
+      }}
+      // a double-click here is two folds, not a rename
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <span aria-hidden data-helpers-caret>
+        {t('projects.caret')}
+      </span>
+      <span>{t('workers.rollup', { n: workers.length })}</span>
+      <WorkerCountsLine workers={workers} />
+    </button>
+  );
 }

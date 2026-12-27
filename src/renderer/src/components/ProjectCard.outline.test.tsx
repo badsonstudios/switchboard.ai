@@ -11,8 +11,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
-import type { RailProject, RailSession } from '../model/types';
-import type { ProjectWorktreeRows } from '../lib/groups';
+import type { RailProject } from '../model/types';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 declare global {
@@ -33,13 +32,6 @@ const project: RailProject = {
   worktrees,
 };
 
-const sections: Array<ProjectWorktreeRows<RailSession>> = worktrees.map((w) => ({
-  path: w.path,
-  bucket: `wt:${w.path}`,
-  info: w,
-  members: [],
-}));
-
 async function mount(collapsed: boolean): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -48,12 +40,12 @@ async function mount(collapsed: boolean): Promise<HTMLElement> {
     root!.render(
       <ProjectCard
         project={project}
-        sections={sections}
-        renderRows={() => []}
+        worktrees={worktrees}
+        worktreesOpen
+        onToggleWorktrees={() => {}}
+        sessionsIn={() => []}
         collapsed={collapsed}
         onToggle={() => {}}
-        onToggleSection={() => {}}
-        needing={new Set()}
         palette={GROUP_PALETTE}
         onNewSessionIn={() => {}}
         onRename={() => {}}

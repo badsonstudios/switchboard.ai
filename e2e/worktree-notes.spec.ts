@@ -15,6 +15,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
+import { openWorktrees, worksIn } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
 
@@ -99,9 +100,10 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
   const jobsLeft = (): Promise<number> =>
     a!.window.evaluate(async () => (await window.switchboard.projects.jobs()).length);
 
-  /** both workers say the same: once, on the header; read and dismissed there by keyboard alone */
+  /** both worktrees say the same: once, on the header; read and dismissed there by keyboard alone */
   const readAndDismissOnHeader = async (card: Locator): Promise<void> => {
     const w = a!.window;
+    await openWorktrees(card);
     const badge = card.locator('[data-project-header] [data-worktree-notes]');
     await expect(badge).toHaveCount(1, { timeout: 30_000 });
     await expect(card.locator('[data-worktree-notes]')).toHaveCount(1);
@@ -137,7 +139,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
 
   /**
    * The box's own ⊕ and ⋯ are always inside it and can be pressed (issue 2183):
-   * folded and open, with few and many numbers and a pull request in the
+   * with few and many numbers and a pull request in the
    * header, down to the narrowest list, and with text 10% wider too, which
    * is more than Linux's fonts add. And the notes button takes nothing from
    * them: they are where they are without it.
@@ -180,63 +182,57 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
         await w.mouse.move(start + width, grip.y + 300, { steps: 4 });
         await w.mouse.up();
         await expect.poll(async () => Math.round((await list.boundingBox())!.width)).toBe(width);
-        const toggle = box.locator('[data-worktree-toggle]');
-        const first = (await toggle.getAttribute('aria-expanded')) === 'true';
-        for (const open of [first, !first]) {
-          const at = `${width}px, ${pr ? 'PR draft' : 'no PR'}, +${counts.added}, ${open ? 'open' : 'folded'}`;
-          await expect(toggle, at).toHaveAttribute('aria-expanded', String(open));
-          for (const wider of [false, true]) {
-            const seen = await box.evaluate((el, wide) => {
-              // a letter is about 0.55em wide in these fonts, so this is 10% of it
-              const head = el.querySelector<HTMLElement>('[data-worktree-head]')!;
-              // (set on the buttons too: they do not inherit it)
-              const spaced = [head, ...head.querySelectorAll('button')];
-              for (const x of spaced) x.style.letterSpacing = wide ? '0.055em' : '';
-              // on screen first: the list is longer than a short window
-              head.scrollIntoView({ block: 'center' });
-              const notes = el.querySelector<HTMLElement>('[data-worktree-notes]')!;
-              const look = (b: Element) => {
-                const edge = el.getBoundingClientRect();
-                const r = b.getBoundingClientRect();
-                const hit = el.ownerDocument.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-                return {
-                  x: Math.round((r.left - edge.left) * 10) / 10,
-                  y: Math.round((r.top - edge.top) * 10) / 10,
-                  inReach: r.right <= edge.right && b.contains(hit),
-                };
+        const at = `${width}px, ${pr ? 'PR draft' : 'no PR'}, +${counts.added}`;
+        for (const wider of [false, true]) {
+          const seen = await box.evaluate((el, wide) => {
+            // a letter is about 0.55em wide in these fonts, so this is 10% of it
+            const head = el.querySelector<HTMLElement>('[data-worktree-head]')!;
+            // (set on the buttons too: they do not inherit it)
+            const spaced = [head, ...head.querySelectorAll('button')];
+            for (const x of spaced) x.style.letterSpacing = wide ? '0.055em' : '';
+            // on screen first: the list is longer than a short window
+            head.scrollIntoView({ block: 'center' });
+            const notes = el.querySelector<HTMLElement>('[data-worktree-notes]')!;
+            const look = (b: Element) => {
+              const edge = el.getBoundingClientRect();
+              const r = b.getBoundingClientRect();
+              const hit = el.ownerDocument.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+              return {
+                x: Math.round((r.left - edge.left) * 10) / 10,
+                y: Math.round((r.top - edge.top) * 10) / 10,
+                inReach: r.right <= edge.right && b.contains(hit),
               };
-              const own = () => ({
-                plus: look(el.querySelector('[data-worktree-new-session]')!),
-                menu: look(el.querySelector('[data-worktree-menu]')!),
-              });
-              const middle = (sel: string) => {
-                const r = el.querySelector(sel)!.getBoundingClientRect();
-                return (r.top + r.bottom) / 2;
-              };
-              const oneLine = Math.abs(middle('[data-worktree-pr]') - middle('[data-worktree-menu]')) < 6;
-              const shown = { notes: look(notes), own: own(), oneLine };
-              notes.style.display = 'none';
-              const without = own();
-              notes.style.display = '';
-              for (const x of spaced) x.style.letterSpacing = '';
-              return { ...shown, without };
-            }, wider);
-            const as = `${at}${wider ? ', wider text' : ''}`;
-            expect(seen.own, `${as}: ⊕ and ⋯ as they are without the notes`).toEqual(seen.without);
-            expect(
-              [seen.own.plus.inReach, seen.own.menu.inReach, seen.notes.inReach],
-              `${as}: ⊕, ⋯ and notes inside the box and on top`
-            ).toEqual([true, true, true]);
-            // at the list's usual width the pull request does not take a line of its own
-            if (width === 286) expect(seen.oneLine, `${as}: one line`).toBe(true);
-          }
-          await toggle.click();
+            };
+            const own = () => ({
+              plus: look(el.querySelector('[data-worktree-new-session]')!),
+              menu: look(el.querySelector('[data-worktree-menu]')!),
+            });
+            const middle = (sel: string) => {
+              const r = el.querySelector(sel)!.getBoundingClientRect();
+              return (r.top + r.bottom) / 2;
+            };
+            const oneLine = Math.abs(middle('[data-worktree-pr]') - middle('[data-worktree-menu]')) < 6;
+            const shown = { notes: look(notes), own: own(), oneLine };
+            notes.style.display = 'none';
+            const without = own();
+            notes.style.display = '';
+            for (const x of spaced) x.style.letterSpacing = '';
+            return { ...shown, without };
+          }, wider);
+          const as = `${at}${wider ? ', wider text' : ''}`;
+          expect(seen.own, `${as}: ⊕ and ⋯ as they are without the notes`).toEqual(seen.without);
+          expect(
+            [seen.own.plus.inReach, seen.own.menu.inReach, seen.notes.inReach],
+            `${as}: ⊕, ⋯ and notes inside the box and on top`
+          ).toEqual([true, true, true]);
+          // at the list's usual width the pull request does not take a line of its own
+          if (width === 286) expect(seen.oneLine, `${as}: one line`).toBe(true);
         }
       }
     }
   };
 
-  test('a PM session’s workers are its rows and nothing else; the note is on the row, then once on the project', async () => {
+  test('a PM’s worker sessions are its project’s lines; the note is with the worktrees, then once on the project', async () => {
     test.setTimeout(150_000);
     const { card, boss } = await openProject('noted-pm', true);
     const w = a!.window;
@@ -253,38 +249,40 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
     );
     expect(added.ok, added.reason).toBe(true);
 
-    const rows = card.locator('[data-pm-workers] .rail-row');
+    // the lines with a session on them: an item nobody is on yet is a line as well
+    const rows = card.locator('[data-project-rows] .rail-row:has([data-rail-open])');
     const one = await start(boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one', item: '1' });
     expect(one.ok, one.reason).toBe(true);
     await expect(rows).toHaveCount(1, { timeout: 30_000 });
-    const badge = rows.locator('[data-worktree-notes]');
-    await expect(badge).toHaveAttribute('title', NOTE, { timeout: 15_000 });
+    // folded away, the worktrees say it on their one line, with the branch
+    const badge = card.locator('[data-worktree-notes]');
+    const folded = card.locator('[data-worktrees-line] [data-worktree-notes]');
+    await expect(folded).toHaveAttribute('title', `${NOTE}\nIn feature/one`, { timeout: 15_000 });
+    await expect(badge).toHaveCount(1);
     await expect(card.locator('[data-worktree-job]')).toHaveCount(0);
-    // under the name and the state's word, never on top of them
-    const word = (await rows.locator('[data-rail-state]').boundingBox())!;
-    expect((await badge.boundingBox())!.y).toBeGreaterThanOrEqual(word.y + word.height);
 
     // its reviewer works in the same worktree, as in every job: still one button
     const folder = await w.evaluate(async () => (await window.switchboard.projects.jobs())[0].path);
     const review = await start(boss.liveId, { folder, prompt: 'review', name: 'Review one', item: '1', purpose: 'review' });
     expect(review.ok, review.reason).toBe(true);
     await expect(rows).toHaveCount(2, { timeout: 30_000 });
-    await expect(card.locator('[data-worktree-notes]')).toHaveCount(1);
-    // the workers folded away, it is on the PM session's own row, with the branch
-    await card.locator('[data-pm-fold]').click();
+    await expect(badge).toHaveCount(1);
+    // open, it is in the worktree's own box, which says who is at work there
+    await openWorktrees(card);
+    const box = card.locator('[data-project-worktree]').filter({ has: w.locator('[data-worktree-notes]') });
+    await expect(box.locator('[data-worktree-notes]')).toHaveAttribute('title', NOTE);
+    await expect(badge).toHaveCount(1);
+    await worksIn(box, 2);
+    // the whole project folded, one worktree's note waits inside, as it always has
+    await card.locator('[data-project-toggle]').click();
     await expect(rows).toHaveCount(0);
-    await expect(card.locator('[data-pm="true"] [data-worktree-notes]')).toHaveAttribute(
-      'title',
-      `${NOTE}\nIn feature/one`
-    );
-    await card.locator('[data-pm-fold]').click();
+    await expect(badge.filter({ visible: true })).toHaveCount(0);
+    await card.locator('[data-project-toggle]').click();
     await expect(badge).toHaveCount(1);
 
     const two = await start(boss.liveId, { branch: 'feature/two', prompt: 'go', name: 'Ticket two', item: '2' });
     expect(two.ok, two.reason).toBe(true);
     await expect(rows).toHaveCount(3, { timeout: 30_000 });
-    // no box for either: the PM session's own is the only one
-    await expect(card.locator('[data-project-worktree]')).toHaveCount(1);
     await readAndDismissOnHeader(card);
     await expect(rows).toHaveCount(3);
   });
@@ -292,34 +290,32 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
   test('a box with a note keeps its own ⊕ and ⋯ in reach, down to the narrowest list', async () => {
     test.setTimeout(150_000);
     const { card, boss } = await openProject('noted-narrow');
-    const w = a!.window;
     const one = await start(boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one' });
     expect(one.ok, one.reason).toBe(true);
+    await expect(card.locator('[data-worktree-notes]')).toHaveCount(1, { timeout: 30_000 });
+    await openWorktrees(card);
     const box = card.locator('[data-project-worktree][data-worktree-kind="linked"]');
-    await expect(box.locator('[data-worktree-notes]')).toHaveCount(1, { timeout: 30_000 });
-    // hung off its starter's box, so indented
-    await expect(box).toHaveAttribute('data-worktree-under', /.+/);
-    await keepsItsButtons(box);
-    // its starter closed: a box of the full width
-    await w.evaluate((id) => window.switchboard.sessions.closeCard(id), boss.cardId);
-    await expect(box).not.toHaveAttribute('data-worktree-under', /.*/, { timeout: 15_000 });
     await expect(box.locator('[data-worktree-notes]')).toHaveCount(1);
     await keepsItsButtons(box);
   });
 
-  test('a plain session’s workers are a box each and nothing else; the note is on the box, then once on the project', async () => {
+  test('a plain session’s own are under it; the note is on each worktree’s box, then once on the project', async () => {
     test.setTimeout(150_000);
     const { card, boss } = await openProject('noted-plain');
     const boxes = card.locator('[data-project-worktree][data-worktree-kind="linked"]');
     const one = await start(boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one' });
     expect(one.ok, one.reason).toBe(true);
-    await expect(boxes.locator('[data-worktree-session-name]')).toHaveText('Ticket one', { timeout: 30_000 });
+    const w = a!.window;
+    const under = w.locator(`[data-rail-children="${boss.cardId}"] [data-rail-title]`);
+    await expect(under).toHaveText(['Ticket one'], { timeout: 30_000 });
+    await openWorktrees(card);
+    await worksIn(boxes, 1, 'Ticket one');
     await expect(boxes.locator('[data-worktree-notes]')).toHaveAttribute('title', NOTE);
     await expect(card.locator('[data-worktree-job]')).toHaveCount(0);
 
     const two = await start(boss.liveId, { branch: 'feature/two', prompt: 'go', name: 'Ticket two' });
     expect(two.ok, two.reason).toBe(true);
-    await expect(boxes.locator('[data-worktree-session-name]')).toHaveCount(2, { timeout: 30_000 });
+    await expect(under).toHaveText(['Ticket one', 'Ticket two'], { timeout: 30_000 });
     await expect(boxes).toHaveCount(2);
     await readAndDismissOnHeader(card);
     await expect(boxes).toHaveCount(2);

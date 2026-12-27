@@ -13,6 +13,7 @@ import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
+import { pmOpener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -104,7 +105,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     return { repo, at };
   };
 
-  const openPm = (w: Page): Promise<void> => w.locator('nav [data-pm="true"] [data-rail-title]').click();
+  const openPm = (w: Page): Promise<void> => pmOpener(w).click();
   /** The window comes back on the tab it was closed on, which can be the board. */
   const openChat = async (w: Page): Promise<void> => {
     await openPm(w);
@@ -178,7 +179,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     expect(fs.readFileSync(path.join(at('2'), 'half.txt'), 'utf8')).toBe('half done\n');
 
     // ...and the one that went on is the same session: it still owes its report, and gives it
-    await w.locator('.rail-row').filter({ hasText: 'W-1' }).locator('[data-rail-title]').click();
+    await sessionRow(w, 'W-1').locator('[data-rail-title]').click();
     await expect(w.getByText('the app was closed while you were working').first()).toBeVisible({ timeout: 25_000 });
     await must('report', one.liveId, { outcome: 'done', summary: 'Finished after the restart' });
     await openChat(w);
@@ -266,7 +267,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const { repo, at } = repository(['1', '2']);
     const before = await jobOfThree(repo, at);
     const home = a!.home;
-    const pmRow = (w: Page) => w.locator('nav [data-pm="true"] [data-rail-title]');
+    const pmRow = (w: Page) => pmOpener(w);
     const resume = (w: Page) => w.locator('[data-rail-menu-item="pm-resume"]');
     await hang('W-1');
     // running: nothing to resume
@@ -275,7 +276,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await expect(resume(a!.window)).toHaveCount(0);
     await a!.window.keyboard.press('Escape');
     // another session is the one on screen, so a relaunch does not open the PM session
-    await a!.window.locator('.rail-row').filter({ hasText: 'W-2' }).locator('[data-rail-title]').click();
+    await sessionRow(a!.window, 'W-2').locator('[data-rail-title]').click();
     expect(await a!.window.evaluate((id) => window.switchboard.pm.control(id, 'pause'), before.cardId)).toEqual({ ok: true });
     await saved('"state":"paused"', 'the paused job');
     await saved('"working":true', 'the turn of W-1');
@@ -353,7 +354,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     const over = w.getByTestId('card-overlay').getByText('Session ended');
     await expect(over).toBeVisible({ timeout: 25_000 });
 
-    await w.locator('nav [data-pm="true"] [data-rail-title]').click({ button: 'right' });
+    await pmOpener(w).click({ button: 'right' });
     await w.locator('[data-rail-menu-item="pm-resume"]').click();
     // an ended session keeps its id until the next one is there
     await expect.poll(async () => (await cardOf('job-repo')).liveId).not.toBe(before.liveId);

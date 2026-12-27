@@ -1,6 +1,6 @@
 // Who is drawn under whom (issue 2183): `lib/session-tree`, on its own.
 import { describe, it, expect } from 'vitest';
-import { drawnParents, reviewTargets, rootOf, withoutCircles } from './session-tree';
+import { drawnParents, isLineNode, lineNode, pmWork, reviewTargets, rootOf, sameWork, withoutCircles } from './session-tree';
 import type { ItemSession, Job, JobItem, PmRecord } from '../../../shared/pm';
 
 const by = (o: Record<string, string>): Map<string, string> => new Map(Object.entries(o));
@@ -72,6 +72,49 @@ describe('drawnParents', () => {
     expect(got(drawnParents(open('a'), by({ a: 'x', x: 'a' })))).toEqual({});
     // a review and its worker session naming each other
     expect(got(drawnParents(open('w', 'r'), by({ w: 'r', r: 'z' }), by({ r: 'w' })))).toEqual({});
+  });
+});
+
+describe('pmWork (issue 2256)', () => {
+  const over = (i: JobItem): JobItem => ({ ...i, ending: { kind: 'done', at: AT } });
+
+  it('a line for each item that has not ended, newest worker session first, and the sessions of the others', () => {
+    const r = record(
+      'pm',
+      job('j', item('1', ses('w1', 'work'), ses('r1', 'review'), ses('w1b', 'work')), item('2'), over(item('3', ses('w3', 'work')))),
+      job('before', over(item('1', ses('old', 'work'))))
+    );
+    const w = pmWork([r]).get('pm')!;
+    expect(w.lines).toEqual([
+      { key: 'j/1', work: ['w1b', 'w1'], cards: ['w1', 'r1', 'w1b'] },
+      { key: 'j/2', work: [], cards: [] },
+    ]);
+    expect([...w.ended].sort()).toEqual(['old', 'w3']);
+  });
+
+  it('a session that went on from an ended item to a new one is on the new one', () => {
+    const r = record('pm', job('j', over(item('1', ses('w', 'work'))), item('2', ses('w', 'work'))));
+    const w = pmWork([r]).get('pm')!;
+    expect(w.lines.map((l) => [l.key, l.work])).toEqual([['j/2', ['w']]]);
+    expect(w.ended.size).toBe(0);
+  });
+
+  it('is the same while the items only move from stage to stage', () => {
+    const at = (stage: string) => pmWork([record('pm', job('j', { ...item('1', ses('w', 'work')), stage }))]);
+    expect(sameWork(at('Working'), at('QA'))).toBe(true);
+    expect(sameWork(at('Working'), pmWork([record('pm', job('j', item('1')))]))).toBe(false);
+    expect(pmWork([record('pm')]).size).toBe(0);
+  });
+
+  it('puts what is on an item under its worker session, and under the item itself with none open', () => {
+    const w = pmWork([record('pm', job('j', item('1', ses('w', 'work'), ses('r', 'review'))))]);
+    const at = (...ids: string[]) => got(drawnParents(open(...ids), by({ w: 'pm', r: 'pm' }), by({ r: 'w' }), open('pm'), by({ sent: 'w' }), w));
+    expect(at('pm', 'w', 'r', 'sent')).toEqual({ w: 'pm', r: 'w', sent: 'w' });
+    const line = lineNode('pm', 'j/1');
+    expect(isLineNode(line)).toBe(true);
+    expect(at('pm', 'r', 'sent')).toEqual({ [line]: 'pm', r: line, sent: line });
+    // no PM, no line: each is where it would be without a job
+    expect(at('r', 'sent')).toEqual({});
   });
 });
 

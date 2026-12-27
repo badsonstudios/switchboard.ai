@@ -53,7 +53,6 @@ const mountRow = (status: string, needsYou = false, selected = false): Promise<H
       selected={selected}
       pinned={false}
       waiting={0}
-      depth={undefined}
       editing={false}
       draft=""
       onDraftChange={noop}

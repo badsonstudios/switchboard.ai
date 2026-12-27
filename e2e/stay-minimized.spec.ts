@@ -185,7 +185,8 @@ test.describe('a minimized worker of a PM session (issue 2200)', () => {
   const row = (w: Page, title: string): Locator =>
     w
       .locator('nav .rail-row, [data-strip-pill]')
-      .filter({ has: w.locator('[data-rail-title], [data-strip-pill-title]').filter({ hasText: title }) });
+      // a worker session's row is its item's line, by the item's title: its own name is in what it says aloud
+      .filter({ has: w.locator(`[data-rail-open][aria-label*="${title}"], [data-strip-pill-title]:has-text("${title}")`) });
   /** What the PM session's board says of the item right now. */
   const boardSays = (w: Page): Locator => w.locator('[data-pm-row="77"] [data-pm-now]');
   const frontTabs = (w: Page): Locator => w.locator('.dv-tabs-container .dv-active-tab');

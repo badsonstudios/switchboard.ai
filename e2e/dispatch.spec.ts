@@ -292,8 +292,9 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
       .locator(`[data-rail-open="${reviewerCard}"]`)
       .locator('xpath=ancestor::*[contains(@class,"rail-row")][1]');
     await expect(reviewerRow).toHaveAttribute('data-rail-depth', '1', { timeout: 30_000 });
-    // ...and the connector is on that row and only that row. The author is a root.
-    await expect(w.locator(`[data-rail-lineage="${reviewerCard}"]`)).toHaveCount(1);
+    // ...and it is the only one that is under another. The author is a root.
+    await expect(w.locator('[data-rail-children] .rail-row')).toHaveCount(1);
+    await expect(w.locator(`[data-rail-children] [data-rail-open="${reviewerCard}"]`)).toHaveCount(1);
 
     // ══ THE ROUND-TRIP (P2-E13-05, #950) — Phase 2 exit criterion 5 ═══════
     //
@@ -439,7 +440,7 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     // ...and it took nothing with it: the author is still here, still a root, and
     // the findings are in its conversation where step above put them.
     await expect(w.locator(`[data-rail-open="${authorCard}"]`)).toHaveCount(1);
-    await expect(w.locator('[data-rail-lineage]')).toHaveCount(0);
+    await expect(w.locator('[data-rail-children] .rail-row')).toHaveCount(0);
     await expect(authorTurns).toHaveCount(1);
   });
 

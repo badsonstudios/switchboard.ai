@@ -2,7 +2,6 @@
 // until E3-02 wires terminals in. Layout serializes to the workspace store on
 // every change and restores on boot.
 import { editorAvailable, openFolderInEditor } from '../lib/editor';
-import { isProjectMember } from '../lib/groups';
 import { errorText } from '../../../shared/error-text';
 import React, { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -1168,8 +1167,8 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         groups: state.groups,
         pinned: sessionStore.isPinned(cardId),
         ...(tabWindow ? { view: tabWindow } : {}),
-        // ...or its PM session says where it is listed (issue 2144)
-        inProject: isProjectMember(rec?.repoKey, state.projects) || sessionStore.getRailOrder().underPm.has(cardId),
+        // a project's PM, or under another session: the app says where it is listed (issue 2256)
+        inProject: sessionStore.isProjectPm(cardId) || sessionStore.getRailOrder().parentOf.has(cardId),
         // ...or a "waiting" to dismiss: the same action since #1413
         finished: sessionStore.getFinishedCards().has(cardId) || sessionStore.canDismissWait(cardId),
       },
@@ -7184,22 +7183,23 @@ export function landsFor(opts: { raiseWindow?: boolean; via?: string } | undefin
 
 /**
  * "Hand to the PM…" and "Show the board" (issue 2255) go to the PM's card, and
- * showing a card starts its session (issue 2259). One that is not running is shown closed instead, with
- * Resume, now and after a relaunch; one that says why it is not running goes on
- * saying it. A PM that has had no message starts nothing by being shown, and one
- * that is waiting in line since the relaunch is starting already.
+ * showing a card starts its session (issue 2259). One that is not running is
+ * shown closed instead, with Resume, until the app is started again (one the USER
+ * closed stays closed after that too: `putPmAway`). One that says why it is not
+ * running goes on saying it. A PM that has had no message starts nothing by being
+ * shown, and one that is waiting in line since the relaunch is starting already.
  */
 export function keepClosed(cardId: string): void {
   const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
   if (!row || endedCards.has(cardId) || restoredStarts.isWaiting(cardId)) return;
   if (!sessionExited(row) && row.status !== 'crashed') return;
   if (row.status === 'not-started' && !row.conversation) return;
-  sessionStore.setPresentation(cardId, { suspended: true, keptClosed: true });
+  sessionStore.setPresentation(cardId, { suspended: true });
 }
 
 /** It runs after all: its start was under way when `keepClosed` marked it. */
 function keptClosedOver(cardId: string): void {
-  if (sessionStore.getPresentation(cardId).keptClosed) sessionStore.setPresentation(cardId, { suspended: false });
+  if (sessionStore.getPresentation(cardId).suspended) sessionStore.setPresentation(cardId, { suspended: false });
 }
 
 /** How `focusCardIn` was asked. */
@@ -7418,14 +7418,18 @@ export function forgetClosedCard(cardId: string): void {
 
 /**
  * A project always has its PM (issue 2254): closing its card ends the session,
- * and the card stays, folded away. A click on its row opens it again, in the
- * same conversation.
+ * and the card stays, folded away. That the user closed it is saved with it, and
+ * this is the only place that says so (issue 2256): however its card comes on
+ * screen after that, it has Resume and starts nothing. One nobody has written to
+ * has no session to close: its card waits for the first message.
  */
-function putPmAway(cardId: string): void {
+export function putPmAway(cardId: string): void {
   console.log(`[dock] session-${cardId} is a project's PM: its session ends and its card is folded away`);
   sessionStore.forgetCardLiveIds(cardId);
   endedCards.delete(cardId);
-  sessionStore.setPresentation(cardId, { ladder: 'hidden', poppedOut: false, suspended: false });
+  const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
+  const closed = !!row && !(row.status === 'not-started' && !row.conversation);
+  sessionStore.setPresentation(cardId, { ladder: 'hidden', poppedOut: false, suspended: closed, keptClosed: closed });
   forgetInWorkspaces(cardId);
   sessionStore.forgetLayoutCard(cardId);
   sessionStore.clearCardNotStarted(cardId);

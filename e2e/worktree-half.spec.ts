@@ -12,6 +12,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp } from './fixtures/app';
+import { openWorktrees } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -67,7 +68,8 @@ test.describe('a removal that stopped half way (issue 2184)', () => {
     await open.locator('[data-open-project-ok]').click();
 
     // ── the card says so, on that one alone ──
-    const card = w.locator('[data-project-card]').filter({ has: w.locator('[data-worktree-half]') });
+    const card = w.locator('[data-project-card]');
+    await openWorktrees(card);
     const line = card.locator('[data-worktree-half]');
     await expect(line).toHaveCount(1, { timeout: 20_000 });
     await expect(line).toContainText('Removing it stopped half way');

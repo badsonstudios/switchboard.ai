@@ -12,8 +12,8 @@ import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
-import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
-import { worktreeFoldKey } from '../lib/rail-collapse';
+import { uiDelete, uiGet } from '../lib/ui-state';
+import { projectFoldKey, worktreesKey } from '../lib/rail-collapse';
 import { LIST_LOOK_KEY, LIST_LOOKS, resetListLookForTests, setListLook } from '../lib/list-look';
 
 declare global {
@@ -140,26 +140,32 @@ describe('the list in its three looks (issue 2198)', () => {
     expect(row('kid').style.getPropertyValue('--lvl')).toBe('1');
   });
 
-  it.each(['tree', 'column'] as const)('%s: a worktree folds, keeps its branch, and wears the mark of what is in it', async (look) => {
+  it.each(LIST_LOOKS)('%s: a project’s worktrees are under one line that opens, each with its branch and what works in it', async (look) => {
     resetListLookForTests(look);
     await mount();
-    const box = section('/wt/one');
-    expect(box.querySelector('[data-worktree-head] [data-need-mark]')).toBeNull();
-    await act(async () => box.querySelector<HTMLElement>('[data-worktree-toggle]')!.click());
-    expect(box.querySelector<HTMLElement>('[data-worktree-rows]')!.hidden).toBe(true);
-    expect(box.querySelector('[data-worktree-line] [data-worktree-branch]')!.textContent).toContain('feature/one');
-    expect(box.querySelector('[data-worktree-folded-line]')!.textContent).toContain('title one');
-    expect(box.querySelector<HTMLElement>('[data-worktree-head] [data-need-mark]')!.dataset.needMark).toBe('approval');
-    expect(uiGet<string[]>('railCollapsed', [])).toContain(worktreeFoldKey('p', '/wt/one'));
+    expect(section('/wt/one')).toBeUndefined();
+    await act(async () => host.querySelector<HTMLElement>('[data-worktrees-toggle]')!.click());
+    expect(section('/wt/one').querySelector('[data-worktree-line] [data-worktree-branch]')!.textContent).toContain('feature/one');
+    expect(section('/wt/one').querySelector('[data-worktree-sessions]')!.textContent).toContain('title one');
+    expect(uiGet<string[]>('railCollapsed', [])).toContain(worktreesKey('p'));
+    // the session has its one place, with the plain ones
+    expect(section('/wt/one').querySelector('.rail-row')).toBeNull();
   });
 
-  it('the same folded worktree in Boxed puts whose it is on line 1, as before, and has no mark', async () => {
-    uiSet('railCollapsed', [worktreeFoldKey('p', '/wt/one')]);
-    await mount();
-    const box = section('/wt/one');
-    expect(box.querySelector('[data-worktree-line] [data-worktree-branch]')).toBeNull();
-    expect(box.querySelector('[data-worktree-line]')!.textContent).toContain('title one');
-    expect(box.querySelector('[data-need-mark]')).toBeNull();
+  it.each(['tree', 'column'] as const)('%s: a folded project wears the mark of what needs you under it', async (look) => {
+    resetListLookForTests(look);
+    const pm = at('pm', '/p');
+    await mount({
+      sessions: [pm, ...SESSIONS],
+      projects: [{ ...P, pm: 'pm' }],
+      pms: new Set(['pm']),
+      starters: new Map([['one', 'pm']]),
+    });
+    const mark = (): HTMLElement | null => host.querySelector<HTMLElement>('[data-project-header] [data-need-mark]');
+    expect(mark()).toBeNull();
+    await act(async () => host.querySelector<HTMLElement>('[data-project-toggle]')!.click());
+    expect(mark()!.dataset.needMark).toBe('approval');
+    expect(uiGet<string[]>('railCollapsed', [])).toContain(projectFoldKey('p'));
   });
 
   it.each(['tree', 'column'] as const)('%s: a closed group wears the mark, an open one leaves it to the row', async (look) => {

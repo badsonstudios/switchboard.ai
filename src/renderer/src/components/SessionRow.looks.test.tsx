@@ -46,7 +46,6 @@ async function mountRow(look: ListLook, over: Partial<RowProps>, narrow = false)
           selected={false}
           pinned={false}
           waiting={0}
-          depth={undefined}
           editing={false}
           draft=""
           onDraftChange={noop}
@@ -216,7 +215,7 @@ describe('what the two looks with no boxes leave out', () => {
     await act(async () => {
       root!.render(
         <SessionRow
-          session={session('needs-input')} needsYou selected={false} pinned={false} waiting={0} depth={undefined}
+          session={session('needs-input')} needsYou selected={false} pinned={false} waiting={0}
           editing={false} draft="" onDraftChange={noop} onFocus={noop} onClose={noop} onRename={noop}
           onStartRename={noop} onEndRename={noop}
         />

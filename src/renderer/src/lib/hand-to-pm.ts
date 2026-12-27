@@ -70,8 +70,35 @@ export function setPmKeeper(fn: KeepClosed): () => void {
   };
 }
 
+/** PMs that no user closed and that are shown closed, since something showed them that was not to start them */
+const onlyShown = new Set<string>();
+
 /** Before a PM's card is shown by something that is not to start it: a hand-over, and "Show the board" (issue 2255). */
-export const keepPmClosed = (cardId: string): void => keepClosed?.(cardId);
+export function keepPmClosed(cardId: string): void {
+  const was = sessionStore.getPresentation(cardId).suspended;
+  keepClosed?.(cardId);
+  if (!was && sessionStore.getPresentation(cardId).suspended) onlyShown.add(cardId);
+}
+
+/**
+ * A click on the project's row, its tab in the strip, a number key (issue 2256):
+ * that opens the PM, and starts none that is closed.
+ *
+ *  - THE USER CLOSED IT: that is saved with its card (`keptClosed`), which says
+ *    so and has Resume, now and after a restart;
+ *  - its session ended or crashed while the app ran: the same, until a restart;
+ *  - it is not running and nobody closed it. That is a PM that ran when the app
+ *    quit, wherever its card was: hidden, collapsed, behind a tab, in another
+ *    workspace. It comes back, as any session does that is opened.
+ */
+export function openPmOnly(cardId: string): void {
+  const shown = onlyShown.delete(cardId);
+  const { keptClosed, suspended } = sessionStore.getPresentation(cardId);
+  if (keptClosed) return;
+  const status = rowOf(cardId)?.status;
+  if (status === 'ended' || status === 'crashed') return keepClosed?.(cardId);
+  if (shown && suspended) sessionStore.setPresentation(cardId, { suspended: false });
+}
 
 /** `view`: the window the menu was in, where a refusal is said. */
 export async function handToPm(cardId: string, view?: Window): Promise<void> {

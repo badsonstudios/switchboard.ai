@@ -31,6 +31,41 @@ export const focused = (w: Page): Locator => rail(w).locator('[data-rail-open][a
 export const project = (w: Page, name: string): Locator =>
   w.locator('[data-project-card]').filter({ has: w.locator('[data-project-name]').getByText(name, { exact: true }) });
 
+/** A project's row is its PM (issue 2256): the conversation is a click on it, and what the PM's own menu had is in the project's. */
+export const openPm = (w: Page, name: string): Promise<void> => project(w, name).locator('[data-project-name]').click();
+export async function pmMenu(w: Page, name: string, item?: string): Promise<void> {
+  await project(w, name).locator('[data-project-header]').click({ button: 'right' });
+  await expect(w.locator('[data-group-menu-item="pm:rename"]')).toBeVisible();
+  if (item) await w.locator(`[data-group-menu-item="pm:${item}"]`).click();
+}
+
+/**
+ * A session's row by the session's OWN name. A line of a PM's work has its
+ * item's title (issue 2256), and says the session's name in its label.
+ */
+export const sessionRow = (w: Page, name: string): Locator =>
+  w.locator('nav .rail-row').filter({ has: w.locator(`[data-rail-open][aria-label*="${name}"]`) });
+/** The same, and a project whose PM has that name: what a click on it opens it by. */
+export const opener = (w: Page, name: string): Locator => w.locator(`nav [data-rail-open][aria-label*="${name}"]`).first();
+/** The PM: the project's row, or a row of its own when it is no project's. */
+export const pmOpener = (w: Page): Locator =>
+  w.locator('nav [data-project-header][data-pm] [data-project-name], nav .rail-row[data-pm="true"] [data-rail-title]');
+
+/** A project's worktrees are under one fold at the end of it, closed at first (issue 2256). Open after this, whatever it was. */
+export async function openWorktrees(card: Locator): Promise<void> {
+  const toggle = card.locator('[data-worktrees-toggle]');
+  await expect(toggle).toBeVisible({ timeout: 15_000 });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(card.locator('[data-worktrees-body]')).toBeVisible();
+}
+/** How many sessions are at work in this worktree, and the names of some of them. */
+export async function worksIn(worktree: Locator, count: number, ...names: string[]): Promise<void> {
+  if (count === 0) return expect(worktree.locator('[data-worktree-empty]')).toBeVisible({ timeout: 25_000 });
+  const said = worktree.locator('[data-worktree-sessions]');
+  await expect(said).toHaveAttribute('data-worktree-sessions', String(count), { timeout: 30_000 });
+  for (const name of names) await expect(said).toHaveAttribute('title', new RegExp(`(^|\\n)${name}(\\n|$)`));
+}
+
 /** What the main window shows: each pane's tabs, the one in front starred, and its width, left to right. */
 export const screen = (w: Page): Promise<{ tabs: string; width: number }[]> =>
   w.evaluate(() =>

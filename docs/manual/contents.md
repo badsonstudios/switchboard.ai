@@ -20,6 +20,7 @@ page at a time.
 | Page | What it covers |
 |---|---|
 | [Sessions](02-sessions.md) | Creating, naming, resuming, opening a conversation you had before, what each status word means and dismissing 'waiting', group headings and group styles, suspending, closing sessions, and how sessions read each other's work and send each other messages |
+| [The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their running work, and your plain sessions. What a project's row says and what a click on it does, sessions under other sessions, helpers, moving a project, the keys |
 | [The session view](03-session-view.md) | Reading the conversation, folded steps, pictures and mock-ups in replies, Prompt History, sticky notes and waiting notes, the prompt box, detail levels, cost and the context meter |
 | [Approvals & autonomy](04-approvals-and-autonomy.md) | Allowing/denying tool use, answering Claude's questions, the four autonomy modes |
 | [Slash commands](05-slash-commands.md) | `/clear`, `/compact`, autocomplete, the Clear and Compact buttons, the ⋯ menu |
@@ -48,7 +49,7 @@ page at a time.
 | Page | What it covers |
 |---|---|
 | [Organizing your workspace](07-workspace.md) | The Sessions list (down the left or across the top), groups, pop-out windows, layout, arranging cards with one click, the tab's right-click menu, bringing the window to the front |
-| [Projects](26-projects.md) | Opening a git repo as a project: its worktrees (a branch in its own folder) and the sessions in each, making a new worktree, project settings (copy, share, setup, and the project's rules), the "already in use" question, hiding a worktree, removing a worktree (also when closing its last session), watching a session's helpers, removing a project. **The project's PM**: handing it whole jobs, the board and its stages, its worker sessions and why only a PM starts them, what to do when an item needs you, Pause and Stop, what is closed when an item ends and what is kept, the report, finished jobs |
+| [Projects](26-projects.md) | Opening a git repo as a project: its worktrees (a branch in its own folder) and who works in each, making a new worktree, project settings (copy, share, setup, and the project's rules), the "already in use" question, hiding a worktree, removing a worktree (also when closing its last session), watching a session's helpers, removing a project. **The project's PM**: handing it whole jobs, the board and its stages, its worker sessions and why only a PM starts them, what to do when an item needs you, Pause and Stop, what is closed when an item ends and what is kept, the report, finished jobs |
 | [Keyboard & commands](06-keyboard.md) | Shortcuts, the command list, the palette |
 | [Notifications & events](09-notifications.md) | Sounds, the Events drawer, who needs you, the announcement voice, when you get told what |
 | [Keeping the computer awake](30-keep-awake.md) | The cup in the status bar while sessions work and which sessions it names, why it does not on battery, the one warning at 15%, and the setting that turns it all off |

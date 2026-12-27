@@ -46,6 +46,7 @@ beforeEach(() => {
         <div data-for="folded group"><ShowingMark projects={['p', 'q']} /></div>
         <div data-for="in"><ShowingMark cards={['in']} /></div>
         <div data-for="loose"><ShowingMark cards={['loose']} /></div>
+        <div data-for="sent"><ShowingMark cards={['sent']} /></div>
       </>
     )
   );
@@ -60,14 +61,28 @@ afterEach(() => {
 
 describe('the on-screen marker', () => {
   it('is on the sessions outside every project while Home shows', () => {
-    expect(marks()).toEqual(['loose']);
+    expect(marks()).toEqual(['loose', 'sent']);
   });
 
-  it("is on the showing project's header, not on the rows under it, and moves with a switch", () => {
+  it("is on the showing project's row and on its plain sessions, and moves with a switch", () => {
     act(() => sessionStore.setShowing('p'));
-    expect(marks()).toEqual(['p', 'folded group']);
+    expect(marks()).toEqual(['p', 'folded group', 'in']);
     act(() => sessionStore.setShowing('q'));
     expect(marks()).toEqual(['q', 'folded group']);
+  });
+
+  it('is not on a row under another one that has it, and is on one whose starter is somewhere else', () => {
+    act(() => {
+      sessionStore.setStarters(new Map([['in', 'loose']]));
+      sessionStore.setShowing('p');
+    });
+    expect(marks()).toEqual(['p', 'folded group', 'in']);
+    act(() => {
+      sessionStore.setStarters(new Map([['sent', 'loose']]));
+      sessionStore.setShowing(HOME);
+    });
+    expect(marks()).toEqual(['loose']);
+    act(() => sessionStore.setStarters(new Map()));
   });
 
   it('is not there at all with no projects: there is one workspace', () => {

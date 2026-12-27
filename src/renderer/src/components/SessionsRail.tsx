@@ -67,7 +67,8 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { RailGroup, RailProject, RailSession } from '../model/types';
 import { drawnGroupColour, useGroupColours } from '../lib/group-colours';
-import { autoGroupDrop, autoGroupName, isProjectMember, railOrder, type UnderPm } from '../lib/groups';
+import { autoGroupDrop, autoGroupName, railOrder, worktreeOfSession, type ItemLine as WorkOfItem } from '../lib/groups';
+import type { WorkByPm } from '../lib/session-tree';
 import { jumpToAgentSoon } from '../lib/prompt-port';
 import { setStarterOpener } from '../lib/started-sessions';
 import {
@@ -114,10 +115,11 @@ import { applyGroupMove, dropGroup, GroupMove, stepGroup } from '../lib/group-or
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard } from './ProjectCard';
 import { placeClicked, type Clicked } from '../lib/clicked-place';
-import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
+import { pathKey, type ProjectPullRequests, type ProjectStats } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
-import { DropLine, SessionRow, type WorktreeMenuOpener } from './SessionRow';
-import type { NotesBadgeProps } from './WorktreeNotes';
+import { DropLine, SessionRow } from './SessionRow';
+import { ItemLine } from './ItemLine';
+import { HelperRows } from './WorkerRow';
 import type { PmFoldProps } from './PmRow';
 import { FolderGlyph } from './FolderGlyph';
 import { directionOf } from '../lib/writing-direction';
@@ -153,9 +155,8 @@ import {
   treeFoldKey,
   projectFoldKey,
   foldedIn,
-  pruneWorktreeFolds,
-  sectionFoldKey,
-  worktreeFoldKey,
+  helpersKey,
+  worktreesKey,
 } from '../lib/rail-collapse';
 
 export type { RailSession, RailGroup } from '../model/types';
@@ -411,7 +412,7 @@ export function SessionsRail(props: {
   manualOrder: ManualOrder;
   /**
    * Which session dispatched which (#951, §5.15) — a child card id to its
-   * author's.
+   * author's. One rule with `starters` (issue 2256): it sits one step in, under it.
    *
    * A prop for `manualOrder`'s reason exactly: the rail is a pure function of what
    * it is handed, so a test can arrange a dispatched workspace without a store.
@@ -424,18 +425,21 @@ export function SessionsRail(props: {
   lineage?: LineageMap;
   /**
    * Who started whom (#1800), card id -> starter card id: the store's mirror.
-   * Issue 1869 reads it to tell the worktree sections the app places from
-   * the ones the user moves. Absent: every section is the user's.
+   * Absent: every session is the user's own.
    */
   starters?: ReadonlyMap<string, string>;
   /**
-   * The cards that are PM sessions (issue 2144): the store's mirror. Such a row
-   * stands first in its place, with the sessions it started under it. Absent:
-   * there are none.
+   * The cards that are PMs (issue 2144): the store's mirror. A project's row is
+   * its own PM; another one (an older version's) stands first in its place, with
+   * its work under it. Absent: there are none but the projects'.
    */
   pms?: ReadonlySet<string>;
   /** review session -> the worker session it reviews (issue 2183): the store's mirror. Absent: none. */
   reviews?: ReadonlyMap<string, string>;
+  /** what each PM has running, item by item (issue 2256): the store's mirror. Absent: nothing. */
+  work?: WorkByPm;
+  /** the sessions of ended items that are listed all the same: `stayingOf` */
+  staying?: ReadonlySet<string>;
   /** the whole of one group's new order, after a drag */
   onReorder: (bucketKey: string, orderedIds: string[]) => void;
 }): React.JSX.Element {
@@ -481,8 +485,8 @@ export function SessionsRail(props: {
   const [collapsed, setCollapsed] = React.useState<Set<string>>(
     () => new Set(uiGet<string[]>('railCollapsed', []))
   );
-  // A worker row in a project card (#1776): open the session that started the
-  // worker, then go to that worker's messages in its conversation. The jump
+  // A helper's line (#1776): open the session that started it, then go to that
+  // helper's messages in its conversation. The jump
   // waits for the conversation to be on screen; a second click replaces it.
   const cancelWorkerJump = React.useRef<(() => void) | null>(null);
   // a worker's "started by" line opens its starter (#1800): the rows are drawn
@@ -709,19 +713,6 @@ export function SessionsRail(props: {
       return next;
     });
   };
-  // A worktree git no longer lists leaves no fold behind (issue 1725). Only
-  // once its project's worktrees were READ: a project git could not read just
-  // now keeps every fold it had (fail-open).
-  React.useEffect(() => {
-    const projects = props.projects;
-    if (!projects) return;
-    setCollapsed((prev) => {
-      const next = pruneWorktreeFolds(prev, projects);
-      if (!next) return prev;
-      uiSet('railCollapsed', [...next]);
-      return next;
-    });
-  }, [props.projects]);
   // the Sessions list's own ⋯ menu (issue 1725), and the button it goes back to
   const [listMenu, setListMenu] = React.useState<{ x: number; y: number } | null>(null);
   const listMenuButton = React.useRef<HTMLButtonElement | null>(null);
@@ -960,26 +951,26 @@ export function SessionsRail(props: {
     props.projects ?? [],
     props.starters,
     props.pms,
-    props.reviews
+    props.reviews,
+    props.work,
+    props.staying
   );
+  const { listed } = order;
   // ── the tree (issue 2183): which rows are under which, and what is folded ──
-  const foldKeyOf = (cardId: string): string => (props.pms?.has(cardId) ? pmFoldKey(cardId) : treeFoldKey(cardId));
-  const rowFolded = (cardId: string): boolean => order.childrenOf.has(cardId) && collapsed.has(foldKeyOf(cardId));
+  const projectOfPm = new Map(order.projects.flatMap((p) => (p.pm ? [[p.pm.id, p.id] as const] : [])));
+  const foldKeyOf = (cardId: string): string => {
+    const project = projectOfPm.get(cardId);
+    return project !== undefined ? projectFoldKey(project) : props.pms?.has(cardId) ? pmFoldKey(cardId) : treeFoldKey(cardId);
+  };
+  /** is there anything under this row: a session, or an item with none */
+  const hasUnder = (cardId: string): boolean =>
+    order.childrenOf.has(cardId) || (order.bodyOf.get(cardId)?.lines.length ?? 0) > 0;
   /** every row under this one, at any depth, as they are listed */
   const allUnder = (cardId: string): RailSession[] =>
     (order.childrenOf.get(cardId) ?? []).flatMap((c) => [c, ...allUnder(c.id)]);
-  /** the row that stands in for this one while it is folded away: the topmost folded one above it */
-  const foldedInto = (cardId: string): string | undefined => {
-    let into: string | undefined;
-    for (let up = order.parentOf.get(cardId); up !== undefined; up = order.parentOf.get(up)) if (rowFolded(up)) into = up;
-    return into;
-  };
   const grouped = new Map(order.groups.map((g) => [g.id, g.members]));
-  /** drawn in a project (#1637): group moves do not apply to it */
-  const inProject = (cardId: string): boolean =>
-    // ...nor to a worker session under its PM session, which goes where that goes
-    order.underPm.has(cardId) ||
-    isProjectMember(props.sessions.find((s) => s.id === cardId)?.repoKey, props.projects ?? []);
+  /** placed by the app, as a project's row or under another session: group moves do not apply to it */
+  const inProject = (cardId: string): boolean => order.parentOf.has(cardId) || projectOfPm.has(cardId);
 
   // ── arranging the PROJECTS block (#1714, and project groups, #1801) ───────
   // The cards in the order they are DRAWN, which is main's stored order (the
@@ -1299,16 +1290,14 @@ export function SessionsRail(props: {
   const sessionRow = (
     s: RailSession,
     bucket: string,
-    /** its own fold, and the PM session whose tree it is in (issues 2144, 2183) */
     pm: {
       fold?: PmFoldProps;
       /** folded: the sessions out of sight, whose marks this row carries, as a closed group's header does */
       hides?: readonly RailSession[];
-      under?: string;
-      worktreeMenu?: WorktreeMenuOpener;
-      notes?: NotesBadgeProps;
-      workersListed?: boolean;
-    } = {}
+      /** the row is its item's line (issue 2256) */
+      line?: boolean;
+      helpers: { open: boolean; controls: string; onToggle: () => void };
+    }
   ): React.JSX.Element => (
     <SessionRow
       key={s.id}
@@ -1324,24 +1313,16 @@ export function SessionsRail(props: {
             },
           }
         : {})}
-      {...(pm.under !== undefined ? { underPm: pm.under } : {})}
-      {...(pm.worktreeMenu ? { worktreeMenu: pm.worktreeMenu } : {})}
-      {...(pm.notes ? { notes: pm.notes } : {})}
-      {...(pm.workersListed ? { workersListed: true } : {})}
+      {...(order.underPm.has(s.id) ? { underPm: order.underPm.get(s.id)!.pm } : {})}
+      {...(pm.line ? { line: true } : {})}
+      helpers={pm.helpers}
       needsYou={props.needing.has(s.id)}
       finished={props.finished?.has(s.id)}
       selected={s.id === props.selectedId}
       pinned={props.pinned.has(s.id)}
       waiting={[s, ...(pm.hides ?? [])].reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0)}
-      // §5.15's "↳ Review of X" (#951). THE ORDER'S OWN ANSWER, not a lineage
-      // lookup: `depthOf` holds a row only if `railOrder` really placed it under the
-      // session that dispatched it, so a connector can never be drawn pointing at a
-      // row that is not above this one — an author closed, an author in another
-      // group, an author on the other side of a pin. See lib/dispatch-lineage.
-      // One another session STARTED is indented by the block it is in instead.
-      {...(order.nesting.carried.has(s.id)
-        ? { depth: undefined, treeDepth: order.depthOf.get(s.id) }
-        : { depth: order.depthOf.get(s.id) })}
+      // how deep it is drawn; how far in that is, is the list's containers'
+      treeDepth={order.depthOf.get(s.id)}
       labelLines={props.labelLines}
       folded={props.folded?.has(s.id) ?? false}
       // one render's worth of "now", read once above: reading the clock per
@@ -1351,7 +1332,7 @@ export function SessionsRail(props: {
       draft={draft}
       onDraftChange={setDraft}
       // after a row with others under it is after all of them: their block's line
-      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && order.childrenOf.has(s.id)) ? dropAt.edge : undefined}
+      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && hasUnder(s.id)) ? dropAt.edge : undefined}
       onFocus={() => props.onFocus(s.id)}
       onClose={() => props.onClose(s.id)}
       onRename={(name) => props.onRename(s.id, name)}
@@ -1370,7 +1351,7 @@ export function SessionsRail(props: {
         dragCard.current = s.id;
       }}
       onDragOver={(e) => {
-        // a worktree section in flight (issue 1869) is never a session, whatever
+        // a worktree in flight (issue 1869) is never a session, whatever
         // an earlier drag left in `dragCard`
         if (e.dataTransfer.types.includes(WORKTREE_DND_TYPE)) return;
         const edge = edgeAt(e.currentTarget, e.clientY);
@@ -1489,11 +1470,7 @@ export function SessionsRail(props: {
     members: readonly RailSession[],
     bucket: string,
     /** the opaque surface the block paints, so rows slide UNDER it, not through */
-    surface: string,
-    /** the ⋯ of a worktree whose only sessions are drawn here (issue 2144) */
-    worktreeMenuOf?: (at: NonNullable<UnderPm['section']>, s: RailSession) => WorktreeMenuOpener | undefined,
-    /** the notes a PM session's row, or one under it, is the place for (issue 2175) */
-    notesOf?: (s: RailSession) => NotesBadgeProps | undefined
+    surface: string
   ): React.JSX.Element[] => {
     // A row brings the sessions under it along (issues 2144, 2183), as one
     // block: they are not members of their own, so the pinned prefix is read
@@ -1502,61 +1479,7 @@ export function SessionsRail(props: {
     const cut = own.findIndex((m) => !props.pinned.has(m.id));
     const pins = cut === -1 ? own : own.slice(0, cut);
     const rest = cut === -1 ? [] : own.slice(cut);
-    const row = (m: RailSession): React.JSX.Element => {
-      const kids = order.childrenOf.get(m.id) ?? [];
-      const inPm = order.underPm.get(m.id);
-      const worktreeMenu = inPm?.section ? worktreeMenuOf?.(inPm.section, m) : undefined;
-      const isPm = !!props.pms?.has(m.id);
-      const notes = inPm || kids.length > 0 ? notesOf?.(m) : undefined;
-      const about = {
-        ...(inPm ? { under: inPm.pm } : {}),
-        ...(worktreeMenu ? { worktreeMenu } : {}),
-        ...(notes ? { notes } : {}),
-        // only a project's card draws worker rows, and not for a session under a PM session
-        ...(worktreeMenuOf && !inPm ? { workersListed: true } : {}),
-      };
-      if (kids.length === 0) return sessionRow(m, bucket, about);
-      const folded = rowFolded(m.id);
-      const listId = `rail-under-${bodyKey(m.id)}`;
-      const lineAfter = dropAt?.rowId === m.id && dropAt.edge === 'after';
-      return (
-        <div
-          key={m.id}
-          data-tree-block={m.id}
-          data-pm-block={isPm ? m.id : undefined}
-          // how far in its line is, in the looks with no boxes (list-look.css)
-          style={{
-            ...(plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : {}),
-            // for the line below, which is at the end of the block
-            ...(lineAfter ? { position: 'relative' } : {}),
-          }}
-        >
-          {lineAfter && <DropLine edge="after" />}
-          {sessionRow(m, bucket, {
-            ...about,
-            fold: { of: isPm ? 'pm' : 'session', folded, controls: listId, onToggle: () => toggleCollapsed(foldKeyOf(m.id)) },
-            ...(folded ? { hides: allUnder(m.id) } : {}),
-          })}
-          <div
-            id={listId}
-            hidden={folded}
-            // the level, for a screen reader: groups inside groups, each named
-            // by the session its rows are under
-            role="group"
-            aria-label={t('rail.tree.under', { name: m.title })}
-            data-rail-children={m.id}
-            // how far in they are drawn is the stylesheet's, and it stops
-            // moving right after a few levels (pm-board.css)
-            data-tree-level={(order.depthOf.get(m.id) ?? 0) + 1}
-            // sessions this one DISPATCHED carry their own indent and mark (#951)
-            data-tree-dispatched={kids.every((k) => !order.nesting.carried.has(k.id)) ? 'true' : undefined}
-            data-pm-workers={isPm ? m.id : undefined}
-          >
-            {folded ? null : kids.map(row)}
-          </div>
-        </div>
-      );
-    };
+    const row = (m: RailSession): React.JSX.Element => treeRow(m, bucket);
     const out = rest.map(row);
     if (pins.length === 0) return out;
     out.unshift(
@@ -1577,6 +1500,84 @@ export function SessionsRail(props: {
       </div>
     );
     return out;
+  };
+
+  /**
+   * One session, its helpers, and every row under it (issues 2183 and 2256).
+   * One list holds the helpers' lines and the rows under it, so that one line
+   * joins them; each has a fold of its own.
+   */
+  const treeRow = (m: RailSession, bucket: string, line = false): React.JSX.Element => {
+    const isPm = !!props.pms?.has(m.id);
+    const under = hasUnder(m.id);
+    const folded = under && collapsed.has(foldKeyOf(m.id));
+    const helped = !foldedIn(helpersKey(m.id), collapsed);
+    const listId = `rail-under-${bodyKey(m.id)}`;
+    const el = sessionRow(m, bucket, {
+      line,
+      helpers: { open: helped, controls: listId, onToggle: () => toggleCollapsed(helpersKey(m.id)) },
+      ...(under
+        ? { fold: { of: isPm ? 'pm' : 'session', folded, controls: listId, onToggle: () => toggleCollapsed(foldKeyOf(m.id)) } }
+        : {}),
+      ...(folded ? { hides: allUnder(m.id) } : {}),
+    });
+    if (!under && !helped) return el;
+    const lineAfter = dropAt?.rowId === m.id && dropAt.edge === 'after';
+    return (
+      <div
+        key={m.id}
+        data-tree-block={m.id}
+        data-pm-block={isPm ? m.id : undefined}
+        // how far in its line is, in the looks with no boxes (list-look.css)
+        style={{
+          ...(plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : {}),
+          // for the line below, which is at the end of the block
+          ...(lineAfter ? { position: 'relative' } : {}),
+        }}
+      >
+        {lineAfter && <DropLine edge="after" />}
+        {el}
+        <div
+          id={listId}
+          hidden={!helped && (folded || !under)}
+          // the level, for a screen reader: groups inside groups, each named
+          // by the session its rows are under
+          role="group"
+          aria-label={t('rail.tree.under', { name: m.title })}
+          data-rail-children={m.id}
+          // how far in they are drawn is the stylesheet's, and it stops
+          // moving right after a few levels (pm-board.css)
+          data-tree-level={(order.depthOf.get(m.id) ?? 0) + 1}
+          data-pm-workers={isPm ? m.id : undefined}
+          style={plain ? ({ '--lvl': Math.min((order.depthOf.get(m.id) ?? 0) + 1, MAX_RAIL_DEPTH) } as React.CSSProperties) : undefined}
+        >
+          {helped && <HelperRows cardId={m.id} sessionTitle={m.title} onOpen={openWorker} />}
+          {folded || !under ? null : rowsUnder(m, bucket)}
+        </div>
+      </div>
+    );
+  };
+  /** The rows under a session, or a PM's work: its items that are running, then what else it started. */
+  const rowsUnder = (m: RailSession, bucket: string): React.JSX.Element[] => {
+    const body = order.bodyOf.get(m.id);
+    if (!body) return (order.childrenOf.get(m.id) ?? []).map((k) => treeRow(k, bucket));
+    return [
+      ...body.lines.map((l) => (l.lead ? treeRow(l.lead, bucket, true) : itemWithNone(m, l, bucket))),
+      ...body.rest.map((k) => treeRow(k, bucket)),
+    ];
+  };
+  /** An item with no worker session open: a line of its own, and what is left of its sessions under it. */
+  const itemWithNone = (pm: RailSession, l: WorkOfItem<RailSession>, bucket: string): React.JSX.Element => {
+    const el = <ItemLine key={l.key} pm={pm.id} itemKey={l.key} depth={1} />;
+    if (l.under.length === 0) return el;
+    return (
+      <div key={l.key} data-tree-block={l.key} style={plain ? ({ '--lvl': 1 } as React.CSSProperties) : undefined}>
+        {el}
+        <div role="group" aria-label={t('rail.tree.under', { name: l.key.slice(l.key.indexOf('/') + 1) })} data-rail-children={l.key} data-tree-level={2}>
+          {l.under.map((k) => treeRow(k, bucket))}
+        </div>
+      </div>
+    );
   };
 
   /**
@@ -1611,8 +1612,6 @@ export function SessionsRail(props: {
     // "2 working", else "calm" — the same words the strip's group box uses,
     // from the same function. It used to be "N need you" / "N finished" /
     // "calm", and a closed group said "calm" over a session that was working.
-    // A folded project card and worktree box say it from the same two halves
-    // (`foldedRollupParts`, issue 1982): change the words there, not here.
     const rollup = waitRollup(
       opts.members,
       (id) => props.needing.has(id) || (props.finished?.has(id) ?? false),
@@ -2438,16 +2437,15 @@ export function SessionsRail(props: {
     );
   };
 
-  const totalNeed = needCount(props.sessions, props.needing);
-  const totalFinished = props.finished ? finishedCount(props.sessions, props.finished) : 0;
-  // The Ungrouped bucket only earns a header when there is something to
+  const totalNeed = needCount(listed, props.needing);
+  const totalFinished = props.finished ? finishedCount(listed, props.finished) : 0;
+  // The Ungrouped bucket only earns a header when there is a group to
   // distinguish it FROM — on a fresh workspace it would be pure chrome.
-  const hasOtherCards =
-    props.groups.length > 0 || order.autoGroups.length > 0 || order.projects.length > 0;
+  const hasOtherCards = props.groups.length > 0 || order.autoGroups.length > 0;
   // ── what can fold, by kind (issue 1725) ──────────────────────────────────
   // Only what is DRAWN, and "is there anything to do" is asked of the same
   // lists the actions fold, so an item is dimmed exactly when choosing it
-  // would change no fold. (A worktree inside a folded card counts: folding it
+  // would change no fold. (What is inside a folded card counts: folding it
   // shows the next time the card is opened.)
   const drawnProjects = props.projectActions
     ? order.projects.filter((op) => props.projects?.some((p) => p.id === op.id))
@@ -2458,14 +2456,7 @@ export function SessionsRail(props: {
     ...arrangement.groups.map((g) => projectGroupFoldKey(g.id)),
     ...drawnProjects.map((op) => projectFoldKey(op.id)),
   ];
-  // a worker's box has a key of its own, which starts it folded (issue 1893)
-  const sectionKeysOf = (op: (typeof order.projects)[number]): string[] =>
-    op.worktrees.map((s) => sectionFoldKey(op.id, s));
-  const sectionKeyOf = (op: (typeof order.projects)[number], path: string): string => {
-    const s = op.worktrees.find((x) => x.path === path);
-    return s ? sectionFoldKey(op.id, s) : worktreeFoldKey(op.id, path);
-  };
-  const sectionKeys = drawnProjects.flatMap(sectionKeysOf);
+  const worktreeKeys = drawnProjects.filter((op) => op.worktrees.length > 0).map((op) => worktreesKey(op.id));
   // every group card with a header: yours, the automatic ones, and "No group"
   // when it has one (with nothing else in the list it is headerless)
   const groupKeys = [
@@ -2474,8 +2465,10 @@ export function SessionsRail(props: {
     ...(order.loose.length > 0 && hasOtherCards ? ['ungrouped'] : []),
   ];
   // ...and every session with sessions under it to fold away (issues 2144, 2183)
-  const treeKeys = [...order.childrenOf.keys()].map(foldKeyOf);
-  const everyKey = [...projectKeys, ...sectionKeys, ...groupKeys, ...treeKeys];
+  const treeKeys = [...new Set([...order.childrenOf.keys(), ...order.bodyOf.keys()])]
+    .filter((id) => !projectOfPm.has(id) && hasUnder(id))
+    .map(foldKeyOf);
+  const everyKey = [...projectKeys, ...worktreeKeys, ...groupKeys, ...treeKeys];
   // The heading counts PROJECTS (#1801 review): one is out of sight when its
   // own card is folded or the group it is in is. With no groups that is the
   // cards' own folds, as before.
@@ -2492,6 +2485,26 @@ export function SessionsRail(props: {
         : projectsFolded === projectHidden.length
           ? 'folded'
           : 'mixed';
+  /** how many sessions of the user's own the heading counts; the ones under them are theirs. None without a projects block to tell it from. */
+  const plainCount =
+    drawnProjects.length === 0
+      ? 0
+      : [...order.groups, ...order.autoGroups, { members: order.loose }].reduce(
+          (n, g) => n + g.members.filter((m) => !order.parentOf.has(m.id)).length,
+          0
+        );
+  /**
+   * The sessions at work in one of a project's worktrees, listed or not: one
+   * whose item is over is still open there. Not the project's PM: it is always
+   * in the main folder, and its row is the project's.
+   */
+  const sessionsIn = (project: RailProject, folder: string): RailSession[] =>
+    props.sessions.filter(
+      (s) =>
+        s.id !== project.pm &&
+        s.repoKey === pathKey(project.commonDir) &&
+        pathKey(worktreeOfSession(s, project.worktrees) ?? '') === pathKey(folder)
+    );
   /** the list ⋯ menu's items: each dimmed when it would do nothing */
   const listMenuItems = (): RailGroupMenuItem[] => {
     // the menu closes as an item runs; the keyboard goes back to its button
@@ -2544,14 +2557,98 @@ export function SessionsRail(props: {
    * their own handlers: the double-click rename, and the drag
    * (`draggedCanRegroup`).
    *
-   * `menu.session` IS THE SNAPSHOT taken when the menu opened, so a card that
+   * `of` IS THE SNAPSHOT taken when the menu opened, so a card that
    * starts while the menu stands open keeps the gating until it is reopened.
    * Deliberate and not worth a live read: the whole menu is that snapshot —
    * `from` a few lines down is the one value that re-reads `props.sessions`,
    * because a membership tick pointing at the wrong group is wrong ON SCREEN,
    * where this is at worst one dimmed item on a card that just came alive.
    */
-  const notStartedRow = menu?.session.status === 'not-started';
+  /**
+   * What the menu of this session's row offers, and what each item does in THIS
+   * list. `close` shuts the menu it is in, `rename` opens the field: a project's
+   * row has both of its own (issue 2256).
+   */
+  const itemsOf = (of: RailSession, close: (restoreFocus: boolean) => void, rename: () => void): RailGroupMenuItem[] => {
+    const live = props.sessions.find((s) => s.id === of.id);
+    const session = {
+      // #687's gating stays the SNAPSHOT's (see above)
+      ...of,
+      groupId: live ? live.groupId : of.groupId,
+      // what is copied is what main says NOW (#1694), like the group
+      conversation: live ? live.conversation : of.conversation,
+      // ...and the AI it is on NOW, which a switch can have changed
+      providerId: live ? live.providerId : of.providerId,
+    };
+    return sessionMenuItems(
+      {
+        session,
+        groups: props.groups,
+        pinned: props.pinned.has(of.id),
+        inProject: inProject(of.id),
+        // ...or a "waiting" to dismiss: the same action since #1413
+        finished:
+          (props.finished?.has(of.id) ?? false) ||
+          sessionStore.canDismissWait(of.id),
+      },
+      {
+        diff: () => {
+          close(true);
+          props.onDiff(of);
+        },
+        rename: () => {
+          close(false);
+          rename();
+        },
+        pin: () => {
+          close(false);
+          pendingPin.current = {
+            cardId: of.id,
+            want: !props.pinned.has(of.id),
+          };
+          props.onTogglePin(of.id);
+        },
+        close: () => {
+          close(false);
+          props.onClose(of.id);
+        },
+        seen: () => {
+          const id = of.id;
+          close(true);
+          dismissWaiting(id);
+        },
+        move: (gid, here) => {
+          if (here) {
+            // already there: close, and give the row its focus back
+            close(true);
+            return;
+          }
+          const label = gid ? (props.groups.find((g) => g.id === gid)?.name ?? '') : '';
+          pendingMove.current = {
+            cardId: of.id,
+            to: gid,
+            destKey: gid ?? 'ungrouped',
+            said: gid
+              ? t('rail.movedTo', { title: of.title, group: label })
+              : t('rail.movedOut', { title: of.title }),
+          };
+          // Restore focus NOW as well as when it lands: this puts the
+          // keyboard on the row it is about to move rather than on
+          // <body> for the length of the round trip — and if the move
+          // never lands, that is still where it should be.
+          close(true);
+          props.onMoveToGroup(of.id, gid);
+        },
+        back: () => close(true),
+        copy: (text) => {
+          // the row gets its focus back: nothing about the list changed
+          close(true);
+          copyText(window, text);
+        },
+      },
+      t
+    );
+  };
 
   return (
     <ListLookContext.Provider value={lookHere}>
@@ -2640,7 +2737,7 @@ export function SessionsRail(props: {
               whiteSpace: 'nowrap',
             }}
           >
-            {t('rail.eyebrow', { count: props.sessions.length })}
+            {t('rail.eyebrow', { count: listed.length })}
           </span>
           {/* the list's own ⋯ (issue 1725): fold or open many cards at once.
               Not among the "+" buttons: those each make something. */}
@@ -2867,26 +2964,64 @@ export function SessionsRail(props: {
             const project = props.projects?.find((p) => p.id === id);
             if (!op || !project) return null;
             const key = projectFoldKey(op.id);
+            const folded = collapsed.has(key);
+            const treesKey = worktreesKey(op.id);
+            const pm = op.pm;
+            const under = op.members.slice(1);
+            /** a fold inside the card, reached from its row: the card opens with it */
+            const toggleInside = (k: string): void => {
+              if (!folded) return toggleCollapsed(k);
+              toggleCollapsed(key);
+              foldMany([k], false);
+            };
+            const helped = !!pm && !foldedIn(helpersKey(pm.id), collapsed);
             return (
               <ProjectCard
                 key={key}
                 project={project}
-                sections={op.worktrees}
-                underPm={order.underPm}
-                foldedInto={foldedInto}
-                renderRows={bucketRows}
-                collapsed={collapsed.has(key)}
+                {...(pm
+                  ? {
+                      pm: {
+                        session: pm,
+                        needsYou: props.needing.has(pm.id),
+                        finished: props.finished?.has(pm.id) ?? false,
+                        selected: pm.id === props.selectedId,
+                        pinned: props.pinned.has(pm.id),
+                        waiting: [pm, ...(folded ? under : [])].reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
+                        flash: props.urgency ? [pm, ...(folded ? under : [])].some((m) => isLit(props.urgency!, m.id, now)) : false,
+                        away: props.folded?.has(pm.id) ?? false,
+                        ...(folded
+                          ? {
+                              hides: {
+                                approval: approvalOf(waitingOnApproval(under, props.needing)),
+                                need: needOf(under),
+                              },
+                            }
+                          : {}),
+                        helpers: { open: helped && !folded, onToggle: () => toggleInside(helpersKey(pm.id)) },
+                        onOpen: () => props.onFocus(pm.id),
+                        onRename: (title: string) => props.onRename(pm.id, title),
+                        // the menu closes itself, and the row it was opened on stays where it is
+                        menuItems: (rename: () => void) => itemsOf(pm, () => undefined, rename),
+                      },
+                    }
+                  : {})}
+                rows={
+                  pm && !folded && (hasUnder(pm.id) || helped) ? (
+                    <>
+                      {helped && <HelperRows cardId={pm.id} sessionTitle={project.name} onOpen={openWorker} />}
+                      {rowsUnder(pm, '')}
+                    </>
+                  ) : undefined
+                }
+                collapsed={folded}
                 onToggle={() => toggleCollapsed(key)}
-                sectionFolded={(path) => foldedIn(sectionKeyOf(op, path), collapsed)}
-                onToggleSection={(path) => toggleCollapsed(sectionKeyOf(op, path))}
-                {...(props.finished ? { finished: props.finished } : {})}
-                onFoldSections={(fold) => foldMany(sectionKeysOf(op), fold)}
-                approvalOf={approvalOf}
-                needOf={needOf}
-                onOpenWorker={openWorker}
+                worktrees={op.worktrees}
+                worktreesOpen={!folded && !foldedIn(treesKey, collapsed)}
+                onToggleWorktrees={() => toggleInside(treesKey)}
+                sessionsIn={(folder) => sessionsIn(project, folder)}
                 sessionOf={sessionOf}
                 onGoToSession={props.onFocus}
-                needing={props.needing}
                 palette={props.palette}
                 onNewSessionIn={actions.newSessionIn}
                 onRename={(name) => actions.rename(op.id, name)}
@@ -2935,8 +3070,7 @@ export function SessionsRail(props: {
               const op = drawnProjects.find((x) => x.id === pid);
               return op ? [op] : [];
             });
-            const sessionsOf = (op: (typeof memberOps)[number]): RailSession[] =>
-              op.worktrees.flatMap((w) => w.members);
+            const sessionsOf = (op: (typeof memberOps)[number]): RailSession[] => op.members;
             const members = memberOps.flatMap(sessionsOf);
             const colour = drawnGroupColour('group', g.color, groupColours);
             const headAt = dropAtOf('groupHeader', g.id);
@@ -3016,6 +3150,11 @@ export function SessionsRail(props: {
               </React.Fragment>
             );
           })}
+        {plainCount > 0 && (
+          // under the projects (issue 2256): every session the user started
+          // themselves, whichever folder it is in
+          <div data-plain-heading role="heading" aria-level={2}>{t('rail.plainHeading', { count: plainCount })}</div>
+        )}
         {props.groups.map((g) =>
           groupCard({
             key: g.id,
@@ -3095,7 +3234,7 @@ export function SessionsRail(props: {
         }}
       >
         <span style={{ minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {t('rail.footerSessions', { count: props.sessions.length })}
+          {t('rail.footerSessions', { count: listed.length })}
         </span>
         {/* the two totals sit together at the end of the line (#1219) */}
         <span style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
@@ -3305,86 +3444,10 @@ export function SessionsRail(props: {
                 dragged in another window meanwhile would leave the tick on a
                 group it has already left). */}
           {(() => {
-            const live = props.sessions.find((s) => s.id === menu.session.id);
-            const session = {
-              ...menu.session,
-              groupId: live ? live.groupId : menu.session.groupId,
-              // what is copied is what main says NOW (#1694), like the group
-              conversation: live ? live.conversation : menu.session.conversation,
-              // ...and the AI it is on NOW, which a switch can have changed
-              providerId: live ? live.providerId : menu.session.providerId,
-              // #687's gating stays the SNAPSHOT's (see `notStartedRow`)
-              status: notStartedRow ? 'not-started' : menu.session.status,
-            };
-            const items = sessionMenuItems(
-              {
-                session,
-                groups: props.groups,
-                pinned: props.pinned.has(menu.session.id),
-                inProject: inProject(menu.session.id),
-                // ...or a "waiting" to dismiss: the same action since #1413
-                finished:
-                  (props.finished?.has(menu.session.id) ?? false) ||
-                  sessionStore.canDismissWait(menu.session.id),
-              },
-              {
-                diff: () => {
-                  closeMenu(true);
-                  props.onDiff(menu.session);
-                },
-                rename: () => {
-                  closeMenu(false);
-                  setEditing(menu.session.id);
-                  setDraft(menu.session.title);
-                },
-                pin: () => {
-                  closeMenu(false);
-                  pendingPin.current = {
-                    cardId: menu.session.id,
-                    want: !props.pinned.has(menu.session.id),
-                  };
-                  props.onTogglePin(menu.session.id);
-                },
-                close: () => {
-                  closeMenu(false);
-                  props.onClose(menu.session.id);
-                },
-                seen: () => {
-                  const id = menu.session.id;
-                  closeMenu(true);
-                  dismissWaiting(id);
-                },
-                move: (gid, here) => {
-                  if (here) {
-                    // already there: close, and give the row its focus back
-                    closeMenu(true);
-                    return;
-                  }
-                  const label = gid ? (props.groups.find((g) => g.id === gid)?.name ?? '') : '';
-                  pendingMove.current = {
-                    cardId: menu.session.id,
-                    to: gid,
-                    destKey: gid ?? 'ungrouped',
-                    said: gid
-                      ? t('rail.movedTo', { title: menu.session.title, group: label })
-                      : t('rail.movedOut', { title: menu.session.title }),
-                  };
-                  // Restore focus NOW as well as when it lands: this puts the
-                  // keyboard on the row it is about to move rather than on
-                  // <body> for the length of the round trip — and if the move
-                  // never lands, that is still where it should be.
-                  closeMenu(true);
-                  props.onMoveToGroup(menu.session.id, gid);
-                },
-                back: () => closeMenu(true),
-                copy: (text) => {
-                  // the row gets its focus back: nothing about the list changed
-                  closeMenu(true);
-                  copyText(window, text);
-                },
-              },
-              t
-            );
+            const items = itemsOf(menu.session, closeMenu, () => {
+              setEditing(menu.session.id);
+              setDraft(menu.session.title);
+            });
             const button = (item: RailGroupMenuItem): React.JSX.Element => {
               const moveTo = item.id.startsWith('move:') ? item.id.slice('move:'.length) : null;
               return (

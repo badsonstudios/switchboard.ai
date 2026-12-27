@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Issue 1725 — fold the Sessions list one thing at a time or all at once:
-// project cards, the worktree sections inside them, and groups.
+// project cards, what is folded inside them, and groups.
 //
 // The arithmetic is `lib/rail-collapse`'s and tested there. This file owns
 // what only a mounted list can answer: that every control reaches the ONE
@@ -19,7 +19,8 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey, type WorktreeJob } from '../../../shared/projects';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
-import { worktreeFoldKey } from '../lib/rail-collapse';
+import { helpersKey, worktreesKey } from '../lib/rail-collapse';
+import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
 import { resetJobsForTests, setJobs } from '../lib/worktree-jobs';
 
 declare global {
@@ -110,7 +111,8 @@ const section = (p: string, folder: string): HTMLElement =>
   Array.from(card(p).querySelectorAll<HTMLElement>('[data-project-worktree]')).find(
     (el) => el.getAttribute('data-project-worktree') === folder
   )!;
-const rowsOf = (sec: HTMLElement): HTMLElement => $('[data-worktree-rows]', sec)!;
+/** are this project's worktrees folded away? */
+const treesFolded = (p: string): boolean => $('[data-worktrees-body]', card(p))!.hidden;
 const listItem = (id: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-testid="rail-list-menu"] [data-group-menu-item="${id}"]`);
 const projectItem = (id: string): HTMLElement | null =>
@@ -174,8 +176,8 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     expect(cardBody('p').hidden).toBe(true);
     expect(cardBody('q').hidden).toBe(true);
     for (const g of ['g1', 'g2', 'g3']) expect(groupBody(g).hidden).toBe(false);
-    // the worktree sections inside are not what this folds
-    expect(rowsOf(section('p', '/p')).hidden).toBe(false);
+    // what is folded inside them is not what this touches
+    expect(uiGet<string[]>('railCollapsed', []).sort()).toEqual(['project:p', 'project:q']);
   });
 
   it('"Collapse all groups" folds the three groups and leaves the projects alone', async () => {
@@ -186,17 +188,18 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     expect(cardBody('q').hidden).toBe(false);
   });
 
-  it('"Collapse everything" folds cards, sections and groups; "Expand everything" opens them all', async () => {
+  it('"Collapse everything" folds cards, their worktrees and groups; "Expand everything" opens them all', async () => {
     await mount(twoProjectsThreeGroups);
+    await click($('[data-worktrees-toggle="p"]')!);
     await runListItem('fold-everything');
     expect(cardBody('p').hidden).toBe(true);
-    expect(rowsOf(section('p', '/wt/p-fix')).hidden).toBe(true);
+    expect(treesFolded('p')).toBe(true);
     for (const g of ['g1', 'g2', 'g3']) expect(groupBody(g).hidden).toBe(true);
 
     await runListItem('unfold-everything');
     expect(cardBody('p').hidden).toBe(false);
     expect(cardBody('q').hidden).toBe(false);
-    for (const f of ['/p', '/wt/p-fix', '/wt/p-feat']) expect(rowsOf(section('p', f)).hidden).toBe(false);
+    for (const f of ['/p', '/wt/p-fix', '/wt/p-feat']) expect(section('p', f)).toBeTruthy();
     for (const g of ['g1', 'g2', 'g3']) expect(groupBody(g).hidden).toBe(false);
   });
 
@@ -206,10 +209,15 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     expect(listItem('fold-projects')!.getAttribute('aria-disabled')).toBe('false');
     expect(listItem('fold-groups')!.getAttribute('aria-disabled')).toBe('false');
     expect(listItem('fold-everything')!.getAttribute('aria-disabled')).toBe('false');
-    // nothing is folded yet
+    // the worktrees start out folded, so there is something to open
+    expect(listItem('unfold-everything')!.getAttribute('aria-disabled')).toBe('false');
+    await click(listItem('unfold-everything')!);
+    const open = [worktreesKey('p'), worktreesKey('q')];
+    expect(uiGet<string[]>('railCollapsed', [])).toEqual(open);
+    await openListMenu();
     expect(listItem('unfold-everything')!.getAttribute('aria-disabled')).toBe('true');
     await click(listItem('unfold-everything')!);
-    expect(uiGet<string[]>('railCollapsed', [])).toEqual([]);
+    expect(uiGet<string[]>('railCollapsed', [])).toEqual(open);
 
     await runListItem('fold-everything');
     await openListMenu();
@@ -294,112 +302,45 @@ describe('the Projects heading (issue 1725)', () => {
   });
 });
 
-describe('a worktree section folds on its own (issue 1725)', () => {
-  const sessions = [
-    inFolder('main1', P, '/p'),
-    inFolder('fix1', P, '/wt/p-fix'),
-    inFolder('fix2', P, '/wt/p-fix'),
-    inFolder('feat1', P, '/wt/p-feat'),
-  ];
+describe("a project's worktrees, under one line (issue 2256)", () => {
+  const sessions = [inFolder('main1', P, '/p'), inFolder('fix1', P, '/wt/p-fix'), inFolder('fix2', P, '/wt/p-fix')];
 
-  it('folding one worktree hides only its sessions', async () => {
+  it('start folded; the line says how many, opens them, and is a button that says which way it is', async () => {
     await mount({ projects: [P], sessions });
-    const fix = section('p', '/wt/p-fix');
-    const toggle = $('[data-worktree-toggle]', fix)!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(toggle.getAttribute('aria-controls')).toBe(rowsOf(fix).id);
+    const toggle = $('[data-worktrees-toggle="p"]')!;
+    expect(toggle.textContent).toContain(i18next.t('projects.worktreesHeading', { count: 3 }));
+    expect([toggle.getAttribute('aria-expanded'), treesFolded('p')]).toEqual(['false', true]);
+    expect(section('p', '/wt/p-fix')).toBeUndefined();
+    toggle.focus();
     await click(toggle);
-    expect(rowsOf(fix).hidden).toBe(true);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(fix.getAttribute('data-collapsed')).toBe('true');
-    expect(rowsOf(section('p', '/p')).hidden).toBe(false);
-    expect(rowsOf(section('p', '/wt/p-feat')).hidden).toBe(false);
-    expect(cardBody('p').hidden).toBe(false);
-    // a click on the header strip folds too, as a group's does
-    await click($('[data-worktree-head]', fix)!);
-    expect(rowsOf(fix).hidden).toBe(false);
+    expect([toggle.getAttribute('aria-expanded'), treesFolded('p')]).toEqual(['true', false]);
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBe($('[data-worktrees-body]'));
+    expect(document.activeElement).toBe(toggle);
+    // a session is named where it works, and drawn once, with the plain ones
+    expect(section('p', '/wt/p-fix').textContent).toContain('fix1 and others (2)');
+    expect(card('p').querySelectorAll('.rail-row')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-rail-open="fix1"]')).toHaveLength(1);
+    // and the header's own ⊕ and ⋯ do not fold it
+    await click($('[data-worktree-new-session]', section('p', '/wt/p-fix'))!);
+    await click($('[data-worktree-menu]', section('p', '/wt/p-fix'))!);
+    expect(treesFolded('p')).toBe(false);
   });
 
-  it('folding the main checkout hides its sessions and leaves the worktrees open', async () => {
-    await mount({ projects: [P], sessions });
-    await click($('[data-worktree-toggle]', section('p', '/p'))!);
-    expect(rowsOf(section('p', '/p')).hidden).toBe(true);
-    expect(rowsOf(section('p', '/wt/p-fix')).hidden).toBe(false);
-    expect(rowsOf(section('p', '/wt/p-feat')).hidden).toBe(false);
-  });
-
-  it('⊕ and ⋯ on the header do their own thing and do not fold', async () => {
-    await mount({ projects: [P], sessions });
-    const fix = section('p', '/wt/p-fix');
-    await click($('[data-worktree-new-session]', fix)!);
-    await click($('[data-worktree-menu]', fix)!);
-    expect(rowsOf(fix).hidden).toBe(false);
-  });
-
-  it('the card ⋯ collapses all worktrees, leaving the card open with only their headers', async () => {
+  it('the project ⋯ has the same, as the one of the two that does something', async () => {
     await mount({ projects: [P], sessions });
     await openProjectMenu('p');
-    expect(projectItem('fold-worktrees')!.textContent).toBe(i18next.t('projects.foldWorktrees'));
-    expect(projectItem('unfold-worktrees')!.getAttribute('aria-disabled')).toBe('true');
-    await click(projectItem('fold-worktrees')!);
-    expect(cardBody('p').hidden).toBe(false);
-    for (const f of ['/p', '/wt/p-fix', '/wt/p-feat']) {
-      expect(rowsOf(section('p', f)).hidden, f).toBe(true);
-      expect($('[data-worktree-head]', section('p', f))).not.toBeNull();
-    }
-    await openProjectMenu('p');
-    expect(projectItem('fold-worktrees')!.getAttribute('aria-disabled')).toBe('true');
+    expect(projectItem('fold-worktrees')).toBeNull();
+    expect(projectItem('unfold-worktrees')!.textContent).toBe(i18next.t('projects.unfoldWorktrees'));
     await click(projectItem('unfold-worktrees')!);
-    for (const f of ['/p', '/wt/p-fix', '/wt/p-feat']) expect(rowsOf(section('p', f)).hidden, f).toBe(false);
+    expect(treesFolded('p')).toBe(false);
+    await openProjectMenu('p');
+    expect(projectItem('unfold-worktrees')).toBeNull();
+    await click(projectItem('fold-worktrees')!);
+    expect(treesFolded('p')).toBe(true);
+    expect(cardBody('p').hidden).toBe(false);
   });
 
-  it('a folded section says how many it hides and how many need you, and keeps its tags', async () => {
-    await mount({ projects: [P], sessions, needing: ['fix1'] });
-    const fix = section('p', '/wt/p-fix');
-    expect($('[data-worktree-count]', fix)).toBeNull();
-    await click($('[data-worktree-toggle]', fix)!);
-    expect($('[data-worktree-count]', fix)!.textContent).toBe(i18next.t('projects.sessionCount', { count: 2 }));
-    expect($('[data-worktree-need]', fix)!.textContent).toBe(i18next.t('urgency.needYou', { n: 1 }));
-    expect($('[data-worktree-found]', fix)).not.toBeNull();
-    // a section with nobody waiting says only its count
-    const feat = section('p', '/wt/p-feat');
-    await click($('[data-worktree-toggle]', feat)!);
-    expect($('[data-worktree-need]', feat)).toBeNull();
-  });
-
-  it('a session waiting on an approval in a folded section rings the section header', async () => {
-    await mount({
-      projects: [P],
-      sessions: [inFolder('main1', P, '/p'), inFolder('ask', P, '/wt/p-fix', 'needs-permission')],
-      needing: ['ask'],
-    });
-    const head = (): HTMLElement => $('[data-worktree-head]', section('p', '/wt/p-fix'))!;
-    // open, the row carries the cue itself
-    expect(head().getAttribute('data-needs-approval')).toBeNull();
-    await click($('[data-worktree-toggle]', section('p', '/wt/p-fix'))!);
-    expect(head().getAttribute('data-needs-approval')).toBe('true');
-    // the main checkout, with nobody waiting, has no ring
-    await click($('[data-worktree-toggle]', section('p', '/p'))!);
-    expect($('[data-worktree-head]', section('p', '/p'))!.getAttribute('data-needs-approval')).toBeNull();
-  });
-
-  it('a collapsed PROJECT card rings its header for an approval inside it (#1202)', async () => {
-    await mount({
-      projects: [P],
-      sessions: [inFolder('ask', P, '/wt/p-fix', 'needs-permission')],
-      needing: ['ask'],
-    });
-    const head = (): HTMLElement => $('[data-project-header]', card('p'))!;
-    expect(head().getAttribute('data-needs-approval')).toBeNull();
-    await click($('[data-project-toggle="p"]')!);
-    expect(head().getAttribute('data-needs-approval')).toBe('true');
-    expect($('[data-project-need]', card('p'))!.textContent).toBe(i18next.t('urgency.needYou', { n: 1 }));
-    // in the waiting ink the list's own "N need you" total wears (issue 1761:
-    // it named a token that did not exist and drew grey)
-    expect($('[data-project-need]', card('p'))!.style.color).toBe('var(--status-needs-input-ink)');
-  });
-
-  it('a worktree being built stays in view with every section folded', async () => {
+  it('one being built stays in view while the others are folded away', async () => {
     const job: WorktreeJob = {
       id: 'j1',
       projectId: 'p',
@@ -413,9 +354,9 @@ describe('a worktree section folds on its own (issue 1725)', () => {
     try {
       await mount({ projects: [P], sessions });
       await runListItem('fold-everything');
-      // the card itself folded: open it by hand, its sections stay folded
+      // the card itself folded: open it by hand, its worktrees stay folded
       await click($('[data-project-toggle="p"]')!);
-      for (const f of ['/p', '/wt/p-fix', '/wt/p-feat']) expect(rowsOf(section('p', f)).hidden, f).toBe(true);
+      expect(treesFolded('p')).toBe(true);
       const row = $('[data-worktree-job]', cardBody('p'))!;
       expect(row.getAttribute('data-worktree-job')).toBe('copying');
       expect(row.closest('[hidden]')).toBeNull();
@@ -425,32 +366,33 @@ describe('a worktree section folds on its own (issue 1725)', () => {
   });
 });
 
-describe('folds persist, and a removed worktree leaves none behind (issue 1725)', () => {
+describe('folds persist (issue 1725)', () => {
   it('writes every fold to the one railCollapsed set and reads it back on the next mount', async () => {
+    await act(async () => setWorkers('x', [{ id: 'h', description: 'Look', state: 'working', startedAt: 1 }]));
     await mount(twoProjectsThreeGroups);
-    await click($('[data-worktree-toggle]', section('p', '/wt/p-fix'))!);
-    await runListItem('fold-groups');
+    await click($('[data-worktrees-toggle="p"]')!);
+    await click($('[data-project-toggle="q"]')!);
+    await click($('[data-helpers-toggle="x"]')!);
+    expect($('[data-worker-row="h"]')).not.toBeNull();
     const saved = uiGet<string[]>('railCollapsed', []);
-    expect(saved).toContain(worktreeFoldKey('p', '/wt/p-fix'));
-    expect(saved).toEqual(expect.arrayContaining(['g1', 'g2', 'g3']));
+    expect([...saved].sort()).toEqual([helpersKey('x'), 'project:q', worktreesKey('p')].sort());
 
     await act(async () => root.unmount());
     root = createRoot(host);
     await mount(twoProjectsThreeGroups);
-    expect(rowsOf(section('p', '/wt/p-fix')).hidden).toBe(true);
+    expect([treesFolded('p'), cardBody('p').hidden, cardBody('q').hidden]).toEqual([false, false, true]);
+    expect($('[data-worker-row="h"]')).not.toBeNull();
+    await runListItem('fold-groups');
     expect(groupBody('g2').hidden).toBe(true);
-    expect(cardBody('p').hidden).toBe(false);
+    await act(async () => resetWorkersForTest());
   });
 
-  it('drops the fold of a worktree git no longer lists, and keeps it while git cannot be read', async () => {
-    uiSet('railCollapsed', [worktreeFoldKey('p', '/wt/p-gone'), worktreeFoldKey('p', '/wt/p-fix'), 'g1']);
-    // git could not be read: nothing is dropped
-    await mount({ projects: [{ ...P, worktrees: null }] });
-    expect(uiGet<string[]>('railCollapsed', [])).toContain(worktreeFoldKey('p', '/wt/p-gone'));
-    // read: the one that is gone goes, the rest stay
+  it('what an older version folded is left as it was, and folds nothing here', async () => {
+    const old = ['worktree:p:/wt/p-fix', 'worktree-open:p:/wt/p-feat|w1'];
+    uiSet('railCollapsed', old);
     await mount({ projects: [P] });
-    expect([...uiGet<string[]>('railCollapsed', [])].sort()).toEqual(
-      [worktreeFoldKey('p', '/wt/p-fix'), 'g1'].sort()
-    );
+    expect(cardBody('p').hidden).toBe(false);
+    await click($('[data-worktrees-toggle="p"]')!);
+    expect(uiGet<string[]>('railCollapsed', [])).toEqual([...old, worktreesKey('p')]);
   });
 });

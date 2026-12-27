@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { openWorktrees, worksIn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -356,6 +357,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     await expect(dlg).toBeHidden();
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
+    await openWorktrees(card);
     await expect(card.locator('[data-project-worktree]')).toHaveCount(1);
 
     const TASK = `task-${Date.now()}: ticket thirteen`;
@@ -368,15 +370,12 @@ test.describe('sessions started by sessions (#1800)', () => {
       .locator('[data-project-worktree]')
       .filter({ has: w.locator('[data-worktree-branch]', { hasText: 'feat/t-13' }) });
     await expect(section).toBeVisible({ timeout: 30_000 });
-    // issue 1893: the worker's box, under the chief's, arrives folded with
-    // the worker's name on its first line; one click opens it
-    await expect(section.locator('[data-worktree-session-name]')).toHaveText('T-13', { timeout: 30_000 });
-    await expect(section).toHaveAttribute('data-collapsed', 'true');
-    await section.locator('[data-worktree-toggle]').click();
-    await expect(section).not.toHaveAttribute('data-collapsed', 'true');
+    await worksIn(section, 1, 'T-13');
+    // its row is one step in under the chief's
     const workerRow = row(w, 'T-13');
     await expect(workerRow).toBeVisible({ timeout: 30_000 });
     await cardOf('T-13');
+    await expect(workerRow).toHaveAttribute('data-rail-depth', '1');
     await expect(workerRow.locator('[data-started-by]')).toContainText('started by chief-repo', { timeout: 15_000 });
     await expect(row(w, 'chief-repo').locator('[data-rail-started]')).toContainText('1 session started:');
 
@@ -585,6 +584,7 @@ test.describe('sessions started by sessions (#1800)', () => {
     await expect(card).toBeVisible({ timeout: 15_000 });
 
     // two workers, each in a worktree switchboard builds for it
+    await openWorktrees(card);
     const section = (branch: string): Locator =>
       card.locator('[data-project-worktree]').filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
     const folders: Record<string, string> = {};
@@ -596,9 +596,7 @@ test.describe('sessions started by sessions (#1800)', () => {
       expect(asked.ok, asked.reason).toBe(true);
       folders[name] = String(asked.value?.folder);
       await expect(section(branch)).toBeVisible({ timeout: 30_000 });
-      // a worker's box arrives folded (issue 1893): open it to see the row
-      await expect(section(branch).locator('[data-worktree-session-name]')).toHaveText(name, { timeout: 30_000 });
-      await section(branch).locator('[data-worktree-toggle]').click();
+      await worksIn(section(branch), 1, name);
       await expect(row(w, name)).toBeVisible({ timeout: 30_000 });
     }
     const one = await cardOf('T-21');

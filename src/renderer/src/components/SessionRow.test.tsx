@@ -40,7 +40,6 @@ async function mountRow(over: Partial<RowProps> = {}): Promise<HTMLElement> {
         selected={false}
         pinned={false}
         waiting={0}
-        depth={undefined}
         editing={false}
         draft=""
         onDraftChange={noop}
@@ -101,10 +100,9 @@ describe('the session row on its own (issue 1143)', () => {
     expect(row(host).dataset.needsYou).toBe('true');
   });
 
-  it('shows what other sessions left, and how deep it is nested, when told', async () => {
-    const host = await mountRow({ waiting: 3, depth: 1, pinned: true });
+  it('shows what other sessions left, and how deep it stands under another, when told', async () => {
+    const host = await mountRow({ waiting: 3, treeDepth: 1, pinned: true });
     expect(host.querySelector('[data-rail-waiting="c1"]')!.textContent).toBe('3');
-    expect(host.querySelector('[data-rail-lineage="c1"]')).not.toBeNull();
     expect(row(host).dataset.railDepth).toBe('1');
     expect(row(host).dataset.pinned).toBe('true');
   });

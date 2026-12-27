@@ -16,15 +16,14 @@ import fs from 'fs';
 import path from 'path';
 import {
   closeSettings,
-  expectSaved,
   launchApp,
   LaunchedApp,
   openSettingsTab,
   pollAsync,
-  readWorkspaceFile,
   streamPrompter,
-  writeWorkspaceFile,
 } from './fixtures/app';
+import { makePm } from './fixtures/pm-job';
+import { openWorktrees } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -196,7 +195,7 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     }
   });
 
-  test('the branch name keeps its room at every depth and width, open and folded, in the three looks', async () => {
+  test('the branch name keeps its room at every width, in the three looks', async () => {
     test.setTimeout(360_000);
     const BRANCHES = {
       zero: 'feature/2101-a-first-level-box',
@@ -209,28 +208,10 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     a = await launchApp({ seedFolder: repo, env: ENV });
     await expect(row(a.window, 'names')).toBeVisible({ timeout: 25_000 });
     await openProject(a, repo);
-    const boss = await liveOf(a, 'names');
-    const made: Record<string, string> = {};
-    for (const n of ['one', 'two', 'three']) made[n] = (await start(a, boss.liveId, at(n), `S ${n}`)).cardId;
-    const home = a.home;
-    type Linked = { id?: string; startedBy?: { cardId: string } };
-    const started = (ws: { sessions?: unknown }): Linked[] => ((ws.sessions ?? []) as Linked[]).filter((s) => s.startedBy);
-    await expectSaved(home, (ws) => started(ws).length === 3, 'the three links');
-    await a.close();
-    const ws = readWorkspaceFile(home);
-    for (const s of started(ws)) {
-      if (s.id === made.two) s.startedBy!.cardId = made.one;
-      if (s.id === made.three) s.startedBy!.cardId = made.two;
-    }
-    writeWorkspaceFile(home, ws);
-    a = await launchApp({ home, env: ENV });
     const w = a.window;
+    await openWorktrees(w.locator('[data-project-card]'));
     const heads = w.locator('nav [data-worktree-head]');
     await expect(heads).toHaveCount(6, { timeout: 40_000 });
-    const depths = (): Promise<string[]> =>
-      w.locator('nav [data-project-worktree]').evaluateAll((els) => els.map((e) => e.getAttribute('data-worktree-under-depth') ?? '0').sort());
-    await expect.poll(depths, { timeout: 40_000 }).toEqual(['0', '0', '0', '1', '2', '3']);
-
     // the numbers of the ticket, and a draft pull request, on all but one
     const says = Object.entries(BRANCHES).filter(([n]) => n !== 'plain');
     await a.app.evaluate(
@@ -255,9 +236,8 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
       heads.evaluateAll((els, min) =>
         els.flatMap((head) => {
           const out: string[] = [];
-          const box = head.closest<HTMLElement>('[data-project-worktree]')!;
           const name = head.querySelector<HTMLElement>('[data-worktree-branch]')!;
-          const who = `${name.textContent}, level ${box.dataset.worktreeUnderDepth ?? 0}, ${box.dataset.collapsed ? 'folded' : 'open'}`;
+          const who = name.textContent ?? '';
           const range = document.createRange();
           // the branch, without the folder that may come after it
           range.selectNodeContents(document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!);
@@ -282,35 +262,27 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
         }),
         least
       );
-    const toggles = w.locator('nav [data-worktree-toggle]');
     const wrong: string[] = [];
     for (const look of LOOKS) {
       await choose(w, look);
-      for (const folded of [false, true]) {
-        for (let i = 0; i < 6; i++) {
-          const t = toggles.nth(i);
-          if (((await t.getAttribute('aria-expanded')) === 'false') !== folded) await t.click();
-        }
-        await w.mouse.move(700, 400);
-        for (const wide of WIDER) {
-          const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
-          for (const px of [286, 240, 200]) {
-            await widen(w, px);
-            await w.mouse.move(700, 400);
-            for (const f of await faults(look === 'boxed' ? 84 : 70)) wrong.push(`${look}, ${px} px, text ${wide}% wider: ${f}`);
-            // the pull request goes to the second line with the buttons, and never leaves them there alone
-            if (look === 'boxed' && px === 286) {
-              const apart = await heads.evaluateAll((els) =>
-                els.flatMap((head) => {
-                  const [pr, menu] = ['[data-worktree-pr]', '[data-worktree-menu]'].map((q) => head.querySelector(q)?.getBoundingClientRect());
-                  return pr && menu && Math.abs(pr.top + pr.height / 2 - menu.top - menu.height / 2) > 6 ? [head.textContent] : [];
-                })
-              );
-              expect(apart, `text ${wide}% wider: a pull request on another line than the buttons`).toEqual([]);
-            }
+      for (const wide of WIDER) {
+        const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
+        for (const px of [286, 240, 200]) {
+          await widen(w, px);
+          await w.mouse.move(700, 400);
+          for (const f of await faults(look === 'boxed' ? 84 : 70)) wrong.push(`${look}, ${px} px, text ${wide}% wider: ${f}`);
+          // the pull request goes to the second line with the buttons, and never leaves them there alone
+          if (look === 'boxed' && px === 286) {
+            const apart = await heads.evaluateAll((els) =>
+              els.flatMap((head) => {
+                const [pr, menu] = ['[data-worktree-pr]', '[data-worktree-menu]'].map((q) => head.querySelector(q)?.getBoundingClientRect());
+                return pr && menu && Math.abs(pr.top + pr.height / 2 - menu.top - menu.height / 2) > 6 ? [head.textContent] : [];
+              })
+            );
+            expect(apart, `text ${wide}% wider: a pull request on another line than the buttons`).toEqual([]);
           }
-          await style?.evaluate((el) => (el as Element).remove());
         }
+        await style?.evaluate((el) => (el as Element).remove());
       }
     }
     expect(wrong).toEqual([]);
@@ -334,7 +306,9 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     await expect(row(w, 'heads')).toBeVisible({ timeout: 25_000 });
     await openProject(a, repo);
     const boss = await liveOf(a, 'heads');
+    // two with a session at work in them, which they say
     for (const n of ['2', 'deep']) await start(a, boss.liveId, at(n), `S ${n}`);
+    await openWorktrees(w.locator('[data-project-card]'));
     const heads = w.locator('nav [data-worktree-head]');
     await expect(heads).toHaveCount(6, { timeout: 40_000 });
     await a.app.evaluate(
@@ -358,7 +332,6 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
 
     interface Head {
       branch: string;
-      level: string;
       height: number;
       /** how much of the branch there is no room for, in px: from the least bit on it ends in "…" */
       short: number;
@@ -382,7 +355,6 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
           }
           return {
             branch: text.textContent!,
-            level: head.closest<HTMLElement>('[data-project-worktree]')!.dataset.worktreeUnderDepth ?? '0',
             height: name.parentElement!.getBoundingClientRect().height,
             short: range.getBoundingClientRect().width - n.width,
             second,
@@ -392,7 +364,7 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     // One line whatever it costs the name, as it was before headings could wrap:
     // what a heading is held against. The attributes again and again are for
     // the weight, over the rules of the looks.
-    const line = ':is([data-worktree-line], [data-worktree-detail-line])'.repeat(5);
+    const line = '[data-worktree-line]'.repeat(5);
     const name = '[data-worktree-branch]'.repeat(5);
     const oneLine = `${line} { flex-wrap: nowrap !important }
       ${name} { min-inline-size: 0 !important; max-inline-size: none !important }
@@ -428,7 +400,7 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
           expect(await width()).toBe(wideNow);
           await flat.evaluate((el) => (el as Element).remove());
           now.forEach((h, i) => {
-            const where = `${which}, ${px} px, text ${wide}% wider: ${h.branch}, level ${h.level}`;
+            const where = `${which}, ${px} px, text ${wide}% wider: ${h.branch}`;
             const more = h.height > was[i].height + 1;
             if (more && !narrow) wrapped++;
             if (more && !narrow && whole(was[i])) wrong.push(`${where}: ${h.height} px high, and its name was whole at ${was[i].height} (${was[i].short.toFixed(3)} px short)`);
@@ -438,7 +410,6 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
           if (px === 330 && wide < 20) {
             const seen = which === 'boxed' ? ['fix/17-log'] : which === 'tree' ? ['heads-wt-2'] : ['heads-wt-1'];
             for (const b of seen) expect(whole(was.find((h) => h.branch === b)!), `${which}, text ${wide}% wider: ${b}`).toBe(true);
-            expect(now.find((h) => h.branch === 'heads-wt-2')!.level).toBe('1');
           }
         }
         await style?.evaluate((el) => (el as Element).remove());
@@ -449,18 +420,20 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     expect(wrapped).toBeGreaterThan(3);
   });
 
-  test('the counts of an open project whose sessions have subagents stay inside its card, at any width', async () => {
+  test('what a project’s row says of its PM’s helpers stays inside its card, at any width', async () => {
     test.setTimeout(150_000);
     const { repo, at } = makeRepo('counts', { alpha: 'feat/alpha', beta: 'feat/beta' });
-    a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream' } });
+    a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_PM: '1' } });
     const w = a.window;
     await expect(row(w, 'counts')).toBeVisible({ timeout: 25_000 });
+    // the project's PM, and so its row, once the folder is a project
+    await makePm(a, (await liveOf(a, 'counts')).cardId);
     await openProject(a, repo);
     await streamPrompter(a)('counts', `!workers 120 ${at('alpha')} ${at('beta')} -`);
     const header = w.locator('[data-project-header]');
     await expect(header.locator('[data-worker-count="working"]')).toHaveText('3 working', { timeout: 20_000 });
     // ...and as it says it once some have ended: every word it has, in one line
-    await header.locator('[data-project-workers]').evaluate((el) => {
+    await header.locator('[data-helpers-toggle]').evaluate((el) => {
       const one = el.querySelector('[data-worker-count]')!;
       for (const word of ['2 done', '1 failed']) (el.appendChild(one.cloneNode(true)) as HTMLElement).textContent = word;
     });

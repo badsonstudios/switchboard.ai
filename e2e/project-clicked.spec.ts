@@ -81,7 +81,8 @@ test.describe('which project a new worktree is for (issue 2237)', () => {
     const two = await twoProjects();
     a = two.a;
     const w = a.window;
-    const header = card(w, SECOND).locator('[data-project-name]');
+    // its fold: a click on it that opens nothing (its name opens its PM, which the third test does)
+    const header = card(w, SECOND).locator('[data-project-toggle]');
     const tab = w.locator('.dv-tab', { hasText: FIRST }).first();
     const box = w.locator('.dv-content-container textarea').first();
     await tab.click();

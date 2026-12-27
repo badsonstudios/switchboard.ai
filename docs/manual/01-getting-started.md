@@ -88,9 +88,10 @@ same result, without the folder picker.
 - **The activity bar** (the thin strip of icons, far left) — switches the column
   beside it between your **Sessions** and the **Explorer**, which shows the files
   of the session you're in. See [The Explorer](21-files.md).
-- **Sessions** (left, or across the top if you prefer) — every session you have
-  open, each with the icon of the AI it runs on, ringed in the colour of what
-  it is doing. Click one to jump to it.
+- **Sessions** (left, or across the top if you prefer) — from top to bottom: what needs
+  you, your [projects](26-projects.md) with the work running in them, and the sessions you
+  started yourself. Each has the icon of the AI it runs on, ringed in the colour of what
+  it is doing. Click one to jump to it. See [The Sessions list](34-sessions-list.md).
 - **The grid** (middle) — the session cards themselves. Each has its own tabs:
   Session, Changes, History, Review map.
 - **Events** (right) — what needs you right now. Empty is good; it says

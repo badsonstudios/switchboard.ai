@@ -166,6 +166,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   after its session ended. For a PM you closed, right-click it and choose **Show the board**: it
   stays closed. (Issue 2255)
 
+- **A Sessions list that shows what you asked for.** From top to bottom: what needs you, your
+  projects, and under **Plain sessions** the sessions you started yourself. A project is one
+  row, and that row is its PM: click it for the conversation and the board. It says how the
+  project stands (**1 needs you · 3 working**), folded or not, and unfolds to the
+  work that is running, one line for each item with its number, title and stage. A finished item
+  leaves the list and stays on the board. The manual has a page for it, **The Sessions list**.
+  (Issue 2256)
+- **Pause the work, Stop the work** are in a project's menu too, beside **Resume the work**.
+  (Issue 2256)
+
 ### Changed
 
 - **A PM has no Dispatch… any more**, in its menu or in the command palette. It writes no
@@ -179,6 +189,15 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   run at once. (Issue 2254)
 - **Past jobs is now Finished jobs.** A job goes there by itself once the PM has reported on
   it, and not only when the next one begins. The ones you have are still there. (Issue 2255)
+- **A project's worktrees are behind one line, Worktrees, at the end of the project.** Click it
+  for their branches, numbers, pull requests and menus. Each says who works in it; the sessions
+  themselves are elsewhere in the list. (Issue 2256)
+- **Your own sessions in a project's folder are with the plain sessions**, and can be in a group
+  again. (Issue 2256)
+- **The helpers of a session are one line to begin with**, such as **3 helpers: 2 working ·
+  1 done**. Click it to see each of them, under the session. (Issue 2256)
+- **Clicking a PM you closed shows it closed**, with a **Resume** button, and doesn't start it,
+  also after a restart. (Issue 2256)
 - **In the manual, the PM is part of the Projects page.** (Issue 2254)
 - **Only a project's PM starts worker sessions.** A session that tries is told so, with the
   name of its project's PM, and does the work itself or tells you. You still start sessions

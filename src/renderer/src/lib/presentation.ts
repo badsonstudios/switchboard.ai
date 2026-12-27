@@ -18,9 +18,9 @@
 //                            to is the one it left BEFORE the window.
 //   • unopened             — persisted (issue 1892): a worker nobody has
 //                            opened must not gain a view at the next launch.
-//   • keptClosed           — persisted (issue 2259): a closed PM whose card was
-//                            put on screen by a hand-over. It comes back
-//                            suspended, where any other card starts.
+//   • keptClosed           — persisted (issues 2259 and 2256): a project's PM
+//                            that the user closed. It comes back suspended,
+//                            where any other card starts.
 //   • poppedOut, suspended — reflected only. dockview's own layout JSON already
 //                            round-trips popout location and geometry, and a
 //                            second copy of that in our blob is just two
@@ -91,9 +91,9 @@ export interface CardPresentation {
    */
   readonly unopened: boolean;
   /**
-   * Suspended because its card was shown without the user opening it (issue
-   * 2259). Persisted, so that the next launch does not start it either. Gone as
-   * soon as it is not suspended (`setPresentation`).
+   * Suspended because the user closed it: a project's PM, whose card stays
+   * (issue 2256). Persisted, so that nothing starts it after a relaunch either.
+   * Gone as soon as it is not suspended (`setPresentation`).
    */
   readonly keptClosed: boolean;
 }

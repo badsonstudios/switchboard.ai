@@ -17,6 +17,7 @@ import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob, writeReport } from './fixtures/pm-job';
+import { pmOpener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -97,7 +98,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
   };
 
   const openBoard = async (w: Page): Promise<void> => {
-    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await pmOpener(w).click();
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-board]')).toBeVisible();
   };
@@ -154,7 +155,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
     git(at('clean'), 'commit', '-q', '--allow-empty', '-m', 'the work');
     fs.writeFileSync(path.join(at('dirty'), 'notes.txt'), 'not committed\n');
     // something typed there and not sent
-    await w.locator('.rail-row').filter({ hasText: 'W-typed' }).locator('[data-rail-title]').click();
+    await sessionRow(w, 'W-typed').locator('[data-rail-title]').click();
     const box = w.locator('textarea:visible').last();
     await box.fill('wait, one more thing');
     await openBoard(w);
@@ -316,7 +317,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
 
     // ── closed by the user, from its row ─────────────────────────────────────
     w.once('dialog', (d) => void d.accept());
-    await w.locator('.rail-row').filter({ hasText: 'W-shut' }).getByTitle('Close session').click();
+    await sessionRow(w, 'W-shut').getByTitle('Close session').click();
     await expect(row('shut')).toContainText('you closed its session', { timeout: 20_000 });
     await expect(row('shut')).toContainText('Cancelled');
     await expect(row('again')).not.toContainText('Cancelled');
@@ -332,7 +333,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
     expect(more.reason).toContain('cancelled');
 
     // the fake AI repeats what it is told, so the PM session's own feed shows both messages
-    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await pmOpener(w).click();
     await w.locator('[data-vtab="feed"]').click();
     await expect(w.getByText('The user closed this worker session.').first()).toBeVisible({ timeout: 25_000 });
     await expect(w.getByText('who restarted it').first()).toBeVisible({ timeout: 25_000 });
@@ -384,7 +385,7 @@ test.describe('how a job’s items end (issue 2147)', () => {
     await expect(w.locator('[data-pm-control]')).toHaveCount(1);
     expect((await call('start', pm.liveId, { ...work, folder: at('two'), item: '2', name: 'W-two' })).reason).toContain('STOPPED');
     // it really went in: the fake AI repeats what it is told
-    await w.locator('.rail-row').filter({ hasText: 'W-one' }).locator('[data-rail-title]').click();
+    await sessionRow(w, 'W-one').locator('[data-rail-title]').click();
     await expect(w.getByText('the user has stopped the work on this project').first()).toBeVisible({ timeout: 25_000 });
   });
 });

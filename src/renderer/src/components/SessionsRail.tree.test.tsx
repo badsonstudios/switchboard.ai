@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Sessions list drawn as a tree (issue 2183): the fold on any row with
-// sessions under it, what a folded row says for the ones it hides, how a
-// screen reader hears the levels, and where a worktree's notes go.
+// sessions under it, what a folded row says for the ones it hides, and how a
+// screen reader hears the levels.
 //
 // Who is under whom is `lib/session-tree`'s and where each stands is
 // `lib/groups`', both tested there. This file owns what only a mounted list
@@ -15,8 +15,7 @@ import { RailProject, RailSession } from '../model/types';
 import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
-import { pathKey, type WorktreeJob, type WorktreeWarning } from '../../../shared/projects';
-import { resetJobsForTests, setJobs } from '../lib/worktree-jobs';
+import { pathKey } from '../../../shared/projects';
 import { uiDelete, uiGet } from '../lib/ui-state';
 import { treeFoldKey } from '../lib/rail-collapse';
 import { resetPmRecordsForTest } from '../lib/pm-records';
@@ -151,28 +150,12 @@ describe('the rows', () => {
     expect(['r1', 'r2', 'kid'].some((id) => fold(id))).toBe(false);
   });
 
-  it('under a plain session: a row in the same worktree, a box under its box in another', async () => {
+  it('under a plain session: the same, whichever worktree each of them is in', async () => {
     await mount({ sessions: [at('boss', '/p'), at('here', '/p'), at('w', '/wt/1'), at('deep', '/wt/2')], starters: { here: 'boss', w: 'boss', deep: 'w' } });
-    const box = (path: string): HTMLElement => $(`[data-project-worktree="${path}"]`)!;
-    expect(box('/wt/1').dataset.worktreeUnder).toBe('/p');
-    expect(box('/wt/2').dataset.worktreeUnder).toBe('/wt/1');
-    expect(box('/wt/2').dataset.worktreeUnderDepth).toBe('2');
-    const steps = (path: string): string => box(path).style.getPropertyValue('--tree-depth');
-    expect([steps('/p'), steps('/wt/1'), steps('/wt/2')]).toEqual(['', '1', '2']);
-    expect(rows().slice(0, 2)).toEqual(['0 boss', '1 here']);
-    // it is no dispatched session: no ↳
+    expect(rows()).toEqual(['0 boss', '1 here', '1 w', '2 deep']);
+    // they are plain sessions, at the bottom, and none is in the project's own part
+    expect($('[data-project-card]')!.querySelectorAll('.rail-row')).toHaveLength(0);
     expect($('[data-rail-lineage]')).toBeNull();
-  });
-
-  it('a line goes on down past a deeper box when another of its own level follows', async () => {
-    await mount({
-      sessions: [at('boss', '/p'), at('a', '/wt/1'), at('deep', '/wt/2'), at('b', '/wt/3')],
-      starters: { a: 'boss', deep: 'a', b: 'boss' },
-    });
-    const boxes = [...host.querySelectorAll<HTMLElement>('[data-project-worktree]')];
-    expect(boxes.map((b) => b.dataset.projectWorktree)).toEqual(['/p', '/wt/1', '/wt/2', '/wt/3']);
-    expect(boxes.map((b) => b.querySelectorAll(':scope > [data-worktree-guide]').length)).toEqual([0, 0, 1, 0]);
-    expect(boxes.map((b) => b.dataset.worktreeUnderEnd)).toEqual([undefined, undefined, 'true', 'true']);
   });
 });
 
@@ -295,39 +278,6 @@ describe('the rest of the list', () => {
     await mount({ project: false, sessions: [list[2]], starters });
     expect(rows()).toEqual(['0 rev']);
     expect($('[data-row-fold]')).toBeNull();
-  });
-});
-
-describe('what was skipped when a worktree was made (issue 2175), in a tree', () => {
-  const ENV: WorktreeWarning = { code: 'copy-missing', entry: '.env' };
-  const OLD: WorktreeWarning = { code: 'fetch-failed', entry: 'origin/main' };
-  const made = (n: number, warning: WorktreeWarning): WorktreeJob => ({
-    id: `j${n}`,
-    projectId: 'p',
-    branch: `feature/${n}`,
-    path: `/wt/${n}`,
-    title: `t${n}`,
-    phase: 'noted',
-    warnings: [warning],
-  });
-  /** every notes button on screen: the row it is on, and what it says */
-  const notes = (): string[] =>
-    [...host.querySelectorAll<HTMLElement>('[data-worktree-notes]')].map((b) => {
-      const on = b.closest('.rail-row')?.querySelector<HTMLElement>('[data-rail-title]')?.dataset.railTitle ?? 'box';
-      return `${on}: ${b.title.split('\n').filter((l) => l.startsWith('In ')).join(', ') || 'its own'}`;
-    });
-  afterEach(() => act(async () => resetJobsForTests()));
-
-  it('a worktree’s note goes to the row its session is folded into, one button per row', async () => {
-    await pm();
-    await act(async () => setJobs([made(1, ENV), made(3, OLD)]));
-    expect(notes()).toEqual(['w1: its own', 'kid: its own']);
-    // folded: the worker session's row has its own note and the hidden one's
-    await click(fold('w1'));
-    expect(notes()).toEqual(['w1: In feature/3']);
-    expect($('[data-worktree-notes]', row('w1'))!.title).toContain('.env');
-    await click(fold('pm'));
-    expect(notes()).toEqual(['pm: In feature/1, In feature/3']);
   });
 });
 

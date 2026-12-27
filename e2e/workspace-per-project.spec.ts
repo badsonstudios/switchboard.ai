@@ -35,6 +35,15 @@ import {
   MOD,
 } from './fixtures/two-projects';
 
+/** what in the list has the mark of the workspace on screen: projects and sessions, by name */
+const marked = (w: Page): Promise<string[]> =>
+  rail(w).locator('[data-showing-mark]').evaluateAll((els) =>
+    els
+      .map((el) => el.closest('.rail-row')?.querySelector('[data-rail-title]') ?? el.closest('[data-project-header]')?.querySelector('[data-project-name]'))
+      .map((name) => name?.textContent?.trim() ?? '?')
+      .sort()
+  );
+
 test.describe('a workspace for each project (issue 2252)', () => {
   let a: LaunchedApp | undefined;
   test.afterEach(async () => {
@@ -56,21 +65,19 @@ test.describe('a workspace for each project (issue 2252)', () => {
     // nobody was closed, and the old file is kept
     // (each of the two projects has its PM besides, which has not started)
     await expect(w.locator('nav .rail-row:not([data-pm])')).toHaveCount(5);
-    await expect(w.locator('nav .rail-row[data-pm]')).toHaveCount(2);
+    await expect(w.locator('nav [data-project-header][data-pm]')).toHaveCount(2);
     expect(fs.readFileSync(beforePath(old.home), 'utf8')).toBe(old.file);
-    // the marker: on beta, and nowhere else
-    await expect(project(w, 'beta').locator('[data-showing-mark]')).toHaveCount(1);
-    await expect(rail(w).locator('[data-showing-mark]')).toHaveCount(1);
+    // the marker: on beta and its plain sessions, and nowhere else
+    await expect.poll(() => marked(w)).toEqual(['beta', 'four', 'three']);
 
     // ── a row in the list goes to its project's workspace ──
     await row(w, 'two').click();
     await expect.poll(() => tabsOn(w)).toEqual(['one*', 'two*']);
     await expect(focused(w)).toHaveText(/two/);
-    await expect(project(w, 'alpha').locator('[data-showing-mark]')).toHaveCount(1);
+    await expect.poll(() => marked(w)).toEqual(['alpha', 'one', 'two']);
     await row(w, 'loose').click();
     await expect.poll(() => tabsOn(w)).toEqual(['loose*']);
-    await expect(row(w, 'loose').locator('[data-showing-mark]')).toHaveCount(1);
-    await expect(rail(w).locator('[data-showing-mark]')).toHaveCount(1);
+    await expect.poll(() => marked(w)).toEqual(['loose']);
 
     // ── each is left its own way: alpha with a dragged divider, beta stacked ──
     await row(w, 'one').click();
@@ -251,11 +258,11 @@ test.describe('a workspace for each project (issue 2252)', () => {
       await closeSettings(w);
       await row(w, 'four').click();
       await expect(project(w, 'beta').locator('[data-showing-mark]')).toBeVisible();
-      await expect(rail(w).locator('[data-showing-mark]')).toHaveCount(1);
+      await expect.poll(() => marked(w)).toEqual(['beta', 'four', 'three']);
       if (process.env.SB_SHOT_2252) await rail(w).screenshot({ path: path.join(process.env.SB_SHOT_2252, `${look}-project.png`) });
       await row(w, 'loose').click();
       await expect(row(w, 'loose').locator('[data-showing-mark]')).toBeVisible();
-      await expect(rail(w).locator('[data-showing-mark]')).toHaveCount(1);
+      await expect.poll(() => marked(w)).toEqual(['loose']);
       if (process.env.SB_SHOT_2252) await rail(w).screenshot({ path: path.join(process.env.SB_SHOT_2252, `${look}-home.png`) });
     }
     // ...and with the sessions listed across the top

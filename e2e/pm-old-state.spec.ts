@@ -10,7 +10,7 @@
 import { test, expect } from '@playwright/test';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, readWorkspaceFile, tempProjectFolder, writeWorkspaceFile } from './fixtures/app';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openProject, row } from './fixtures/two-projects';
+import { addSession, makeRepo, openPm, openProject, project, row } from './fixtures/two-projects';
 import path from 'path';
 
 test.afterAll(async () => teardown());
@@ -95,14 +95,17 @@ test.describe('a workspace from version 0.8.167 (issue 2254)', () => {
     // ── opened ───────────────────────────────────────────────────────────────
     a = await launchApp({ home: before.home, env: ENV });
     const w = a.window;
-    await expect(row(w, 'busy')).toBeVisible({ timeout: 25_000 });
-    await expect(w.locator('nav [data-pm="true"]')).toHaveCount(3);
+    // the project's own is the project's row, the other two are rows of their own (issue 2256)
+    await expect(project(w, 'old').locator('[data-project-header]')).toHaveAttribute('data-pm', id('busy'), { timeout: 25_000 });
+    await expect(w.locator('nav .rail-row[data-pm="true"]')).toHaveCount(2);
+    await expect(row(w, 'quiet')).toBeVisible();
+    await expect(row(w, path.basename(loose))).toBeVisible();
     const list = await w.evaluate(() => window.switchboard.projects.list());
     expect(list.map((p) => p.pm)).toEqual([id('busy')]);
     expect((await w.evaluate(() => window.switchboard.sessions.cards())).map((c) => c.cardId).sort()).toEqual(file.sessions.map((s) => s.id).sort());
 
     // ── the board: the job as it was, with its own number at once ────────────
-    await row(w, 'busy').locator('[data-rail-title]').click();
+    await openPm(w, 'old');
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-job]')).toHaveCount(1, { timeout: 15_000 });
     await expect(w.locator('[data-pm-job]')).toContainText('The summer work');

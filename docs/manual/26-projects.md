@@ -4,11 +4,10 @@
 
 > Status: draft (step 2 of 4; see "Coming next")
 
-A **project** is a git repository you open once. Switchboard lists the repo's
-**worktrees** (each one a branch checked out in its own folder) and, under each
-worktree, the sessions working in it. That way you can see at a glance which
-session is working on which branch, and two sessions never have to share one
-folder.
+A **project** is a git repository you open once. It gets a row in the
+[Sessions list](34-sessions-list.md), and a [PM](#the-projects-pm): a session you can hand
+whole jobs to. The project also has the repo's **worktrees**: each one a branch checked out
+in its own folder, so that two sessions never have to share one folder.
 
 ## Opening a project
 
@@ -19,166 +18,87 @@ folder.
    `git worktree add` are listed too.
 4. Change the name if you like, then click **Open project**.
 
-Opening a project starts no session. Its [PM](#the-projects-pm), the session you can hand a
-whole job to, is there as the first row, and starts when you first write to it. Sessions already open in that repo move
-under the project in the list; they keep running.
+Opening a project starts no session. The project's row in the list is its
+[PM](#the-projects-pm), and that starts when you first write to it. Sessions you already had
+open in that repo keep running. They stay with your
+[plain sessions](34-sessions-list.md#from-top-to-bottom), at the bottom of the list.
 
-## What the project card shows
+## The project in the Sessions list
 
-This is the **Boxed** look of the list. In the two
-[looks with no boxes](02-sessions.md#three-looks-for-the-list) the project's own card
-is the same, and inside it a worktree is a line with its branch, with its sessions
-under it. The worktree's ⊕ and ⋯ come up when you point at that line.
+The project's row says how it stands, such as **1 needs you · 3 working**. Click it for its
+PM and its board. Click the small arrow in front to see the work that is running, one line for
+each item. All of that is on a page of its own: [The Sessions list](34-sessions-list.md).
 
-Each project is a box of its own in the Sessions list. Its left edge is a thick
-bar in the project's colour, and the rest of its outline is a thick line a
-little brighter than the other outlines in the list (darker, on the light
-theme), so you can see at a glance where one project ends and the next begins.
-The worktree boxes inside it have a thinner outline.
+Click the coloured dot to change the project's colour. Double-click the name to rename the
+project. **＋** makes a new worktree, and **⋯** opens the project's menu.
 
-- **The header:** the project's name and colour, how many worktrees and sessions
-  it has, and how many of them need you. Click the dot to change the colour;
-  double-click the name to rename it. The header has two buttons: **＋** makes a new worktree, and **⋯**
-  opens the project's menu.
-- **The project's [PM](#the-projects-pm)**, first in the project, with a **PM** tag.
-- **One box per worktree**, named after its branch, with its folder name after
-  it when the two differ (hover the name for the full folder). A worktree with
-  no branch (git calls it "detached") is named by its folder first, such as
-  **orch-docs · detached at 702da43**. Each worktree sits in a
-  framed box of its own inside the card, so you can see at a glance which
-  sessions belong to which worktree. The box's left edge is in the project's
-  colour for the repo's main folder and grey for the other worktrees. The boxes
-  follow **Settings ▸ Appearance ▸ Group style**, in a lighter version of how
-  that style draws a group. A project with only its main folder still shows it
-  as one box.
-  - **PRIMARY** marks the repo's main folder.
-  - **FOUND** marks a worktree made outside Switchboard. Worktrees Switchboard
-    made itself don't have it.
-  - **no PR**, **PR open**, **PR merged** and the like say where the branch's
-    pull request stands, when the GitHub CLI is signed in. See
-    [the pull request label](#the-pull-request-label).
-  - **⊕** starts a new session in that worktree's folder.
-  - **⋯** ▸ **Open folder in editor** opens that worktree in your editor (the
-    one chosen in Settings ▸ General ▸ Editor).
-- **The sessions in each worktree**, exactly as they look anywhere else in the
-  list. You can drag them to reorder them within their worktree.
-- **An empty worktree says where it came from.** A box with no session in it
-  tells you which of these it is, so you can tell a worktree that is about to
-  be used from one that was forgotten:
-  - **Made by *session*, 4 min ago**: a session in Switchboard made this
-    worktree, with its own `git worktree add` or by asking Switchboard to build
-    one for a session it starts. Click the session's name to go to it.
-  - **Found, no session in it. Last used 3 days ago.**: nobody in Switchboard
-    is known to have made it, and this is when anything last changed in it (a
-    commit, a checkout, a file). Without **Found,** the worktree was made by
-    Switchboard itself.
-  - **No sessions here yet**: Switchboard knows neither.
+## The project's worktrees
 
-  This is for reading only. To get rid of a worktree you no longer need, use
-  its **⋯** menu or **Clean up finished worktrees…** (below).
+The last line under a project is **Worktrees · 3**. Click it to see them, and again to put them
+away. They are put away to begin with, and a fold of yours is kept when you restart.
+**Show the worktrees** in the project's **⋯** menu does the same.
 
-![A project card with three worktree boxes inside it: the main folder with one session, and two worktrees with no sessions yet](img/project-worktree-boxes.png)
+![A project with its three worktrees shown: the main folder and two more](img/project-worktree-boxes.png)
 
-## Folding a project or a worktree
+Each worktree is named after its branch, with its folder name after it when the two differ
+(hover the name for the full folder). A worktree with no branch (git calls it "detached") is
+named by its folder first, such as **orch-docs · detached at 702da43**. Beside or under the
+name:
 
-You can fold things away at three levels:
+- **PRIMARY** marks the repo's main folder.
+- **FOUND** marks a worktree made outside Switchboard. Worktrees Switchboard
+  made itself don't have it.
+- **no PR**, **PR open**, **PR merged** and the like say where the branch's
+  pull request stands, when the GitHub CLI is signed in. See
+  [the pull request label](#the-pull-request-label).
+- **↑2 ↓3** and **+120 −8** say how it stands against main: see
+  [Finishing a worktree](#finishing-a-worktree).
+- **⊕** starts a new session in that worktree's folder.
+- **⋯** ▸ **Open folder in editor** opens that worktree in your editor (the
+  one chosen in Settings ▸ General ▸ Editor). The rest of that menu is below.
 
-- **A whole project:** click the **▼** at the start of the card's header (or
-  anywhere on the header). Only the header is left, with its counts and what
-  the sessions inside are doing (see below).
-- **One worktree:** click the **▼** at the start of the worktree's box (or
-  anywhere on the box's top strip). That worktree's sessions are hidden; the
-  other worktrees stay as they are.
-- **Every worktree in a project:** the card's **⋯** ▸ **Collapse all
-  worktrees**. The card stays open with just the worktrees' top strips showing.
-  **Expand all worktrees** opens them again. Each is dimmed when there is
-  nothing for it to do.
+**Under it is who works there**, such as **Works here: Fix the login**. The sessions
+themselves are elsewhere in the list: with the project's work, or with your plain sessions.
 
-**A folded project still says what its sessions are doing.** After *12
-worktrees · 11 sessions* its header says, in this order:
+**An empty worktree says where it came from**, so you can tell a worktree that is about to be
+used from one that was forgotten:
 
-- **"1 needs you"** in yellow, when something inside is waiting on you. This
-  always comes first.
-- **"3 working"**, with the working mark a working session has, when sessions
-  inside are busy. You see it next to "needs you", so a project with one
-  question and three running sessions tells you both. The running helpers
-  of a session count here too (see
-  [Watching a session's helpers](#watching-a-sessions-helpers)),
-  so there is one working number, not one for the sessions and another for
-  the helpers.
-- **"1 waiting"** for a session that finished its turn and is waiting for
-  your next prompt. It stays until you give it one, or until you
-  [dismiss its "waiting"](02-sessions.md#dismissing-waiting).
-- **"calm"** when nothing inside needs you, waits or works, or **"2 in the
-  background"** when all that is left is work a session started in the
-  background.
+- **Made by *session*, 4 min ago**: a session in Switchboard made this
+  worktree, with its own `git worktree add` or by asking Switchboard to build
+  one for a session it starts. Click the session's name to go to it.
+- **Found, no session in it. Last used 3 days ago.**: nobody in Switchboard
+  is known to have made it, and this is when anything last changed in it (a
+  commit, a checkout, a file). Without **Found,** the worktree was made by
+  Switchboard itself.
+- **No sessions here yet**: Switchboard knows neither.
 
-These are the same words a folded session group uses (see
-[Groups](02-sessions.md)), and the header changes as sessions start and finish,
-without opening the card. An open project card leaves this to its sessions'
-rows, which are on screen.
-
-A folded worktree still tells you what it is hiding, on two lines:
-
-- **The first line says whose it is.** With one session in it, that is the
-  session's full name, with its state at the right in the state's colour
-  (*working*, *question*, *waiting for you* and so on, the same word its row
-  uses). With several, it says how many (*2 sessions*), how many need you, and
-  what the rest are doing, in the same words as a folded project (*1 working*,
-  *calm*); hover the box to see their names.
-- **The second line is the rest, quieter:** the branch name, its ↑ahead
-  ↓behind and +added −removed numbers, the **PRIMARY** or **FOUND** tag, and
-  the box's **⊕** and **⋯** buttons. A long branch name is shortened here, and
-  when there is little room for it the buttons go below; hover the box for the
-  whole branch and folder.
-
-A folded box whose session needs you is lit the way its row would be: a bar in
-the state's colour at the box's edge, the name in bold. If a session in it is
-waiting for an approval, the worktree's top strip also gets the same pulsing
-ring the session's row would have. A folded project card does the same on its
-header. A folded worktree with no sessions keeps its branch name on top, with
-*no sessions* under it. A worktree that is still being built stays in view
-whatever is folded.
-
-**A worker session's worktree starts folded.** When the PM starts a worker
-session in a worktree, that worktree's box arrives folded, so a run with several
-worker sessions takes a few lines instead of filling the column. Click it to
-open it. Each box you open or fold yourself stays that way. When a different
-worker session later starts in the same folder, its box starts folded again. See
-[The worker sessions](#the-worker-sessions).
-
-Folds are kept when you restart. If a worktree is removed, its fold is
-forgotten with it.
-
-To fold all your projects at once, or everything in the list, see
-[Folding many cards at once](07-workspace.md#folding-many-cards-at-once).
+This is for reading only. To get rid of a worktree you no longer need, use
+its **⋯** menu or **Clean up finished worktrees…** (below).
 
 ## Putting projects in order
 
-Project cards sit at the top of the Sessions list, above your groups. A new
+Projects are above your plain sessions in the Sessions list. A new
 project goes at the bottom of them. To change the order, either:
 
-- **Drag a card by its header** (its name) and let go above or below another
-  project card. A line shows where it will land before you let go.
-- Use the card's **⋯** ▸ **Move project up** or **Move project down**. The top
-  card's **Move project up** and the bottom card's **Move project down** are
-  dimmed, because there is nowhere to go. After a move the keyboard stays on
-  the card you moved.
+- **Drag a project by its row** (its name) and let go above or below another
+  project. A line shows where it will land before you let go.
+- Use the project's **⋯** ▸ **Move project up** or **Move project down**. They are
+  dimmed at the top and at the bottom, because there is nowhere to go. After a move
+  the keyboard stays on the project you moved.
 
 The order is kept when you restart. Removing a project leaves the others where
 they were. Projects only move among projects: you can't drop one between your
-groups, or a group between your projects, and dragging a session inside a card
-still just reorders that session within its worktree. Projects gathered into a
+groups, or a group between your projects. Projects gathered into a
 [project group](#grouping-projects) move as described there.
 
 ## Putting worktrees in order inside a project
 
-Inside a project card, the worktree boxes start in the order git lists them:
+When a project's worktrees are shown, they start in the order git lists them:
 the main folder first, then the others. You can move your own worktrees up and
 down, for example to put the worktree you are in most above the others:
 
 - **Drag a worktree by its top strip** (its branch name) and let go on the top
-  or bottom half of another worktree in the same card. A line shows where it
+  or bottom half of another worktree of the same project. A line shows where it
   will land before you let go.
 - Use the worktree's **⋯** ▸ **Move worktree up** or **Move worktree down**.
   They are dimmed at the top and the bottom. After a move the keyboard stays on
@@ -192,38 +112,9 @@ Good to know:
   the bottom. A removed worktree simply drops out.
 - The main folder moves like any other worktree.
 - A worktree can't be dragged into another project.
-- **Worktrees of worker sessions are placed for you.** A worktree that holds
-  only sessions another session started has no Move items and can't be dragged.
-  It sits **directly under the worktree of the session that started them** (the
-  *starter* below), a little indented, with a thin line joining the two boxes,
-  so the card reads top-down as "this one runs those". Hover its strip to see
-  whose it is.
-  - The starter's worktree stays wherever you put it. Move it (drag, or
-    **Move worktree up / down**) and the worktrees of its worker sessions come
-    along.
-  - A line showing where a dragged worktree will land never falls between a
-    starter and its worker sessions: "below the starter" means below the last
-    one of them.
-  - A worktree whose sessions were started from one of those stands under that
-    one in turn, one step further in. After three levels the steps stop, and in a
-    very narrow list they are smaller, so the names keep their room.
-  - The box of such a worktree starts folded, showing the worker session's name
-    and state (see [Folding a project or a worktree](#folding-a-project-or-a-worktree)).
-    Folding the starter's worktree folds only that box; the others stay as they
-    were, and each folds on its own.
-  - A worktree with worker sessions of two different starters, or of a starter
-    in another project, is not indented. It stays just after the worktree it
-    follows in git's list.
-  - A session started in the **same** worktree as its starter has no box of its
-    own to indent. It is a row under the starter's row, with an arrow to fold it:
-    see [Sessions under other sessions](02-sessions.md#sessions-under-other-sessions).
-  - When the starter is closed, the worktree moves up to the session above it. If
-    there is none, or you start a session of your own in such a worktree, it
-    becomes an ordinary worktree: no indent, it goes to the bottom, and you can
-    move it.
 - With [the sessions across the top](07-workspace.md#listing-sessions-across-the-top-instead),
-  a project is one pill with no worktree boxes inside, so there is nothing to
-  drag there. Its sessions are listed in your worktree order.
+  a project is one pill with no worktrees in it, so there is nothing to
+  drag there.
 
 ## Grouping projects
 
@@ -254,14 +145,14 @@ the group) or next to a project that is not in a group. A project can be in one
 project group at most.
 
 **What you see.** The heading shows the group's name and how many sessions its
-projects have between them. Under it are the project cards, exactly as they
+projects' PMs and their work have between them. Under it are the project cards, exactly as they
 were: they are not indented and not boxed again. A bar in the group's colour
 under the last card shows where the group ends. Each project keeps its own
 colour; the group's colour is only on the heading and that bar.
 
 **Folded,** the group is one line: its name, how many projects and sessions it
 holds, and how many sessions **need you**. A session waiting for an approval
-rings the folded heading the way it rings a folded project card, so folding
+rings the folded heading the way it rings a folded project, so folding
 never hides a session that wants you. Hover the heading for a list of the
 projects in it and each one's session count. When you open the group again,
 each project card is folded or open as you left it.
@@ -293,7 +184,7 @@ among that group's projects and stop at its ends.
 - **Collapse all projects**, **Collapse everything**, **Expand everything** and
   the **PROJECTS** heading fold and open project groups along with the cards.
 - **The strip across the top** shows a project group as one pill. Its list
-  shows each project's name with that project's sessions under it.
+  shows each project's name with its PM and that PM's sessions under it.
 - The look of the heading is a setting with three choices: see
   [Settings › Project group style](10-settings.md#project-group-style).
 - With **Group colours** switched off in Settings, project groups are drawn in
@@ -324,10 +215,10 @@ board that shows where everything stands.
 
 ![The board of a PM, as a list](img/pm-board-list.png)
 
-The PM is there from the moment you open the project: the first row in it, called
-**PM:** and the project's name. It has not started then, and **uses none of your plan
-until you write to it**. Looking at its card does not start it. You can't make a second
-one, and no other session can become one.
+The PM is there from the moment you open the project: **the project's row in the Sessions
+list is its PM**. Its card is called **PM:** and the project's name. It has not started then,
+and **uses none of your plan until you write to it**. Looking at its card does not start it.
+You can't make a second one, and no other session can become one.
 
 You don't have to use it. Your own sessions in the project work as they always did.
 
@@ -354,7 +245,7 @@ Two more pages go with this one, and you need neither to begin:
 
 ### Give it a job
 
-1. Click the project's **PM** in the Sessions list. Its card opens with a message box.
+1. Click the project in the Sessions list. The card of its PM opens with a message box.
 2. Say what you want done, in your own words. All of these work:
    - "The next 10 tickets"
    - "Tickets 12, 13 and 14. Leave the payment code alone."
@@ -459,7 +350,8 @@ the talk and reads its board again before it goes on: no job is lost.
 ### Closing the PM
 
 You can close its card like any other. That stops its session and puts the card away. The
-PM, its conversation and its board stay in the project: click it to go on. While it is
+PM, its conversation and its board stay in the project. Click the project to see it, closed,
+and press **Resume** to go on. While it is
 closed it starts nothing new, and its worker sessions go on by themselves. To look at the
 board without starting the PM, see [The board](#the-board).
 
@@ -505,12 +397,13 @@ board stays for the next one.
 
 **It is there whether or not the PM is running:**
 
-- **The PM is running:** click it in the Sessions list, then click the **Board** tab beside its
+- **The PM is running:** click the project in the Sessions list, then click the **Board** tab beside its
   conversation.
 - **It has not started yet:** the same. Its card has the two tabs **Session** and **Board**.
   Looking starts nothing.
-- **You closed it:** right-click it in the Sessions list and choose **Show the board**. It stays
-  closed, also when you close and open Switchboard. (A plain click on it starts it again.)
+- **You closed it:** right-click the project in the Sessions list and choose **Show the board**.
+  The PM stays closed, also when you close and open Switchboard. (A plain click on the project
+  shows the closed card, and starts nothing either.)
 - **It stopped or could not start:** click it, then click **Board**.
 
 While the PM is not running, a line at the top of the board says so. **Start the PM** on it
@@ -596,23 +489,25 @@ Done, so trust **Now** over the stage when the two don't fit.
 
 #### In the Sessions list
 
-The PM stands first in its project, with a **PM** tag, so `Ctrl+1` goes to it unless you have
-pinned sessions, which count first. Its worker sessions are under it, each with its item and that item's stage. The line under its name,
-and the coloured bar, say how the work stands, all jobs together. They count items, not sessions.
+The project's row is the PM, so `Ctrl+1` goes to it unless you have
+pinned sessions, which count first. The row says how the work stands, all jobs together:
+**1 needs you · 3 working**. A session that crashed counts as one that needs you there. Point at
+those words for the rest of the numbers.
 
-**A review stands under the worker session it reviews**, one step further in. So
-six items being worked on are six rows under the PM, whether or not some of
-them are being reviewed. When an item is tried again by a new worker session, each
-review stays with the one it was started for. If you close the worker session, its
-review moves up to the PM.
+Unfold the row with the small arrow in front, and the items that are still going are under it,
+one line each: number, title and stage. Click a line to open the worker session. An item
+with no session yet, or whose session was closed after it reported, is listed as well; clicking
+it shows the board. **An item that has ended leaves the list** and stays on the board.
 
-![A PM and its worker sessions in the Sessions list](img/pm-row-open.png)
+**A review stands under the item it checks**, one step further in. So
+six items being worked on are six lines, whether or not some of
+them are being reviewed.
 
-Press the small arrow to fold the worker sessions away. The line and the bar stay.
-A worker session with a review under it has an arrow of its own. While that one is
-folded, the worker session's row says so when the review needs you.
+![A project and its running work in the Sessions list](img/pm-row-open.png)
 
-![The same PM, folded](img/pm-row-folded.png)
+Folded, the project is one row, and still says how it stands.
+
+![The same project, folded](img/pm-row-folded.png)
 
 ### The worker sessions
 
@@ -623,10 +518,11 @@ You can read it, type to it and stop it. The differences are few:
   a worker session, to start one, it tells you that and names the project's PM. You can still
   start a session yourself, with **＋** or with
   [Dispatch](20-dispatch.md) from a session's menu.
-- **It does not open on your screen.** It gets its row and starts to work, and what you are
+- **It does not open on your screen.** It gets its line and starts to work, and what you are
   looking at stays in front. **Click its row** to open it, with everything it did so far.
 - **Its first message is its task**, as the PM wrote it, with a note on how to report.
-- **Its row stands under the PM**, with its item and that item's stage. **Go to the session
+- **Its row is a line under the project**, with its item's number, title and stage. Point at it
+  for the session's own name. **Go to the session
   that started this** in the row's menu takes you to the PM.
 - **It reports once**, to the PM, and never needs your approval for that. If it stops without
   a report, or sits idle for a minute and a half, Switchboard tells the PM.
@@ -736,8 +632,9 @@ it is for an answer or for which tool, as before.
 ### Pause, Resume and Stop
 
 The buttons are at the top of the board, and they count for the whole project: every job on
-the board. While the work is paused or stopped, **Resume the work** is also in the PM's own
-menu: right-click it in the Sessions list. That works when the PM is closed too, and opens
+the board. They are also in the project's menu: right-click the project in the Sessions list
+and choose **Pause the work**, **Stop the work** or **Resume the work**. **Resume the work**
+works when the PM is closed too, and opens
 it. If it can't be opened, for example because its folder is gone, the work stays paused and
 Switchboard says why.
 
@@ -876,10 +773,10 @@ If there is news, the PM gets one message with all of it, and then carries on.
 
 Some jobs wait:
 
-- **Paused work** stays paused. Right-click the PM in the Sessions list and choose
+- **Paused work** stays paused. Right-click the project in the Sessions list and choose
   **Resume the work**. You don't have to open the PM first. Work that paused for the
   weekly limit goes on by itself after the reset.
-- **A job with no worker session open** waits until you click the PM. So does a final
+- **A job with no worker session open** waits until you open the PM. So does a final
   report that was cut off.
 
 If a worktree is gone, its item needs you and the others go on. Put the folder back and
@@ -899,7 +796,7 @@ open Switchboard again, or tell the PM what to do with the item.
 - **An item stays at the same stage.** Read **Now**, or click the item and look. Its
   worker session may not have said that it moved on.
 - **The Board tab is missing.** Either this is not the PM, or it is not running.
-  Click it in the Sessions list to open it.
+  Click the project in the Sessions list, and press **Resume** if the PM is closed.
 - **The PM did not do as it was told.** What it should do is in two texts that you
   can read and change. See
   [The playbook and the worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief).
@@ -914,7 +811,7 @@ worker session. Read the final report and try the result, as you would with anyb
 
 1. Click the **＋** in the project's header, or press `Ctrl+Shift+N` (also in the
    command palette, as **New worktree…**). The shortcut uses the project you last
-   clicked in the Sessions list (the project itself, one of its worktrees, or a session in
+   clicked in the Sessions list (the project itself, one of its worktrees, or a session of
    it), or that of the session you last worked in, whichever was later. You worked in a
    session when you went to it, or clicked or typed in it or on its tab, also in a window of
    its own. When nothing says which of your projects you mean, a **Project** box says **Pick a
@@ -933,7 +830,7 @@ worker session. Read the final report and try the result, as you would with anyb
 4. Click **Create & start** (or press `Ctrl+Enter`).
 
 The dialog closes straight away. The new worktree appears at the bottom of the
-project card with a progress bar while it is built, and its session starts in it
+project with a progress bar while it is built, and its session starts in it
 when it is ready. When it starts from a branch on the remote (such as
 `origin/develop`), Switchboard first fetches that one branch, so the worktree
 begins at its latest commit rather than at whatever was last downloaded. You can keep working in other sessions meanwhile. If
@@ -957,26 +854,24 @@ A line that begins **Not copied**, **Not shared** or **Couldn't fetch** is a
 note: the worktree was made, and one step was skipped. Once its session has
 started, the note is behind a small **notes** button:
 
-- on the worktree's own box;
-- on the row of the worker session in it, when the project's [PM](#the-projects-pm)
-  started it (the first row, when several sessions work in that worktree);
-- on the **project's header**, when two or more worktrees have the same note. It
+- on the project's **Worktrees** line, while the worktrees are put away. It then says which
+  branch it is about;
+- on the worktree itself, when they are shown;
+- on the **project's row**, when they are shown and two or more worktrees have the same note. It
   is said once there, with the branches it is about. A file on your copy list
   that is not in the main folder does this, because every new worktree misses it.
 
 Point at the button to read the note. Or click it, or reach it with `Tab` and
 press `Enter`: the note opens with a **Dismiss** button. `Escape` closes it and
-keeps the note. **Dismiss** on the project's header clears the note for all the
+keeps the note. **Dismiss** on the project's row clears the note for all the
 worktrees it names, and leaves any other notes they have.
 
-When a row is folded away, its note moves to what is still showing: the row it is
-folded under, or the header of the box around it, and it then says which
-branch it is about. When the **whole project** is folded, only the notes that
-several worktrees share are on its header. Open the project to see the others.
+When the **whole project** is folded, only the notes that several worktrees share are on
+its row. Unfold the project to see the others.
 
 A worktree that is not shown on the card, such as one you have hidden, keeps a
 row at the bottom, marked **Made, with notes**, for the notes only it has. A
-note it shares with other worktrees is on the project's header, with its branch.
+note it shares with other worktrees is on the project's row, with its branch.
 
 To stop a **Not copied** note for good, put the file in the main folder, or take
 it off the copy list in [Project settings](#project-settings).
@@ -1087,10 +982,10 @@ group's **⊕**, or **Duplicate** never asks: those already say "here".
 
 ## Finishing a worktree
 
-A worktree's **⋯** menu carries the end of its life. "Main" below means the
+A worktree's **⋯** menu, under [Worktrees](#the-projects-worktrees), carries the end of its life. "Main" below means the
 project's starting branch: `main` unless you set
 [where new worktrees start from](#where-new-worktrees-start-from), and the menu
-uses that branch's name. Beside each worktree's branch the card shows where it
+uses that branch's name. Beside each worktree's branch you see where it
 stands against main: **↑2 ↓3** means two commits
 that aren't on main yet and three on main that this worktree doesn't have, and
 **+120 −8** is the lines it changes (counting what isn't committed yet). Hover
@@ -1370,8 +1265,8 @@ move back out again. Switchboard follows it:
   a glance where each session is really working. Hover it for the full folder.
 - **Changes, History and diffs** show the worktree the AI is working in, not the
   folder the session started in.
-- **On the project card,** the session moves to that worktree's section. A
-  worktree the AI just made appears on the card by itself.
+- **Under the project's Worktrees,** that worktree now says the session works there. A
+  worktree the AI just made appears by itself.
 - **After a restart,** the session reopens in the worktree it was last in.
 
 Switchboard only watches: it never creates, enters or leaves a worktree for the
@@ -1389,49 +1284,30 @@ one, sometimes each in its own worktree. The helpers run inside that session, so
 they are not sessions of their own, and they are not a PM's
 [worker sessions](#the-worker-sessions).
 
-Each helper gets a slim row under the worktree it is working in:
+The row of the session says how many there are and how they are doing, such as
+**3 helpers: 2 working · 1 done**. Click that line, and each helper gets a slim row of its own
+under the session. Click it again to put them away.
 
 - **What it is for**, in the words of the session that started it.
 - **A status word** and how long it has been going:
   - **working**: it is doing something now.
-  - **done**: it finished. The row stays, so the worktree keeps saying what
-    happened in it, until another helper starts there or the session
-    ends.
+  - **done**: it finished. The row stays, so that you can see what happened, until the
+    session ends or starts new helpers.
   - **failed**: it reported that it could not finish.
   - **stopped**: it was stopped before it finished.
   - **unknown**: Switchboard lost track of it and can't tell whether it is
     still running. It is never shown as stopped on a guess.
 - **The latest thing it did**, or its closing line once it has ended.
-- **helper of *name***: which session started it.
-
-The row of the session itself shows a count, such as **3 helpers: 2 working ·
-1 done**, and an open project's header shows the same count.
-
-A **folded** project says it once. Its running helpers join the header's one
-**"N working"**, with the sessions that are running, so you never see two
-different working numbers side by side. The helpers part then says only how
-many helpers there are and how the others ended: **3 working · 3 helpers: 1
-done** for one session, two running helpers and one finished, or just **3
-helpers** when all of them are running. A folded project whose session
-is idle but whose helpers are busy says **working**, not **calm**.
 
 **Click a helper's row** to open the session it belongs to, scrolled to that
 helper's messages. If the helper has not said anything yet, the session just
 opens.
-
-A helper that is not working in a worktree (one sent off to research
-something, say) shows under the session that started it while it runs, and
-goes when it ends.
 
 Good to know:
 
 - **The rows are for watching.** You can't type to a helper, stop one or
   answer one from its row. If a helper needs an approval, the question shows
   in the session that started it, as it always has.
-- **Switchboard works out the worktree from what the session told the
-  helper** (the folder or the branch named in its instructions) and from the
-  helper's first steps. If it can't tell, the helper shows under the
-  session instead.
 - **Helpers end with their session.** Close or restart it and its helper
   rows go.
 - **Worktrees a helper made are tagged FOUND**, like any worktree made outside
@@ -1497,9 +1373,8 @@ Good to know:
   that isn't the main folder can be hidden. Bring them back from the project's
   **⋯** ▸ **Show hidden worktrees**.
 - **Remove a project:** its **⋯** ▸ **Remove project from the list**. This only
-  takes the card away. No session stops, nothing on disk changes, and its
-  sessions go back to where they were in the list (including any group you had
-  put them in).
+  takes the row away. No session stops and nothing on disk changes. Your own sessions stay
+  with the plain sessions, and a PM that has worked gets a row of its own there.
 
 ## Good to know
 
@@ -1511,11 +1386,6 @@ Good to know:
   asked, unless the build fails or you discard it. Then that request names
   nobody, even if a worktree on that branch is made later some other way.
 
-- **A project wins over groups.** A session in a project's repo is shown in the
-  project, even if you put it in a group. Remove the project and it goes back
-  to its group. While it is in a project, **Move to group** is not offered and
-  dragging it onto a group does nothing, because the project decides where it
-  sits.
 - **Worktrees are read fresh** when the app starts and whenever you switch back
   to it, so a worktree you add or remove in a terminal shows up then.
 - **One card per repo.** Opening a repo that is already a project just says so.

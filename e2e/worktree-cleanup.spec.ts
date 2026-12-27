@@ -16,6 +16,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp } from './fixtures/app';
+import { openWorktrees } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 
 test.afterAll(async () => teardown());
@@ -74,6 +75,7 @@ test.describe('clean up finished worktrees (#1666)', () => {
     await open.locator('[data-open-project-ok]').click();
 
     const card = w.locator('[data-project-card]');
+    await openWorktrees(card);
     await expect(card.locator('[data-project-worktree]')).toHaveCount(6, { timeout: 20_000 });
 
     // ── the project's own menu ──
