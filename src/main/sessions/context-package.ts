@@ -259,8 +259,8 @@ export interface PackageSource {
    * would risk double-counting against an overlapping tail.
    */
   goalFromHead?: string;
-  /** the same, of the user's own words (`OwnWords.first`) */
-  ownFromHead?: string;
+  /** the user's own words there (`ownWordsIn`), for a read that was cut */
+  ownFromHead?: Pick<OwnWords, 'later' | 'typed'>;
   /** The window began after the file's start — there is older history unread. */
   cut: boolean;
   /**
@@ -565,6 +565,8 @@ export interface OwnWords {
   later: readonly string[];
   /** did they type any of it? A picture alone is a prompt, but says no words */
   typed: boolean;
+  /** all they typed is from the beginning of a read that was cut: between there and the end can be more */
+  fromStart?: true;
   /** messages of other sessions, oldest first */
   messages: readonly { from: string; text: string }[];
 }
@@ -605,9 +607,9 @@ const WHOLE_TURNS: DerivationCaps = { text: Number.MAX_SAFE_INTEGER, detail: 0, 
 const wholeTurns = (entries: readonly Record<string, unknown>[]): FeedBlock[] =>
   blocksFrom(entries.filter((e) => e.type === 'user' && !isCompactSummaryEntry(e)), WHOLE_TURNS);
 
-/** The first thing the user themselves asked for in these entries. */
-export function firstOwnWords(entries: readonly Record<string, unknown>[]): string | undefined {
-  return ownWordsOf(wholeTurns(entries)).later[0];
+/** What the user themselves asked for in these entries, all of it in `later`. */
+export function ownWordsIn(entries: readonly Record<string, unknown>[]): Omit<OwnWords, 'first'> {
+  return ownWordsOf(wholeTurns(entries));
 }
 
 /** Prose the user actually typed, oldest first. */
@@ -751,18 +753,27 @@ export interface MaterialSource {
   session: SessionSummary;
   material: PackageMaterial;
   goalFromHead?: string;
-  /** the same, of the user's own words (`OwnWords.first`) */
-  ownFromHead?: string;
+  /** the user's own words there (`ownWordsIn`), for a read that was cut */
+  ownFromHead?: Pick<OwnWords, 'later' | 'typed'>;
   cut: boolean;
   unreadable?: boolean;
   /** whose prose the recent activity names; absent = `Claude`, as before (#1295) */
   assistantLabel?: string;
 }
 
-/** `OwnWords` of the whole conversation: the first of them is not in a read that was cut, as with the Goal below. */
+/**
+ * `OwnWords` of the whole conversation: the first of them is not in a read that
+ * was cut, as with the Goal below. Nor need any other be: one prompt and hours
+ * of work is an ordinary session. Then the ones at the beginning are the last
+ * that are known.
+ */
 function ownWords(src: MaterialSource): OwnWords {
   const said = ownWordsOf(src.material.turns ?? src.material.blocks);
-  const first = src.ownFromHead ?? (src.cut ? undefined : said.later[0]);
+  const head = src.ownFromHead;
+  const first = head?.later[0] ?? (src.cut ? undefined : said.later[0]);
+  if (head?.typed && !said.typed) {
+    return { ...said, first, later: [...head.later.slice(1), ...said.later], typed: true, fromStart: true };
+  }
   if (first === undefined) return said;
   return { ...said, first, later: said.later[0] === first ? said.later.slice(1) : said.later };
 }

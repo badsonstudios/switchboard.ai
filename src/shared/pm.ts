@@ -1182,6 +1182,8 @@ export type HandOver =
   | { ok: false; reason: 'empty' | 'unreadable' | 'gone' }
   /** no words of the user's own there: only what other sessions sent, attached work, pictures or bare commands */
   | { ok: false; reason: 'notTyped' }
+  /** only a part of a long talk was read, and there are none in that part */
+  | { ok: false; reason: 'notFound' }
   /** the app reads the conversations of Claude alone */
   | { ok: false; reason: 'other-ai'; ai: string };
 

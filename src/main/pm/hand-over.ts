@@ -44,13 +44,13 @@ const OTHERS = 'What other sessions sent there (background, not from me)';
 /** how many of those, the newest */
 const MAX_MESSAGES = 6;
 
-function lead(pkg: ContextPackage, later: boolean): string {
+function lead(pkg: ContextPackage, later: boolean, began: boolean): string {
   return [
     `This is new work from me. I began it in ${mentionLabel(cleanSenderName(pkg.session.name))}, and you take it over from here.`,
     '',
     (later
       ? `Start a job for it. The job is what I asked for last and what is not done yet: read "${LAST}", the newest at the ` +
-        `bottom. "${FIRST}" is only the first thing I typed there, and it may be done long ago.`
+        `bottom.${began ? ` "${FIRST}" is only the first thing I typed there, and it may be done long ago.` : ''}`
       : 'Start a job for it. The job is what stands under "Goal".') +
       ' Take my own words for it, or one line of yours when they do not say what the work is. The rest is background for you ' +
       'and for the worker sessions. First look at what is done already: the folder named below may hold changes that are ' +
@@ -80,19 +80,31 @@ interface Kept {
   activity: boolean;
 }
 
+/**
+ * What was asked for after the beginning. The first thing itself, when it is the
+ * last that is known and the middle of the talk was not read: "Goal" would say
+ * that nothing came after it.
+ */
+function askedOf(own: ContextPackage['own']): { asked: readonly string[]; began: boolean } {
+  const alone = own?.fromStart && own.later.length === 0 && own.first !== undefined;
+  return alone ? { asked: [own.first!], began: false } : { asked: own?.later ?? [], began: true };
+}
+
 function written(pkg: ContextPackage, keep: Kept): string {
-  const asked = pkg.own?.later ?? [];
+  const { asked, began } = askedOf(pkg.own);
   const messages = pkg.own?.messages ?? [];
   const between = bullets(asked.slice(0, -LAST_ASKED), INSTRUCTION_CHAR_CAP);
   const dropped = between.length - keep.between;
   const leftOut = [...(dropped > 0 ? [earlierInstructions(dropped)] : [])];
   const unsaid = messages.length - keep.messages;
   if (unsaid > 0) leftOut.push(`${unsaid} message${unsaid === 1 ? '' : 's'} of other sessions`);
+  if (pkg.own?.fromStart) leftOut.push('anything I asked for between the beginning, where my words here are from, and that recent part');
   const sections: PackageSection[] = [];
   if (asked.length > 0) sections.push(section('instructions', LAST, bullets(asked.slice(-LAST_ASKED), GOAL_CHAR_CAP).join('\n')));
   for (const s of pkg.sections) {
-    if (s.id === 'goal') sections.push(section(s.id, asked.length > 0 ? FIRST : s.title, capText(pkg.own?.first ?? '', GOAL_CHAR_CAP).text));
-    else if (s.id === 'instructions') {
+    if (s.id === 'goal') {
+      if (began) sections.push(section(s.id, asked.length > 0 ? FIRST : s.title, capText(pkg.own?.first ?? '', GOAL_CHAR_CAP).text));
+    } else if (s.id === 'instructions') {
       if (keep.between > 0) sections.push(section(s.id, 'What I asked for in between', between.slice(-keep.between).join('\n')));
       if (keep.messages > 0) {
         const sent = messages.slice(-keep.messages).map((m) => `From ${mentionLabel(cleanSenderName(m.from))}: ${m.text}`);
@@ -105,7 +117,7 @@ function written(pkg: ContextPackage, keep: Kept): string {
     else sections.push(s);
   }
   const tokens = sections.reduce((n, s) => n + estimateTokens(s.text), 0);
-  const text = `${lead(pkg, asked.length > 0)}\n\n${renderPackage({ ...pkg, sections, tokens, leftOut })}`;
+  const text = `${lead(pkg, asked.length > 0, began)}\n\n${renderPackage({ ...pkg, sections, tokens, leftOut })}`;
   // the same two passes a context block gets on its way to a message box, and
   // the line ends that box has: it is looked for there word for word
   return neutraliseAtMentions(stripUnsafeControls(text.replace(/\r\n?/g, '\n'))).text.trimEnd();
@@ -120,7 +132,7 @@ function written(pkg: ContextPackage, keep: Kept): string {
  * What was asked for last always stays.
  */
 export function handOverText(pkg: ContextPackage): string {
-  const asked = pkg.own?.later ?? [];
+  const { asked } = askedOf(pkg.own);
   const olderThanLast = Math.max(0, asked.length - LAST_ASKED);
   const files = pkg.sections.find((s) => s.id === 'files')?.text.length ?? 0;
   const messages = Math.min(pkg.own?.messages.length ?? 0, MAX_MESSAGES);
@@ -176,6 +188,7 @@ export function handOver(deps: HandOverDeps, ref: string): HandOver {
   // the user has asked for nothing there, so there is nothing to take over
   if (built.value.sections.every((s) => s.text.trim() === '')) return { ok: false, reason: 'empty' };
   // ...or something was sent there, and none of it is the user's to pass on as their own
-  if (!built.value.own?.typed) return { ok: false, reason: 'notTyped' };
+  // (of a talk that was not read whole, only that none of it was found)
+  if (!built.value.own?.typed) return { ok: false, reason: built.value.coverage === 'whole' ? 'notTyped' : 'notFound' };
   return { ok: true, text: handOverText(built.value) };
 }

@@ -58,7 +58,7 @@ import {
   buildContextPackage,
   isCompactSummaryEntry,
   PACKAGE_CAPS,
-  firstOwnWords,
+  ownWordsIn,
   promptText,
   type ContextPackage,
 } from './context-package';
@@ -832,8 +832,11 @@ export class SessionQueries {
     // the first prompt is then in `entries` and `buildContextPackage` takes it
     // from there.
     const goalFromHead = tail.cut ? attempt(() => firstPrompt(file), undefined) : undefined;
-    const ownFromHead = tail.cut
-      ? attempt(() => firstOwnWords(readTranscriptHead(file, PACKAGE_HEAD_BYTES).entries), undefined)
+    // The BYTE window is one of two ways to miss history and the line
+    // budget is the other, so both feed the package's coverage claim.
+    const cut = tail.cut || tail.entries.length >= HISTORY_MAX_LINES;
+    const ownFromHead = cut
+      ? attempt(() => ownWordsIn(readTranscriptHead(file, PACKAGE_HEAD_BYTES).entries), undefined)
       : undefined;
 
     return {
@@ -843,9 +846,7 @@ export class SessionQueries {
         entries: tail.entries,
         goalFromHead,
         ownFromHead,
-        // The BYTE window is one of two ways to miss history and the line
-        // budget is the other, so both feed the package's coverage claim.
-        cut: tail.cut || tail.entries.length >= HISTORY_MAX_LINES,
+        cut,
         // A THIRD way, and the one that used to be invisible: the session HAS a
         // transcript (`transcriptFor` named one) and the read of it failed. An
         // unread file and an empty one are the same `entries: []` here, so

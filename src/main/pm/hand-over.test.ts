@@ -1,11 +1,15 @@
 // The message a plain session's conversation makes for the PM (issue 2259).
-import { describe, expect, it } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { wrapInjectedContext } from '../../shared/injected-context';
 import { JOB_TEXT_MAX } from '../../shared/pm';
 import { formatSiblingPrompt } from '../../shared/sibling-message';
 import { buildContextOffer } from '../sessions/context-drop';
 import { buildContextPackage, estimateTokens, type ContextPackage, type SectionId } from '../sessions/context-package';
-import type { SessionSummary } from '../sessions/queries';
+import { HISTORY_MAX_LINES } from '../feed/history';
+import { PACKAGE_TAIL_BYTES, SessionQueries, type SessionSummary } from '../sessions/queries';
 import { HAND_OVER_MAX, handOver, handOverText, type HandOverDeps } from './hand-over';
 
 const session = { id: 'live-1', name: 'Lighthouse', folder: 'C:/work/lighthouse', providerId: 'claude-code' } as SessionSummary;
@@ -206,6 +210,63 @@ describe('a long talk', () => {
   it('a read that did not reach the beginning says that too', () => {
     const text = handOverText(talk(many(60, ' why'.repeat(140)), { cut: true }));
     expect(covers(text)).toMatch(/older history not included here\. Left out here: \d+ earlier instructions/);
+  });
+});
+
+// Real files through the real reader: it reads the end of a long one, and its first 128 KB.
+describe('one prompt, then hours of work', () => {
+  const line = (type: 'user' | 'assistant', content: unknown): string => JSON.stringify({ type, message: { role: type, content } });
+  const typed = (text: string): string => line('user', text);
+  const work = (size: number): string => line('assistant', [{ type: 'text', text: 'w'.repeat(size) }]);
+  /** past the bytes that are read, and past the lines of a file that is small */
+  const long: [string, string[]][] = [
+    ['bytes', Array.from({ length: Math.ceil(PACKAGE_TAIL_BYTES / 4_000) + 20 }, () => work(4_000))],
+    ['lines', Array.from({ length: HISTORY_MAX_LINES + 50 }, () => work(5))],
+  ];
+  const handed = (lines: string[]) => {
+    const file = path.join(tempDir('sb-handover-'), 'talk.jsonl');
+    fs.writeFileSync(file, lines.join('\n') + '\n');
+    const git = { diff: () => Promise.reject(new Error('not asked for')) } as never;
+    const queries = new SessionQueries({ list: () => [session], transcriptFor: () => file, git });
+    return { got: handOver({ ...deps(pkg({})), queries }, 'live-1'), size: fs.statSync(file).size };
+  };
+  const textOf = (lines: string[]): string => {
+    const { got } = handed(lines);
+    if (!got.ok) throw new Error(`refused: ${got.reason}`);
+    return got.text;
+  };
+  afterEach(() => cleanupTempDirs());
+
+  it.each(long)('is handed over with that prompt as the job (%s)', (_what, after) => {
+    const text = textOf([typed('Build a report screen'), ...after]);
+    expect(part(text, 'What I asked for last').trim()).toBe('- Build a report screen');
+    expect(text.split('Build a report screen')).toHaveLength(2);
+    expect(text).not.toContain('How it began');
+    expect(covers(text)).toContain('Left out here: anything I asked for between the beginning');
+  });
+
+  it('the second file is small: it is its lines that are too many', () => {
+    expect(handed([typed('Build a report screen'), ...long[1][1]]).size).toBeLessThan(PACKAGE_TAIL_BYTES / 2);
+  });
+
+  it.each(long)('of several prompts at the beginning the newest is the job, not the first (%s)', (_what, after) => {
+    const text = textOf([typed('Fix the login page'), work(50), typed('Only at night'), typed('Good. Now build a report screen'), ...after]);
+    expect(part(text, 'What I asked for last').trim()).toBe('- Only at night\n- Good. Now build a report screen');
+    expect(part(text, 'How it began').trim()).toBe('Fix the login page');
+    expect(covers(text)).toContain('anything I asked for between the beginning');
+  });
+
+  it.each(long)('something typed near the end is the job, and the beginning is how it began (%s)', (_what, after) => {
+    const text = textOf([typed('Fix the login page'), typed('Only at night'), ...after, typed('Now build a report screen')]);
+    expect(part(text, 'What I asked for last').trim()).toBe('- Now build a report screen');
+    expect(part(text, 'How it began').trim()).toBe('Fix the login page');
+    expect(covers(text)).not.toContain('between the beginning');
+  });
+
+  it.each(long)('with nothing typed at either end, a picture included, it does not say that nothing was (%s)', (_what, after) => {
+    const picture = line('user', [{ type: 'image' }]);
+    for (const start of [[], [picture]]) expect(handed([...start, ...after]).got).toEqual({ ok: false, reason: 'notFound' });
+    expect(handed([picture, work(5)]).got).toEqual({ ok: false, reason: 'notTyped' });
   });
 });
 

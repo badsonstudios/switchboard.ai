@@ -317,6 +317,8 @@ it is a message to the PM like any other, and the PM starts a job for it.
 - nothing has been asked in the session yet;
 - you have not said in your own words what the work is: the session holds only messages
   from other sessions, attached context, pictures or commands;
+- the conversation is too long to read all of it, and nothing you typed is in the parts
+  that were read (its beginning and its most recent part);
 - the session is not running, so switchboard can't read its conversation. Start it again
   first;
 - the session runs another AI than Claude. Switchboard can't read those conversations, so

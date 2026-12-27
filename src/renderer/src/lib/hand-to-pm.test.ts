@@ -227,6 +227,7 @@ describe('what it does', () => {
       [{ ok: false, reason: 'empty' }, 'empty'],
       [{ ok: false, reason: 'unreadable' }, 'unreadable'],
       [{ ok: false, reason: 'notTyped' }, 'notTyped'],
+      [{ ok: false, reason: 'notFound' }, 'notFound'],
       [{ ok: false, reason: 'gone' }, 'gone'],
       [{ ok: false, reason: 'other-ai', ai: 'Codex' }, 'otherAi'],
       [null, 'noAnswer'],

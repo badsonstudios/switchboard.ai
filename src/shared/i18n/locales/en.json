@@ -524,6 +524,7 @@
       "refused": {
         "empty": "Nothing has been asked in this session yet, so there is nothing to hand over. Give the work to the PM in its own message box.",
         "notTyped": "You have not said in your own words what the work is in this session: it holds only messages from other sessions, attached context, pictures or commands. Nothing was put in the PM’s message box. Give the work to the PM there.",
+        "notFound": "This conversation is too long for Switchboard to read all of it, and it found nothing that you typed yourself in the parts it read. Nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
         "unreadable": "Switchboard could not read this session’s conversation, so nothing was put in the PM’s message box.",
         "gone": "This session is not running any more, so its conversation could not be read. Start it again and try once more.",
         "otherAi": "Switchboard cannot read the conversations of {ai}, so nothing was put in the PM’s message box. Tell the PM about the work in your own words.",

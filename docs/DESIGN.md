@@ -7691,6 +7691,9 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
   markers are cut out, and out of the first prompt too. The rules are the ones the hover on
   a session uses (`promptParts` in `feed/last-prompt.ts`). With no words of the user there
   is no briefing, and they are told.
+- **Of a long talk the end and the first 128 KB are read.** With nothing typed in the end,
+  the newest words of the beginning are the job, and "Covers" says that what was asked for
+  in the middle is not in it.
 - **It carries every instruction while there is room**, not the Doc Writer's six. It is at
   most 16,000 characters, so the box of a PM that has not started (20,000) takes it. What
   goes first: the last turns word for word, what other sessions sent, the oldest
