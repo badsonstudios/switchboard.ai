@@ -14,7 +14,7 @@ import { currentJobs, pmDefaults, type JobItem, type PmChange, type PmRecord, ty
 import { workOfSession, type WaitingOf, type WorkerWait } from '../../../shared/pm-board';
 import { sessionStore } from '../store/session-store';
 import { shownStatus } from './rail-view';
-import { reviewTargets } from './session-tree';
+import { pmWork, reviewTargets } from './session-tree';
 import { uiDelete } from './ui-state';
 
 /** ui key: the layout the user picked on this PM session's board (List or Columns) */
@@ -34,10 +34,12 @@ const subscribe = (l: () => void): (() => void) => {
 function hold(next: ReadonlyMap<string, PmRecord>): void {
   byCard = next;
   // the Sessions list's order is derived from WHICH cards are PM sessions, and
-  // from which session reviews which (issue 2183); this module is the store's
-  // only writer of both, and an unchanged answer costs nothing
+  // from which session reviews which (issue 2183), and from which items are still
+  // running (issue 2256); this module is the store's only writer of the three,
+  // and an unchanged answer costs nothing
   sessionStore.setPmCards(new Set(byCard.keys()));
   sessionStore.setReviews(reviewTargets(byCard.values()));
+  sessionStore.setPmWork(pmWork(byCard.values()));
   emit();
 }
 
@@ -158,6 +160,21 @@ export function useWaiting(): WaitingOf {
     }
     return (cardId: string) => by.get(cardId);
   }, [now]);
+}
+
+/** The sessions of this project that wait on the user, whichever kind they are: those Needs you says this project's name for. */
+export function useWaitingIn(projectId: string): readonly string[] {
+  const now = React.useSyncExternalStore(
+    subscribeStore,
+    () =>
+      sessionStore
+        .getState()
+        .sessions.filter((s) => waitOf(s.id, s.status) && sessionStore.workspaceOf(s.id) === projectId)
+        .map((s) => s.id)
+        .join('\n'),
+    () => ''
+  );
+  return React.useMemo(() => (now === '' ? [] : now.split('\n')), [now]);
 }
 
 /** Tests only. */

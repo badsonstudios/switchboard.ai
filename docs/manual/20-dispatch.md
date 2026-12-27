@@ -327,8 +327,8 @@ it is a message to the PM like any other, and the PM starts a job for it.
 
 ## Where it sits in the sessions list, and when it goes away
 
-A dispatched session appears **indented under the session that sent it**, with a
-small ↳ in front of its name. That is the whole of it — it is still an ordinary
+A dispatched session appears **one step in, under the session that sent it**. That is the
+whole of it — it is still an ordinary
 row: you can click it, rename it, drag it, pin it, and jump to it with
 **Ctrl+1–9** exactly as you would any other. The numbering counts the indented
 rows in the order you see them, so what your eye reads as fourth is what Ctrl+4
@@ -337,9 +337,10 @@ opens. The small arrow on the sending session's row folds them away.
 The indent survives a restart. It also **quietly goes away** in the cases where
 drawing it would be a lie: close the sending session and its reviewer simply
 becomes an ordinary top-level row rather than an arrow pointing at nothing. The
-same is true if the two end up in different groups, or if you pin one of them —
-a pinned session always sorts to the top of its group, and switchboard would
-rather drop the indent than break that promise.
+same is true if you pin the dispatched one: a pinned session always stands at the top.
+Sent from a [worker session](26-projects.md#the-worker-sessions), it stands under that
+item's line in the project. It goes with the session that sent it, so you can't put it in a
+group by itself.
 
 ### Dispatched sessions clean themselves up
 

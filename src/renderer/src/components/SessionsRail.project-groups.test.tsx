@@ -45,6 +45,12 @@ const A = project('a');
 const B = project('b');
 const C = project('c');
 const D = project('d');
+/** the PM of a project and a session it started, which are the sessions of a project (issue 2256) */
+const withPm = (id: string): RailProject => ({ ...project(id), pm: `pm-${id}` });
+const team = (p: RailProject, status: RailSession['status'] = 'idle'): RailSession[] => [
+  inProject(`pm-${p.id}`, p),
+  inProject(`w-${p.id}`, p, status),
+];
 /** b and c under one heading; a before it, d after */
 const G: ProjectGroupRecord = { id: 'g1', name: 'Product', color: GROUP_PALETTE[0], projectIds: ['b', 'c'] };
 
@@ -85,6 +91,7 @@ async function mount(
         onMoveToGroup={noop}
         onTogglePin={noop}
         projects={projects}
+        starters={new Map((opts.sessions ?? []).filter((s) => s.id.startsWith('w-')).map((s) => [s.id, s.id.replace('w-', 'pm-')]))}
         projectGroups={opts.groups ?? []}
         projectActions={{
           open: noop,
@@ -211,7 +218,9 @@ describe('a project group is a heading over its cards', () => {
   });
 
   it('open, it counts its sessions; the toggle is a button that says which way it is', async () => {
-    await mount([A, B, C], { groups: [G], sessions: [inProject('s1', B), inProject('s2', C), inProject('s3', C)] });
+    const [b, c] = [withPm('b'), withPm('c')];
+    // the user's own one in B's folder is a plain session, not one of B's
+    await mount([A, b, c], { groups: [G], sessions: [...team(b), inProject('pm-c', c), inProject('mine', b)] });
     expect(groupToggle().getAttribute('aria-expanded')).toBe('true');
     expect(groupToggle().getAttribute('aria-controls')).toBe('project-group-body-g1');
     expect(groupEl()!.querySelector('[data-project-group-counts]')!.textContent).toContain(
@@ -220,17 +229,17 @@ describe('a project group is a heading over its cards', () => {
   });
 
   it('folded, one line replaces the cards and still says how many projects, sessions and who needs you', async () => {
-    await mount([A, B, C], {
+    await mount([A, withPm('b'), withPm('c')], {
       groups: [G],
-      sessions: [inProject('s1', B), inProject('s2', C, 'needs-input'), inProject('s3', A)],
-      needing: ['s2'],
+      sessions: [inProject('pm-b', B), ...team(C, 'needs-input'), inProject('s3', A)],
+      needing: ['w-c'],
     });
     await act(async () => groupToggle().click());
     expect(drawn()).toEqual(['a', '[g1]']);
     expect(closing()).toBeNull();
     expect(groupToggle().getAttribute('aria-expanded')).toBe('false');
     const counts = groupEl()!.querySelector('[data-project-group-counts]')!.textContent;
-    expect(counts).toContain(i18next.t('projectGroups.countsFolded', { projects: 2, sessions: 2 }));
+    expect(counts).toContain(i18next.t('projectGroups.countsFolded', { projects: 2, sessions: 3 }));
     expect(groupEl()!.querySelector('[data-project-group-need]')!.textContent).toBe(
       i18next.t('urgency.needYou', { n: 1 })
     );
@@ -239,10 +248,10 @@ describe('a project group is a heading over its cards', () => {
   });
 
   it('a session waiting on an approval shows on the FOLDED heading, and not on an open one', async () => {
-    await mount([B, C], {
+    await mount([B, withPm('c')], {
       groups: [G],
-      sessions: [inProject('s1', C, 'needs-permission')],
-      needing: ['s1'],
+      sessions: team(C, 'needs-permission'),
+      needing: ['w-c'],
     });
     expect(groupHead().getAttribute('data-needs-approval')).toBeNull();
     await act(async () => groupToggle().click());
@@ -250,11 +259,11 @@ describe('a project group is a heading over its cards', () => {
   });
 
   it('the hover text lists the member projects and each one’s count', async () => {
-    await mount([B, C], { groups: [G], sessions: [inProject('s1', C)] });
+    await mount([B, withPm('c')], { groups: [G], sessions: team(C) });
     expect(groupHead().title).toBe(
       [
         i18next.t('projectGroups.hintLine', { name: 'B', sessions: 0 }),
-        i18next.t('projectGroups.hintLine', { name: 'C', sessions: 1 }),
+        i18next.t('projectGroups.hintLine', { name: 'C', sessions: 2 }),
       ].join('\n')
     );
   });

@@ -21,7 +21,7 @@ import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { newWorktreeProject, useLastClicked } from './lib/clicked-place';
 import { watchSessionUse } from './lib/session-use';
 import { takeBackFirst } from './lib/pm-first';
-import { isPmCard } from './lib/hand-to-pm';
+import { isPmCard, openPmOnly } from './lib/hand-to-pm';
 import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
@@ -266,6 +266,8 @@ const subscribeStore = (cb: () => void): (() => void) => sessionStore.subscribe(
 // Compiled in at build time and constant for the process lifetime (E15-15), so
 // it is read once at module scope rather than per render.
 const BUILD_IDENTITY = buildIdentity();
+/** the ways to a session that only show it, when it is a project's PM (issue 2256) */
+const OPENS_ONLY: ReadonlySet<string> = new Set(['rail', 'tabs', 'palette', 'command']);
 
 /** Install phases that still have something happening (E19-04). */
 const LIVE_INSTALL: ReadonlySet<UpdateInstallStatus['phase']> = new Set([
@@ -678,6 +680,7 @@ export function App(): React.JSX.Element {
   const starters = useSyncExternalStore(subscribeStore, () => sessionStore.getStarters());
   const pmCards = useSyncExternalStore(subscribeStore, () => sessionStore.getPmCards());
   const reviews = useSyncExternalStore(subscribeStore, () => sessionStore.getReviews());
+  const pmWork = useSyncExternalStore(subscribeStore, () => sessionStore.getPmWork());
   // §5.15's ephemerality setting (#951). Straight from the store, like the rail
   // order beside it: the settings screen renders it and the grid's retire effect
   // reads it synchronously, so there is one value and no local copy to fall behind.
@@ -2431,6 +2434,10 @@ export function App(): React.JSX.Element {
     // #923. Click in the rail to the card painted — #904's second named
     // interaction, and the one the owner notices after typing.
     measureToPaint('session-switch');
+    // A project's row, its tab in the strip, the palette and the number keys open
+    // its PM and never start one (issue 2256): one that is closed is shown with
+    // Resume. The board's Start, a message and Resume are what start it.
+    if (opts?.via && OPENS_ONLY.has(opts.via) && sessionStore.isProjectPm(sessionId)) openPmOnly(sessionId);
     const raised = grid.current?.focusSession(sessionId, opts) ?? false;
     if (raised) raisedOtherWindowRef.current = true;
     return raised;
@@ -4343,6 +4350,7 @@ export function App(): React.JSX.Element {
             starters={starters}
             pms={pmCards}
             reviews={reviews}
+            work={pmWork}
             onReorder={reorderBucket}
             onMoveToGroup={moveToGroup}
             onOpenInGroup={openInGroup}

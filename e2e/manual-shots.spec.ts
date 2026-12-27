@@ -33,6 +33,7 @@ import {
   streamPrompter,
 } from './fixtures/app';
 import { startJob, writeReport } from './fixtures/pm-job';
+import { openPm, openWorktrees, pmMenu } from './fixtures/two-projects';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -484,7 +485,7 @@ async function projectPm(a: LaunchedApp, w: Page, folder: string, words: string,
   await opening.locator('[data-open-project-ok]').click();
   await expect(opening).toBeHidden();
   const title = `PM: ${path.basename(folder)}`;
-  await w.locator('nav .rail-row').filter({ hasText: title }).locator('[data-rail-title]').click();
+  await openPm(w, path.basename(folder));
   const box = w.locator('[data-pm-first] textarea');
   await expect(box).toBeVisible({ timeout: 15_000 });
   await box.fill(words);
@@ -826,7 +827,7 @@ test.describe('manual screenshots (#1082)', () => {
     await shot(w, 'empty-workspace', [{ target: start, label: 'Pick a folder to begin', side: 'bottom' }]);
   });
 
-  // A project's card, with a box for each worktree (page 26).
+  // A project with its worktrees shown (page 26).
   test('a project card', async () => {
     test.setTimeout(120_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
@@ -845,6 +846,7 @@ test.describe('manual screenshots (#1082)', () => {
     await opening.locator('[data-open-project-ok]').click();
     await expect(opening).toBeHidden();
     const project = w.locator('nav [data-project-card]');
+    await openWorktrees(project);
     await expect(project.locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
     await w.mouse.move(2, 2);
     await w.waitForTimeout(500);
@@ -1325,8 +1327,7 @@ test.describe('manual screenshots (#1082)', () => {
     // a second job beside it: its items are on the same board
     await startJob(a, pm, { words: 'Write the help texts for gift cards', instruction: 'wait for me before you merge', typed: true });
     await call('addItems', { job: 2, items: [{ id: '#220', title: 'Help: paying with a gift card' }, { id: '#221', title: 'Help: a lost gift card' }] });
-    const pmRow = w.locator('nav [data-pm="true"]');
-    await pmRow.locator('[data-rail-title]').click();
+    await openPm(w, path.basename(shop));
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(w.locator('[data-pm-row="#212"] [data-pm-now]')).toContainText('cart tests', { timeout: 20_000 });
     await expect(w.locator('[data-pm-row="#204"] [data-pm-now]')).toContainText('order.ts');
@@ -1337,7 +1338,7 @@ test.describe('manual screenshots (#1082)', () => {
       await tidy(w, parent, { ' 0.0.0': '', '=0.0.0': '' });
     };
     const board = w.locator('[data-pm-board]');
-    const block = w.locator('nav [data-pm-block]');
+    const block = w.locator('nav [data-project-card]');
     const clipOf = async (l: Locator, pad: number): Promise<Clip> => around(w, [l], pad);
     await still();
     await shot(w, 'pm-board-list', [], await boardClip(w, board));
@@ -1354,7 +1355,7 @@ test.describe('manual screenshots (#1082)', () => {
     await w.locator('[data-board-layout="columns"]').click();
     await still();
     await shot(w, 'pm-board-columns', [], await boardClip(w, board));
-    await w.locator('nav [data-pm-fold]').click();
+    await w.locator('nav [data-project-toggle]').click();
     await still();
     await shot(w, 'pm-row-folded', [], await clipOf(block, 6));
   });
@@ -1395,14 +1396,20 @@ test.describe('manual screenshots (#1082)', () => {
         (_e, [t, from, input]) => {
           const g = globalThis as unknown as Record<string, unknown>;
           type Fn = (c: string, i: unknown) => Promise<{ ok: boolean; reason?: string }>;
+          if (t === 'as before') return (g.__switchboardStartAsBefore as Fn)(from, input);
           return t === 'start' ? (g.__switchboardStartSession as Fn)(from, input) : (g.__switchboardPm as Record<string, Fn>)[t](from, input);
         },
         [name, caller, args] as const
       );
       expect(r.ok, r.reason).toBe(true);
     };
-    const items: Array<[number, string]> = [[212, 'gift-cards'], [215, 'stock'], [219, 'search-speed'], [198, 'filters']];
-    await call('addItems', { items: items.map(([n, title]) => ({ id: `#${n}`, title })) });
+    const items: Array<[number, string, string]> = [
+      [212, 'gift-cards', 'Gift cards in the cart'],
+      [215, 'stock', 'Stock on the product page'],
+      [219, 'search-speed', 'Faster search box'],
+      [198, 'filters', 'Filters survive a reload'],
+    ];
+    await call('addItems', { items: [...items.map(([n, , title]) => ({ id: `#${n}`, title })), { id: '#220', title: 'Help: paying with a gift card' }] });
     for (const [n, name] of items) {
       const dir = path.join(parent, name);
       git(shop, ['worktree', 'add', '-q', '-b', `feature/${n}-${name}`, dir]);
@@ -1420,7 +1427,8 @@ test.describe('manual screenshots (#1082)', () => {
     }, notes);
     await w.getByRole('button', { name: '+ session' }).click();
     const own = await live('release-notes');
-    await call('start', { folder: notes, prompt: 'Check the links', name: 'Check the links' }, own.liveId);
+    // (only a PM starts sessions now: this stands for one that an earlier version started)
+    await call('as before', { folder: notes, prompt: 'Check the links', name: 'Check the links' }, own.liveId);
 
     const send = async (title: string, text: string): Promise<void> => {
       const { liveId } = await live(title);
@@ -1434,7 +1442,7 @@ test.describe('manual screenshots (#1082)', () => {
     await send('search-speed', '!askstream');
 
     const list = w.locator('nav');
-    await list.locator('.rail-row [data-rail-title]').getByText('gift-cards', { exact: true }).click();
+    await list.locator('.rail-row [data-rail-title]').getByText('Gift cards in the cart', { exact: true }).click();
     await expect(list.locator('[data-session-status="needs-permission"]')).toHaveCount(1, { timeout: 20_000 });
     await expect(list.locator('[data-session-status="needs-input"]')).toHaveCount(1, { timeout: 20_000 });
     const pick = async (look: string): Promise<void> => {
@@ -1447,8 +1455,8 @@ test.describe('manual screenshots (#1082)', () => {
       await w.mouse.move(700, 400);
       await w.waitForTimeout(500);
       await tidy(w, parent);
-      const last = list.locator('[data-project-card]').last();
-      const c = await around(w, [last], 6);
+      // the whole list, from what needs you to the last plain session
+      const c = await around(w, [w.locator('[data-needs-you-block]'), list.locator('.rail-row').last()], 6);
       await shot(w, name, [], c);
     };
     const elsewhere = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR !== undefined;
@@ -1618,7 +1626,7 @@ test.describe('manual screenshots (#1082)', () => {
     for (const n of ['price-rounding', 'cart-size', 'sold-out']) await call('report', { outcome: 'done', summary: 'Fixed.' }, (await live(n)).liveId);
     fs.writeFileSync(path.join(dirs.get('cart-size')!, 'notes.txt'), 'to do\n');
     await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, 'Which test covers this?'), (await live('sold-out')).liveId);
-    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await openPm(w, path.basename(shop));
     await w.locator('[data-vtab="pm-board"]').click();
     await expect(board).toBeVisible();
     for (const id of ['#171', '#174', '#176']) await call('endItem', { item: id, ending: 'done' });
@@ -1655,12 +1663,9 @@ test.describe('manual screenshots (#1082)', () => {
     await expect(w.locator('[data-pm-paused]')).toHaveCount(0);
 
     w.once('dialog', (d) => void d.accept());
-    const pmRow = w.locator('nav [data-pm="true"]');
-    await pmRow.hover();
-    await pmRow.getByTitle('Close session').click();
+    await pmMenu(w, path.basename(shop), 'close');
     await expect(board).toHaveCount(0);
-    await pmRow.click({ button: 'right' });
-    await w.locator('[data-rail-menu-item="board"]').click();
+    await pmMenu(w, path.basename(shop), 'board');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
     await take('pm-board-not-running', true);
   });

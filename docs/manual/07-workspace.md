@@ -10,9 +10,11 @@
 
 *Each row says what its session is doing.*
 
-Down the left edge: every session you have, sorted into groups. It's built to
-answer two questions without you having to read it properly — *what group is
-this session in*, and *which sessions are waiting on me*.
+Down the left edge: what waits for you, your projects with the work running in them, and
+under **Plain sessions** the sessions you started yourself.
+
+**What is in the list, and what a click does, is on a page of its own:
+[The Sessions list](34-sessions-list.md).** This section is about reading one row.
 
 > **This section describes the list in its Boxed look**, the one it has until you
 > pick another. In **Tree lines** and **Status column** the words are the same and
@@ -105,8 +107,9 @@ on its pill or on its tab. Its mode chip under the prompt box says so in words
 *(Earlier versions put a small **✓✓** next to the session's name here. It's
 gone.)*
 
-Sessions that are suspended or not currently on screen still appear here — the
-list is the complete inventory. That includes a card whose session
+Sessions that are suspended or not currently on screen still appear here. (Only the sessions
+of finished work in a project leave the list; they are on the project's
+[board](26-projects.md#the-board).) That includes a card whose session
 [didn't start](11-troubleshooting.md#sessions): it shows as *not started*, and
 **Rename** and **Move to group** are the only two things it can't do.
 
@@ -419,11 +422,12 @@ see [Which ones need you, and which have finished](02-sessions.md#which-ones-nee
   Menu key (or Shift+F10) for the same two choices.
 
   Only groups you made can be moved, and only past each other. A
-  [project](26-projects.md) card always stays at the top of the list, and
+  [project](26-projects.md) always stays above your sessions, and
   [automatic groups](#automatic-groups) and **Ungrouped** always sit below your
   groups.
 
-  A group holds **sessions**. Projects have a grouping of their own, a
+  A group holds **plain sessions**, also those in a project's folder. The work of a
+  project's PM stays under the project. Projects have a grouping of their own, a
   [project group](26-projects.md#grouping-projects), which holds **projects**
   and stays in the projects part of the list. The two never mix.
 
@@ -455,32 +459,31 @@ holding still near the edge keeps it scrolling.
 
 ### Folding many cards at once
 
-With several projects open, the project cards can push your groups out of
-sight. You can fold whole kinds of card at once instead of one by one.
+With several projects open, their work can push your own sessions out of
+sight. You can fold all of it at once instead of one by one.
 
 - **The ⋯ at the top of the Sessions list** (at the right end of the line
   that says **SESSIONS**, above the **+** buttons) has four choices:
-  - **Collapse all projects** folds every project card, and every
+  - **Collapse all projects** folds every project, and every
     [project group](26-projects.md#grouping-projects). Your groups are left
     as they are.
   - **Collapse all groups** folds every group (the ones you made, the automatic
     ones, and **Ungrouped**). Your projects are left as they are.
-  - **Collapse everything** folds the project cards, the worktrees inside them,
-    and the groups, so the list is down to headers.
+  - **Collapse everything** folds the projects, their **Worktrees** lines, the
+    groups, and what is under other sessions.
   - **Expand everything** opens all of them again.
 
   Each choice is dimmed when there is nothing for it to do.
-- **The PROJECTS heading** above your project cards (it only appears when a
-  project is open) folds or opens every project card with one click. If you
-  then open one card by hand, the heading's arrow points half-way and it says
+- **The PROJECTS heading** above your projects (it only appears when a
+  project is open) folds or opens all of them with one click. If you
+  then open one by hand, the heading's arrow points half-way and it says
   how many are folded, for example "1 of 2 collapsed". A click from there folds
   the rest.
 
 Folding everything never hides that a session wants you: a folded group or
 project still shows how many of its sessions need you, and a session waiting
 for an approval rings the folded header. Everything you fold, one at a time or
-all at once, is kept when you restart. To fold the worktrees inside one
-project, see [Folding a project or a worktree](26-projects.md#folding-a-project-or-a-worktree).
+all at once, is kept when you restart.
 
 ## Automatic groups
 
@@ -500,7 +503,8 @@ you drop already belongs to that folder and is only sitting in another group,
 the drop just takes it out of that group, and it rejoins the automatic one.
 
 An automatic group disappears on its own when it's down to one session, and
-putting a session into a real group always wins over the automatic clustering.
+putting a session into a real group always wins over the automatic clustering. Sessions in
+a project's folders don't cluster, and neither do a session and the ones started for it.
 
 Anything else collects in **Ungrouped** at the bottom — no icon, because it's
 an absence rather than a thing. You *can* drop onto it, which ungroups.
@@ -549,7 +553,7 @@ screen in every project, in a strip down the right side that the switch does not
 touch. Clicking a pinned session takes you to its card and never switches project.
 
 A small **window mark** in the Sessions list shows which project is on screen. It is on
-the project's own line. With the Home workspace on screen it is on each session
+the project's own row, and on your plain sessions in that project. With the Home workspace on screen it is on each session
 that is in no project. Without any projects there is no mark.
 
 ### Sessions in a project that is not on screen

@@ -538,7 +538,7 @@ It is **Off** to start with.
 **Settings ▸ Appearance ▸ Sessions list look.** Three ways to draw the Sessions
 list. It changes the moment you pick, and the choice is kept when you restart.
 
-- **Boxed** (the default): every worktree, group and busy session has a box or a
+- **Boxed** (the default): every project, group and busy session has a box or a
   tint of its own.
 - **Tree lines**: no boxes. Thin lines join each session to what it is under, as in
   a file list, and a mark at the right edge shows which one needs you.

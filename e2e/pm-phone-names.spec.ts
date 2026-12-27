@@ -12,6 +12,7 @@ import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -117,7 +118,7 @@ test.describe('names in the phone’s list (issue 2251)', () => {
     await expect.poll(() => listedAs(worker.cardId), { timeout: 25_000 }).toBe('ClaudeMon · 14 · footer fix');
     // the badge says the same name to whoever rests the pointer on it
     await expect(
-      w.locator('.rail-row').filter({ hasText: 'T-14' }).getByTestId('remote-control-badge')
+      sessionRow(w, 'T-14').getByTestId('remote-control-badge')
     ).toHaveAttribute('title', /“ClaudeMon · 14 · footer fix”/, { timeout: 15_000 });
 
     // ── renamed: what is listed stays, and the next time it is sent it is the new name ──

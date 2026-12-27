@@ -65,15 +65,12 @@ function card(over: Partial<ProjectCardProps> = {}, sessions: RailSession[] = [O
   };
   const props: ProjectCardProps = {
     project,
-    sections: [
-      { bucket: 'b-main', path: MAIN.path, info: MAIN, members: [ORCH] },
-      { bucket: 'b-pool', path: POOL.path, info: POOL, members: [] },
-      { bucket: 'b-docs', path: DOCS.path, info: DOCS, members: [] },
-    ],
-    renderRows: (members) => members.map((m) => <div key={m.id} data-test-session={m.id} />),
+    worktrees: [MAIN, POOL, DOCS],
+    worktreesOpen: true,
+    onToggleWorktrees: () => {},
+    sessionsIn: (folder) => (folder === MAIN.path ? [ORCH] : []),
     collapsed: false,
     onToggle: () => {},
-    needing: new Set(),
     palette: [],
     onNewSessionIn: () => {},
     onRename: () => {},
@@ -233,20 +230,19 @@ describe('an empty worktree box (issue 1884)', () => {
     expect(emptyOf(c, POOL.path)!.querySelector('b')).toBeNull();
   });
 
-  it('the line goes when a session opens in the box', () => {
+  it('a session at work in the box is what it says instead, by name (issue 2256)', () => {
     setWorktreeClaims('card-o', [{ at: NOW - 60_000, path: 'C:/wt/orch-2' }]);
     const worker: RailSession = { id: 'card-w', title: 'Worker', folder: POOL.path, status: 'working', repoKey: REPO_KEY };
-    const c = render(
-      card({
-        sections: [
-          { bucket: 'b-main', path: MAIN.path, info: MAIN, members: [ORCH] },
-          { bucket: 'b-pool', path: POOL.path, info: POOL, members: [worker] },
-          { bucket: 'b-docs', path: DOCS.path, info: DOCS, members: [] },
-        ],
-      })
-    );
+    const another: RailSession = { ...worker, id: 'card-x', title: 'Reviewer' };
+    let inIt = [worker];
+    const c = render(card({ sessionsIn: (folder) => (folder === POOL.path ? inIt : []) }));
     expect(emptyOf(c, POOL.path)).toBeNull();
-    expect(box(c, POOL.path).querySelector('[data-test-session="card-w"]')).not.toBeNull();
+    const says = (el: HTMLElement): HTMLElement => box(el, POOL.path).querySelector('[data-worktree-sessions]')!;
+    expect(says(c).textContent).toBe('Works here: Worker');
+    inIt = [worker, another];
+    const two = render(card({ sessionsIn: (folder) => (folder === POOL.path ? inIt : []) }));
+    expect(says(two).textContent).toBe('Work here: Worker and others (2)');
+    expect(says(two).title).toBe('Worker\nReviewer');
   });
 });
 

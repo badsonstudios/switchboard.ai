@@ -1,13 +1,11 @@
-// An orchestrator's workers in the project card (#1776) — in the real app.
+// A session's helpers in the Sessions list (#1776, issue 2256) — in the real app.
 //
-// A temp repo with two linked worktrees, opened as a project. The seeded
-// session plays the orchestrator: the fake stream CLI's `!workers` starts one
-// background subagent per folder, in the frames #1776's probe measured on the
-// real CLI. Each worker must appear under the worktree its prompt named, as
-// "working"; a third whose prompt names no folder appears under the
-// orchestrator's own worktree; the orchestrator's row counts them. When they
-// end, the first reads "done", the second "failed", and the one with no
-// worktree is gone.
+// A temp repo with two linked worktrees, opened as a project. The fake stream
+// CLI's `!workers` starts one background subagent per folder, in the frames
+// #1776's probe measured on the real CLI. Whichever folder each works in, they
+// are counted on the row of the session that started them, and that line opens
+// to one slim line for each. When they end, the first reads "done", the second
+// "failed", and one that named no folder, whose end nobody hears, is gone.
 //
 // Only the real app can show this: the placement runs `git worktree list` in
 // main against a real repo, and the rows cross the session IPC keyed by card.
@@ -37,7 +35,7 @@ test.describe('project workers (#1776)', () => {
     await teardown(launched);
   });
 
-  test('workers appear under their worktrees, are counted on their session, and say how they ended', async () => {
+  test('a session’s helpers are counted on its row, open to a line each, and say how they ended', async () => {
     test.setTimeout(150_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'orch-repo');
@@ -70,63 +68,39 @@ test.describe('project workers (#1776)', () => {
 
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
-    const sections = card.locator('[data-project-worktree]');
-    await expect(sections).toHaveCount(3);
-    const primary = sections.filter({ has: w.locator('[data-worktree-primary]') });
-    const inAlpha = sections.filter({ has: w.locator('[data-worktree-branch]', { hasText: 'feat/alpha' }) });
-    const inBeta = sections.filter({ has: w.locator('[data-worktree-branch]', { hasText: 'feat/beta' }) });
-    await expect(card.locator('[data-worker-row]')).toHaveCount(0);
-    await expect(inAlpha.locator('[data-worktree-empty]')).toBeVisible();
+    await expect(w.locator('nav [data-worker-row]')).toHaveCount(0);
+    await expect(w.locator('nav [data-helpers-toggle]')).toHaveCount(0);
 
-    // ── the orchestrator starts three workers: two in worktrees, one nowhere ──
+    // ── three helpers: two in worktrees, one nowhere ──
     await streamPrompter(a)('orch-repo', `!workers 12 ${alpha} ${beta} -`);
 
-    const one = inAlpha.locator('[data-worker-row]');
-    const two = inBeta.locator('[data-worker-row]');
-    const loose = primary.locator('[data-worker-row]');
-    await expect(one).toHaveCount(1, { timeout: 20_000 });
-    await expect(two).toHaveCount(1);
-    await expect(loose).toHaveCount(1);
-    await expect(one).toHaveAttribute('data-worker-state', 'working');
-    await expect(one.locator('[data-worker-name]')).toHaveText('Worker 1');
-    await expect(one.locator('[data-worker-activity]')).toHaveText('Running the tests for Worker 1');
-    await expect(one).toContainText('helper of orch-repo');
-    await expect(two.locator('[data-worker-name]')).toHaveText('Worker 2');
-    await expect(loose.locator('[data-worker-name]')).toHaveText('Worker 3');
-    // a worktree with a worker in it no longer says nothing is there
-    await expect(inAlpha.locator('[data-worktree-empty]')).toHaveCount(0);
-
-    // the session that started them counts them, on its own row and on the card
-    const rollup = row(primary, 'orch-repo').locator('[data-rail-workers]');
-    await expect(rollup).toContainText('3 helpers:');
+    const rollup = row(w, 'orch-repo').locator('[data-rail-workers]');
+    await expect(rollup).toContainText('3 helpers:', { timeout: 20_000 });
     await expect(rollup.locator('[data-worker-count="working"]')).toHaveText('3 working');
-    await expect(card.locator('[data-project-header] [data-worker-count="working"]')).toHaveText('3 working');
+    // the count is all, until it is opened
+    await expect(rollup).toHaveAttribute('aria-expanded', 'false');
+    await expect(w.locator('nav [data-worker-row]')).toHaveCount(0);
+    await rollup.click();
+    const lines = w.locator('nav [data-worker-row]');
+    await expect(lines).toHaveCount(3);
+    await expect(lines.locator('[data-worker-name]')).toHaveText(['Worker 1', 'Worker 2', 'Worker 3']);
+    const [one, two, loose] = [lines.nth(0), lines.nth(1), lines.nth(2)];
+    await expect(one).toHaveAttribute('data-worker-state', 'working');
+    await expect(one.locator('[data-worker-activity]')).toHaveText('Running the tests for Worker 1');
+    await expect(loose).toHaveAttribute('data-worker-state', 'working');
+    // the user's own session is not the project's work
+    await expect(card.locator('[data-project-summary]')).toHaveText('idle');
 
-    // ── folded, the header says ONE working count (issue 2043) ──
-    // It used to say the session's own count beside the workers' "3 working".
-    // The orchestrator's turn is over (the fake ends it while its workers run),
-    // so the one count is the three workers.
-    const header = card.locator('[data-project-header]');
-    await card.locator('[data-project-toggle]').click();
-    await expect(one).toBeHidden();
-    await expect(header.locator('[data-folded-rollup="project"] [data-rollup-part="working"]')).toHaveText(
-      '3 working'
-    );
-    await expect(header.locator('[data-worker-count="working"]')).toHaveCount(0);
-    await expect(header.locator('[data-project-workers]')).toHaveText('3 helpers');
-    await card.locator('[data-project-toggle]').click();
-    await expect(one).toBeVisible();
-
-    // ── a click opens the orchestrator; it never starts or selects anything else ──
+    // ── a click opens the session that started it; it never starts or selects anything else ──
     await one.click();
-    await expect(row(primary, 'orch-repo')).toHaveAttribute('data-selected', 'true');
+    await expect(row(w, 'orch-repo')).toHaveAttribute('data-selected', 'true');
 
     // ── they end: done, failed, and the one with no worktree has no row left ──
     await expect(one).toHaveAttribute('data-worker-state', 'done', { timeout: 30_000 });
     await expect(one.locator('[data-worker-status]')).toContainText('done');
     await expect(two).toHaveAttribute('data-worker-state', 'failed');
     await expect(two.locator('[data-worker-activity]')).toHaveText('could not finish');
-    await expect(loose).toHaveCount(0);
+    await expect(lines).toHaveCount(2);
     await expect(rollup.locator('[data-worker-count="done"]')).toHaveText('1 done');
     await expect(rollup.locator('[data-worker-count="failed"]')).toHaveText('1 failed');
     await expect(rollup.locator('[data-worker-count="working"]')).toHaveCount(0);

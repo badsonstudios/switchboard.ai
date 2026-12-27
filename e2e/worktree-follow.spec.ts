@@ -14,6 +14,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, streamPrompter } from './fixtures/app';
+import { openWorktrees, worksIn } from './fixtures/two-projects';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { pathKey } from '../src/shared/projects';
 
@@ -72,7 +73,8 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
     const sections = card.locator('[data-project-worktree]');
     const primary = sections.filter({ has: w.locator('[data-worktree-primary]') });
     const other = sections.filter({ has: w.locator('[data-worktree-found]') });
-    await expect(row(primary, title)).toBeVisible();
+    await openWorktrees(card);
+    await worksIn(primary, 1, title);
 
     // ── the agent moves itself into the linked worktree ──
     const say = streamPrompter(a);
@@ -90,9 +92,9 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
       return cards.find((c) => c.title === title)?.workFolder;
     };
     await expect.poll(async () => pathKey((await workFolder()) ?? '')).toBe(pathKey(linked));
-    // the card moved to the worktree's section
-    await expect(row(other, title)).toBeVisible({ timeout: 15_000 });
-    await expect(row(primary, title)).toHaveCount(0);
+    // the card is counted in the worktree's section
+    await worksIn(other, 1, title);
+    await worksIn(primary, 0);
     // the Changes view reads the worktree, where the agent is working
     await w.locator('[data-testid="view-tabs"] [data-vtab="diff"]').first().click();
     await expect(w.getByText('ONLY_IN_WORKTREE.txt').first()).toBeVisible({ timeout: 15_000 });
@@ -103,6 +105,7 @@ test.describe('the session follows its agent into a worktree (#1616)', () => {
     await expect(w.locator('[data-moved-line][data-moved-to="folder"]')).toBeVisible({ timeout: 20_000 });
     await expect(w.getByTestId('card-worktree')).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(workFolder).toBeUndefined();
-    await expect(row(primary, title)).toBeVisible({ timeout: 15_000 });
+    await worksIn(primary, 1, title);
+    await worksIn(other, 0);
   });
 });

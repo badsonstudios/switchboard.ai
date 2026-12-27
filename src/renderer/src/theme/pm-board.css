@@ -126,8 +126,7 @@
   --tone-ink: var(--text);
 }
 /* the sessions under a session (issue 2183): in a little, with a line down the
-   side. One step for these and for the worktree boxes (tokens.css), line and
-   all, and the same 12px as `railDepthIndent`. After three levels it is gone: a
+   side, and the same 12px as `railDepthIndent`. After three levels it is gone: a
    list 200 px wide has to keep room for a name. */
 :root {
   --tree-step: 12px;
@@ -138,10 +137,6 @@
 }
 [data-rail-children][data-tree-level]:not([data-tree-level='1'], [data-tree-level='2'], [data-tree-level='3']) {
   margin-inline-start: 0;
-}
-[data-rail-children][data-tree-dispatched] {
-  margin-inline-start: 0;
-  border-inline-start-width: 0;
 }
 [data-rail-children][data-pm-workers] {
   margin-inline-start: calc(var(--tree-step) - 2px);
@@ -192,7 +187,7 @@
   .rail-row[data-under-pm] > .rail-row-open:has(> [data-row-line]:last-child) ~ [data-row-actions] {
     margin-block-start: -18px;
   }
-  [data-worktree-head] > :is([data-worktree-line], [data-worktree-detail-line]) {
+  [data-worktree-head] > [data-worktree-line] {
     flex-wrap: wrap;
     row-gap: 2px;
   }
@@ -201,13 +196,6 @@
   }
   [data-worktree-head] [data-worktree-numbers] {
     flex-wrap: wrap;
-  }
-}
-/* the list at about 215 px or less, and boxes two or more deep: with the whole
-   step a name in the deepest had 35 px */
-@container rail-list (max-width: 195px) {
-  [data-project-card]:has([data-worktree-under-depth]:not([data-worktree-under-depth='1'])) {
-    --tree-step: 8px;
   }
 }
 /* three levels of rows at the usual width: a name had 30 px beside its state,
@@ -220,6 +208,17 @@
   [data-tree-level='3'] [data-row-line] > [data-rail-title] {
     /* room beside it for its item number */
     flex-basis: 50px !important;
+  }
+}
+/* an item's line: beside its number and a long state ("approval · <5m") its
+   title had 47 px with wide letters. It keeps 60, and the state goes below. */
+@container rail-list (240px < width <= 300px) {
+  :not([data-plain-list]) > .rail-scroll .rail-row[data-under-pm] [data-row-line] {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  :not([data-plain-list]) > .rail-scroll .rail-row[data-under-pm] [data-row-line] > [data-rail-title] {
+    flex-basis: 60px !important;
   }
 }
 /* The branch of a worktree box keeps 84 px too, or all of itself when it is

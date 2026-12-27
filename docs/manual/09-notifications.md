@@ -298,8 +298,9 @@ Good to know:
 
 ## Who needs you, in the Sessions list
 
-The [Sessions list](07-workspace.md#the-sessions-list) is where you see every
-session you have and what each one is doing. It works the same whether you keep
+The [Sessions list](34-sessions-list.md) is where you see every
+session you have and what each one is doing. A project's row says how many things in it need
+you, also when it is folded. It works the same whether you keep
 it down the left or
 [across the top](07-workspace.md#listing-sessions-across-the-top-instead).
 

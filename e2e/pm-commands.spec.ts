@@ -19,6 +19,7 @@ import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
+import { opener } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -73,7 +74,7 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
 
   const says = (w: Page, title: string): Locator => w.getByRole('region', { name: `Conversation — ${title}` });
   const show = (w: Page, title: string): Promise<void> =>
-    w.locator('nav .rail-row').filter({ hasText: title }).locator('[data-rail-title]').first().click();
+    opener(w, title).click();
   const row = (w: Page, id: string): Locator => w.locator(`[data-pm-row="${id}"]`);
 
   test('from the rules file to the closed session', async () => {
@@ -167,7 +168,13 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
     await expect(wrapped).toHaveCount(1);
     const [first, then] = [await wrapped.boundingBox(), await asked.boundingBox()];
     expect(first!.y).toBeLessThan(then!.y);
-    await show(w, 'T-13');
+    // over: off the list (issue 2256), and opened from the board
+    await expect(opener(w, 'T-13')).toHaveCount(0);
+    await w.locator('[data-vtab="pm-board"]').click();
+    // the report is written, so the job is under Finished jobs, folded
+    await w.locator('[data-pm-past-job] button').first().click();
+    await w.locator('[data-pm-past-job] [data-pm-open="13"]').click();
+    await expect(says(w, 'T-13')).toBeVisible({ timeout: 15_000 });
     await expect(says(w, 'T-13').getByText(/LOCAL-OUTPUT for \/finish-ticket/)).toHaveCount(0);
     expect(fs.existsSync(workers['13'].folder)).toBe(true);
   });

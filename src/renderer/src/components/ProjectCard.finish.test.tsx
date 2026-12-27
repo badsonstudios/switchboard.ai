@@ -8,10 +8,9 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
-import type { RailProject, RailSession } from '../model/types';
-import type { ProjectWorktreeRows } from '../lib/groups';
+import type { RailProject } from '../model/types';
 import { ListLookContext, type ListLook } from '../lib/list-look';
-import { pathKey, type ProjectStats, type WorktreeJob } from '../../../shared/projects';
+import { pathKey, type ProjectStats, type WorktreeInfo, type WorktreeJob } from '../../../shared/projects';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 declare global {
@@ -33,12 +32,7 @@ const project: RailProject = {
   ],
 };
 
-const sections: Array<ProjectWorktreeRows<RailSession>> = project.worktrees!.map((w) => ({
-  path: w.path,
-  bucket: `wt:${w.path}`,
-  info: w,
-  members: [],
-}));
+const worktrees: WorktreeInfo[] = project.worktrees!;
 
 const stats = (hasRemote: boolean): ProjectStats => ({
   projectId: 'p1',
@@ -53,7 +47,7 @@ const stats = (hasRemote: boolean): ProjectStats => ({
 async function mount(
   s: ProjectStats | null,
   calls: string[],
-  over: { project?: RailProject; jobs?: WorktreeJob[]; sections?: typeof sections; removing?: ReadonlySet<string>; look?: ListLook } = {}
+  over: { project?: RailProject; jobs?: WorktreeJob[]; worktrees?: WorktreeInfo[]; removing?: ReadonlySet<string>; look?: ListLook } = {}
 ): Promise<void> {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -63,11 +57,12 @@ async function mount(
       <ListLookContext.Provider value={{ look: over.look ?? 'boxed', narrow: false }}>
       <ProjectCard
         project={over.project ?? project}
-        sections={over.sections ?? sections}
-        renderRows={() => []}
+        worktrees={over.worktrees ?? worktrees}
+        worktreesOpen
+        onToggleWorktrees={() => {}}
+        sessionsIn={() => []}
         collapsed={false}
         onToggle={() => {}}
-        needing={new Set()}
         palette={GROUP_PALETTE}
         onNewSessionIn={() => {}}
         onRename={() => {}}
@@ -121,8 +116,8 @@ describe('ProjectCard: finishing a worktree', () => {
   });
 
   it.each([true, false])('says that a worktree is being removed, and offers nothing meanwhile (half-removed: %s; issue 2184)', async (half) => {
-    const going = sections.map((s) => (half && !s.info!.primary ? { ...s, info: { ...s.info!, prunable: true, halfRemoved: true } } : s));
-    await mount(stats(true), [], { sections: going, removing: new Set([pathKey('/wt/fix')]) });
+    const going = worktrees.map((w) => (half && !w.primary ? { ...w, prunable: true, halfRemoved: true } : w));
+    await mount(stats(true), [], { worktrees: going, removing: new Set([pathKey('/wt/fix')]) });
     const box = document.querySelector('[data-project-worktree="/wt/fix"]')!;
     expect(box.querySelector('[data-worktree-removing]')?.textContent).toBe('Removing this worktree…');
     expect(document.querySelectorAll('[data-worktree-removing]')).toHaveLength(1);
@@ -136,22 +131,22 @@ describe('ProjectCard: finishing a worktree', () => {
   });
 
   it.each(['tree', 'column'] as const)('says both in the %s look too, once each and as a line of the list (issue 2198)', async (look) => {
-    const half = sections.map((s) => (s.info!.primary ? s : { ...s, info: { ...s.info!, prunable: true, halfRemoved: true } }));
-    await mount(null, [], { sections: half, look });
+    const half = worktrees.map((w) => (w.primary ? w : { ...w, prunable: true, halfRemoved: true }));
+    await mount(null, [], { worktrees: half, look });
     const says = (): string[] =>
       [...document.querySelectorAll('[data-project-worktree="/wt/fix"] [data-worktree-says]')].map((e) => e.textContent);
     expect(says()).toHaveLength(1);
     expect(says()[0]).toContain('stopped half way');
     await act(async () => root!.unmount());
     document.body.innerHTML = '';
-    await mount(null, [], { sections: half, look, removing: new Set([pathKey('/wt/fix')]) });
+    await mount(null, [], { worktrees: half, look, removing: new Set([pathKey('/wt/fix')]) });
     expect(says()).toEqual(['Removing this worktree…']);
   });
 
   it('says that a removal stopped half way, instead of "no sessions yet", and Remove is there (issue 2184)', async () => {
     const calls: string[] = [];
-    const half = sections.map((s) => (s.info!.primary ? s : { ...s, info: { ...s.info!, prunable: true, halfRemoved: true } }));
-    await mount(null, calls, { sections: half });
+    const half = worktrees.map((w) => (w.primary ? w : { ...w, prunable: true, halfRemoved: true }));
+    await mount(null, calls, { worktrees: half });
     const lines = [...document.querySelectorAll('[data-worktree-half]')];
     expect(lines).toHaveLength(1);
     expect(lines[0].closest('[data-project-worktree]')?.getAttribute('data-project-worktree')).toBe('/wt/fix');

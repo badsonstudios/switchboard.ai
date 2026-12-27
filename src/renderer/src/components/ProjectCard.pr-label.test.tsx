@@ -8,8 +8,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { ProjectCard } from './ProjectCard';
-import type { RailProject, RailSession } from '../model/types';
-import type { ProjectWorktreeRows } from '../lib/groups';
+import type { RailProject } from '../model/types';
 import type { ProjectPullRequests, ProjectStats } from '../../../shared/projects';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
@@ -39,13 +38,6 @@ const project: RailProject = {
   hiddenWorktrees: [],
   worktrees,
 };
-
-const sections: Array<ProjectWorktreeRows<RailSession>> = worktrees.map((w) => ({
-  path: w.path,
-  bucket: `wt:${w.path}`,
-  info: w,
-  members: [],
-}));
 
 const pr = (number: number, state: 'OPEN' | 'CLOSED' | 'MERGED', draft = false) => ({
   number,
@@ -90,12 +82,12 @@ async function mount(pullRequests: ProjectPullRequests | null, opened: string[],
     root!.render(
       <ProjectCard
         project={project}
-        sections={sections}
-        renderRows={() => []}
+        worktrees={worktrees}
+        worktreesOpen
+        onToggleWorktrees={() => opened.push('fold')}
+        sessionsIn={() => []}
         collapsed={false}
-        onToggle={() => {}}
-        onToggleSection={(f) => opened.push(`fold:${f}`)}
-        needing={new Set()}
+        onToggle={() => opened.push('fold the card')}
         palette={GROUP_PALETTE}
         onNewSessionIn={() => {}}
         onRename={() => {}}
@@ -157,7 +149,7 @@ describe('ProjectCard: the pull-request label (issue 1667)', () => {
     expect(label('/wt/merged')?.querySelector('[data-worktree-pr-unpushed]')).toBeNull();
   });
 
-  it('opens the PR on a click, without folding the box', async () => {
+  it('opens the PR on a click, without folding anything', async () => {
     const opened: string[] = [];
     await mount(prs, opened);
     const btn = label('/wt/open')!;

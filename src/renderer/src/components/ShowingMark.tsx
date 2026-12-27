@@ -2,15 +2,14 @@
 // DESIGN §5.40 part I): each project has a workspace of its own, and only one
 // of them is showing.
 //
-// It stands on the showing project's own header, and not on the rows under it,
-// which are plainly that project's. A session that is listed anywhere else but
-// belongs to the workspace on screen has it on its own row: with the Home
-// workspace showing, every session that is in no project.
+// It stands on the showing project's own row, and not on the rows under it,
+// which are plainly that project's; and on every plain session of the showing
+// workspace, which is listed by itself. A session under another one has it only
+// when the one above it is in a workspace that is not showing.
 //
 // With no projects there is one workspace and nothing to tell apart: no marker.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { pathKey } from '../../../shared/projects';
 import { sessionStore } from '../store/session-store';
 
 const subscribe = (cb: () => void): (() => void) => sessionStore.subscribe(cb);
@@ -29,9 +28,8 @@ export function isShowing({ projects = [], cards = [] }: ShowingOf): boolean {
     projects.includes(s.showing) ||
     cards.some((id) => {
       if (sessionStore.workspaceOf(id) !== s.showing) return false;
-      // drawn in the showing project's own card, whose header has the marker
-      const repo = s.sessions.find((x) => x.id === id)?.repoKey;
-      return !repo || !s.projects.some((p) => p.id === s.showing && pathKey(p.commonDir) === repo);
+      const above = sessionStore.getRailOrder().parentOf.get(id);
+      return above === undefined || sessionStore.workspaceOf(above) !== s.showing;
     })
   );
 }

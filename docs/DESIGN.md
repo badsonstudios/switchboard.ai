@@ -7638,6 +7638,30 @@ prototype's boxes and colours. Version 0.8.166 (2026-12-25) shipped a plainer
 look, including three looks for the Sessions list (Boxed, Tree lines, Status
 column).
 
+**As built (step 11, issue 2256, 2026-12-26):** the blocks stand in the order above; the
+Operator's row comes with step 16.
+
+- **One source for the counts.** A project's summary counts with the function the board and
+  the Jobs strip count with. "Working" is every stage but Queued, so it says what the board
+  says also while a session sleeps. "Needs you" is the items that need the user plus the
+  project's sessions that wait and are on no such item, which are the ones the Needs you block
+  has a line for.
+- **An item is a line whether or not it has a session.** With a worker session the line is that
+  session's row, under the item's title and stage. With none yet, or with a closed one, a click
+  shows the board and starts nothing.
+- **A session whose item has ended leaves the list with it**, unless it is pinned, still busy or waits for
+  the user. It is still open: Remote Control, the status bar and the board count it.
+- **A click on a PM starts nothing**, also not on one the user closed: its card says so and has
+  **Resume**. One that was open when the app quit was closed by nobody, and comes back as every
+  restored session does.
+- **One place for each session.** The PM's work is under its project; everything else is with
+  the plain sessions, under the session it was started for. A PM of 0.8.167 that is not its
+  project's, and one outside every project, is a plain session with its work under it, until
+  step 15.
+- **Until step 12:** the worktrees are behind one line at the end of a project, with their
+  numbers, labels, menus and order as they were, and each says who works in it. Groups hold
+  plain sessions, project groups hold projects, and neither got anything new.
+
 Rejected: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).
 

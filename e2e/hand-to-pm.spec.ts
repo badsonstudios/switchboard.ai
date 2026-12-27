@@ -16,7 +16,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, MOD, openProject, row, tabsOn } from './fixtures/two-projects';
+import { addSession, makeRepo, MOD, openPm, openProject, pmMenu, row, sessionRow, tabsOn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -34,7 +34,8 @@ const live = (w: Page, title: string): Promise<{ cardId: string; liveId: string 
 const first = (w: Page): Locator => w.locator('[data-pm-first] textarea');
 const boxOf = (w: Page, title: string): Locator => w.getByPlaceholder(new RegExp(`^Message ${title}`));
 const says = (w: Page, title: string): Locator => w.getByRole('region', { name: `Conversation — ${title}` });
-const open = (w: Page, title: string): Promise<void> => row(w, title).locator('[data-rail-title]').click();
+const open = (w: Page, title: string): Promise<void> =>
+  title.startsWith('PM: ') ? openPm(w, title.slice(4)) : row(w, title).locator('[data-rail-title]').click();
 
 /** Say something in a session, and wait for the turn to be over. */
 async function say(w: Page, title: string, text: string): Promise<void> {
@@ -136,7 +137,8 @@ test.describe('Hand to the PM… (issue 2259)', () => {
 
     // ── a PM is handed work, it hands none on; a worker session dispatches ───
     expect(await offered(w)).toEqual({ hand: false, dispatch: false, palette: false });
-    await expect(await listMenu(w, 'PM: shop')).toHaveCount(0);
+    await pmMenu(w, 'shop');
+    await expect(w.locator('[data-group-menu-item$="pm-hand"]')).toHaveCount(0);
     await w.keyboard.press('Escape');
     const started = await a!.app.evaluate(
       async (_e, [caller, folder]) => {
@@ -149,7 +151,8 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     );
     expect(started.ok, started.reason).toBe(true);
     await live(w, 'helper');
-    await open(w, 'helper');
+    // its row is its item's line, by the item's title
+    await sessionRow(w, 'helper').click();
     await expect(says(w, 'helper')).toContainText('Blink it', { timeout: 25_000 });
     expect(await offered(w)).toEqual({ hand: false, dispatch: true, palette: true });
   });
@@ -167,8 +170,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await first(w).press('Enter');
     await live(w, 'PM: mill');
     await expect(says(w, 'PM: mill')).toContainText('hello there', { timeout: 25_000 });
-    await row(w, 'PM: mill').hover();
-    await row(w, 'PM: mill').getByTitle('Close session').click();
+    await pmMenu(w, 'mill', 'close');
     await expect.poll(() => liveOf(w, 'PM: mill'), { timeout: 15_000 }).toBeUndefined();
     await openProject(a!, barn.repo);
     await addSession(a!, barn.dirs[0]);
@@ -211,8 +213,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await first(w).press('Enter');
     await live(w, 'PM: forge');
     await expect(says(w, 'PM: forge')).toContainText('hello there', { timeout: 25_000 });
-    await row(w, 'PM: forge').hover();
-    await row(w, 'PM: forge').getByTitle('Close session').click();
+    await pmMenu(w, 'forge', 'close');
     await expect.poll(() => liveOf(w, 'PM: forge'), { timeout: 15_000 }).toBeUndefined();
 
     // ── more was said after the first time: that is what counts now ──────────

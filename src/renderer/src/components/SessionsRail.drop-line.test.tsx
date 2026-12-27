@@ -306,8 +306,8 @@ describe('the line is where the row lands (issue 2188)', () => {
       await fire('dragstart', row('here'));
       await over('there', 'lower');
       expect(lines()).toHaveLength(1);
-      // a row in another worktree
-      expect((await over('n', 'lower')).defaultPrevented).toBe(false);
+      // a PM's worker session, which stands where the PM has it
+      expect((await over('w1', 'lower')).defaultPrevented).toBe(false);
       expect(lines()).toHaveLength(0);
       await over('there', 'lower');
       expect(lines()).toHaveLength(1);

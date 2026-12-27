@@ -18,7 +18,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openProject, row } from './fixtures/two-projects';
+import { addSession, makeRepo, openPm, openProject, pmMenu, row } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -62,7 +62,7 @@ test.describe('one board per project (issue 2255)', () => {
       board.locator('[data-pm-row]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-pm-row')} ${e.querySelector('[data-pm-item-job]')?.textContent ?? '-'}`));
 
     // ── before the PM has started: the board, and nothing runs ───────────────
-    await row(w, 'PM: yard').locator('[data-rail-title]').click();
+    await openPm(w, 'yard');
     await expect(w.locator('[data-pm-first]')).toBeVisible({ timeout: 15_000 });
     await tab('pm-board').click();
     await expect(board.locator('[data-pm-away="not-started"]')).toBeVisible();
@@ -136,12 +136,10 @@ test.describe('one board per project (issue 2255)', () => {
     await expect(said.getByText(/Write its final report for the user now/).first()).toBeAttached();
 
     // ── the PM closed: its board from the menu, and it stays closed ──────────
-    await row(w, 'PM: yard').hover();
-    await row(w, 'PM: yard').getByTitle('Close session').click();
+    await pmMenu(w, 'yard', 'close');
     await expect.poll(async () => (await card(w, 'PM: yard'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     await expect(board).toHaveCount(0);
-    await row(w, 'PM: yard').click({ button: 'right' });
-    await w.locator('[data-rail-menu-item="board"]').click();
+    await pmMenu(w, 'yard', 'board');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
     await expect.poll(rows).toEqual(['12 Job 1', '13 Job 1']);
     await expect(past).toHaveCount(1);
@@ -156,7 +154,7 @@ test.describe('one board per project (issue 2255)', () => {
 
   /** The first message to a project's PM, which starts it. */
   const begin = async (w: Page, title: string): Promise<{ cardId: string; liveId: string }> => {
-    await row(w, title).locator('[data-rail-title]').click();
+    await openPm(w, title.slice('PM: '.length));
     await w.locator('[data-pm-first] textarea').fill('hello there');
     await w.locator('[data-pm-first] textarea').press('Enter');
     const pm = await pollAsync(async () => {
@@ -167,8 +165,7 @@ test.describe('one board per project (issue 2255)', () => {
     return pm;
   };
   const showBoard = async (w: Page, title: string): Promise<void> => {
-    await row(w, title).click({ button: 'right' });
-    await w.locator('[data-rail-menu-item="board"]').click();
+    await pmMenu(w, title.slice('PM: '.length), 'board');
   };
 
   test('ten jobs in a low board: the strip scrolls by itself, items stay in view, and a click on a job shows', async () => {
@@ -242,7 +239,7 @@ test.describe('one board per project (issue 2255)', () => {
     const board = w.locator('[data-pm-board]:visible');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
     // away and back again: it is still the user who starts it
-    await row(w, 'PM: barn').locator('[data-rail-title]').click();
+    await openPm(w, 'barn');
     await expect(w.getByRole('region', { name: 'Conversation — PM: barn' })).toBeVisible({ timeout: 15_000 });
     await showBoard(w, 'PM: mill');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
@@ -254,8 +251,7 @@ test.describe('one board per project (issue 2255)', () => {
     // ── closed by the user, shown for its board, and the app closed on that ──
     const { cardId } = (await card(w, 'PM: mill'))!;
     w.on('dialog', (d) => void d.accept());
-    await row(w, 'PM: mill').hover();
-    await row(w, 'PM: mill').getByTitle('Close session').click();
+    await pmMenu(w, 'mill', 'close');
     await expect.poll(() => liveOf('PM: mill'), { timeout: 15_000 }).toBeUndefined();
     await showBoard(w, 'PM: mill');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
@@ -274,9 +270,38 @@ test.describe('one board per project (issue 2255)', () => {
     await row(again, 'wheel').locator('[data-rail-title]').click();
     await expect.poll(() => liveOf('wheel'), { timeout: 25_000 }).toBeTruthy();
     expect(await liveOf('PM: mill')).toBeUndefined();
-    await row(again, 'PM: mill').locator('[data-rail-title]').click();
+    await openPm(again, 'mill');
     await expect(back).toBeVisible({ timeout: 15_000 });
     expect(await liveOf('PM: mill')).toBeUndefined();
+  });
+
+  // issue 2256: a click on the project's row starts no PM that was closed. This
+  // one was not: it was open when the app quit, behind another session.
+  test('after a restart, a click on the project’s row brings back a PM that was open', async () => {
+    test.setTimeout(120_000);
+    const { repo, dirs } = makeRepo('mill', ['wheel']);
+    const first = (a = await launchApp({ env: ENV }));
+    await openProject(first, repo);
+    const pm = await begin(first.window, 'PM: mill');
+    await addSession(first, dirs[0], true);
+    await first.close();
+
+    a = await launchApp({ home: first.home, env: ENV });
+    const w = a.window;
+    await expect.poll(async () => (await card(w, 'wheel'))?.liveId, { timeout: 25_000 }).toBeTruthy();
+    expect((await card(w, 'PM: mill'))?.liveId).toBeUndefined();
+    await openPm(w, 'mill');
+    await expect.poll(async () => (await card(w, 'PM: mill'))?.liveId, { timeout: 25_000 }).toBeTruthy();
+    expect((await card(w, 'PM: mill'))?.cardId).toBe(pm.cardId);
+
+    // closed by the user, the same click leaves it closed
+    w.on('dialog', (d) => void d.accept());
+    await pmMenu(w, 'mill', 'close');
+    await expect.poll(async () => (await card(w, 'PM: mill'))?.liveId, { timeout: 15_000 }).toBeUndefined();
+    await row(w, 'wheel').locator('[data-rail-title]').click();
+    await openPm(w, 'mill');
+    await expect(w.locator('[data-suspended-resume], [data-card-resume]').or(w.getByRole('button', { name: 'Resume' })).first()).toBeVisible({ timeout: 15_000 });
+    expect((await card(w, 'PM: mill'))?.liveId).toBeUndefined();
   });
 
   for (const code of [0, 3]) {
@@ -299,8 +324,7 @@ test.describe('one board per project (issue 2255)', () => {
       await expect.poll(() => live('bell'), { timeout: 25_000 }).toBeTruthy();
       expect(await live()).toBeUndefined();
       // it opens by itself, behind the other tab, and its process ends there
-      await row(w, 'PM: forge').click({ button: 'right' });
-      await w.locator('[data-rail-menu-item="pm-resume"]').click();
+      await pmMenu(w, 'forge', 'pm-resume');
       await expect.poll(live, { timeout: 25_000 }).toBeTruthy();
       const id = (await live())!;
       await w.evaluate(([to, text]) => window.switchboard.sessions.submitPrompt(to, text), [id, `!exit ${code}`] as const);

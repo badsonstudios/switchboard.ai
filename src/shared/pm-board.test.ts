@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, JobItem } from './pm';
-import { boardColumns, boardRows, countedJobs, countsOf, jobCounts, jobStands, needsYouOf, pmState, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
+import { boardColumns, boardRows, countedJobs, countsOf, isItemOpen, jobControls, jobCounts, jobStands, needsYouOf, pmState, projectStands, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
 
 const AT = '2026-12-22T10:00:00.000Z';
 const CODE = ['Queued', 'Working', 'QA', 'PR', 'Done'];
@@ -221,5 +221,64 @@ describe('several jobs (issue 2254)', () => {
     expect(at('x')).toEqual(['j', '1']);
     expect(at('nobody')).toEqual([undefined, undefined]);
     expect(workOfSession(undefined, 'w')).toBeUndefined();
+  });
+});
+
+describe("a project's row (issue 2256)", () => {
+  const asks: WaitingOf = (id) => (id === 'w1' ? 'question' : undefined);
+  const record = (...jobs: Job[]) => ({ cardId: 'pm', past: [], job: jobs[0], also: jobs.slice(1) });
+  const items = [
+    item('1', 'Working', { sessions: [work('w1'), work('r1', 'review')] }),
+    item('2', 'QA', { sessions: [work('w2')] }),
+    item('3', 'Working', { sessions: [work('w3')], needsYou: { reason: 'Which one?', at: AT } }),
+    item('4', 'Queued'),
+    item('5', 'Done', { ending: { kind: 'done', at: AT } }),
+  ];
+
+  it('counts what the board counts, in every one of its jobs', () => {
+    const jobs = [job(items), { ...job([item('6', 'Draft')], ['Queued', 'Draft', 'Done']), id: 'k' }];
+    const s = projectStands(record(...jobs), asks, ['w1'], false);
+    expect(s).toEqual({ needs: 2, working: 2, paused: false });
+    const parts = countsOf(jobs, asks).parts;
+    expect(parts.filter((p) => p.tone === 'needs').reduce((n, p) => n + p.count, 0)).toBe(s.needs);
+  });
+
+  it('adds the sessions that wait and are on no item it counted: the PM itself, a plain one; an item once', () => {
+    // w1 and its reviewer both wait, and are one line of Needs you's item
+    expect(projectStands(record(job(items)), asks, ['w1', 'r1', 'pm', 'mine'], false).needs).toBe(4);
+    expect(projectStands(undefined, asks, ['mine'], false)).toEqual({ needs: 1, working: 0, paused: false });
+  });
+
+  it('with nothing to count it is one word', () => {
+    const word = (r: ReturnType<typeof record> | undefined, busy = false) => projectStands(r, nobody, [], busy).word;
+    expect(word(undefined)).toBe('idle');
+    expect(word(undefined, true)).toBe('working');
+    expect(word(record(job([items[4]])))).toBe('idle');
+    expect(word(record(job([items[3], items[4]])))).toBe('calm');
+    expect(word(record(job([items[3]])), true)).toBe('working');
+  });
+
+  it('says when the work is paused', () => {
+    const paused = { ...job([items[3]]), state: 'paused' as const };
+    expect(projectStands(record(paused), nobody, [], false)).toEqual({ needs: 0, working: 0, paused: true });
+    // one of two that still runs: not paused
+    expect(projectStands(record(paused, { ...job([]), id: 'k' }), nobody, [], false).paused).toBe(false);
+  });
+
+  it('the buttons are those of the work as it is now', () => {
+    const of = (over: Partial<Job>) => jobControls(record({ ...job(items), ...over }));
+    expect(jobControls(undefined)).toEqual([]);
+    expect(of({ state: 'finished' })).toEqual([]);
+    expect(of({})).toEqual(['pause', 'stop']);
+    expect(of({ state: 'paused' })).toEqual(['resume', 'stop']);
+    expect(of({ state: 'paused', paused: { why: 'stop', at: AT } })).toEqual(['resume']);
+  });
+
+  it('an ended item is over, unless its finish command is not', () => {
+    const over = (after?: JobItem['after']): boolean => isItemOpen(item('1', 'Done', { ending: { kind: 'done', at: AT }, ...(after ? { after } : {}) }));
+    expect(isItemOpen(item('1', 'Done'))).toBe(true);
+    expect(over()).toBe(false);
+    expect(over({ step: 'finish' } as JobItem['after'])).toBe(true);
+    expect(over({ step: 'stuck' } as JobItem['after'])).toBe(true);
   });
 });

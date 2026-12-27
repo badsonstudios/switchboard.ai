@@ -132,7 +132,7 @@ test.describe('project groups (issue 1801)', () => {
     // ── 4. FOLD: three cards become one line that still counts ──
     await group.locator('[data-project-group-toggle]').click();
     await expect.poll(() => drawn(w)).toEqual(['[Protection PLUS 5]', 'pg-other']);
-    await expect(group.locator('[data-project-group-counts]')).toContainText('3 projects · 4 sessions'); // each has its PM
+    await expect(group.locator('[data-project-group-counts]')).toContainText('3 projects · 3 sessions'); // their PMs: a plain session is at the end of the list
     await expect(w.locator('[data-project-group-close]')).toHaveCount(0);
 
     // ── 5. MOVE the whole group below the loose project, from its own menu ──

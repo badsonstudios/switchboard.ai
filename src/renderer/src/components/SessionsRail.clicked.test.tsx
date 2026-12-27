@@ -9,7 +9,8 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import type { Clicked } from '../lib/clicked-place';
 import { NO_ORDER } from '../lib/rail-order';
-import { uiDelete } from '../lib/ui-state';
+import { worktreesKey } from '../lib/rail-collapse';
+import { uiDelete, uiSet } from '../lib/ui-state';
 import type { RailProject, RailSession } from '../model/types';
 import { SessionsRail } from './SessionsRail';
 
@@ -108,12 +109,13 @@ describe('the project clicked in the list', () => {
     ['a project’s header', () => card('ash').querySelector('[data-project-header]')!, { project: 'ash' }],
     // what Enter on it does: its own handler stops the click
     ['the header’s own button', () => card('ash').querySelector('[data-project-toggle]')!, { project: 'ash' }],
-    ['a worktree box', () => card('sb').querySelector('[data-worktree-head]')!, { project: 'sb' }],
-    ['its own button', () => card('sb').querySelector('[data-worktree-toggle]')!, { project: 'sb' }],
-    ['a session row in it', () => host.querySelector('[data-rail-open="two"]')!, { session: 'two' }],
+    ['a worktree of it', () => card('sb').querySelector('[data-worktree-head]')!, { project: 'sb' }],
+    ['a plain session', () => host.querySelector('[data-rail-open="two"]')!, { session: 'two' }],
     ['a session in a group of the user’s', () => host.querySelector('[data-rail-open="own"]')!, { session: 'own' }],
     ['that group', () => host.querySelector('[data-rail-group-toggle="g"]')!, null],
   ])('%s', async (_what, el, said) => {
+    // its worktrees are folded away until asked for (issue 2256)
+    uiSet('railCollapsed', [worktreesKey('sb')]);
     await mount();
     await press(el());
     expect(clicked.mock.calls).toEqual([[said]]);

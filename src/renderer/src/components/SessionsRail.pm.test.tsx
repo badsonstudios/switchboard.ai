@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-// A PM session in the Sessions list (issue 2144): first in its project, its
-// worker sessions under it with the item each is on, and a summary and a bar
-// that stay when they are folded away and move with the job.
+// A PM that is no project's PM (issue 2144): one an older version made. It
+// stands with the plain sessions, first, its worker sessions under it with the
+// item each is on, and a summary and a bar that stay when they are folded away
+// and move with the job. A project's own PM is the project's row:
+// SessionsRail.blocks.test.tsx.
 //
 // Who stands where is `lib/groups`' and what is counted is `shared/pm-board`'s,
 // both tested there. This file owns what only a mounted list can answer.
@@ -13,8 +15,7 @@ import { RailProject, RailSession } from '../model/types';
 import { NO_ORDER } from '../lib/rail-order';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
-import { pathKey, warningKey, type WorktreeJob, type WorktreeWarning } from '../../../shared/projects';
-import { resetJobsForTests, setJobs } from '../lib/worktree-jobs';
+import { pathKey } from '../../../shared/projects';
 import type { JobItem, PmRecord } from '../../../shared/pm';
 import { uiDelete, uiGet } from '../lib/ui-state';
 import { pmFoldKey } from '../lib/rail-collapse';
@@ -26,7 +27,6 @@ declare global {
 }
 
 const noop = (): void => {};
-const dismissed: Array<[string, string[] | undefined]> = [];
 const AT = '2026-12-22T10:00:00.000Z';
 let host: HTMLDivElement;
 let root: Root;
@@ -111,7 +111,7 @@ async function mount(sessions = ALL, needing: string[] = []): Promise<void> {
         onMoveToGroup={noop}
         onTogglePin={noop}
         projects={[P]}
-        projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop, dismissJob: (id, notes) => void dismissed.push([id, notes]) }}
+        projectActions={{ open: noop, newSessionIn: noop, rename: noop, recolor: noop, setHidden: noop, remove: noop }}
       />
     );
   });
@@ -143,14 +143,15 @@ afterEach(async () => {
 });
 
 describe('a PM session’s row', () => {
-  it('is first, tagged and tinted, with its worker sessions under it and no box for their folders', async () => {
+  it('is first, tagged and tinted, with its worker sessions under it, and it is no project’s row', async () => {
     await job(TWO);
     await mount();
     expect(rows()).toEqual(['pm', 'w1', 'w2', 'mine']);
     expect($('[data-pm-tag]', row('pm'))!.textContent).toBe('PM');
     expect(host.querySelectorAll('[data-pm-tag]')).toHaveLength(1);
     expect(row('pm').style.background).toContain('--pm-tint');
-    expect([...host.querySelectorAll<HTMLElement>('[data-project-worktree]')].map((e) => e.dataset.projectWorktree)).toEqual(['/p']);
+    expect($('[data-project-card]')!.contains(row('pm'))).toBe(false);
+    expect($('[data-project-header]')!.dataset.pm).toBeUndefined();
   });
 
   it('says how the job stands, in words and as a bar, and follows it', async () => {
@@ -260,123 +261,5 @@ describe('a worker session’s row', () => {
     const state = $('[data-rail-state]', row('w1'))!;
     expect(state.dataset.tone).toBeUndefined();
     expect(state.textContent).not.toBe('QA');
-  });
-
-  it('keeps its worktree’s own menu, which has no box of its own to live on', async () => {
-    await job(TWO);
-    await mount();
-    await act(async () => $('[data-worktree-menu]', row('w1'))!.click());
-    expect(document.querySelector('[data-group-menu-item]')).not.toBeNull();
-  });
-
-  describe('what was skipped when its worktree was made (issue 2175)', () => {
-    const ENV: WorktreeWarning = { code: 'copy-missing', entry: '.env' };
-    const OLD: WorktreeWarning = { code: 'fetch-failed', entry: 'origin/main' };
-    const made = (n: number, warnings: WorktreeWarning[]): WorktreeJob => ({
-      id: `j${n}`,
-      projectId: 'p',
-      branch: `feature/${n}`,
-      path: `/wt/${n}`,
-      title: `w${n}`,
-      phase: 'noted',
-      warnings,
-    });
-    const badge = (within: ParentNode): HTMLElement | null => $('[data-worktree-notes]', within);
-    beforeEach(() => void dismissed.splice(0));
-    afterEach(() => act(async () => resetJobsForTests()));
-
-    it('is a button on the row, and no card below the PM session; the row is not opened by it', async () => {
-      await job(TWO);
-      await mount();
-      await act(async () => setJobs([made(1, [ENV])]));
-      expect($('[data-worktree-job]')).toBeNull();
-      expect(badge(row('w2'))).toBeNull();
-      expect(badge(row('w1'))!.title).toBe('Not copied: .env is not in the main folder');
-      await act(async () => badge(row('w1'))!.click());
-      await act(async () => $('[data-worktree-notes-dismiss]')!.click());
-      expect(dismissed).toEqual([['j1', [warningKey(ENV)]]]);
-      // the keyboard is on the ⋯ beside where the button was
-      expect(document.activeElement).toBe($('[data-worktree-menu]', row('w1')));
-    });
-
-    it('two sessions in one worktree, a worker and its reviewer: one button, on the first of them', async () => {
-      const REVIEW = at('w3', '/wt/1', 'working');
-      await job(TWO);
-      await mount([...ALL, REVIEW]);
-      expect(row('w3').dataset.underPm).toBe('pm');
-      await act(async () => setJobs([made(1, [ENV])]));
-      expect(host.querySelectorAll('[data-worktree-notes]')).toHaveLength(1);
-      expect(badge(row('w1'))).not.toBeNull();
-      // and the one button opens and closes its own panel
-      await act(async () => badge(row('w1'))!.click());
-      expect($('[data-worktree-notes-panel]')).not.toBeNull();
-      await act(async () => badge(row('w1'))!.click());
-      expect($('[data-worktree-notes-panel]')).toBeNull();
-    });
-
-    it('the row its open panel hangs from leaves: the keyboard goes to the button on the other session’s row', async () => {
-      const REVIEW = at('w3', '/wt/1', 'working');
-      await job(TWO);
-      await mount([...ALL, REVIEW]);
-      await act(async () => setJobs([made(1, [ENV])]));
-      await act(async () => badge(row('w1'))!.click());
-      expect($('[data-worktree-notes-dismiss]')).toBe(document.activeElement);
-      await mount([...ALL.filter((s) => s.id !== 'w1'), REVIEW]);
-      expect($('[data-worktree-notes-panel]')).toBeNull();
-      expect(badge(row('w3'))).not.toBeNull();
-      expect(document.activeElement).toBe(badge(row('w3')));
-    });
-
-    it('a note only one worker has is on the PM session’s row while the workers are folded, and on the box’s header while that is', async () => {
-      await job(TWO);
-      await mount();
-      await act(async () => setJobs([made(1, [ENV]), made(2, [OLD])]));
-      expect(badge(row('pm'))).toBeNull();
-      const all = (): string[] => [...host.querySelectorAll<HTMLElement>('[data-worktree-notes]')].map((b) => b.title);
-
-      await act(async () => fold().click());
-      expect(all()).toHaveLength(1);
-      // both worktrees' notes, each with its branch
-      const lines = badge(row('pm'))!.title.split('\n');
-      expect(lines).toEqual([
-        'Not copied: .env is not in the main folder',
-        'In feature/1',
-        "Couldn't fetch origin/main: started from the copy already on this computer",
-        'In feature/2',
-      ]);
-      await act(async () => badge(row('pm'))!.click());
-      await act(async () => $('[data-worktree-notes-dismiss]')!.click());
-      expect(dismissed).toEqual([
-        ['j1', [warningKey(ENV)]],
-        ['j2', [warningKey(OLD)]],
-      ]);
-      expect(document.activeElement).toBe($('[data-rail-open]', row('pm')));
-
-      const box = $('[data-worktree-toggle]')!;
-      await act(async () => box.click());
-      expect(all()).toHaveLength(1);
-      expect(badge($('[data-worktree-head]')!)!.title.split('\n')).toEqual(lines);
-      // open again: each back on its own row
-      await act(async () => box.click());
-      await act(async () => fold().click());
-      expect(badge(row('w1'))!.title).toBe('Not copied: .env is not in the main folder');
-      expect(all()).toHaveLength(2);
-    });
-
-    it('every worker saying the same is one button on the project, also with the workers folded away', async () => {
-      await job(TWO);
-      await mount();
-      await act(async () => setJobs([made(1, [ENV]), made(2, [ENV, OLD])]));
-      const check = (): void => {
-        expect($('[data-worktree-job]')).toBeNull();
-        expect(badge($('[data-project-header]')!)!.title).toContain('In feature/1, feature/2');
-      };
-      check();
-      expect(badge(row('w1'))).toBeNull();
-      expect(badge(row('w2'))!.title).toContain("Couldn't fetch origin/main");
-      await act(async () => fold().click());
-      expect(rows()).toEqual(['pm', 'mine']);
-      check();
-    });
   });
 });

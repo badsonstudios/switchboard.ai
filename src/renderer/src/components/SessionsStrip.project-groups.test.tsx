@@ -30,9 +30,10 @@ const project = (id: string): RailProject => ({
   hiddenWorktrees: [],
   worktrees: [{ path: `/${id}`, primary: true, branch: 'main', head: 'a', detached: false }],
 });
-const A = project('a');
-const B = project('b');
-const C = project('c');
+const withPm = (id: string): RailProject => ({ ...project(id), pm: `pm-${id}` });
+const A = withPm('a');
+const B = withPm('b');
+const C = withPm('c');
 const G: ProjectGroupRecord = { id: 'g1', name: 'Product', color: GROUP_PALETTE[0], projectIds: ['b', 'c'] };
 
 const inProject = (id: string, p: RailProject): RailSession => ({
@@ -43,7 +44,8 @@ const inProject = (id: string, p: RailProject): RailSession => ({
   autoKey: p.primaryPath,
   repoKey: pathKey(p.commonDir),
 });
-const SESSIONS = [inProject('s1', A), inProject('s2', B), inProject('s3', C), inProject('s4', C)];
+// a project's sessions are its PM and what is under it; the user's own are plain (issue 2256)
+const SESSIONS = [inProject('pm-a', A), inProject('pm-b', B), inProject('pm-c', C), inProject('s4', C), inProject('mine', B)];
 
 async function mount(projectGroups: ProjectGroupRecord[]): Promise<void> {
   const projects = [A, B, C];
@@ -57,7 +59,7 @@ async function mount(projectGroups: ProjectGroupRecord[]): Promise<void> {
         groups={[]}
         projects={projects}
         projectGroups={projectGroups}
-        order={railOrder(SESSIONS, [], pinned, undefined, undefined, projects)}
+        order={railOrder(SESSIONS, [], pinned, undefined, undefined, projects, new Map([['s4', 'pm-c']]))}
         needing={new Set()}
         pinned={pinned}
         onCreateGroup={noop}
@@ -103,6 +105,7 @@ describe('project groups on the strip (#1801)', () => {
   it('with no groups: one pill per project, as before', async () => {
     await mount([]);
     expect(keys()).toEqual(['project:a', 'project:b', 'project:c']);
+    expect(host.querySelector('[data-strip-list]')).toBeNull();
   });
 
   it('a group is one pill where its first project stood, counting all its sessions', async () => {
@@ -126,9 +129,10 @@ describe('project groups on the strip (#1801)', () => {
     const sections = Array.from(host.querySelectorAll<HTMLElement>('[data-strip-list-project]'));
     expect(sections.map((el) => el.dataset.stripListProject)).toEqual(['b', 'c']);
     expect(sections[0].textContent).toContain('B');
-    expect(sections[0].textContent).toContain('s2');
-    expect(sections[1].textContent).toContain('s3');
+    expect(sections[0].textContent).toContain('pm-b');
+    expect(sections[0].textContent).not.toContain('mine');
+    expect(sections[1].textContent).toContain('pm-c');
     expect(sections[1].textContent).toContain('s4');
-    expect(sections[1].textContent).not.toContain('s2');
+    expect(sections[1].textContent).not.toContain('pm-b');
   });
 });

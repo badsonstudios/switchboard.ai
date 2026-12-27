@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { openWorktrees, worksIn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -29,6 +30,8 @@ const row = (within: Page | Locator, title: string): Locator => {
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
 };
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 test.describe('projects (#1637)', () => {
   let a: LaunchedApp | undefined;
@@ -72,18 +75,24 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-open-project-ok]').click();
     await expect(dlg).toBeHidden();
 
-    // ── 2. The card: two worktrees, the seeded session under the primary ──
+    // ── 2. The project: its worktrees under their fold, and the seeded session,
+    //       which is the user's own, among the plain sessions ──
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
     await expect(card.locator('[data-project-name]')).toHaveText('proj-repo');
+    await expect(w.locator('[data-plain-heading]')).toContainText('1');
+    await expect(row(card, 'proj-repo')).toHaveCount(0);
+    await expect(row(w, 'proj-repo')).toBeVisible();
+    await openWorktrees(card);
     const sections = card.locator('[data-project-worktree]');
     await expect(sections).toHaveCount(2);
     const primary = sections.filter({ has: w.locator('[data-worktree-primary]') });
     const other = sections.filter({ has: w.locator('[data-worktree-found]') });
     await expect(primary.locator('[data-worktree-branch]')).toContainText('main');
     await expect(other.locator('[data-worktree-branch]')).toContainText('feat/e2e');
-    await expect(row(primary, 'proj-repo')).toBeVisible();
-    await expect(other.locator('[data-worktree-empty]')).toBeVisible();
+    // (and the project's PM)
+    await worksIn(primary, 1, 'proj-repo');
+    await worksIn(other, 0);
 
     // ── 3. ⊕ on the linked worktree starts a session in ITS folder ──
     await other.locator('[data-worktree-new-session]').click();
@@ -92,8 +101,9 @@ test.describe('projects (#1637)', () => {
       await name.locator('[data-name-session-input]').fill('in the worktree');
       await name.locator('[data-name-session-ok]').click();
     }
-    await expect(other.locator('.rail-row')).toHaveCount(1, { timeout: 25_000 });
+    await worksIn(other, 1);
     await expect(other.locator('[data-worktree-empty]')).toHaveCount(0);
+    await expect(w.locator('nav .rail-row')).toHaveCount(2);
 
     // ── 4. Remove the project: the card goes, the sessions stay ──
     await card.locator('[data-project-menu]').click();
@@ -162,13 +172,15 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-new-worktree-ok]').click();
     await expect(dlg).toBeHidden();
 
+    await openWorktrees(card);
     const made = card.locator('[data-project-worktree]').filter({
       has: w.locator('[data-worktree-branch]', { hasText: 'e2e-work' }),
     });
     await expect(made).toHaveCount(1, { timeout: 60_000 });
     // made by the app: no FOUND tag
     await expect(made.locator('[data-worktree-found]')).toHaveCount(0);
-    await expect(row(made, 'e2e work')).toBeVisible({ timeout: 30_000 });
+    await worksIn(made, 1, 'e2e work');
+    await expect(row(w, 'e2e work')).toBeVisible();
     await expect(card.locator('[data-worktree-job]')).toHaveCount(0);
 
     const folder = path.join(wtRoot, 'mk-repo', 'e2e-work');
@@ -346,6 +358,7 @@ test.describe('projects (#1637)', () => {
         .filter({ has: page.locator('[data-worktree-branch]', { hasText: branch }) });
     const order = async (page: Page): Promise<string[]> =>
       (await card(page).locator('[data-worktree-branch]').allTextContents()).map((s) => s.replace(/ · .*$/, '').trim());
+    await openWorktrees(card(w));
     await expect(card(w).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
     // never reordered: git's order, the main folder first
     const start = await order(w);
@@ -369,7 +382,7 @@ test.describe('projects (#1637)', () => {
     await expect.poll(() => order(w)).toEqual([last, top, middle]);
     await expect(w.locator('[data-worktree-drop-line]')).toHaveCount(0);
     // a drag, not a click: nothing folded on the way
-    await expect(box(w, last)).not.toHaveAttribute('data-collapsed', 'true');
+    await expect(card(w).locator('[data-worktrees-toggle]')).toHaveAttribute('aria-expanded', 'true');
 
     // ── 2. BY THE MENU: the first section's Move up is dimmed; Move down moves it ──
     const menu = w.getByTestId('project-menu');
@@ -396,17 +409,19 @@ test.describe('projects (#1637)', () => {
     await first.close();
     a = await launchApp({ home: first.home });
     const w2 = a.window;
+    await expect(card(w2)).toBeVisible({ timeout: 25_000 });
+    // (left open, so open)
     await expect(card(w2).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 25_000 });
     await expect.poll(() => order(w2)).toEqual([middle, top, last]);
   });
 
-  // ── issue 1868: an orchestrator's workers' sections sit under its section ──
-  // The orchestrator's worktree is named to sort LAST, as in the run Dan
-  // watched. The fake CLI has no bus, so start_session is played through its
-  // production handler (start-session.spec.ts's seam). Where each worktree
-  // starts in git's order is not assumed; what is checked is the relation.
-  test('an orchestrator’s three workers sit under its section, move with it, and become ordinary when it closes', async () => {
-    test.setTimeout(240_000);
+  // ── issue 1868, and one rule for it since issue 2256: what a session started is under it ──
+  // Whichever worktree each is in: the sessions are among the plain ones, one
+  // step in under their starter, and the worktrees are in git's own order. The
+  // fake CLI has no bus, so start_session is played through its production
+  // handler (start-session.spec.ts's seam).
+  test('a plain session’s three sessions, each in a worktree of its own, sit under it, move with it, and become ordinary when it closes', async () => {
+    test.setTimeout(180_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'sbw-repo');
     fs.mkdirSync(repo);
@@ -426,9 +441,11 @@ test.describe('projects (#1637)', () => {
     });
     const w = a.window;
     await expect(row(w, 'sbw-zboss')).toBeVisible({ timeout: 25_000 });
-    await a.app.evaluate(({ dialog }, d) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-    }, repo);
+    const pick = (dir: string): Promise<void> =>
+      a!.app.evaluate(({ dialog }, d) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+      }, dir);
+    await pick(repo);
     await w.locator('[data-rail-open-project]').click();
     const open = w.getByTestId('open-project-dialog');
     await open.locator('[data-open-project-browse]').click();
@@ -437,37 +454,25 @@ test.describe('projects (#1637)', () => {
     });
     await open.locator('[data-open-project-ok]').click();
     await expect(open).toBeHidden();
+    // a second plain session, to move past
+    await pick(path.join(base, 'sbw-plain'));
+    await w.getByRole('button', { name: '+ session' }).click();
+    await expect(row(w, 'sbw-plain')).toBeVisible({ timeout: 25_000 });
 
     const card = w.locator('nav [data-project-card]');
-    // the branch exactly: the strip reads "branch · folder", and "main" alone
-    // must never match a box whose folder or branch merely contains it
-    const box = (branch: string): Locator =>
-      card.locator('[data-project-worktree]').filter({
-        has: w.locator('[data-worktree-branch]', { hasText: new RegExp(`^${branch}( · |$)`) }),
-      });
-    const order = async (): Promise<string[]> =>
-      (await card.locator('[data-worktree-branch]').allTextContents()).map((s) => s.replace(/ · .*$/, '').trim());
-    await expect(card.locator('[data-project-worktree]')).toHaveCount(6, { timeout: 15_000 });
-    // Deliberately short and CI-narrow, so this machine sees what the CI
-    // runners see. The window's own minimum may clamp it upward; that is fine.
-    await a.app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0];
-      win.unmaximize();
-      win.setContentSize(1008, 560);
-    });
-    // nobody started anything yet: nothing hangs under anything
-    await expect(card.locator('[data-worktree-under]')).toHaveCount(0);
-    const gitOrder = await order();
-    expect(gitOrder[0]).toBe('main');
+    const rows = (): Promise<string[]> =>
+      w.locator('nav .rail-row').evaluateAll((els) =>
+        els.map((e) => `${e.getAttribute('data-rail-depth') ?? '0'} ${e.querySelector('[data-rail-title]')?.textContent ?? ''}`)
+      );
+    await expect.poll(rows).toEqual(['0 sbw-zboss', '0 sbw-plain']);
 
-    // ── the orchestrator starts three workers, one per worktree ──
     const bossId = await pollAsync(async () => {
       const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
         title: string;
         liveId?: string;
       }>;
       return cards.find((c) => c.title === 'sbw-zboss')?.liveId ?? null;
-    }, 'no live session for the orchestrator');
+    }, 'no live session for the starter');
     for (const n of workers) {
       const asked = await a.app.evaluate(
         (_e, [caller, input]) =>
@@ -479,143 +484,41 @@ test.describe('projects (#1637)', () => {
         [bossId, { folder: path.join(base, `sbw-${n}`), prompt: `do ${n}`, name: `T-${n}` }] as const
       );
       expect(asked.ok, asked.reason).toBe(true);
-      // issue 1893: a worker's box arrives folded, two lines, its name on top
-      await expect(box(`u/${n}`).locator('[data-worktree-session-name]')).toHaveText(`T-${n}`, { timeout: 30_000 });
-      await expect(box(`u/${n}`)).toHaveAttribute('data-collapsed', 'true');
-      await expect(row(box(`u/${n}`), `T-${n}`)).toBeHidden();
+      await expect(row(w, `T-${n}`)).toBeVisible({ timeout: 30_000 });
     }
-    // the name has line 1 to itself; the branch is on line 2
-    const titleLine = box('u/a1').locator('[data-worktree-title-line]');
-    await expect(titleLine.locator('[data-worktree-branch]')).toHaveCount(0);
-    await expect(box('u/a1').locator('[data-worktree-detail-line] [data-worktree-branch]')).toHaveCount(1);
+    const THREE = workers.map((n) => `1 T-${n}`);
+    await expect.poll(rows).toEqual(['0 sbw-zboss', ...THREE, '0 sbw-plain']);
+    // none of them is the project's: what it runs is its PM's work
+    await expect(card.locator('.rail-row')).toHaveCount(0);
+    // indented
+    const x = async (title: string): Promise<number> => (await row(w, title).locator('[data-rail-title]').boundingBox())!.x;
+    expect(await x('T-a1')).toBeGreaterThan((await x('sbw-plain')) + 6);
 
-    // the three sit directly under the orchestrator's section, its own, the
-    // last ending the line. Among themselves they keep git's order, which is
-    // not by name on every file system, so that is read, not assumed.
-    const workerBranches = workers.map((n) => `u/${n}`);
-    const after = async (branch: string): Promise<string[]> => {
-      const now = await order();
-      const i = now.indexOf(branch);
-      return now.slice(i + 1, i + 4);
-    };
-    const underBoss = async (): Promise<void> => {
-      await expect.poll(async () => [...(await after('u/zboss'))].sort()).toEqual(workerBranches);
-      for (const b of workerBranches) await expect(box(b)).toHaveAttribute('data-worktree-under', /sbw-zboss$/);
-      const last = (await after('u/zboss'))[2];
-      await expect(box(last)).toHaveAttribute('data-worktree-under-end', 'true');
-      await expect(card.locator('[data-worktree-under-end]')).toHaveCount(1);
-      await expect(box('u/zboss')).not.toHaveAttribute('data-worktree-under');
-    };
-    await underBoss();
-    // indented: the worker boxes start to the right of the orchestrator's
-    const bossX = (await box('u/zboss').boundingBox())!.x;
-    expect((await box('u/a1').boundingBox())!.x).toBeGreaterThan(bossX + 6);
-    // the main folder and the plain worktree are untouched, in git's order
-    expect((await order()).filter((b) => b === 'main' || b === 'u/plain')).toEqual(
-      gitOrder.filter((b) => b === 'main' || b === 'u/plain')
-    );
+    // ── moved down past the other one, and the three come along ──
+    await row(w, 'sbw-zboss').click();
+    await expect(row(w, 'sbw-zboss')).toHaveAttribute('data-selected', 'true');
+    await w.keyboard.press(`${MOD}+Alt+ArrowDown`);
+    await expect.poll(rows).toEqual(['0 sbw-plain', '0 sbw-zboss', ...THREE]);
 
-    // ── BY THE MENU: Move worktree up until the top; the workers come along every step ──
-    const menu = w.getByTestId('project-menu');
-    for (let step = 0; step < 3; step++) {
-      await box('u/zboss').locator('[data-worktree-menu]').click();
-      const up = menu.getByRole('menuitem', { name: 'Move worktree up' });
-      if ((await up.getAttribute('aria-disabled')) === 'true') {
-        await w.keyboard.press('Escape');
-        break;
-      }
-      const before = (await order()).indexOf('u/zboss');
-      await up.click();
-      await expect.poll(async () => (await order()).indexOf('u/zboss')).toBeLessThan(before);
-      await underBoss();
-    }
-    await expect.poll(async () => (await order())[0]).toBe('u/zboss');
-    // a worker's section has no move items of its own
-    await box('u/a2').locator('[data-worktree-menu]').click();
-    await expect(menu.getByRole('menuitem', { name: 'Move worktree up' })).toHaveCount(0);
-    await w.keyboard.press('Escape');
+    // ── each worktree says who is in it, in git's own order ──
+    await openWorktrees(card);
+    const box = (branch: string): Locator =>
+      card.locator('[data-project-worktree]').filter({
+        has: w.locator('[data-worktree-branch]', { hasText: new RegExp(`^${branch}( · |$)`) }),
+      });
+    for (const n of workers) await worksIn(box(`u/${n}`), 1, `T-${n}`);
+    await worksIn(box('u/zboss'), 1, 'sbw-zboss');
+    await expect(card.locator('[data-worktree-branch]').first()).toContainText('main');
 
-    // ── BY A DRAG: the orchestrator's header onto the lower half of the next
-    // section below its workers ──
-    // The pointer needs the orchestrator's strip and the drop spot on screen
-    // at once. Open, four tall boxes lie between them, which a short window
-    // (Linux CI's, Windows CI's 1008-wide one, the 560 set above) cannot show
-    // together: the drop spot fell below the list and nothing was under the
-    // pointer. So the orchestrator's and the workers' boxes are folded first.
-    // A fold moves nothing (each box folds on its own, the starter's fold
-    // hides none of its workers), and they are opened again after the drop.
-    const fold = async (branches: string[], folded: boolean): Promise<void> => {
-      for (const b of branches) {
-        if (((await box(b).getAttribute('data-collapsed')) === 'true') !== folded) {
-          await box(b).locator('[data-worktree-toggle]').click();
-        }
-        if (folded) await expect(box(b)).toHaveAttribute('data-collapsed', 'true');
-        else await expect(box(b)).not.toHaveAttribute('data-collapsed', 'true');
-      }
-    };
-    const workersNow = await after('u/zboss');
-    // the workers' boxes start folded (issue 1893); open one, so folding the
-    // starter can be seen to leave it alone
-    await fold(['u/a1'], false);
-    await fold(['u/zboss'], true);
-    // folding the starter folds only the starter
-    await expect(box('u/a1')).not.toHaveAttribute('data-collapsed', 'true');
-    for (const b of ['u/a2', 'u/a3']) await expect(box(b)).toHaveAttribute('data-collapsed', 'true');
-    await fold(workerBranches, true);
-    const [nextOne, lastOne] = (await order()).slice(4);
-    await box(nextOne).scrollIntoViewIfNeeded();
-    const from = (await box('u/zboss').locator('[data-worktree-branch]').boundingBox())!;
-    const grab = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
-    const to = (await box(nextOne).boundingBox())!;
-    const at = { x: to.x + to.width / 2, y: to.y + to.height * 0.75 };
-    // the pointer is really over those two boxes, not past the list's edge
-    const boxAt = (p: { x: number; y: number }): Promise<string | null> =>
-      w.evaluate(
-        ([x, y]) =>
-          document
-            .elementFromPoint(x, y)
-            ?.closest('[data-project-worktree]')
-            ?.querySelector('[data-worktree-branch]')
-            ?.textContent?.replace(/ · .*$/, '')
-            .trim() ?? null,
-        [p.x, p.y] as const
-      );
-    expect(await boxAt(grab), JSON.stringify({ grab, size: w.viewportSize() })).toBe('u/zboss');
-    expect(await boxAt(at), JSON.stringify({ at, size: w.viewportSize() })).toBe(nextOne);
-    await w.mouse.move(grab.x, grab.y);
-    await w.mouse.down();
-    try {
-      await w.mouse.move(grab.x + 4, grab.y + 8, { steps: 4 });
-      await w.mouse.move(at.x, at.y, { steps: 12 });
-      // a browser repeats dragover while the pointer rests; Playwright sends one per move
-      await w.mouse.move(at.x + 1, at.y);
-      await expect(box(nextOne).locator('[data-worktree-drop-line="after"]')).toHaveCount(1);
-    } finally {
-      // never leave the button down for whatever runs next
-      await w.mouse.up();
-    }
-    await expect.poll(() => order()).toEqual([nextOne, 'u/zboss', ...workersNow, lastOne]);
-    await underBoss();
-    await fold(['u/zboss', ...workerBranches], false);
-
-    // ── the orchestrator's card closes: its workers' sections are ordinary again ──
-    await row(box('u/zboss'), 'sbw-zboss').locator('.rail-x').click();
+    // ── the starter closes: what it started is the user's own now ──
+    await row(w, 'sbw-zboss').getByRole('button', { name: 'Close session' }).click();
     const dlg = w.getByTestId('close-session-dialog');
     await expect(dlg).toBeVisible();
     await dlg.locator('[data-close-session-confirm]').click();
     await expect(dlg).toBeHidden();
     await expect(row(w, 'sbw-zboss')).toHaveCount(0, { timeout: 15_000 });
-    await expect(card.locator('[data-worktree-under]')).toHaveCount(0);
-    await expect(card.locator('[data-worktree-placed]')).toHaveCount(0);
-    // they join the END of the saved order, in git's order; the
-    // orchestrator's emptied worktree keeps the place it had
-    await expect.poll(async () => (await order()).slice(0, 3)).toEqual([nextOne, 'u/zboss', lastOne]);
-    expect((await order()).slice(3).sort()).toEqual(workerBranches);
-    for (const n of workers) await expect(row(box(`u/${n}`), `T-${n}`)).toBeVisible();
-    // and now they are the user's to move
-    await box('u/a1').locator('[data-worktree-menu]').click();
-    await expect(menu.getByRole('menuitem', { name: 'Move worktree up' })).toHaveAttribute('aria-disabled', 'false');
-    await w.keyboard.press('Escape');
+    await expect.poll(async () => (await rows()).sort()).toEqual(['0 T-a1', '0 T-a2', '0 T-a3', '0 sbw-plain']);
+    await worksIn(box('u/zboss'), 0);
   });
 
   // ── step 3 (#1638): where a worktree stands, and removing it safely ──
@@ -652,7 +555,9 @@ test.describe('projects (#1637)', () => {
 
     const card = w.locator('[data-project-card]');
     const wt = card.locator('[data-project-worktree]').filter({ has: w.locator('[data-worktree-found]') });
-    await expect(row(wt, 'fin-wt')).toBeVisible({ timeout: 15_000 });
+    await openWorktrees(card);
+    await worksIn(wt, 1, 'fin-wt');
+    await expect(row(w, 'fin-wt')).toBeVisible();
     // no remote: compared with local main, one commit ahead, two lines added
     await expect(wt.locator('[data-worktree-ahead-behind]')).toHaveText('↑1 ↓0', { timeout: 15_000 });
     await expect(wt.locator('[data-worktree-lines]')).toHaveText('+2 −0');
@@ -717,6 +622,7 @@ test.describe('projects (#1637)', () => {
     await open.locator('[data-open-project-ok]').click();
 
     const sections = w.locator('[data-project-card] [data-project-worktree]');
+    await openWorktrees(w.locator('[data-project-card]'));
     await expect(sections).toHaveCount(2, { timeout: 15_000 });
     const prompt = streamPrompter(a);
 
@@ -737,12 +643,11 @@ test.describe('projects (#1637)', () => {
     await expect(sections.locator('[data-worktree-branch]').filter({ hasText: 'turn/two' })).toHaveCount(1);
   });
 
-  // ── issues 1730 and 1725: a box per worktree, and folding at every level ──
+  // ── issues 1730 and 1725, and one fold for them since issue 2256 ──
   // A repo with two linked worktrees and the seeded session in the primary
-  // checkout, plus one group. Folds one worktree, then all of them from the
-  // card's ⋯, then everything from the list's ⋯, and checks the folds come
-  // back after a relaunch.
-  test('worktree boxes fold one at a time and all at once, and the folds survive a relaunch', async () => {
+  // checkout, plus one group. The worktrees are folded until asked for; that,
+  // the project's own fold and the group's come back after a relaunch.
+  test('the worktrees are folded until asked for, by their line, the project’s ⋯ and the list’s ⋯, and the folds survive a relaunch', async () => {
     test.setTimeout(180_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'fold-repo');
@@ -771,84 +676,66 @@ test.describe('projects (#1637)', () => {
     await w.getByTitle('Create a persistent group').click();
 
     const card = (page: Page): Locator => page.locator('nav [data-project-card]');
-    const box = (page: Page, branch: string): Locator =>
-      card(page)
-        .locator('[data-project-worktree]')
-        .filter({ has: page.locator('[data-worktree-branch]', { hasText: branch }) });
+    const boxes = (page: Page): Locator => card(page).locator('[data-project-worktree]');
+    const toggle = (page: Page): Locator => card(page).locator('[data-worktrees-toggle]');
     const groupBody = (page: Page): Locator => page.locator('nav [data-group-kind="group"] [data-rail-body]');
-    await expect(card(w).locator('[data-project-worktree]')).toHaveCount(3, { timeout: 15_000 });
-    await expect(row(box(w, 'main'), 'fold-repo')).toBeVisible();
+
+    // ── 1. folded to begin with, and the line says how many ──
+    await expect(toggle(w)).toContainText('Worktrees · 3', { timeout: 15_000 });
+    await expect(toggle(w)).toHaveAttribute('aria-expanded', 'false');
+    await expect(boxes(w)).toHaveCount(0);
+    await expect(row(w, 'fold-repo')).toBeVisible();
     await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'open');
     await expect(groupBody(w)).toBeVisible();
+    await toggle(w).click();
+    await expect(boxes(w)).toHaveCount(3);
 
-    // ── 1. one worktree folds on its own, by its chevron ──
-    await box(w, 'fold/one').locator('[data-worktree-toggle]').click();
-    await expect(box(w, 'fold/one').locator('[data-worktree-empty]')).toBeHidden();
-    await expect(box(w, 'fold/one').locator('[data-worktree-count]')).toHaveText('no sessions');
-    await expect(box(w, 'fold/two').locator('[data-worktree-empty]')).toBeVisible();
-    await expect(row(box(w, 'main'), 'fold-repo')).toBeVisible();
-
-    // ── 2. the card's ⋯: every worktree folds, the card stays open ──
+    // ── 2. the project's ⋯ ──
     const menu = w.getByTestId('project-menu');
     await card(w).locator('[data-project-menu]').click();
-    await menu.getByRole('menuitem', { name: 'Collapse all worktrees' }).click();
-    await expect(row(w, 'fold-repo')).toBeHidden();
-    // the session and the project's PM; a box with one session leads with its
-    // name (issue 1893), which `rail-tree.spec.ts` has
-    await expect(box(w, 'main')).toContainText('2 sessions');
-    await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
+    await menu.getByRole('menuitem', { name: 'Hide the worktrees' }).click();
+    await expect(boxes(w)).toHaveCount(0);
     await card(w).locator('[data-project-menu]').click();
-    await expect(menu.getByRole('menuitem', { name: 'Collapse all worktrees' })).toHaveAttribute('aria-disabled', 'true');
-    await menu.getByRole('menuitem', { name: 'Expand all worktrees' }).click();
-    await expect(row(w, 'fold-repo')).toBeVisible();
-    await expect(box(w, 'fold/one').locator('[data-worktree-empty]')).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Show the worktrees' }).click();
+    await expect(boxes(w)).toHaveCount(3);
 
     // ── 3. the list's ⋯: everything, then nothing ──
     const list = w.getByTestId('rail-list-menu');
     await w.locator('[data-rail-list-menu]').click();
     await list.getByRole('menuitem', { name: 'Collapse everything' }).click();
     await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'folded');
-    await expect(card(w).locator('[data-project-worktree]').first()).toBeHidden();
+    await expect(toggle(w)).toBeHidden();
     await expect(groupBody(w)).toBeHidden();
-    // issue 1982: folded, the header says what its session is doing, in the
-    // folded group header's words (which state depends on where the fixture's
-    // session is, so the word is read, not assumed)
-    const rollup = card(w).locator('[data-project-header] [data-folded-rollup="project"]');
-    await expect(rollup).toBeVisible();
-    await expect(rollup).toHaveText(/^(1 working|1 waiting|calm)$/);
-    // opened by hand, the card shows its sections still folded
+    // folded, the project's row says how it stands, as it does open
+    await expect(card(w).locator('[data-project-summary]')).toHaveText('idle');
+    // opened by hand, its worktrees are still folded
     await card(w).locator('[data-project-toggle]').click();
-    // ...and leaves what its sessions are doing to the rows (issue 1982)
-    await expect(rollup).toHaveCount(0);
-    await expect(card(w).locator('[data-worktree-head]')).toHaveCount(3);
-    await expect(row(w, 'fold-repo')).toBeHidden();
+    await expect(toggle(w)).toHaveAttribute('aria-expanded', 'false');
     await w.locator('[data-rail-list-menu]').click();
     await list.getByRole('menuitem', { name: 'Expand everything' }).click();
-    await expect(row(w, 'fold-repo')).toBeVisible();
+    await expect(boxes(w)).toHaveCount(3);
     await expect(groupBody(w)).toBeVisible();
 
     // ── 4. "Collapse all groups" folds the group and leaves the project open ──
     await w.locator('[data-rail-list-menu]').click();
     await list.getByRole('menuitem', { name: 'Collapse all groups' }).click();
     await expect(groupBody(w)).toBeHidden();
-    await expect(row(w, 'fold-repo')).toBeVisible();
-    await box(w, 'fold/two').locator('[data-worktree-toggle]').click();
+    await expect(boxes(w)).toHaveCount(3);
 
     // ── 5. the folds survive a relaunch ──
     await expectSaved(
       first.home,
       (ws) => {
         const folds = (uiValue(ws, 'railCollapsed') as string[] | undefined) ?? [];
-        return folds.some((k) => k.startsWith('worktree:') && k.endsWith('/fold-two')) && folds.length === 2;
+        return folds.some((k) => k.startsWith('worktrees-open:')) && folds.includes('ungrouped');
       },
-      'the group and the fold/two worktree folded'
+      'the group folded and the worktrees open'
     );
     await first.close();
     a = await launchApp({ home: first.home });
     const w2 = a.window;
     await expect(card(w2)).toBeVisible({ timeout: 25_000 });
-    await expect(box(w2, 'fold/two').locator('[data-worktree-count]')).toBeVisible({ timeout: 15_000 });
-    await expect(box(w2, 'fold/one').locator('[data-worktree-empty]')).toBeVisible();
+    await expect(boxes(w2)).toHaveCount(3, { timeout: 15_000 });
     await expect(groupBody(w2)).toBeHidden();
   });
 
@@ -891,20 +778,22 @@ test.describe('projects (#1637)', () => {
     const wt = w
       .locator('[data-project-card] [data-project-worktree]')
       .filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
-    await expect(row(wt, `${name}-wt`)).toBeVisible({ timeout: 15_000 });
+    await openWorktrees(w.locator('[data-project-card]'));
+    await worksIn(wt, 1, `${name}-wt`);
+    await expect(row(w, `${name}-wt`)).toBeVisible();
     return { repo, linked, w, wt, branch };
   };
 
   /** the worktree's ⊕: a session in ITS folder, named */
   const newSessionIn = async (w: Page, wt: Locator, title: string): Promise<void> => {
-    const before = await wt.locator('.rail-row').count();
+    const before = Number((await wt.locator('[data-worktree-sessions]').count()) && (await wt.locator('[data-worktree-sessions]').getAttribute('data-worktree-sessions')));
     await wt.locator('[data-worktree-new-session]').click();
     const name = w.getByTestId('name-session-dialog');
     await expect(name).toBeVisible({ timeout: 15_000 });
     await name.locator('[data-name-session-input]').fill(title);
     await name.locator('[data-name-session-ok]').click();
-    await expect(wt.locator('.rail-row')).toHaveCount(before + 1, { timeout: 25_000 });
-    await expect(row(wt, title)).toBeVisible();
+    await worksIn(wt, before + 1, title);
+    await expect(row(w, title)).toBeVisible();
   };
 
   test('closing the last session in a worktree: a second session gets the plain confirm; Cancel, untick and dirty leave the worktree; tick removes it', async () => {
@@ -920,14 +809,14 @@ test.describe('projects (#1637)', () => {
       asked.push(d.message());
       void d.accept();
     });
-    await row(wt, 'second').locator('.rail-x').click();
-    await expect(wt.locator('.rail-row')).toHaveCount(1, { timeout: 15_000 });
+    await row(w, 'second').locator('.rail-x').click();
+    await worksIn(wt, 1);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain('This ends the session and removes the card.');
     await expect(dlg).toHaveCount(0);
 
     // ── 2. the last one, from the Sessions list: the offer; Cancel does nothing ──
-    await row(wt, 'cls-wt').locator('.rail-x').click();
+    await row(w, 'cls-wt').locator('.rail-x').click();
     await expect(dlg).toBeVisible();
     await expect(dlg).toContainText(`Also remove the worktree cls-wt (branch ${branch})`);
     await expect(dlg.locator('[data-close-remove-unmerged]')).toContainText('1 commit', { timeout: 15_000 });
@@ -936,15 +825,14 @@ test.describe('projects (#1637)', () => {
     await expect(box).not.toBeChecked();
     await dlg.locator('[data-close-session-cancel]').click();
     await expect(dlg).toBeHidden();
-    await expect(row(wt, 'cls-wt')).toBeVisible();
+    await expect(row(w, 'cls-wt')).toBeVisible();
 
     // ── 3. unticked, Close: the session goes, the worktree stays ──
-    await row(wt, 'cls-wt').locator('.rail-x').click();
+    await row(w, 'cls-wt').locator('.rail-x').click();
     await expect(box).toBeEnabled({ timeout: 15_000 });
     await dlg.locator('[data-close-session-confirm]').click();
     await expect(dlg).toBeHidden();
-    await expect(wt.locator('.rail-row')).toHaveCount(0, { timeout: 15_000 });
-    await expect(wt.locator('[data-worktree-empty]')).toBeVisible();
+    await worksIn(wt, 0);
     expect(fs.existsSync(linked)).toBe(true);
 
     // the project shows nothing now, so its PM's card comes, and stays beside the next one (issue 2254)
@@ -994,7 +882,7 @@ test.describe('projects (#1637)', () => {
     await expect(w.getByTestId('close-session-dialog')).toHaveCount(0);
     await dlg.locator('[data-close-session-cancel]').click();
     await expect(dlg).toHaveCount(0);
-    await expect(row(wt, 'pop-wt')).toBeVisible();
+    await expect(row(w, 'pop-wt')).toBeVisible();
 
     // ticked: the session ends (and its window with it), the folder goes
     await close.click();
@@ -1066,12 +954,12 @@ test.describe('projects (#1637)', () => {
         .filter({ has: w.locator('[data-worktree-branch]', { hasText: branch }) });
     const secA = section(branchA);
     const secB = section(branchB);
-    await expect(row(secA, `${name}-a`)).toBeVisible({ timeout: 15_000 });
+    await openWorktrees(w.locator('[data-project-card]'));
+    await worksIn(secA, 1, `${name}-a`);
     await expect(secB).toHaveCount(1, { timeout: 15_000 });
     return { repo, wtA, wtB, w, secA, secB, branchA, branchB };
   };
 
-  const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
   const palette = async (w: Page, title: string): Promise<void> => {
     await w.keyboard.press(`${MOD}+Shift+P`);
     await w.getByPlaceholder('Type a command or a session name…').fill(title);
@@ -1112,8 +1000,8 @@ test.describe('projects (#1637)', () => {
     await expect(boxB).not.toBeChecked();
     await dlg.locator('[data-bulk-close-cancel]').click();
     await expect(dlg).toBeHidden();
-    await expect(row(secA, 'ca-a')).toBeVisible();
-    await expect(row(secB, 'in-b')).toBeVisible();
+    await expect(row(w, 'ca-a')).toBeVisible();
+    await expect(row(w, 'in-b')).toBeVisible();
 
     // ── 2. tick the clean one, Close: every session goes, only the ticked worktree with them ──
     await palette(w, 'Close all sessions (keeps pinned ones)');
@@ -1123,8 +1011,7 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-bulk-close-confirm]').click();
     await expect(dlg).toBeHidden();
     await expect(secA).toHaveCount(0, { timeout: 30_000 });
-    await expect(secB.locator('.rail-row')).toHaveCount(0, { timeout: 15_000 });
-    await expect(secB.locator('[data-worktree-empty]')).toBeVisible();
+    await worksIn(secB, 0);
     expect(fs.existsSync(wtA)).toBe(false);
     expect(fs.existsSync(wtB)).toBe(true);
     expect(fs.existsSync(path.join(wtB, 'scratch.txt'))).toBe(true);
@@ -1162,9 +1049,9 @@ test.describe('projects (#1637)', () => {
     // nothing ticked: exactly the old Close others
     await dlg.locator('[data-bulk-close-confirm]').click();
     await expect(dlg).toBeHidden();
-    await expect(secA.locator('.rail-row')).toHaveCount(1, { timeout: 15_000 });
-    await expect(row(secA, 'co-a')).toBeVisible();
-    await expect(secB.locator('.rail-row')).toHaveCount(0, { timeout: 15_000 });
+    await worksIn(secA, 1, 'co-a');
+    await expect(row(w, 'co-a')).toBeVisible();
+    await worksIn(secB, 0);
     await expect(tabs).toHaveCount(1);
     expect(fs.existsSync(wtA)).toBe(true);
     expect(fs.existsSync(wtB)).toBe(true);
@@ -1192,7 +1079,7 @@ test.describe('projects (#1637)', () => {
     await named.locator('[data-name-session-input]').fill('in-b');
     await named.locator('[data-name-session-ok]').click();
     await expect(tabs).toHaveCount(2, { timeout: 25_000 });
-    await expect(row(secB, 'in-b')).toBeVisible({ timeout: 25_000 });
+    await worksIn(secB, 1, 'in-b');
 
     await tabs.filter({ hasText: 'pc-a' }).click({ button: 'right' });
     await popout
@@ -1293,6 +1180,7 @@ test.describe('projects (#1637)', () => {
     await open.locator('[data-open-project-ok]').click();
 
     const card = w.locator('[data-project-card]');
+    await openWorktrees(card);
     await expect(card.locator('[data-project-worktree]')).toHaveCount(4, { timeout: 15_000 });
     const box = (branch: string): Locator =>
       card.locator('[data-project-worktree]').filter({
@@ -1329,12 +1217,12 @@ test.describe('projects (#1637)', () => {
       await expect(head.locator('[data-worktree-menu]')).toBeVisible();
     }
 
-    // ── a click opens the PR, and does not fold the box ──
+    // ── a click opens the PR, and does not fold the worktrees ──
     await openBox.locator('[data-worktree-pr]').click();
     await expect
       .poll(() => a!.app.evaluate(() => (globalThis as unknown as { __opened?: string[] }).__opened ?? []))
       .toEqual(['https://github.com/o/r/pull/41']);
-    await expect(openBox).not.toHaveAttribute('data-collapsed', 'true');
+    await expect(card.locator('[data-worktrees-toggle]')).toHaveAttribute('aria-expanded', 'true');
     // "no PR" is not a link
     await expect(box('feat/none').locator('button[data-worktree-pr]')).toHaveCount(0);
   });

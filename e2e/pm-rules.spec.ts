@@ -18,6 +18,7 @@ import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
+import { opener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -103,7 +104,7 @@ test.describe('project rules (issue 2145)', () => {
   const job = async (w: Page) => (await w.evaluate(() => window.switchboard.pm.all()))[0]?.job;
   const says = (w: Page, title: string): Locator => w.getByRole('region', { name: `Conversation — ${title}` });
   const show = (w: Page, title: string): Promise<void> =>
-    w.locator('nav .rail-row').filter({ hasText: title }).locator('[data-rail-title]').click();
+    opener(w, title).click();
   const ask = (w: Page, liveId: string): Promise<unknown> =>
     w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!system-prompt'), liveId);
 
@@ -173,7 +174,7 @@ test.describe('project rules (issue 2145)', () => {
     await first.close();
     a = await launchApp({ home: first.home, env: ENV });
     const w2 = a.window;
-    await expect(w2.locator('nav .rail-row').filter({ hasText: 'T-12' })).toBeVisible({ timeout: 25_000 });
+    await expect(sessionRow(w2, 'T-12')).toBeVisible({ timeout: 25_000 });
     await show(w2, 'T-12');
     await told(w2, (await cardOf('T-12')).liveId);
   });

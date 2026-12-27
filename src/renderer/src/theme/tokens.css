@@ -2154,12 +2154,6 @@ mark[data-feed-match-current] {
   border-start-end-radius: 5px;
   user-select: none;
 }
-/* folded: the band is all there is, so it rounds all four corners */
-[data-project-worktree][data-collapsed='true'] > [data-worktree-head] {
-  border-block-end-width: 0;
-  border-end-start-radius: 3px;
-  border-end-end-radius: 5px;
-}
 [data-worktree-line] {
   display: flex;
   align-items: center;
@@ -2201,60 +2195,8 @@ mark[data-feed-match-current] {
   padding-inline: 20px 5px;
   cursor: default;
 }
-/* what a folded box hides, on a line of its own under the branch */
-[data-worktree-folded-line] {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 8px;
-  padding-block: 0 3px;
-  padding-inline: 20px 5px;
-  font-size: 10.5px;
-  color: var(--muted);
-}
-/* issue 1893: a folded box with sessions is two lines. Line 1 (a
-   [data-worktree-line]) is whose it is; this line 2 is the rest, quieter, on
-   one line so the branch is what shortens, never the buttons */
-[data-worktree-detail-line] {
-  flex-wrap: nowrap;
-  align-items: center;
-  column-gap: 6px;
-  padding-inline-start: 20px;
-}
 [data-worktree-rows] {
   padding: 2px 3px 3px;
-}
-
-/* Issue 1868: the box of a worktree holding a starter's workers hangs off the
- * starter's box. Indented, and joined to it by a thin line in the box edge's
- * grey that comes down the gutter and turns in at each worker box's header
- * (the "tree" a file list draws). The last worker box ends the line. Every
- * group style keeps it: it is drawn outside the box, in the indent. */
-[data-project-worktree][data-worktree-under] {
-  position: relative;
-  /* a step a level (`--tree-step`, pm-board.css). ProjectCard's drop line after
-     the last worker reaches back by the same */
-  margin-inline-start: calc(var(--tree-step) * var(--tree-depth, 1));
-}
-[data-project-worktree][data-worktree-under]::before,
-[data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  /* from the padding box: past the 3px start edge, mid-gutter */
-  inset-inline-start: calc(var(--tree-step) / -2 - 4px);
-  border-inline-start: 1px solid var(--wt-edge);
-}
-/* the turn in: from the gap above (top border + 5px gap) to the header's middle */
-[data-project-worktree][data-worktree-under]::before {
-  inset-block-start: -6px;
-  block-size: 16px;
-  inline-size: calc(var(--tree-step) / 2 + 1px);
-  border-block-end: 1px solid var(--wt-edge);
-  border-end-start-radius: 3px;
-}
-/* not the last: the line carries on down this box and the gap below it */
-[data-project-worktree][data-worktree-under]:not([data-worktree-under-end])::after {
-  inset-block: 0 -6px;
 }
 
 /* 1 · Frame, 3 · Solid header, 4 · Folder tab, 7 · Two outlines: the group is
@@ -4334,8 +4276,8 @@ mark[data-feed-match-current] {
   }
 }
 
-/* A WORKER ROW in the Sessions list (#1776): a subagent a session started,
- * drawn under the worktree it works in. Lighter than a session row on purpose
+/* A HELPER'S LINE in the Sessions list (#1776): a subagent a session started,
+ * one step in under that session's row. Lighter than a session row on purpose
  * (no card, a dashed edge): it is not a session and takes no typing, and a row
  * that looked like one would say otherwise. The state's colour is the status
  * INK of the nearest session status, so it holds the same contrast promise in
@@ -4361,7 +4303,8 @@ mark[data-feed-match-current] {
 }
 .worker-row {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
+  /* in a narrow list the name keeps its share, and how long it took is cut */
+  grid-template-columns: 14px minmax(0, 1fr) fit-content(60%);
   column-gap: 4px;
   inline-size: calc(100% - 13px);
   margin-block: 1px;
@@ -4409,6 +4352,9 @@ mark[data-feed-match-current] {
   white-space: nowrap;
 }
 .worker-state {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--worker-ink);
   font-size: 10.5px;
   font-weight: 700;
@@ -4421,7 +4367,7 @@ mark[data-feed-match-current] {
 .worker-activity {
   display: flex;
   grid-column: 2 / 4;
-  gap: 8px;
+  min-inline-size: 0;
   color: var(--muted);
   font-size: 10.5px;
   white-space: nowrap;
@@ -4433,15 +4379,11 @@ mark[data-feed-match-current] {
   font-family: var(--font-mono);
   text-overflow: ellipsis;
 }
-/* who started it gives way first: what the worker is DOING is the news */
-.worker-by {
-  flex: 0 1 auto;
-  min-inline-size: 0;
-  max-inline-size: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* nothing to say about it: one line */
+.worker-activity:has(> .worker-what:empty) {
+  display: none;
 }
-/* the count a session's row (and a project's header) carries for its workers */
+/* the count a session's row (and a project's) carries for its helpers */
 .worker-rollup {
   display: flex;
   flex-wrap: wrap;

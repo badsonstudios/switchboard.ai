@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, streamPrompter } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
+import { openWorktrees, worksIn } from './fixtures/two-projects';
 import { pathKey } from '../src/shared/projects';
 
 test.afterAll(async () => teardown());
@@ -90,7 +91,8 @@ test.describe('a session whose folder was renamed (issue 2190)', () => {
       timeout: 15_000,
     });
     await dlg.locator('[data-open-project-ok]').click();
-    await expect(w.locator('[data-project-card]').locator('.rail-row:not([data-pm])')).toHaveCount(2, { timeout: 15_000 });
+    await openWorktrees(w.locator('[data-project-card]'));
+    await worksIn(w.locator('[data-project-worktree]'), 2, 'moved-old', 'moved-old-2');
     await w.waitForTimeout(900); // debounced store save
     await first.close();
 
@@ -129,14 +131,16 @@ test.describe('a session whose folder was renamed (issue 2190)', () => {
     await expect(w.getByText('FAKE-REPLY: said in the second')).toBeVisible({ timeout: 30_000 });
     // ── still one project, and it holds both ──
     await expect(w.locator('[data-project-card]')).toHaveCount(1);
-    await expect(w.locator('[data-project-card]').locator('.rail-row:not([data-pm])')).toHaveCount(2, { timeout: 15_000 });
+    await openWorktrees(w.locator('[data-project-card]'));
+    await worksIn(w.locator('[data-project-worktree]'), 2, 'moved-old', 'moved-old-2');
 
     // ── all of it was written down ──
     await w.waitForTimeout(900); // debounced store save
     await second.close();
     a = await launchApp({ home: first.home, env: DIRECT });
     w = a.window;
-    await expect(w.locator('[data-project-card]').locator('.rail-row:not([data-pm])')).toHaveCount(2, { timeout: 25_000 });
+    await openWorktrees(w.locator('[data-project-card]'));
+    await worksIn(w.locator('[data-project-worktree]'), 2, 'moved-old', 'moved-old-2');
     await row(w, 'moved-old').click();
     await expect(w.getByText('FAKE-REPLY: said in the first')).toBeVisible({ timeout: 30_000 });
     await expect(w.getByTestId('card-overlay')).toHaveCount(0);

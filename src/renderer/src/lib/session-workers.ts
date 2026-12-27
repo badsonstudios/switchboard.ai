@@ -1,14 +1,14 @@
 // The window's copy of each card's WORKERS (#1776): the subagents a session
 // started, and the worktree each works in. Pulled once at start
-// (`sessions:workersAll`), then kept current by `sessions:workers`. The project
-// card draws them as rows; a session's own row draws their count.
+// (`sessions:workersAll`), then kept current by `sessions:workers`. A session's
+// row counts them, and has a line for each one step in under it when that is
+// opened (issue 2256).
 //
 // `worktree-jobs.ts`'s shape (a module-level list and `useSyncExternalStore`),
 // not a slice of the session store: nothing here is a status, nothing routes
 // attention, and a popped-out card is a second document in the same renderer,
 // so one map serves both windows.
 import * as React from 'react';
-import { pathKey } from '../../../shared/projects';
 import type { SessionWorker } from '../../../shared/session-workers';
 
 const NONE: readonly SessionWorker[] = Object.freeze([]);
@@ -58,83 +58,13 @@ export function useWorkers(cardId: string | undefined): readonly SessionWorker[]
   );
 }
 
-const NO_CARDS: ReadonlyMap<string, readonly SessionWorker[]> = new Map();
-
-/**
- * The workers of THESE sessions, kept current: what a project card reads.
- *
- * The answer is the same object until one of these sessions' lists changes.
- * Main pushes a card's list on every progress line of every worker, and the
- * Sessions list has a card per project: without this, one worker's tool call
- * in one project would redraw every project's rows.
- */
-export function useWorkersOf(sessions: ReadonlyArray<{ id: string }>): ReadonlyMap<string, readonly SessionWorker[]> {
-  const last = React.useRef(NO_CARDS);
-  const ids = sessions.map((s) => s.id);
-  const idsRef = React.useRef(ids);
-  idsRef.current = ids;
-  const read = React.useCallback((): ReadonlyMap<string, readonly SessionWorker[]> => {
-    const prev = last.current;
-    let same = true;
-    let size = 0;
-    for (const id of idsRef.current) {
-      const now = byCard.get(id);
-      if (now) size += 1;
-      if (now !== prev.get(id)) same = false;
-    }
-    if (same && size === prev.size) return prev;
-    const next = new Map<string, readonly SessionWorker[]>();
-    for (const id of idsRef.current) {
-      const now = byCard.get(id);
-      if (now) next.set(id, now);
-    }
-    last.current = next;
-    return next;
-  }, []);
-  return React.useSyncExternalStore(subscribe, read, () => NO_CARDS);
-}
-
-/** A worker and the card that started it: one row. */
-export interface WorkerRow {
-  cardId: string;
-  /** the starting session's name, for "worker of <name>" */
-  sessionTitle: string;
-  worker: SessionWorker;
-}
-
-/**
- * Where a project card draws its sessions' workers.
- *
- * `placed`: worktree folder (`pathKey` form) -> the workers in it. A worker
- * whose worktree is not one of the card's sections (hidden, or gone) is not
- * placed. `loose`: card id -> its workers that have no section of their own
- * and are still running, drawn under the section their session is in; one
- * that ended there has nothing left to say (main drops an unplaced worker when
- * it ends, so this only filters the hidden-worktree case).
- */
-export function workerRows(
-  sessions: ReadonlyArray<{ id: string; title: string }>,
-  all: ReadonlyMap<string, readonly SessionWorker[]>,
-  sectionPaths: readonly string[]
-): { placed: Map<string, WorkerRow[]>; loose: Map<string, WorkerRow[]>; rows: WorkerRow[] } {
-  const known = new Set(sectionPaths.filter((p) => p !== '').map(pathKey));
-  const placed = new Map<string, WorkerRow[]>();
-  const loose = new Map<string, WorkerRow[]>();
-  const rows: WorkerRow[] = [];
-  for (const s of sessions) {
-    for (const worker of all.get(s.id) ?? NONE) {
-      const row: WorkerRow = { cardId: s.id, sessionTitle: s.title, worker };
-      const key = worker.worktree ? pathKey(worker.worktree) : '';
-      if (key && known.has(key)) {
-        placed.set(key, [...(placed.get(key) ?? []), row]);
-        rows.push(row);
-      } else if (worker.state === 'working' || worker.state === 'unknown') {
-        loose.set(s.id, [...(loose.get(s.id) ?? []), row]);
-        rows.push(row);
-      }
-    }
-  }
-  return { placed, loose, rows };
+/** Has this card any? Its own hook, so that a row is not drawn again at every progress line of every helper. */
+export function useHasWorkers(cardId: string | undefined): boolean {
+  return React.useSyncExternalStore(
+    subscribe,
+    () => workersFor(cardId).length > 0,
+    () => false
+  );
 }
 
 /** A clock that moves once a minute while `active`: an elapsed time is coarse on purpose. */

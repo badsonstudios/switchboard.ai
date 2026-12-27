@@ -93,9 +93,8 @@ after the screen has changed. Then the outline goes away by itself. See
 | `Ctrl+PageUp` | Previous session, in the same order |
 
 The numbers follow the **Sessions list, top to bottom** (left to right if your
-sessions are listed across the top) — groups
-first with their sessions under them, then auto-grouped sessions, then
-everything else. **Only the sessions of the
+sessions are listed across the top): in a project its PM first, then its work, then your
+own sessions there. Items that have no session yet are not counted. **Only the sessions of the
 [project on screen](07-workspace.md#a-workspace-for-each-project) count**, so these
 shortcuts never take you to another project.
 **[Pinned sessions](02-sessions.md#pinning-a-session-you-always-want-to-find) are
@@ -109,7 +108,7 @@ Home workspace on screen, they count the sessions that are in no project.
 To go to a session of another project, use `Ctrl+Space`, the command palette
 (`Ctrl+Shift+P`, then part of its name) or its row in the Sessions list.
 
-Collapsing a group hides its rows but doesn't renumber anything: sessions inside
+Collapsing a project or a group hides its rows but doesn't renumber anything: sessions inside
 a collapsed group still count, and jumping to one brings it up as usual.
 
 Next and previous wrap around: from the last session, `Ctrl+PageDown` takes you
@@ -402,6 +401,10 @@ clicking would do.
 
 | What you're on | What the keys do |
 |---|---|
+| The arrow in front of a project | `Enter` shows or hides the work running in it |
+| A project's name | `Enter` opens its PM, with its board |
+| The words under a session, such as **3 helpers** | `Enter` shows or hides a line for each helper |
+| A line of a project's work | `Enter` opens the worker session, or the board when it has none |
 | A group's name | `Enter` folds the group shut, `Enter` again opens it |
 | The colored dot beside it | `Enter` changes the group's color, one step per press |
 | A session's name | `Enter` brings that session up in the grid |

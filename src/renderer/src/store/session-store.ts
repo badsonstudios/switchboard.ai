@@ -27,7 +27,7 @@ import {
   type TaskLabelSize,
 } from '../../../shared/task-label-size';
 import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/groups';
-import { NO_PARENTS } from '../lib/session-tree';
+import { NO_PARENTS, NO_WORK, sameWork, type WorkByPm } from '../lib/session-tree';
 import { HOME, sameWorkspaces, workspacesOf, type WorkspaceId } from '../lib/workspaces';
 import {
   LineageMap,
@@ -210,6 +210,13 @@ export interface SessionState {
    */
   readonly reviews: ReadonlyMap<string, string>;
   /**
+   * What each PM has running, item by item, and the sessions of items that have
+   * ended (issue 2256). A MIRROR of the job records like `reviews`, with the
+   * same one writer: the Sessions list has a line for each of the first, and
+   * none for the second.
+   */
+  readonly pmWork: WorkByPm;
+  /**
    * What happens to a dispatched session that owes nothing (#951, §5.15's
    * "ephemeral by default").
    *
@@ -311,6 +318,7 @@ const EMPTY: SessionState = {
   starters: NO_STARTERS,
   pmCards: NO_PMS,
   reviews: NO_PARENTS,
+  pmWork: NO_WORK,
   dispatchRetire: DEFAULT_DISPATCH_RETIRE,
   pendingPermissions: [],
   taskLabelSize: DEFAULT_TASK_LABEL_SIZE,
@@ -674,7 +682,8 @@ export class SessionStore {
       'lineage' in patch ||
       'starters' in patch ||
       'pmCards' in patch ||
-      'reviews' in patch
+      'reviews' in patch ||
+      'pmWork' in patch
     ) {
       this.derivedRail = railOrder(
         this.state.sessions,
@@ -685,7 +694,8 @@ export class SessionStore {
         this.state.projects,
         this.state.starters,
         this.state.pmCards,
-        this.state.reviews
+        this.state.reviews,
+        this.state.pmWork
       );
     }
     // whose workspace each session is in (issue 2252): the same three facts
@@ -970,14 +980,15 @@ export class SessionStore {
   private numbered: { of: unknown[]; list: RailSession[] } | null = null;
   /**
    * The sessions Ctrl+1 to Ctrl+9 count, in that order: the pinned ones first,
-   * then the showing project's (issues 2252 and 2253). The one place that says
-   * so, for the keys and for the numbers drawn beside the names.
+   * then the showing project's (issues 2252 and 2253). Not one that is not in
+   * the list (its item has ended, issue 2256): nobody can count that one. The
+   * one place that says so, for the keys and for the numbers drawn beside the names.
    */
   getNumbered(): RailSession[] {
-    const { flat } = this.getRailOrder();
+    const { flat, offList } = this.getRailOrder();
     const of = [flat, this.derivedWorkspaces, this.state.showing, this.state.pinned];
     if (!this.numbered || of.some((x, i) => x !== this.numbered?.of[i])) {
-      this.numbered = { of, list: sortPinnedFirst(flat.filter((s) => !this.isElsewhere(s.id)), this.state.pinned) };
+      this.numbered = { of, list: sortPinnedFirst(flat.filter((s) => !offList.has(s.id) && !this.isElsewhere(s.id)), this.state.pinned) };
     }
     return this.numbered.list;
   }
@@ -1669,6 +1680,16 @@ export class SessionStore {
     const now = this.state.reviews;
     if (now.size === reviews.size && [...reviews].every(([k, v]) => now.get(k) === v)) return;
     this.set({ reviews });
+  }
+
+  /** What each PM has running (issue 2256's mirror of `lib/pm-records`). */
+  getPmWork(): WorkByPm {
+    return this.state.pmWork;
+  }
+
+  /** The one writer is `lib/pm-records`; the same work changes nothing. */
+  setPmWork(pmWork: WorkByPm): void {
+    if (!sameWork(this.state.pmWork, pmWork)) this.set({ pmWork });
   }
 
   /** Seed from the ui blob at boot. Does not persist — it just read it. */

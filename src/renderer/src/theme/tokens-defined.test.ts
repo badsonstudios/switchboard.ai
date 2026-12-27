@@ -126,10 +126,13 @@ describe('every var(--token) the renderer reads is defined (issue 1761)', () => 
     expect(missing).toEqual(known);
   });
 
-  it("draws the project card's \"need you\" in the waiting ink (ProjectCard.tsx)", () => {
-    const card = fs.readFileSync(path.join(RENDERER, 'src', 'components', 'ProjectCard.tsx'), 'utf8');
-    const needs = [...card.matchAll(/data-(?:project|worktree)-need style=\{\{ color: '([^']+)' \}\}/g)];
-    expect(needs.map((m) => m[1])).toEqual(['var(--status-needs-input-ink)', 'var(--status-needs-input-ink)']);
+  it('draws the "needs you" of a project\'s row in the waiting ink (issue 1761: it once asked for a token nobody declared)', () => {
+    const read = (...p: string[]): string => fs.readFileSync(path.join(RENDERER, 'src', ...p), 'utf8').replace(/\r\n/g, '\n');
+    // the words carry a tone, the row paints a tone's words in its ink, and that
+    // tone's ink is the waiting one
+    expect(read('components', 'ProjectSummary.tsx')).toMatch(/key: 'needs', tone: 'needs'/);
+    expect(read('theme', 'project-row.css')).toMatch(/\[data-project-line\] \[data-tone\] \{\n {2}color: var\(--tone-ink\);/);
+    expect(read('theme', 'pm-board.css')).toMatch(/\[data-tone='needs'\] \{[^}]*--tone-ink: var\(--status-needs-input-ink\);/);
   });
 
   it('sees the defect it is named for', () => {

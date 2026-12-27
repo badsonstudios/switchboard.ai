@@ -42,12 +42,14 @@ beforeEach(() => {
 afterEach(() => void delete (window as unknown as { switchboard?: unknown }).switchboard);
 
 describe('the PM item on a session menu', () => {
-  it('an ordinary session is offered no role, and a PM only its board: neither a job form nor a way out of its role (issue 2254)', () => {
+  it('an ordinary session is offered no role, and a PM its board with the board’s buttons: neither a job form nor a way out of its role (issues 2254 and 2256)', () => {
     expect(ids()).toEqual([]);
-    for (const over of [{}, { job: job('running') }, { job: job('finished') }]) {
+    for (const over of [{}, { job: job('finished') }]) {
       hold(over);
       expect(ids()).toEqual(['board']);
     }
+    hold({ job: job('running') });
+    expect(ids()).toEqual(['board', 'pm-pause', 'pm-stop']);
   });
 
   it('Show the board brings the card up on it, and what keeps a closed PM closed is asked first (issue 2255)', () => {
@@ -68,8 +70,11 @@ describe('the PM item on a session menu', () => {
 
   it('Resume is there while the work is paused, with the PM running or closed (issue 2172), whichever job is first', () => {
     hold({ job: job('paused') });
-    for (const status of ['idle', 'working', 'suspended', 'ended']) expect(ids({ status })).toEqual(['board', 'pm-resume']);
+    for (const status of ['idle', 'working', 'suspended', 'ended']) expect(ids({ status })).toEqual(['board', 'pm-resume', 'pm-stop']);
     hold({ job: job('finished'), also: [job('paused', 'k')] });
+    expect(ids()).toEqual(['board', 'pm-resume', 'pm-stop']);
+    // stopped: there is nothing left to stop
+    hold({ job: { ...job('paused'), paused: { why: 'stop', at: '2026-12-22T10:00:00Z' } } });
     expect(ids()).toEqual(['board', 'pm-resume']);
     // on another AI main could only refuse
     expect(ids({ providerId: 'codex-acp' })).toEqual([]);
@@ -93,6 +98,24 @@ describe('the PM item on a session menu', () => {
       ['The work is still paused', view],
       ['Switchboard did not answer, so the work may still be paused', view],
     ]);
+  });
+
+  it('Pause and Stop ask main too, and say what came of it (issue 2256)', async () => {
+    hold({ job: job('running') });
+    const run = async (id: string, answer: unknown): Promise<void> => {
+      control.mockResolvedValueOnce(answer);
+      pmMenuItems(S, t).find((i) => i.id === id)!.run();
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await run('pm-pause', { ok: true });
+    await run('pm-stop', { ok: true, asked: 2 });
+    expect(control.mock.calls).toEqual([
+      ['a', 'pause'],
+      ['a', 'stop'],
+    ]);
+    expect(alerts).toEqual([]);
+    await run('pm-stop', undefined);
+    expect(String(alerts[0][0])).toContain('did not answer');
   });
 
   it("is in the lists' menu and in the tab's, and hands the keyboard back first", () => {

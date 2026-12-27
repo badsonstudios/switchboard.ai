@@ -39,7 +39,7 @@ import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { arrange, projectGroupFoldKey, type ProjectGroupRecord } from '../../../shared/project-groups';
 import { RailGroup, RailProject, RailSession } from '../model/types';
-import { autoGroupDrop, autoGroupName, isProjectMember, RailOrderResult } from '../lib/groups';
+import { autoGroupDrop, autoGroupName, RailOrderResult } from '../lib/groups';
 import { dropGroup, stepGroup } from '../lib/group-order';
 import { sortPinnedFirst } from '../lib/pinning';
 import { LOOSE_BUCKET, planReorder } from '../lib/rail-order';
@@ -414,7 +414,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     kind: 'auto',
     name: namedProjects.get(id)?.name ?? '',
     color: namedProjects.get(id)?.color ?? 'var(--auto-ink)',
-    members: order.projects.find((p) => p.id === id)?.worktrees.flatMap((w) => w.members) ?? [],
+    members: order.projects.find((p) => p.id === id)?.members ?? [],
     projects: [id],
   });
   // Project groups (#1801): a group takes ONE pill, where its first project
@@ -686,9 +686,6 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   }, [props.urgency]);
 
   // ── what a drag would do ───────────────────────────────────────────────────
-  /** nested because it was DISPATCHED (#951), which has a mark of its own; not because another session started it */
-  const dispatchDepth = (id: string): number | undefined =>
-    order.nesting.carried.has(id) ? undefined : order.depthOf.get(id);
   const groupIds = order.groups.map((g) => g.id);
   // a worker session under its PM session (issue 2144) is placed by the app: no pill to reorder
   const looseIds = order.loose.filter((s) => !order.underPm.has(s.id)).map((s) => s.id);
@@ -722,9 +719,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     if (!d || d.kind !== 'card' || d.id === pillId || !looseIds.includes(d.id) || !looseIds.includes(pillId)) return null;
     return planReorder(looseIds, d.id, insertIndex(looseIds, d.id, pillId, edge), props.pinned, order.nesting.links, props.pms, order.nesting.carried);
   };
-  /** its project (#1637), or the PM session it works for (issue 2144), says where it is drawn */
+  /** a project's PM, or a session under another one: the app says where it is drawn */
   const placedForUser = (s: RailSession): boolean =>
-    order.underPm.has(s.id) || isProjectMember(s.repoKey, props.projects ?? []);
+    order.parentOf.has(s.id) || order.projects.some((p) => p.pm?.id === s.id);
   /** may the session in flight join this group? Not one it is already in, and
    *  not a card main has never heard of (#687): a group that lights up and
    *  then does nothing is what wasted the owner's time the first time. */
@@ -1256,8 +1253,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         selected={s.id === props.selectedId}
         pinned={props.pinned.has(s.id)}
         waiting={waiting.get(s.id) ?? 0}
-        depth={dispatchDepth(s.id)}
-        {...(order.nesting.carried.has(s.id) ? { treeDepth: order.depthOf.get(s.id), treeIndent: true } : {})}
+        treeDepth={order.depthOf.get(s.id)}
+        treeIndent
+        line={order.leads.has(s.id)}
         labelLines={props.labelLines}
         isPm={props.pms?.has(s.id)}
         underPm={order.underPm.get(s.id)?.pm}

@@ -7,7 +7,8 @@ import { JOB_TEXT_MAX, type HandOver } from '../../../shared/pm';
 import { sessionStore } from '../store/session-store';
 import { MAX_DRAFT_CHARS, clearDraft, loadDraft, loadDraftPastes, saveDraft } from './composer-draft';
 import { registerDraftBox } from './draft-port';
-import { handToPm, handToPmMenuItems, isPmCard, pmToHandTo, setPmKeeper } from './hand-to-pm';
+import { handToPm, handToPmMenuItems, isPmCard, openPmOnly, pmToHandTo, setPmKeeper } from './hand-to-pm';
+import { restoredStarts } from './start-queue';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { sessionTabMenuItems } from './session-menu';
@@ -100,6 +101,24 @@ describe('who can be handed to the PM', () => {
       t
     );
     expect(tab.filter((i) => i.id === 'pm-hand')).toHaveLength(1);
+  });
+});
+
+describe('a click on the project’s row (issue 2256)', () => {
+  it('keeps a closed PM closed, and leaves one that is to come back after a restart to that', async () => {
+    const kept: string[] = [];
+    const off = setPmKeeper((id) => void kept.push(id));
+    openPmOnly('pm');
+    expect(kept).toEqual(['pm']);
+    // open when the app quit, and its turn to start has not come
+    restoredStarts.hold(['pm']);
+    openPmOnly('pm');
+    expect(kept).toEqual(['pm']);
+    // started since, and closed: like any other
+    restoredStarts.request('pm', () => Promise.resolve(), { now: true });
+    openPmOnly('pm');
+    expect(kept).toEqual(['pm', 'pm']);
+    off();
   });
 });
 

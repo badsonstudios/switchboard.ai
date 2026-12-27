@@ -200,6 +200,13 @@ Claude Code without a terminal, so permission requests are answered here in the
 card instead of escaping into a terminal prompt. There is no Terminal tab and no
 way to switch one on — both were removed, and Direct is simply how sessions run.
 
+### Plain sessions
+
+A session you start yourself is a **plain session**. All of them are at the bottom of the
+[Sessions list](34-sessions-list.md), under **Plain sessions**, whichever folder they are in,
+also a project's. Worker sessions, which a project's [PM](26-projects.md#the-projects-pm)
+starts for its jobs, are under their project instead.
+
 ## Naming and labelling
 
 - **Rename:** double-click the session's row in the left-hand list, type, press
@@ -649,7 +656,7 @@ The boxes, tints and moving edges in the Sessions list are one way to draw it.
 you pick, and everything in it works the same in all three: clicking, renaming,
 dragging, folding, the menus, the keys and the counts.
 
-**Boxed** is what you get unless you change it. Each worktree, each group and each
+**Boxed** is what you get unless you change it. Each project, each group and each
 busy session has a box or a tint of its own.
 
 ![The Sessions list in the Boxed look](img/list-look-boxed.png)
@@ -671,12 +678,12 @@ How to read the two looks with no boxes:
   line of its own, and there is a solid mark: at the right edge in Tree lines, a flag
   at the left edge in Status column. **!** is an approval, **?** a question, **×** a
   crash, and a tick is something finished that has a button waiting for you. The mark
-  of an approval fades in and out, because an approval runs out. A folded worktree,
-  group or PM has the mark of the most urgent session in it.
+  of an approval fades in and out, because an approval runs out. A folded project or
+  group has the mark of the most urgent session in it.
 - **It is working.** The ring round the AI's icon turns. In Status column the word
   "working" is left out; rest the pointer on the row and it is said above the last
   prompt, and a screen reader says it.
-- **A worker session of a PM.** Its word is the stage its item is at, which is not
+- **A line of a project's work.** Its word is the stage the item is at, which is not
   what the session is doing: an item can be at the stage "Working" while its session
   waits for you. So Status column writes **stage: working**. In both looks, rest the
   pointer on the row to see what the session itself is doing, and the whole name of
@@ -1014,34 +1021,42 @@ A few things worth knowing:
 
 ## Sessions under other sessions
 
-The Sessions list is a tree. A session that another session started stands
-**under the one that started it**, a little further in, with a thin line down the
-side. In the job of a [project's PM](26-projects.md#in-the-sessions-list), a review
-stands under the worker session whose work it reviews.
+**A session that was started for another stands one step in, under it.** That is the only rule:
 
-- **Fold it with the small arrow** on the row above. Everything under that row is
+- a session you [sent work to](20-dispatch.md) is under the session you sent it from,
+- in the work of a project's [PM](26-projects.md#in-the-sessions-list), a review is under the
+  item it checks.
+
+What goes with it:
+
+- **Fold them away with the small arrow** on the row above. Everything under that row is
   put away, however deep. Each arrow folds only its own row, and it is still
   folded after a restart. **Collapse everything** and **Expand everything**, in
   the list's **⋯** menu, take these arrows along.
 - **A folded row tells you when something under it needs you**: "1 session under
   it needs you". Open the arrow to see which.
 - **When you close a session that has others under it, they stay.** They move up
-  one level, to where the closed one stood: under the session above it, or, with
-  none above it, on their own.
+  one level, to where the closed one stood.
 - You can drag a row above or below the others under the same session. Dragging a
   row takes what is under it along. Drag it further than that, and it goes to the
   first or the last place under its session; the line shows which.
+- **It goes with the session it is under**, also into a
+  [group](07-workspace.md#groups). It can't be put in a group of its own.
 - **Pin** a session and what is under it comes to the top with it. Pin one that
   is under another, and it leaves its place and stands at the top by itself.
-  Under a PM it stays, and goes first there.
-- Sessions that work in worktrees of a project are in their worktree's box, and it
-  is the box that stands under the other: see [Putting worktrees in order inside a
-  project](26-projects.md#putting-worktrees-in-order-inside-a-project).
+  In a project it stays with the project's work, and goes first there.
 
 The tree is about where a row is drawn. It does not change what a session may
 read, message or close. [**Close finished worker
 sessions**](26-projects.md#closing-finished-worker-sessions) still closes only the sessions
 that very session started.
+
+## Helpers under a session
+
+When Claude splits up its work inside one session, it starts *helpers* (it calls them
+subagents). The session's row then has a line such as **3 helpers: 2 working · 1 done**. Click
+it, and each helper has a slim line of its own under the row; click again to put them away.
+More about them: [Watching a session's helpers](26-projects.md#watching-a-sessions-helpers).
 
 ## Pinning a session you always want to find
 

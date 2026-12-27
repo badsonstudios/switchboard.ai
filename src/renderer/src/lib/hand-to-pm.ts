@@ -16,6 +16,7 @@ import { announce } from './live-region';
 import { nativeAlert } from './native-dialog';
 import { hashText } from './paste-fold';
 import { openSessionLink } from './session-link';
+import { restoredStarts } from './start-queue';
 import { startedByFor } from './started-sessions';
 import { uiGet, uiSet } from './ui-state';
 
@@ -72,6 +73,16 @@ export function setPmKeeper(fn: KeepClosed): () => void {
 
 /** Before a PM's card is shown by something that is not to start it: a hand-over, and "Show the board" (issue 2255). */
 export const keepPmClosed = (cardId: string): void => keepClosed?.(cardId);
+
+/**
+ * A click on the project's row, its tab in the strip, a number key: that opens
+ * the PM and starts none that was closed (issue 2256). One that was open when
+ * the app quit was closed by nobody. It comes back as every session does, when
+ * its turn comes or when it is opened, and is left to that.
+ */
+export function openPmOnly(cardId: string): void {
+  if (!restoredStarts.isHeld(cardId)) keepPmClosed(cardId);
+}
 
 /** `view`: the window the menu was in, where a refusal is said. */
 export async function handToPm(cardId: string, view?: Window): Promise<void> {

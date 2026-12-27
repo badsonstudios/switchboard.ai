@@ -1,208 +1,267 @@
 // @vitest-environment jsdom
-// Issue 1982: a folded project card said only "12 worktrees · 11 sessions"
-// over sessions that were running. Folded, its header now says what the
-// sessions it hides are doing, in the folded group header's words; so does a
-// folded worktree box of several sessions.
-import React from 'react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+// A project's row (issue 2256): it is the row of the project's PM, it says how
+// the project stands, and it folds. What it counts is `projectStands`
+// (pm-board.test.ts); here it is said, and kept in step with the board.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { ProjectCard, type ProjectCardProps } from './ProjectCard';
+import { ProjectCard, type ProjectCardProps, type ProjectPm } from './ProjectCard';
+import { ListLookContext, LIST_LOOKS, type ListLook } from '../lib/list-look';
+import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
+import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
+import { sessionStore } from '../store/session-store';
 import type { RailProject, RailSession } from '../model/types';
-import type { WorktreeInfo } from '../../../shared/projects';
+import type { Job, JobItem } from '../../../shared/pm';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
-
-const wt = (path: string, branch: string, primary = false): WorktreeInfo => ({
-  path,
-  branch,
-  primary,
-  head: 'abcdef0',
-  detached: false,
-});
-const MAIN = wt('C:/repo', 'main', true);
-const ALPHA = wt('C:/wt/alpha', 'feature/alpha');
-
-const s = (id: string, status: string, folder = MAIN.path): RailSession => ({
-  id,
-  title: `Session ${id}`,
-  folder,
-  status: status as RailSession['status'],
-  liveId: `live-${id}`,
-});
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
 }
 
-const roots: Root[] = [];
-
-function render(node: React.JSX.Element): { container: HTMLElement; rerender: (n: React.JSX.Element) => void } {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(node));
-  return { container, rerender: (n) => act(() => root.render(n)) };
-}
-
-afterEach(() => {
-  for (const r of roots.splice(0)) act(() => r.unmount());
-  document.body.innerHTML = '';
+const AT = '2026-12-24T10:00:00.000Z';
+const MAIN = { path: 'C:/shop', branch: 'main', primary: true, head: 'a', detached: false };
+const project: RailProject = {
+  id: 'p1',
+  name: 'Shop',
+  color: GROUP_PALETTE[0],
+  commonDir: 'C:/shop/.git',
+  primaryPath: MAIN.path,
+  hiddenWorktrees: [],
+  worktrees: [MAIN],
+  pm: 'pm',
+};
+const s = (id: string, status: string): RailSession =>
+  ({ id, title: `Session ${id}`, folder: MAIN.path, repoKey: 'c:/shop/.git', status, liveId: `live-${id}` }) as RailSession;
+const item = (id: string, stage: string, over: Partial<JobItem> = {}): JobItem => ({
+  id,
+  title: `Item ${id}`,
+  stage,
+  history: [{ stage, at: AT }],
+  sessions: [{ cardId: `w${id}`, name: `w${id}`, at: AT, purpose: 'work' }],
+  ...over,
 });
+const job = (items: JobItem[], over: Partial<Job> = {}): Job => ({
+  id: 'j',
+  text: 'Gift cards in the shop',
+  folder: MAIN.path,
+  template: { id: 'code', name: 'Code', stages: ['Queued', 'Working', 'Review', 'Done'] },
+  atOnce: 5,
+  overrides: {},
+  state: 'running',
+  startedAt: AT,
+  items,
+  ...over,
+});
+const hold = (j?: Job): void => act(() => setPmRecord({ cardId: 'pm', record: { cardId: 'pm', past: [], ...(j ? { job: j } : {}) } }));
+const sessions = (...list: RailSession[]): void => act(() => sessionStore.setSessions(list));
+
+let root: Root;
+let host: HTMLElement;
+let props: ProjectCardProps;
+const pm = (status = 'idle', over: Partial<ProjectPm> = {}): ProjectPm => ({
+  session: s('pm', status),
+  needsYou: false,
+  finished: false,
+  selected: false,
+  pinned: false,
+  waiting: 0,
+  flash: false,
+  away: false,
+  helpers: { open: false, onToggle: vi.fn() },
+  onOpen: vi.fn(),
+  onRename: vi.fn(),
+  menuItems: () => [{ id: 'board', label: 'Show the board', can: true, run: () => {} }],
+  ...over,
+});
+const draw = (over: Partial<ProjectCardProps> = {}, look: ListLook = 'boxed'): void => {
+  props = {
+    project,
+    pm: pm(),
+    collapsed: false,
+    onToggle: vi.fn(),
+    palette: [],
+    worktrees: [MAIN],
+    worktreesOpen: false,
+    onToggleWorktrees: vi.fn(),
+    sessionsIn: () => [],
+    onNewSessionIn: vi.fn(),
+    onRename: vi.fn(),
+    onRecolor: vi.fn(),
+    onSetHidden: vi.fn(),
+    onRemove: vi.fn(),
+    ...over,
+  };
+  act(() =>
+    root.render(
+      <ListLookContext.Provider value={{ look, narrow: false }}>
+        <ProjectCard {...props} />
+      </ListLookContext.Provider>
+    )
+  );
+};
+const $ = <T extends HTMLElement>(sel: string): T | null => host.querySelector<T>(sel);
+const said = (): string => $('[data-project-summary]')!.textContent;
+const name = (): HTMLButtonElement => $<HTMLButtonElement>('button[data-project-name]')!;
+const click = (el: Element): void => act(() => void el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   await initI18nForTests();
 });
+beforeEach(() => {
+  resetPmRecordsForTest();
+  resetWorkersForTest();
+  sessionStore.setProjects([project]);
+  sessionStore.setSessions([]);
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  sessionStore.setProjects([]);
+  sessionStore.setSessions([]);
+});
 
-const project: RailProject = {
-  id: 'p1',
-  name: 'Switchboard.ai',
-  color: GROUP_PALETTE[0],
-  commonDir: 'C:/repo/.git',
-  primaryPath: MAIN.path,
-  hiddenWorktrees: [],
-  worktrees: [MAIN, ALPHA],
-};
-
-function props(
-  main: RailSession[],
-  over: Partial<ProjectCardProps> = {},
-  alpha: RailSession[] = []
-): ProjectCardProps {
-  return {
-    project,
-    sections: [
-      { bucket: 'b-main', path: MAIN.path, info: MAIN, members: main },
-      { bucket: 'b-alpha', path: ALPHA.path, info: ALPHA, members: alpha },
-    ],
-    renderRows: (members) => members.map((m) => <div key={m.id} data-test-session={m.id} />),
-    collapsed: true,
-    onToggle: () => {},
-    needing: new Set(),
-    palette: [],
-    onNewSessionIn: () => {},
-    onRename: () => {},
-    onRecolor: () => {},
-    onSetHidden: () => {},
-    onRemove: () => {},
-    ...over,
-  };
-}
-
-const header = (c: HTMLElement): HTMLElement => c.querySelector('[data-project-header]') as HTMLElement;
-const summary = (c: HTMLElement): HTMLElement | null =>
-  header(c).querySelector('[data-folded-rollup="project"]');
-const parts = (el: Element | null): Array<[string | null, string]> =>
-  [...(el?.querySelectorAll('[data-rollup-part]') ?? [])].map((p) => [
-    p.getAttribute('data-rollup-part'),
-    p.textContent ?? '',
-  ]);
-
-describe('a folded project card says what its sessions are doing (issue 1982)', () => {
-  it('shows a working count, with the working mark, when a session inside is working', () => {
-    const { container } = render(
-      <ProjectCard {...props([s('a', 'working'), s('b', 'idle')], {}, [s('c', 'working', ALPHA.path)])} />
-    );
-    expect(parts(summary(container))).toEqual([['working', '2 working']]);
-    // the ring a folded group header shows for a working session
-    expect(summary(container)?.querySelector('.status-ring')).not.toBeNull();
-    // and the line it sits on still starts with the counts
-    expect(header(container).textContent).toContain('2 worktrees · 3 sessions');
+describe('how a project stands, on its row', () => {
+  it('counts its items as the board does, and moves with them', () => {
+    hold(job([item('1', 'Working'), item('2', 'Review'), item('3', 'Working'), item('4', 'Queued', { sessions: [] })]));
+    draw();
+    expect(said()).toBe('3 working');
+    // one of them asks: it needs you now, and is not counted as working too
+    sessions(s('pm', 'idle'), s('w1', 'needs-permission'), s('w2', 'working'), s('w3', 'working'));
+    expect(said()).toBe('1 needs you · 2 working');
+    expect($('[data-project-need]')!.dataset.projectNeed).toBe('1');
+    // answered
+    sessions(s('pm', 'idle'), s('w1', 'working'), s('w2', 'working'), s('w3', 'working'));
+    expect(said()).toBe('3 working');
+    hold(job([item('1', 'Done', { ending: { kind: 'done', at: AT } }), item('4', 'Queued', { sessions: [] })]));
+    expect(said()).toBe('calm');
+    hold(job([], { state: 'finished' }));
+    expect(said()).toBe('idle');
   });
 
-  it('keeps the yellow "N need you" first, then the working count, and counts no session twice', () => {
-    const { container } = render(
-      <ProjectCard
-        {...props([s('a', 'needs-permission'), s('b', 'working'), s('c', 'working')], { needing: new Set(['a']) })}
-      />
-    );
-    const need = header(container).querySelector('[data-project-need]') as HTMLElement;
-    expect(need.textContent).toBe('1 needs you');
-    // the approval is the "need you"; it is not said again as "1 approval"
-    expect(parts(summary(container))).toEqual([['working', '2 working']]);
-    // the need comes before the summary in the line
-    expect(need.compareDocumentPosition(summary(container) as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it("counts the project's other sessions that wait, which are Needs you's lines too: the PM, a plain one", () => {
+    hold();
+    draw();
+    expect(said()).toBe('idle');
+    sessions(s('pm', 'needs-input'), s('mine', 'needs-permission'), { ...s('else', 'needs-input'), repoKey: 'c:/other/.git' });
+    expect(said()).toBe('2 need you');
   });
 
-  it('says a finished turn is waiting, in the group header words, next to the working count', () => {
-    const { container } = render(<ProjectCard {...props([s('a', 'done'), s('b', 'working')])} />);
-    expect(parts(summary(container))).toEqual([
-      ['waiting', '1 waiting'],
-      ['working', '1 working'],
-    ]);
+  it('is the same folded and open, and with the PM at work and nothing else it says so', () => {
+    hold();
+    draw({ pm: pm('working') });
+    expect(said()).toBe('working');
+    draw({ pm: pm('working'), collapsed: true });
+    expect(said()).toBe('working');
   });
 
-  it('counts a session lit as finished as waiting, as the group header does, whatever its status says', () => {
-    const calm = render(<ProjectCard {...props([s('a', 'idle')])} />);
-    expect(parts(summary(calm.container))).toEqual([['quiet', 'calm']]);
-    const lit = render(<ProjectCard {...props([s('a', 'idle')], { finished: new Set(['a']) })} />);
-    expect(parts(summary(lit.container))).toEqual([['waiting', '1 waiting']]);
+  it('says when the work is paused', () => {
+    hold(job([item('1', 'Working')], { state: 'paused' }));
+    draw();
+    expect(said()).toContain('paused');
   });
 
-  it('still counts a running session that needs you as working: running is not a wait', () => {
-    // a loop warning or a returned review can land on a session mid-turn
-    const { container } = render(
-      <ProjectCard {...props([s('a', 'working'), s('b', 'working')], { needing: new Set(['a']) })} />
-    );
-    expect(header(container).querySelector('[data-project-need]')?.textContent).toBe('1 needs you');
-    expect(parts(summary(container))).toEqual([['working', '2 working']]);
-  });
-
-  it('says "calm" when nothing needs you, waits or works', () => {
-    const { container } = render(<ProjectCard {...props([s('a', 'idle'), s('b', 'suspended')])} />);
-    expect(parts(summary(container))).toEqual([['quiet', 'calm']]);
-    expect(summary(container)?.querySelector('.status-ring')).toBeNull();
-  });
-
-  it('says nothing more beside a need when nothing else is going on', () => {
-    const { container } = render(
-      <ProjectCard {...props([s('a', 'needs-input'), s('b', 'idle')], { needing: new Set(['a']) })} />
-    );
-    expect(header(container).querySelector('[data-project-need]')?.textContent).toBe('1 needs you');
-    expect(summary(container)).toBeNull();
-  });
-
-  it('changes while folded as sessions start and finish turns', () => {
-    const { container, rerender } = render(<ProjectCard {...props([s('a', 'idle'), s('b', 'idle')])} />);
-    expect(parts(summary(container))).toEqual([['quiet', 'calm']]);
-    rerender(<ProjectCard {...props([s('a', 'working'), s('b', 'idle')])} />);
-    expect(parts(summary(container))).toEqual([['working', '1 working']]);
-    rerender(<ProjectCard {...props([s('a', 'idle'), s('b', 'idle')])} />);
-    expect(parts(summary(container))).toEqual([['quiet', 'calm']]);
-  });
-
-  it('shows no summary when the card is open: the rows say it', () => {
-    const { container } = render(<ProjectCard {...props([s('a', 'working')], { collapsed: false })} />);
-    expect(summary(container)).toBeNull();
+  it('a project whose PM is not there yet has its row, with nothing to say', () => {
+    draw({ pm: undefined });
+    expect(said()).toBe('idle');
+    expect(name().hasAttribute('data-rail-open')).toBe(false);
+    // there is nothing to open: the row folds
+    click(name());
+    expect(props.onToggle).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('a folded worktree box of several sessions says the same (issue 1982)', () => {
-  const boxSummary = (c: HTMLElement): HTMLElement | null =>
-    [...c.querySelectorAll<HTMLElement>('[data-project-worktree]')]
-      .find((el) => el.getAttribute('data-project-worktree') === MAIN.path)
-      ?.querySelector('[data-folded-rollup="worktree"]') ?? null;
-  const open = (main: RailSession[], over: Partial<ProjectCardProps> = {}) =>
-    props(main, { collapsed: false, sectionFolded: (p) => p === MAIN.path, ...over });
-
-  it('working, after "N sessions" and "N need you"', () => {
-    const { container } = render(
-      <ProjectCard
-        {...open([s('a', 'needs-permission'), s('b', 'working'), s('c', 'idle')], { needing: new Set(['a']) })}
-      />
-    );
-    expect(parts(boxSummary(container))).toEqual([['working', '1 working']]);
+describe("the row is the PM's", () => {
+  it.each(LIST_LOOKS)('%s: a press on the row or on the name opens it, and the caret only folds', (look) => {
+    const one = pm();
+    draw({ pm: one }, look);
+    click($('[data-project-header]')!);
+    click(name());
+    expect(one.onOpen).toHaveBeenCalledTimes(2);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    click($('[data-project-toggle]')!);
+    expect(props.onToggle).toHaveBeenCalledTimes(1);
+    expect(one.onOpen).toHaveBeenCalledTimes(2);
   });
 
-  it('calm, when all are', () => {
-    const { container } = render(<ProjectCard {...open([s('a', 'idle'), s('b', 'idle')])} />);
-    expect(parts(boxSummary(container))).toEqual([['quiet', 'calm']]);
+  it('is found by its session, and says its name, its state and how the project stands to a screen reader', () => {
+    hold(job([item('1', 'Working')]));
+    draw({ pm: pm('needs-permission', { needsYou: true, selected: true, pinned: true }) });
+    const b = name();
+    expect(b.dataset.railOpen).toBe('pm');
+    expect(b.getAttribute('aria-current')).toBe('true');
+    expect(b.getAttribute('aria-label')).toMatch(/^Shop/);
+    expect(b.getAttribute('aria-label')).toMatch(/pinned/i);
+    expect(b.getAttribute('aria-label')).toMatch(/approv|permission/i);
+    expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe(said());
+    const head = $('[data-project-header]')!;
+    expect([head.dataset.needsYou, head.dataset.selected]).toEqual(['true', 'true']);
+    const toggle = $('[data-project-toggle]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).not.toBeNull();
   });
 
-  it("nothing for a box of one: its own state word is already at the right", () => {
-    const { container } = render(<ProjectCard {...open([s('a', 'working')])} />);
-    expect(boxSummary(container)).toBeNull();
+  it("its menu has the project's entries and the PM's, each once and each doing its own", () => {
+    const run = vi.fn();
+    const one = pm('idle', {
+      menuItems: (rename) => [
+        { id: 'board', label: 'Show the board', can: true, run },
+        { id: 'rename', label: 'Rename the session', can: true, run: rename },
+      ],
+    });
+    draw({ pm: one, onSettings: vi.fn(), onNewWorktree: vi.fn(), onCleanupWorktrees: vi.fn() });
+    click($('[data-project-menu]')!);
+    const items = [...document.querySelectorAll<HTMLElement>('[data-group-menu-item]')];
+    expect(items.map((i) => i.dataset.groupMenuItem)).toEqual([
+      'new-worktree', 'settings', 'cleanup-worktrees', 'rename', 'pm:board', 'pm:rename', 'unfold-worktrees', 'remove',
+    ]);
+    click(items.find((i) => i.dataset.groupMenuItem === 'pm:board')!);
+    expect(run).toHaveBeenCalledTimes(1);
+    // the two names are two things: the project's, and its PM session's own
+    click($('[data-project-menu]')!);
+    click(document.querySelector('[data-group-menu-item="pm:rename"]')!);
+    const field = $<HTMLInputElement>('input[data-project-rename="pm"]')!;
+    expect(field.value).toBe('Session pm');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Boss');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(one.onRename).toHaveBeenCalledWith('Boss');
+    expect(props.onRename).not.toHaveBeenCalled();
+    act(() => void name().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    expect($<HTMLInputElement>('input[data-project-rename="project"]')!.value).toBe('Shop');
+  });
+
+  it('a turn that is over, and a crash, are in words beside the counts; a finished one can be put away there', () => {
+    draw({ pm: pm('done', { finished: true }) });
+    const word = $('[data-project-line] > [data-rail-state="pm"]')!;
+    expect(word.textContent).toBe('PM replied');
+    expect(word.dataset.dismissWaiting).toBe('row');
+    draw({ pm: pm('crashed') });
+    expect($('[data-rail-state="pm"]')!.textContent).toBe('crashed');
+    draw({ pm: pm('idle') });
+    expect($('[data-rail-state="pm"]')).toBeNull();
+  });
+
+  it('counts its helpers on a line that opens them', () => {
+    act(() => setWorkers('pm', [{ id: 'h', description: 'Look', state: 'working', startedAt: 1 }]));
+    const one = pm();
+    draw({ pm: one, rows: <i data-under /> });
+    const line = $('[data-helpers-toggle="pm"]')!;
+    expect(line.textContent).toContain('1 helper');
+    expect(document.getElementById(line.getAttribute('aria-controls')!)!.querySelector('[data-under]')).not.toBeNull();
+    click(line);
+    expect(one.helpers.onToggle).toHaveBeenCalledTimes(1);
+    expect(one.onOpen).not.toHaveBeenCalled();
+  });
+
+  it('folded, nothing under it is there for the keyboard or a screen reader', () => {
+    draw({ collapsed: true, rows: <button data-under /> });
+    expect($('[data-under]')!.closest('[hidden]')).not.toBeNull();
+    expect($('[data-project-toggle]')!.getAttribute('aria-expanded')).toBe('false');
   });
 });

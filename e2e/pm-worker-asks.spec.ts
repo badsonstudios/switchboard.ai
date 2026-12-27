@@ -18,6 +18,7 @@ import path from 'path';
 import { launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
+import { pmOpener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -116,11 +117,11 @@ test.describe("worker sessions' requests in the PM session (issue 2195)", () => 
   };
 
   const toPm = async (w: Page): Promise<void> => {
-    await w.locator('nav [data-pm="true"] [data-rail-title]').click();
+    await pmOpener(w).click();
     await expect(box(w)).toBeVisible();
   };
   const toSession = async (w: Page, name: string): Promise<void> => {
-    await w.locator('nav [data-under-pm]').filter({ hasText: name }).locator('[data-rail-title]').click();
+    await sessionRow(w, name).locator('[data-rail-title]').click();
     await expect(w.getByPlaceholder(new RegExp(`^Message ${name}`))).toBeVisible();
   };
   const box = (w: Page): Locator => w.getByPlaceholder(/^Message asks-repo/);

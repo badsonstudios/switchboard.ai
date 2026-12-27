@@ -27,7 +27,7 @@ function projectOfSession(
 const CONTROL = 'button, a, input, select, textarea, [role="menuitem"]';
 /** The ones that ARE the header, the worktree box, the row or the group, for the keyboard. */
 const SELECTS =
-  '[data-rail-open], [data-project-toggle], [data-worktree-toggle], [data-rail-group-toggle], [data-project-group-toggle]';
+  '[data-rail-open], [data-project-toggle], [data-worktrees-toggle], [data-helpers-toggle], [data-rail-group-toggle], [data-project-group-toggle]';
 
 /**
  * What a click in the Sessions list points at; `undefined` for one that points

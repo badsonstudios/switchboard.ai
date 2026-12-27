@@ -40,7 +40,6 @@ const row = (
     selected={false}
     pinned={false}
     waiting={0}
-    depth={undefined}
     editing={false}
     draft=""
     onDraftChange={noop}
