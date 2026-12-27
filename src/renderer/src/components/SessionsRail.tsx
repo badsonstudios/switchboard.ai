@@ -98,6 +98,7 @@ import { srOnly } from './sr-only';
 import { ListLookContext, useStoredListLook } from '../lib/list-look';
 import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 import {
+  AWAITING_PRS_KEY,
   canFold,
   foldKeys,
   foldState,
@@ -1366,7 +1367,12 @@ export function SessionsRail(props: {
       {/* over the part that scrolls: what waits is in view wherever the list stands */}
       <div className="rail-waits">
         <NeedsYou />
-        <AwaitingPrs known={props.projectPrs} onOpen={props.projectActions?.openPullRequest} />
+        <AwaitingPrs
+          known={props.projectPrs}
+          onOpen={props.projectActions?.openPullRequest}
+          folded={collapsed.has(AWAITING_PRS_KEY)}
+          onToggle={() => toggleCollapsed(AWAITING_PRS_KEY)}
+        />
       </div>
 
       <div

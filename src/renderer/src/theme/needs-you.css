@@ -194,8 +194,43 @@
 .rail-waits:has([data-open]) > .apr {
   max-block-size: 48px;
 }
+.apr[data-folded='true'] {
+  flex: none;
+  min-block-size: 0;
+}
+/* the whole line is the button */
 .apr .ny-head {
+  padding: 0;
   color: var(--muted);
+}
+.apr-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  padding: 6px 10px 3px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.apr[data-folded='true'] .apr-toggle {
+  padding-block-end: 6px;
+}
+/* the arrow of the Projects heading (`SessionsRail`) */
+.apr-chevron {
+  flex-shrink: 0;
+  display: inline-block;
+  inline-size: 8px;
+  font-size: 8px;
+  transition: transform 0.12s;
+}
+.apr[data-folded='true'] .apr-chevron {
+  transform: rotate(-90deg);
 }
 .apr-line {
   display: flex;
@@ -214,6 +249,7 @@
 .apr-line:hover {
   background: var(--rail-row-hover);
 }
+.apr-toggle:focus-visible,
 .apr-line:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;

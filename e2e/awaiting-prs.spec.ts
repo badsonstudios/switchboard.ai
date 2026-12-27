@@ -4,15 +4,27 @@
 // Which pull requests have a line is unit tests (`AwaitingPrs.test.tsx`). What
 // only the app can show: a worker session's item gets its line from the answer
 // the worktree labels use, and loses it when GitHub says merged or closed; a
-// click goes out the label's way; and the two blocks share a narrow list in all
-// three looks, Needs you first.
+// click goes out the label's way; the two blocks share a narrow list in all
+// three looks, Needs you first; and folded it is one line, after a restart too
+// (issue 2323).
 //
 // `gh` is the stand-in (`SWITCHBOARD_FAKE_GH_PRS`): nothing here reaches GitHub.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { closeSettings, launchApp, type LaunchedApp, openSettingsTab, permissionHolder, pollAsync, tempProjectFolder } from './fixtures/app';
+import {
+  closeSettings,
+  expectSaved,
+  launchApp,
+  type LaunchedApp,
+  type LaunchOptions,
+  openSettingsTab,
+  permissionHolder,
+  pollAsync,
+  tempProjectFolder,
+  uiValue,
+} from './fixtures/app';
 import { closeWorktrees, openWorktrees } from './fixtures/two-projects';
 import { makePm, startJob } from './fixtures/pm-job';
 
@@ -20,6 +32,7 @@ const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
 };
 const block = (w: Page): Locator => w.locator('nav [data-awaiting-prs]');
+const heading = (w: Page): Locator => block(w).locator('h2 > [data-awaiting-prs-toggle]');
 const line = (w: Page, number: number): Locator => block(w).locator(`[data-awaiting-pr="${number}"]`);
 
 interface Answer {
@@ -36,8 +49,8 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
     await launched?.cleanup();
   });
 
-  test('an item and a plain session: a line each, opened by a click, gone when merged or closed, beside Needs you in a narrow list', async () => {
-    test.setTimeout(150_000);
+  test('an item and a plain session: a line each, opened by a click, gone when merged or closed, beside Needs you in a narrow list, and folded for good', async () => {
+    test.setTimeout(180_000);
     const base = fs.realpathSync.native(tempProjectFolder());
     const remote = path.join(base, 'remote.git');
     const repo = path.join(base, 'pr-repo');
@@ -73,16 +86,16 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
       );
     gitHubSays();
 
-    a = await launchApp({
-      seedFolder: repo,
+    const options: LaunchOptions = {
       env: {
         SWITCHBOARD_FAKE_PROVIDER: 'stream',
         SWITCHBOARD_FAKE_GH_PRS: file,
         SWITCHBOARD_E2E_SIBLING_SEND: '1',
         SWITCHBOARD_E2E_PM: '1',
       },
-    });
-    const w = a.window;
+    };
+    a = await launchApp({ ...options, seedFolder: repo });
+    let w = a.window;
     const cardOf = (title: string): Promise<{ cardId: string; liveId: string }> =>
       pollAsync(async () => {
         const c = (await w.evaluate(() => window.switchboard.sessions.cards())).find((x) => x.title === title);
@@ -260,6 +273,30 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
           // a low window with a request open is the request's
           if (!open || room.window > 600) expect(room.rest, at).toBeGreaterThan(40);
         }
+        // ── folded: the heading alone, whole, and the list has the room ───────
+        await heading(w).click();
+        await expect(heading(w)).toHaveAttribute('aria-expanded', 'false');
+        await expect(block(w).locator('[data-awaiting-pr]').first()).toBeHidden();
+        const one = await block(w).evaluate((el) => {
+          const own = el.getBoundingClientRect();
+          const button = el.querySelector('[data-awaiting-prs-toggle]')!;
+          const words = el.querySelector('[data-awaiting-prs-heading]')!.getBoundingClientRect();
+          return {
+            height: own.height,
+            // one line of its own letters, and nothing of it outside the block
+            lines: Math.round(words.height / parseFloat(getComputedStyle(button).fontSize)),
+            wordsCut: Math.max(words.right - own.right, words.bottom - own.bottom),
+            // the whole line is the button
+            button: own.width - button.getBoundingClientRect().width,
+          };
+        });
+        expect(one.height, `${look}: ${JSON.stringify(one)}`).toBeLessThan(32);
+        expect(one.lines, look).toBe(1);
+        expect(one.wordsCut, look).toBeLessThanOrEqual(0);
+        expect(one.button, look).toBeLessThanOrEqual(4);
+        await heading(w).click();
+        await expect(line(w, 41)).toBeVisible();
+
         // ── the blocks take height from the list, and never width from its rows:
         //    these are as wide with a scrollbar as without one
         const rows = await w.locator('nav .rail-scroll').evaluate((el) => {
@@ -280,6 +317,43 @@ test.describe('the Awaiting PRs block (issue 2250)', () => {
         expect(rows.short.widths, look).toEqual(rows.long.widths);
       }
     }
+
+    // ── folded, with the keyboard: one more only counts, and so it is after a restart ─
+    const words = heading(w).locator('[data-awaiting-prs-heading]');
+    await expect(words).toHaveText('Awaiting PRs · 12');
+    await heading(w).press('Enter');
+    await expect(heading(w)).toHaveAttribute('aria-expanded', 'false');
+    await expect(heading(w)).toBeFocused();
+    // the item it belongs to is there; now GitHub knows of it
+    const late = await a.app.evaluate((_e, from) => {
+      const api = (globalThis as unknown as { __switchboardPm: Record<'addItems' | 'updateItem', (c: string, i: unknown) => Answer> })
+        .__switchboardPm;
+      return [
+        api.addItems(from, { items: [{ id: '#111', title: 'Ticket number 111' }] }),
+        api.updateItem(from, { item: '#111', pr: 'https://github.com/o/r/pull/111' }),
+      ];
+    }, pm.liveId);
+    for (const r of late) expect(r.ok, r.reason).toBe(true);
+    gitHubSays(
+      { branch: 'feat/item', number: 41, state: 'OPEN' },
+      { branch: 'feat/plain', number: 42, state: 'OPEN', draft: true },
+      ...others,
+      { branch: 'gone/111', number: 111, state: 'OPEN' }
+    );
+    await comeBack();
+    await expect(words).toHaveText('Awaiting PRs · 13', { timeout: 20_000 });
+    await expect(line(w, 111)).toBeHidden();
+    await expectSaved(a.home, (ws) => (uiValue(ws, 'railCollapsed') as string[] | undefined)?.includes('awaiting-prs') === true, 'the fold');
+    const { home } = a;
+    await a.close();
+    a = await launchApp({ ...options, home });
+    w = a.window;
+    await expect(heading(w).locator('[data-awaiting-prs-heading]')).toHaveText('Awaiting PRs · 13', { timeout: 30_000 });
+    await expect(heading(w)).toHaveAttribute('aria-expanded', 'false');
+    await expect(line(w, 41)).toBeHidden();
+    await heading(w).press('Space');
+    await expect(heading(w)).toHaveAttribute('aria-expanded', 'true');
+    await expect(line(w, 41)).toBeVisible();
 
     // ── one merged, one closed: both lines go, and the room with them ────────
     gitHubSays(

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Awaiting PRs block (issue 2250), mounted over the real store: which pull
 // requests have a line, and what a line says and does. In the real app, beside
-// Needs you and in a narrow list: `e2e/awaiting-prs.spec.ts`.
+// Needs you, in a narrow list and after a restart: `e2e/awaiting-prs.spec.ts`.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -11,9 +11,12 @@ import { pathKey, type ProjectPullRequests, type PullRequestInfo } from '../../.
 import { initI18nForTests } from '../i18n/test-i18n';
 import type { KnownPrs } from '../lib/awaiting-prs';
 import { initPmRecords, resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
+import { AWAITING_PRS_KEY, projectFoldKey } from '../lib/rail-collapse';
+import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
 import type { RailProject, RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
 import { AwaitingPrs } from './AwaitingPrs';
+import { SessionsRail } from './SessionsRail';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -77,9 +80,12 @@ const PM = session('pm', 'a', '/a');
 let host: HTMLDivElement;
 let root: Root;
 const opened: string[] = [];
+const noop = (): void => {};
 
 const show = (known: KnownPrs | undefined, canOpen = true): Promise<void> =>
-  act(async () => root.render(<AwaitingPrs known={known} onOpen={canOpen ? (url) => opened.push(url) : undefined} />));
+  act(async () =>
+    root.render(<AwaitingPrs known={known} onOpen={canOpen ? (url) => opened.push(url) : undefined} folded={false} onToggle={noop} />)
+  );
 const has = (sessions: RailSession[], record?: PmRecord): Promise<void> =>
   act(async () => {
     sessionStore.setSessions(sessions);
@@ -122,7 +128,7 @@ describe('which pull requests have a line', () => {
     await has([session('one', 'a', '/a-one/src'), session('two', 'a', '/a-two')]);
     await show(says('a', { 'feat/one': pr(7), 'feat/two': pr(5, 'OPEN', true) }));
     expect(words()).toEqual(['Project a | Card two | #5 draft', 'Project a | Card one | #7']);
-    expect(host.querySelector('h2')!.textContent).toBe('Awaiting PRs · 2');
+    expect(host.querySelector('h2 [data-awaiting-prs-heading]')!.textContent).toBe('Awaiting PRs · 2');
     expect(lines()[1].querySelector('[data-needs-colour]')!.getAttribute('data-needs-colour')).toBe(GROUP_PALETTE[0]);
     await show(says('a', { 'feat/one': pr(7, 'MERGED'), 'feat/two': pr(5, 'CLOSED') }));
     expect(host.childElementCount).toBe(0);
@@ -231,5 +237,90 @@ describe('a line', () => {
     expect(lines()).toHaveLength(0);
     await show(says('a', { 'feat/one': pr(7) }), false);
     expect(host.childElementCount).toBe(0);
+  });
+});
+
+describe('folding it (issue 2323), in the Sessions list', () => {
+  const list = (branches: ProjectPullRequests['branches']): Promise<void> =>
+    act(async () =>
+      root.render(
+        <SessionsRail
+          sessions={sessionStore.getState().sessions}
+          needing={new Set<string>()}
+          palette={['var(--status-working)']}
+          selectedId={null}
+          pinned={new Set<string>()}
+          plainOrder={[]}
+          onReorder={noop}
+          onRename={noop}
+          onFocus={noop}
+          onDiff={noop}
+          onClose={noop}
+          onTogglePin={noop}
+          projects={PROJECTS}
+          projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop, openPullRequest: (url) => opened.push(url) }}
+          projectPrs={says('a', branches)}
+        />
+      )
+    );
+  const toggle = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('h2 > button[data-awaiting-prs-toggle]')!;
+  const press = (el: HTMLElement): Promise<void> => act(async () => el.click());
+  /** what the heading says, whether it calls itself open, and how many lines are in sight */
+  const stands = (): [string, string | null, number] => [
+    toggle().querySelector('[data-awaiting-prs-heading]')!.textContent,
+    toggle().getAttribute('aria-expanded'),
+    lines().filter((l) => !l.closest('[hidden]')).length,
+  ];
+  const folds = (): string[] => uiGet<string[]>('railCollapsed', []);
+
+  beforeEach(async () => {
+    uiDelete(['railCollapsed']);
+    await has([session('one', 'a', '/a-one'), session('two', 'a', '/a-two')]);
+  });
+  afterEach(() => uiDelete(['railCollapsed']));
+
+  it('is open to begin with; a click on the heading leaves that one line with the count, another opens it', async () => {
+    // what an older version saved says nothing of it
+    uiSet('railCollapsed', [projectFoldKey('b')]);
+    await list({ 'feat/one': pr(7), 'feat/two': pr(8) });
+    expect(stands()).toEqual(['Awaiting PRs · 2', 'true', 2]);
+    expect(host.querySelector(`[id="${toggle().getAttribute('aria-controls')}"]`)).toBe(host.querySelector('[data-awaiting-prs] ul'));
+    expect(toggle().title).toBe('Collapse');
+    await press(toggle());
+    expect(stands()).toEqual(['Awaiting PRs · 2', 'false', 0]);
+    expect(toggle().title).toBe('Expand');
+    // one more fold of the list's: the others stay as they were
+    expect(folds()).toEqual([projectFoldKey('b'), AWAITING_PRS_KEY]);
+    await press(toggle());
+    expect(stands()).toEqual(['Awaiting PRs · 2', 'true', 2]);
+    expect(folds()).toEqual([projectFoldKey('b')]);
+    expect(opened).toEqual([]);
+  });
+
+  it('stays folded when one arrives, when the last one goes and another comes, and in the next window', async () => {
+    await list({ 'feat/one': pr(7) });
+    await press(toggle());
+    await list({ 'feat/one': pr(7), 'feat/two': pr(8) });
+    expect(stands()).toEqual(['Awaiting PRs · 2', 'false', 0]);
+    await list({ 'feat/one': pr(7, 'MERGED'), 'feat/two': pr(8, 'CLOSED') });
+    expect(host.querySelector('[data-awaiting-prs]')).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await list({ 'feat/one': pr(9) });
+    expect(stands()).toEqual(['Awaiting PRs · 1', 'false', 0]);
+  });
+
+  it('is not touched by "Collapse everything" and "Expand everything", which are about the list under it', async () => {
+    const run = async (id: string): Promise<void> => {
+      await press(host.querySelector<HTMLElement>('[data-rail-list-menu]')!);
+      await press(document.querySelector<HTMLElement>(`[data-group-menu-item="${id}"]`)!);
+    };
+    await list({ 'feat/one': pr(7) });
+    await run('fold-everything');
+    expect(folds()).toContain(projectFoldKey('a'));
+    expect(stands()).toEqual(['Awaiting PRs · 1', 'true', 1]);
+    await press(toggle());
+    await run('unfold-everything');
+    expect(folds()).toEqual([AWAITING_PRS_KEY]);
   });
 });
