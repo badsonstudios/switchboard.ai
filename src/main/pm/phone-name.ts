@@ -16,7 +16,7 @@ const BETWEEN = ' · ';
 /** A longer project name is cut in a worker session's name: the item is what tells it from its neighbours. */
 const PROJECT_MAX = 30;
 
-export type NamedProject = Pick<ProjectRecord, 'id' | 'name' | 'primaryPath' | 'made'>;
+export type NamedProject = Pick<ProjectRecord, 'id' | 'name' | 'primaryPath' | 'made' | 'template'>;
 
 function clip(text: string, max: number): string {
   const line = text.replace(/\s+/g, ' ').trim();

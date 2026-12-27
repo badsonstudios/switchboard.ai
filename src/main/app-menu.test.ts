@@ -138,6 +138,16 @@ describe('Help ▸ Check for Updates… (P2-E19-03)', () => {
     expect(bareHelp.map((i) => i.label)).not.toContain('User Manual');
   });
 
+  it('Help ▸ What the Update Changed is there when an update changed something, and RUNS it (issue 2260)', () => {
+    const whatChanged = vi.fn();
+    const help = (actions: Parameters<typeof buildMenuTemplate>[1]): MenuItemConstructorOptions[] =>
+      buildMenuTemplate('win32', actions).find((m) => m.label === 'Help')?.submenu as MenuItemConstructorOptions[];
+    const entry = help({ userManual: () => {}, whatChanged }).find((i) => i.label === 'What the Update Changed');
+    entry?.click?.(undefined as never, undefined, undefined as never);
+    expect(whatChanged).toHaveBeenCalledTimes(1);
+    expect(help({ userManual: () => {} }).map((i) => i.label)).toEqual(['User Manual']);
+  });
+
   it('Report a Problem and Feature Request are TWO entries, in that order (#1008)', () => {
     // Two errands, not one dialog with a third radio in it: one carries
     // evidence and wants logs attached, the other is a sentence somebody

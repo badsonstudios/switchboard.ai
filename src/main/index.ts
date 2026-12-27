@@ -216,6 +216,8 @@ import { SideCallUsage } from './usage/side-call-usage';
 import type { OneShotUsage, ProviderCapabilities } from './extensibility/contributions';
 import { priceUsage } from './usage/price';
 import { conversationFile } from './transcripts/paths';
+import { claudeProjectsRoot } from './providers/claude';
+import { runUpgrade } from './upgrade/run';
 import { cardStatusOf, isMidTurn } from '../shared/sessions';
 import type { SessionNoteChange } from '../shared/session-note';
 import { DispatchResults } from './sessions/dispatch-results';
@@ -1248,7 +1250,18 @@ app
       // reads `workspace:saveState` when it mounts and catches up.
       (state) => pushToRenderer?.(currentWindow, 'workspace:saveStateChanged', state)
     );
-    workspace.load();
+    // THE ONE UPGRADE from 0.8.167 (issue 2260): before anything below reads the
+    // store, and before there is a window. Nothing is saved until it is over.
+    workspace.load({ hold: true });
+    await runUpgrade({
+      store: workspace,
+      dataDir: app.getPath('userData'),
+      conversation: ({ providerId, folder, nativeId, workFolder, filedUnder }) =>
+        providerId === CLAUDE_PROVIDER_ID
+          ? ([filedUnder, workFolder, folder].flatMap((f) => (f && conversationFile(claudeProjectsRoot(), f, nativeId)) || [])[0] ?? null)
+          : null,
+      log: createLogger(sink, 'workspace'),
+    });
     // Main's own translator (#471, §5.21). AFTER `workspace.load()`, because
     // the language preference lives in the workspace `ui` blob — the same
     // value the renderer's language switcher writes — and BEFORE anything that
@@ -1327,6 +1340,10 @@ app
     // reads this to say so on screen instead (#168). Latched at load, so one
     // read at boot is the whole answer; nothing pushes a change.
     broker.handle('workspace:isReadOnly', () => workspace.isReadOnly());
+    // ...and why (issue 2260): the file is from a newer version, or the upgrade was not done
+    broker.handle('workspace:whyReadOnly', () => workspace.whyReadOnly() ?? null);
+    broker.handle('workspace:upgradeSummary', () => workspace.upgradeSummary() ?? null);
+    broker.on('workspace:upgradeRead', () => workspace.upgradeRead());
     // The other half of the same story (#207): the file is writable in
     // principle, but the writes are failing — a full disk, a permission, an
     // anti-virus sitting on the folder. Unlike read-only this comes and goes,
@@ -2744,6 +2761,15 @@ app
               log.app.warn('menu user-manual could not reach the renderer');
             }
           },
+          ...(workspace.upgradeSummary()
+            ? {
+                whatChanged: () => {
+                  if (!acceleratorDeps(false).deliver('app.whatChanged')) {
+                    log.app.warn('menu what-changed could not reach the renderer');
+                  }
+                },
+              }
+            : {}),
           // Help ▸ Feature request… (#1008). The line above, for its reason.
           featureRequest: () => {
             if (!acceleratorDeps(false).deliver('app.featureRequest')) {

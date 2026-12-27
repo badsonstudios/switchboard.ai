@@ -4,9 +4,8 @@
 //
 // Nothing in the Sessions list shows any of it, in the three looks and across
 // the top. The sessions that were in a group are plain sessions, in the order
-// they had on screen. And what the file says about all of it is still there,
-// letter for letter, after the app has run and has saved other things: the
-// version before can be gone back to, and issue 2260 reads it.
+// they had on screen. The file says nothing of the groups any more, since the
+// upgrade read them (issue 2260); what it says of the worktrees is left alone.
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import path from 'path';
@@ -27,25 +26,25 @@ import { addSession, closeWorktrees, makeRepo, openProject, openWorktrees, proje
 test.afterAll(async () => teardown());
 
 interface OldFile {
+  version?: number;
+  orderFrom?: unknown;
   groups?: unknown;
   projectGroups?: unknown;
   projects: Array<Record<string, unknown> & { id: string; name: string }>;
   sessions: Array<Record<string, unknown> & { id: string; groupId?: string; identity: { title: string; folder: string } }>;
   ui: Record<string, unknown>;
 }
-/** everything the file says about groups and about the order of worktrees, as text */
-const oldParts = (ws: OldFile): string =>
-  JSON.stringify(
-    {
-      groups: ws.groups,
-      projectGroups: ws.projectGroups,
-      worktrees: ws.projects.map((p) => [p.id, p.worktreeOrder, p.hiddenWorktrees]),
-      membership: Object.fromEntries(ws.sessions.filter((s) => s.groupId).map((s) => [s.id, s.groupId])),
-      ui: ['railOrder', 'groupStyle', 'projectGroupStyle'].map((k) => ws.ui[k]),
-    },
-    null,
-    1
-  );
+/** what the file says about the order of worktrees and the hidden ones */
+const worktreesOf = (ws: OldFile): unknown => ws.projects.map((p) => [p.id, p.worktreeOrder, p.hiddenWorktrees]);
+/** ...and about groups: who was in which, how they looked, and the orders of their lists */
+const groupsOf = (ws: OldFile): unknown => ({
+  groups: ws.groups ?? [],
+  projectGroups: ws.projectGroups ?? [],
+  members: ws.sessions.filter((s) => s.groupId).length,
+  ui: ['railOrder', 'groupStyle', 'projectGroupStyle'].filter((k) => k in ws.ui),
+  from: ws.orderFrom,
+});
+const NO_GROUPS = { groups: [], projectGroups: [], members: 0, ui: [], from: undefined };
 
 test.describe('groups, worktree boxes and their order have left the list (issue 2257)', () => {
   let a: LaunchedApp | undefined;
@@ -55,7 +54,7 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     await teardown(launched);
   });
 
-  test('an old workspace: nothing of them on screen, the order kept, and the file says of them what it said', async () => {
+  test('an old workspace: nothing of them on screen, the order kept, and the file is done with the groups', async () => {
     test.setTimeout(240_000);
     const { repo } = makeRepo('shop', ['own']);
     const side = path.join(path.dirname(repo), 'shop-side');
@@ -92,6 +91,8 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     // (one that was in a project and in a group stood in the project)
     for (const [title, group] of [[four, 'g-clients'], [one, 'g-clients'], [three, 'g-office'], [inA, 'g-clients']]) ws.sessions.find((s) => s.identity.title === title)!.groupId = group;
     delete ws.ui.plainOrder;
+    delete ws.orderFrom;
+    ws.version = 4;
     const oldFolds = ['g-office', `worktrees-open:${ws.projects[0].id}`, 'ungrouped'];
     Object.assign(ws.ui, {
       railOrder: {
@@ -105,7 +106,7 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
       railCollapsed: oldFolds,
     });
     writeWorkspaceFile(home, ws as never);
-    const before = oldParts(readWorkspaceFile(home) as unknown as OldFile);
+    const before = worktreesOf(ws);
 
     a = await launchApp({ home });
     const w = a.window;
@@ -158,7 +159,7 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     await expect(list.locator('[data-worktrees-show-hidden]')).toHaveText('Show 1 hidden worktree');
     await closeWorktrees(w);
 
-    // ── other things are saved, and what the file said of all this stays ─────
+    // ── other things are saved, and what the file says of the worktrees stays ──
     await row(w, five).locator('[data-rail-title]').dblclick();
     await w.locator('nav input:focus').fill('renamed');
     await w.locator('nav input:focus').press('Enter');
@@ -176,15 +177,18 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
       },
       'the new name and the new order'
     );
-    expect(oldParts(saved())).toBe(before);
-    // the project that was folded is with the old folds, not in their place
-    expect(saved().ui.railCollapsed).toEqual([...oldFolds, `project:${ws.projects[0].id}`]);
+    expect(worktreesOf(saved())).toEqual(before);
+    // the folds of the lists that are gone went with them
+    expect(saved().ui.railCollapsed).toEqual([`project:${ws.projects[0].id}`]);
     await a.close();
-    expect(oldParts(saved())).toBe(before);
+    expect(worktreesOf(saved())).toEqual(before);
 
     // ── and the order is the user's from here on ─────────────────────────────
     a = await launchApp({ home });
     await expect.poll(() => titles(a!.window), { timeout: 25_000 }).toEqual(mine);
-    expect(oldParts(saved())).toBe(before);
+    await a.close();
+    a = undefined;
+    expect(worktreesOf(saved())).toEqual(before);
+    expect(groupsOf(saved())).toEqual(NO_GROUPS);
   });
 });

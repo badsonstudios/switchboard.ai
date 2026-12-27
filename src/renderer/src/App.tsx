@@ -108,6 +108,8 @@ import type { EventsFilter } from './lib/events-v2';
 import type { SuppressedEvent } from '../../shared/suppressed';
 import { buildDigest } from './lib/digest';
 import { PinsNotice } from './components/PinsNotice';
+import { UpgradeNotice } from './components/UpgradeNotice';
+import { hasUpgradeSummary, loadUpgradeSummary, showUpgradeSummary } from './lib/upgrade-summary';
 import { WorkspaceNoticeBanner } from './components/WorkspaceNoticeBanner';
 import { PreflightBanner } from './components/PreflightBanner';
 import { ServiceHealthBanner } from './components/ServiceHealthBanner';
@@ -868,6 +870,7 @@ export function App(): React.JSX.Element {
       // mounts (uiReady gates it): an early write would persist an empty map
       // over the saved one (P2-E15-08)
       initPresentation();
+      void loadUpgradeSummary();
       setLeft({
         placement: sessionsPlacementOf(uiGet<unknown>(SESSIONS_PLACEMENT_KEY, undefined)),
         listHidden: uiGet('railHidden', false),
@@ -1705,8 +1708,6 @@ export function App(): React.JSX.Element {
             providerId: c.providerId,
             // a PM nobody has written to: no process, and none that ended either (issue 2254)
             status: c.notStarted ? 'not-started' : c.status,
-            // what 0.8.167 filed it in: read once, for the order it starts in (issue 2257)
-            groupId: c.groupId,
             autoKey: c.autoKey,
             repoKey: c.repoKey,
             ...(c.workFolder ? { workFolder: c.workFolder } : {}),
@@ -1730,10 +1731,10 @@ export function App(): React.JSX.Element {
   const canSeedOrder = !orderMade && uiReady && projectsRead && startedRead && pmsRead && sessions.length > 0;
   useEffect(() => {
     if (!canSeedOrder) return;
-    void Promise.resolve(bridge.groups?.list?.())
-      .then(async (list) => {
-        const old = answered(list); // no answer: asked again with the next change, or at the next start
-        if (old && (await seedPlainOrder(old.map((g) => g.id), folderIsGone))) setOrderMade(true);
+    void Promise.resolve(bridge.groups?.orderFrom?.())
+      .then(async (got) => {
+        const old = answered(got); // no answer: asked again with the next change, or at the next start
+        if (old && (await seedPlainOrder(old.from, folderIsGone))) setOrderMade(true);
       })
       .catch(() => undefined);
   }, [canSeedOrder, sessions, projects]);
@@ -2759,6 +2760,8 @@ export function App(): React.JSX.Element {
               })
               .catch(() => {});
           },
+          canShowWhatChanged: hasUpgradeSummary,
+          whatChanged: showUpgradeSummary,
           closeAllDocuments: () => grid.current?.closeAllDocuments(),
           // §5.15's dispatch targets (P2-E13-03) — one palette entry per role. The
           // list is DATA rather than a callback because the entries themselves
@@ -4059,6 +4062,8 @@ export function App(): React.JSX.Element {
       <ServiceHealthBanner status={serviceHealth} />
       {/* one time, after the update that gave a pin its new meaning (issue 2253) */}
       <PinsNotice />
+      {/* one time, after the upgrade to one PM for each project (issue 2260) */}
+      <UpgradeNotice />
       {/* #1143: the sessions, listed across the top instead of down the left.
           Gated INSIDE like the banners above so the shell column stays a
           flat list.

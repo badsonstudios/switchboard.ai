@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { act, StrictMode } from 'react';
 import { createRoot, Root } from 'react-dom/client';
+import type { ReadOnlyWhy } from '../../../shared/upgrade';
 import type { WorkspaceSaveState } from '../../../shared/workspace';
 import { initI18nForTests } from '../i18n/test-i18n';
 import en from '../../../shared/i18n/locales/en.json';
@@ -56,6 +57,8 @@ let pushSaveState: ((s: WorkspaceSaveState) => void) | null = null;
 
 interface BridgeOpts {
   readOnly?: boolean | Promise<boolean>;
+  /** what `workspace:whyReadOnly` answers */
+  why?: ReadOnlyWhy;
   /** what `workspace:saveState` answers the mounting window */
   saveState?: WorkspaceSaveState | Promise<WorkspaceSaveState>;
 }
@@ -67,6 +70,7 @@ async function mountBanner(opts: BridgeOpts = {}, strict = false): Promise<void>
   (window as unknown as { switchboard: unknown }).switchboard = {
     workspace: {
       isReadOnly: () => Promise.resolve(readOnly),
+      whyReadOnly: () => Promise.resolve(opts.why),
       saveState: () => Promise.resolve(saveState),
       onSaveStateChanged: (cb: (s: WorkspaceSaveState) => void) => {
         pushSaveState = cb;
@@ -297,5 +301,21 @@ describe('the failing-save notice (issue 207)', () => {
     });
     expect(noticeIn(window)).not.toBeNull();
     expect(noticeIn(window)?.textContent).toBe('');
+  });
+});
+
+describe('an upgrade that was not done (issue 2260)', () => {
+  it.each(['backup', 'change'] as const)('says so, and that nothing was changed: %s', async (step) => {
+    await mountBanner({ readOnly: true, why: { why: 'not-upgraded', step, error: 'no space left', folder: 'C:/data/backup-1' } });
+    const said = noticeIn(window)?.textContent ?? '';
+    expect(said).toContain(en.workspace.notUpgradedTitle);
+    expect(said).toContain('no space left');
+    expect(said).toContain('C:/data/backup-1');
+    expect(said).not.toContain(TITLE);
+  });
+
+  it('a file from a newer version is still told as that', async () => {
+    await mountBanner({ readOnly: true, why: { why: 'newer' } });
+    expect(noticeIn(window)?.textContent).toContain(TITLE);
   });
 });

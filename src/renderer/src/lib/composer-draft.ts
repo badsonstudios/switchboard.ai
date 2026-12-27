@@ -31,11 +31,12 @@
 // verbosity is a short enum written when someone deliberately changes a
 // setting, while a draft is written by TYPING — everyone, on every card — and
 // its payload is whatever they pasted.
+import { draftKeyOf } from '../../../shared/composer-draft-keys';
 import { uiAll, uiDelete, uiGet, uiSetSoon } from './ui-state';
 import type { FoldedPaste } from './paste-fold';
 import { forgetMarks, marksKey, MARKS_PREFIX, MAX_DRAFT_CHARS, pruneMarks } from './composer-marks';
 
-const PREFIX = 'composerDraft.';
+const PREFIX = draftKeyOf('');
 /**
  * The folded pastes behind a draft's tokens (issue 1661), one key per card
  * beside the draft itself. A sibling key rather than a new draft format, so a
@@ -52,9 +53,7 @@ export function pastesKey(cardId: string): string {
 }
 
 /** One key per card. Namespaced, like every other per-card ui key. */
-export function draftKey(cardId: string): string {
-  return `${PREFIX}${cardId}`;
-}
+export const draftKey = draftKeyOf;
 
 /**
  * A ceiling on what one card may park in the workspace file.

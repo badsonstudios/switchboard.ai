@@ -1,6 +1,7 @@
 // The order the user put a project's worktrees in (issue 1869), in 0.8.167 and
 // before. Nothing draws or changes it any more (issue 2257): the project keeps
-// the list as it was, for that version and for the migration (issue 2260).
+// the list as it was, and the upgrade leaves it alone (issue 2260). It is read for
+// the order the plain sessions start out in (`lib/plain-order`).
 import { pathKey } from './projects';
 
 /** The most paths an order keeps; a longer one (hand-edited) is cut. */

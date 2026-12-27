@@ -17,12 +17,13 @@ turn the check off: [Is it me or is it them?](14-provider-status.md).
 
 ## The Help menu
 
-Four things live under **Help** at the top of the window, and all four are in
+These live under **Help** at the top of the window, and all of them are in
 the command list too (`Ctrl+Shift+P`):
 
 | Entry | What it does |
 |---|---|
 | **User Manual** | Opens this manual inside the app, starting at its [Contents](contents.md) page. The links between pages work, and it is the copy that shipped with the version you are running. See [Reading files in the app](15-document-viewer.md). |
+| **What the Update Changed** | The list you saw after the update to 0.9.0, with the numbers and the folder of the copy. Only there when the update changed something. See [What changed in 0.9.0](36-what-changed.md). |
 | **Check for Updates…** | Asks whether there is a newer version right now. See [Updates](13-updates.md). |
 | **Report a Problem…** | Collects the logs and sends them with your description — [below](#sending-a-problem-report). |
 | **Feature Request…** | The same box without the logs, for something you wish the app did — [below](#asking-for-a-feature). |

@@ -1,0 +1,268 @@
+// The one automatic upgrade (issue 2260), in the real app: an invented data
+// folder of version 0.8.167 with every kind in it that DESIGN 5.40 part J has a
+// row for, opened twice.
+//
+// The units hold each row, each count and a stop at each write
+// (`src/main/upgrade`). What only the real app can show: that it happens in the
+// real first start before anything else reads the file, also beside the two steps
+// the window does there (the workspace split, the pins); that the list, the
+// boards and the message boxes say it; that no session was started for it and
+// nothing was sent; and that the summary is there once, and again when asked for.
+import { test, expect, type Page } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+import { expectSaved, launchApp, type LaunchedApp, pollAsync, readWorkspaceFile, sessionStatuses, workspaceJsonPath, writeWorkspaceFile } from './fixtures/app';
+import { teardown } from './fixtures/stream-session';
+import { addSession, makeRepo, openPm, palette, project, row, savedBeforeTheUpdate, tabsOn } from './fixtures/two-projects';
+
+test.afterAll(async () => teardown());
+
+const ENV = { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' };
+const at = (minute: number): string => new Date(Date.UTC(2026, 11, 20, 9, minute)).toISOString();
+
+type Raw = Record<string, unknown>;
+interface OldFile extends Raw {
+  version: number;
+  sessions: (Raw & { id: string; identity: { title: string; folder: string } })[];
+  projects: (Raw & { id: string; name: string; pm?: string; primaryPath: string })[];
+  pmRecords: (Raw & { cardId: string })[];
+  ui: Raw;
+}
+const read = (home: string): OldFile => readWorkspaceFile(home) as unknown as OldFile;
+const dataDir = (home: string): string => path.dirname(workspaceJsonPath(home));
+const backups = (home: string): string[] => fs.readdirSync(dataDir(home)).filter((n) => n.startsWith('backup-before-0.9.0-'));
+
+const STAGES = { id: 'simple', name: 'Simple', stages: ['Queued', 'Working', 'Done'] };
+const job = (id: string, text: string, folder: string, more: Raw = {}): Raw => ({
+  id,
+  text,
+  folder,
+  template: STAGES,
+  atOnce: 1,
+  overrides: { mergePolicy: 'open-pr' },
+  state: 'running',
+  startedAt: at(1),
+  items: [],
+  ...more,
+});
+const item = (title: string, worker: string): Raw => ({
+  id: '12',
+  title,
+  stage: 'Working',
+  history: [{ stage: 'Queued', at: at(1) }, { stage: 'Working', at: at(2) }],
+  sessions: [{ cardId: worker, name: worker, at: at(2), purpose: 'work' }],
+});
+
+/**
+ * alpha: two PMs, each with a running job, an item 12 and a worker session.
+ * beta: no PM. gamma: a PM, and nobody opened it as a project. loose: a plain
+ * session in a group, which has started two others, one with a report nobody read.
+ */
+async function leftBy167(): Promise<{ home: string; id: (title: string) => string; body: string }> {
+  const { home, cardId, file } = await savedBeforeTheUpdate();
+  const gamma = makeRepo('gamma', ['solo']);
+  // one that has said something, so that it has a conversation to come back to
+  const talked = await launchApp({ home, env: ENV });
+  await addSession(talked, gamma.dirs[0]);
+  await pollAsync(async () => {
+    const c = (await talked.window.evaluate(() => window.switchboard.sessions.cards())).find((x) => x.title === 'solo');
+    return c?.liveId && (await talked.window.evaluate((s) => window.switchboard.sessions.submitPrompt(s, 'hello'), c.liveId)) ? true : null;
+  }, 'no live session for solo');
+  const soloOf = (ws: OldFile): OldFile['sessions'][number] | undefined => ws.sessions.find((s) => s.identity.title === 'solo' && !!s.nativeSessionId);
+  await expectSaved(home, (ws) => soloOf(ws as unknown as OldFile) !== undefined, 'its conversation');
+  await talked.close();
+  const solo = soloOf(read(home))!;
+
+  const ws = JSON.parse(file) as OldFile;
+  // what this version made for the projects when they were opened
+  ws.sessions = ws.sessions.filter((s) => s.pm !== true);
+  for (const p of ws.projects) delete p.pm;
+  for (const key of ['plainOrder', 'pinsOnScreen']) delete ws.ui[key];
+  delete ws.orderFrom;
+  ws.version = 4;
+
+  const of = (title: string): OldFile['sessions'][number] => ws.sessions.find((s) => s.identity.title === title)!;
+  const add = (title: string, folder: string, more: Raw = {}): void => {
+    const s = { ...of('four'), ...more, id: `card-${title}`, nativeSessionId: `native-${title}` };
+    s.identity = { ...s.identity, title, folder };
+    ws.sessions.push(s);
+  };
+  const by = (title: string, more: Raw = {}): Raw => ({ startedBy: { cardId: cardId(title), name: title, at: at(2), ...more } });
+  const alpha = of('one').identity.folder;
+  add('worker-one', alpha, by('one'));
+  add('worker-two', alpha, by('two', { reported: 'done', untold: 'The tills are in.' }));
+  ws.sessions.push({ ...solo, id: 'card-solo', pm: true });
+  add('helper', of('loose').identity.folder, by('loose', { reported: 'done', untold: 'The labels are printed.' }));
+  add('still-busy', of('loose').identity.folder, by('loose'));
+  add('sent', of('three').identity.folder);
+  ws.sessions.push({ odd: 'nobody can read this' } as never);
+  for (const title of ['one', 'two']) of(title).pm = true;
+  of('loose').groupId = 'g-shop';
+
+  ws.pmRecords = [
+    {
+      cardId: cardId('one'),
+      job: job('j-spring', 'The spring work', alpha, { items: [item('Paint the door', 'card-worker-one')] }),
+      past: [job('j-winter', 'The winter work', alpha, { state: 'finished', startedAt: at(0), finishedAt: at(1) })],
+    },
+    { cardId: cardId('two'), job: job('j-summer', 'The summer work', alpha, { startedAt: at(5), atOnce: 3, items: [item('Fit the tills', 'card-worker-two')] }), past: [] },
+    // its user had changed a command of the job, and that version had not told the PM yet
+    {
+      cardId: 'card-solo',
+      job: job('j-solo', 'The solo work', gamma.dirs[0], {
+        start: { command: '/begin-ticket {item}' },
+        editedFrom: { template: STAGES, atOnce: 1, overrides: { mergePolicy: 'open-pr' }, start: { command: '/start-ticket {item}' } },
+      }),
+      past: [],
+    },
+  ];
+  ws.groups = [{ id: 'g-shop', name: 'Shop floor', color: '#6f9ceb' }];
+  ws.projectGroups = [{ id: 'pg', name: 'Storefront', color: '#6f9ceb', projectIds: ws.projects.map((p) => p.id) }];
+  Object.assign(ws.ui, {
+    pinned: [cardId('four')],
+    dispatchLineage: { 'card-sent': { parent: cardId('three'), at: 1 } },
+    [`composerDraft.${cardId('loose')}`]: 'half a sentence',
+  });
+  // the PM that steps back was left on its board, which a plain session does not have
+  const places = ws.ui.presentation as Record<string, Raw>;
+  places[cardId('one')] = { ...places[cardId('one')], view: 'pm-board' };
+  writeWorkspaceFile(home, ws as never);
+  return { home, id: (title) => (title in { one: 1, two: 1, three: 1, four: 1, loose: 1 } ? cardId(title) : `card-${title}`), body: fs.readFileSync(workspaceJsonPath(home), 'utf8') };
+}
+
+const notice = (w: Page) => w.getByTestId('upgrade-notice-text');
+const lines = (w: Page): Promise<string[]> => w.locator('[data-upgrade-line]').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.upgradeLine!));
+const titles = (w: Page): Promise<string[]> => w.locator('nav .rail-row [data-rail-title]').allTextContents();
+
+test.describe('a data folder of version 0.8.167 (issue 2260)', () => {
+  let a: LaunchedApp | undefined;
+  test.afterEach(async () => {
+    const launched = a;
+    a = undefined;
+    await teardown(launched);
+  });
+
+  test('is upgraded in the first start, with a backup and a summary, and not again in the second', async () => {
+    test.setTimeout(240_000);
+    const { home, id, body } = await leftBy167();
+    a = await launchApp({ home, env: ENV });
+    const w = a.window;
+
+    // ── the summary: each kind there is, where the backup is, and in nobody's way ──
+    await expect(notice(w)).toBeVisible({ timeout: 25_000 });
+    const said = await lines(w);
+    expect(said).toEqual([
+      'pms', 'pmsNew', 'projectsOpened', 'pmsPlain', 'jobsMoved', 'itemsRenamed', 'jobsOpen', 'jobsPast', 'templates',
+      'unlinked', 'unreported', 'reports', 'groups', 'products', 'workspaces', 'pinned', 'unread',
+    ]);
+    await expect(w.locator('[role="dialog"]')).toHaveCount(0);
+    expect(await notice(w).evaluate((n) => n.contains(document.activeElement))).toBe(false);
+    // the pins are one of its lines, and not a second notice
+    await expect(w.getByTestId('pins-notice')).toHaveText('');
+    expect(backups(home)).toHaveLength(1);
+    const backup = path.join(dataDir(home), backups(home)[0]);
+    await expect(notice(w)).toContainText(backup);
+    expect(fs.readFileSync(path.join(backup, 'workspace.json'), 'utf8')).toBe(body);
+    expect(fs.existsSync(path.join(backup, 'HOW TO GO BACK.txt'))).toBe(true);
+
+    // ── the list: a PM for each project, and everyone else once, where they stood ──
+    for (const [name, pm] of [['alpha', id('two')], ['gamma', id('solo')]])
+      await expect(project(w, name).locator('[data-project-header]')).toHaveAttribute('data-pm', pm);
+    await expect(project(w, 'beta').locator('[data-project-header]')).toHaveAttribute('data-pm', /.+/);
+    await expect(w.locator('nav .rail-row[data-pm="true"]')).toHaveCount(0);
+    await expect(w.locator('nav')).not.toContainText(/Shop floor|Storefront/);
+    const list = await titles(w);
+    expect(list.filter((t) => ['one', 'three', 'four', 'loose', 'helper', 'still-busy'].includes(t))).toEqual(
+      ['four', 'one', 'three', 'loose', 'helper', 'still-busy']
+    );
+    await expect(row(w, 'one')).toBeVisible();
+
+    // ── the workspace is split by project, and the pinned one is on screen in each ──
+    await row(w, 'three').locator('[data-rail-title]').click();
+    await expect.poll(async () => (await tabsOn(w)).join(' | ')).toMatch(/three.*four|four.*three/);
+    await openPm(w, 'alpha');
+    await expect.poll(async () => (await tabsOn(w)).join(' | ')).toContain('four');
+    expect((await tabsOn(w)).join(' | ')).not.toContain('three');
+
+    // ── what the PM inherited: in its box, and not sent ──────────────────────
+    const talk = w.getByRole('region', { name: 'Conversation — two' });
+    const box = w.locator('textarea').filter({ visible: true });
+    await expect.poll(async () => (await box.evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))).join('\n'), { timeout: 25_000 }).toContain('The spring work');
+    await expect(talk.getByText('Written by the update to Switchboard')).toHaveCount(0);
+
+    // ── the board: both jobs, both items 12, both worker sessions, and the past ──
+    await w.locator('[data-vtab="pm-board"]').click();
+    for (const words of ['The spring work', 'The summer work']) await expect(w.locator('[data-pm-job]').filter({ hasText: words })).toHaveCount(1, { timeout: 15_000 });
+    await expect(w.locator('[data-pm-row="12"]')).toContainText('Fit the tills');
+    await expect(w.locator('[data-pm-row="12.2"]')).toContainText('Paint the door');
+    await expect(w.locator('[data-pm-past-job="j-winter"]')).toContainText('The winter work');
+    await expect(w.locator('input[data-pm-at-once], [data-pm-at-once] input')).toHaveValue('3');
+
+    // ── the other one: a plain session, with its conversation in front ───────
+    await row(w, 'one').locator('[data-rail-title]').click();
+    await expect(w.getByRole('region', { name: 'Conversation — one' })).toBeVisible({ timeout: 15_000 });
+
+    // ── a job that was running goes on: its PM, once it is opened, hears what it had not ──
+    await openPm(w, 'gamma');
+    const told = w.getByRole('region', { name: 'Conversation — solo' }).getByText(/NOW: \/begin-ticket \{item\}/);
+    await expect(told.first()).toBeVisible({ timeout: 40_000 });
+    await expectSaved(home, (x) => !JSON.stringify(x).includes('"editedFrom"'), 'that it was told');
+
+    // ── the report nobody read: behind what was typed there ──────────────────
+    await row(w, 'loose').locator('[data-rail-title]').click();
+    const value = async (): Promise<string> => (await box.evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))).join('\n');
+    await expect.poll(value, { timeout: 25_000 }).toContain('half a sentence');
+    expect(await value()).toContain('The labels are printed.');
+    expect(await value()).toContain('still-busy');
+
+    // ── nobody was started or written to FOR it. What runs is what has a place on screen, as
+    // at every start (its own pace, so it is asked here, after a look at each). The only two that
+    // ever had a turn are PMs with a job under way, which any restart gives what they had not heard
+    await expect.poll(async () => [...(await sessionStatuses(a!)).keys()].sort(), { timeout: 25_000 }).toEqual(['four', 'loose', 'one', 'solo', 'three', 'two']);
+    await expect
+      .poll(async () => [...(await sessionStatuses(a!))].map(([name, status]) => `${name}: ${status}`).sort(), { timeout: 25_000 })
+      .toEqual(['four: idle', 'loose: idle', 'one: idle', 'solo: done', 'three: idle', 'two: done']);
+    await expect(talk.getByText('Written by the update to Switchboard')).toHaveCount(0);
+
+    // ── the file: nobody lost and nobody twice; the groups are in products.md ──
+    await expectSaved(home, (x) => Array.isArray((x.ui as Raw | undefined)?.plainOrder), 'the first order');
+    const now = read(home);
+    const old = JSON.parse(body) as OldFile;
+    expect(now.version).toBe(5);
+    expect(now.sessions.map((s) => s.id)).toEqual(expect.arrayContaining(old.sessions.flatMap((s) => (s.id ? [s.id] : []))));
+    expect(new Set(now.sessions.map((s) => s.id)).size).toBe(old.sessions.length - 1 + 1); // less the odd one, and beta's PM
+    expect(JSON.stringify(now)).toContain('nobody can read this');
+    const products = fs.readFileSync(path.join(dataDir(home), 'operator', 'products.md'), 'utf8');
+    for (const words of ['## Storefront', '- alpha (', '- beta (']) expect(products).toContain(words);
+
+    // ── read once, and from then on when it is asked for ─────────────────────
+    await w.getByTestId('upgrade-notice-read').click();
+    await expect(notice(w)).toHaveCount(0);
+    await expectSaved(home, (x) => (x as unknown as { upgrade?: { read?: boolean } }).upgrade?.read === true, 'that it was read');
+    await a.close();
+    const first = read(home);
+
+    a = await launchApp({ home, env: ENV });
+    const again = a.window;
+    await expect(row(again, 'one')).toBeVisible({ timeout: 25_000 });
+    await expect(notice(again)).toHaveCount(0);
+    await expect(again.getByTestId('pins-notice')).toHaveText('');
+    expect(await titles(again)).toEqual(list);
+    expect(backups(home)).toHaveLength(1);
+    await palette(again, 'What the update changed');
+    await expect(notice(again)).toBeVisible();
+    expect(await lines(again)).toEqual(said);
+    await again.getByTestId('upgrade-notice-read').click();
+    const help = await a.app.evaluate(({ Menu }) => {
+      const entry = Menu.getApplicationMenu()?.items.flatMap((m) => m.submenu?.items ?? []).find((i) => i.label === 'What the Update Changed');
+      entry?.click();
+      return entry !== undefined;
+    });
+    expect(help).toBe(true);
+    await expect(notice(again)).toBeVisible();
+    await a.close();
+    const second = read(home);
+    for (const key of ['version', 'projects', 'pmRecords', 'upgrade', 'unread']) expect(second[key], key).toEqual(first[key]);
+    expect(second.sessions.map((s) => [s.id, s.pm, s.startedBy])).toEqual(first.sessions.map((s) => [s.id, s.pm, s.startedBy]));
+  });
+});

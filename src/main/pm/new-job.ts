@@ -19,6 +19,8 @@ export interface NewJobDeps {
   projectOf(folder: string): Promise<{ id: string; name: string } | null>;
   /** the project's own rules as its file has them now; null = none that can be used */
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
+  /** the template its last job had before every project had one PM (`ProjectRecord.template`) */
+  template?(projectId: string): string | undefined;
   log: Logger;
 }
 
@@ -38,11 +40,28 @@ export function rulesOf(deps: Pick<NewJobDeps, 'rules' | 'log'>, projectId: stri
   }
 }
 
-/** The project's template, by name; one that is not in this user's Settings is no template here. */
-export function templateFor(rules: ProjectRules, settings: Pick<PmSettings, 'stageTemplates' | 'defaultTemplate'>): StageTemplate {
-  const named = rules.template.toLowerCase();
+/**
+ * The project's template, by name: its rules', else the one its last job had
+ * before (issue 2260). One that is not in this user's Settings is no template here.
+ */
+export function templateFor(
+  rules: ProjectRules,
+  settings: Pick<PmSettings, 'stageTemplates' | 'defaultTemplate'>,
+  before = ''
+): StageTemplate {
+  const named = (rules.template || before).toLowerCase();
   const t = settings.stageTemplates.find((x) => x.name.toLowerCase() === named) ?? defaultTemplateOf(settings);
   return { ...t, stages: [...t.stages] };
+}
+
+/** What the update wrote down. A lookup that throws says nothing, and costs nobody their job. */
+function templateBefore(deps: Pick<NewJobDeps, 'template' | 'log'>, projectId: string | undefined): string | undefined {
+  try {
+    return projectId === undefined ? undefined : deps.template?.(projectId);
+  } catch (err) {
+    deps.log.warn('pm: reading the template a project had threw', { projectId, error: errorText(err) });
+    return undefined;
+  }
 }
 
 export async function jobStanding(deps: NewJobDeps, folder: string): Promise<QueryResult<JobStanding>> {
@@ -69,7 +88,7 @@ export async function jobStanding(deps: NewJobDeps, folder: string): Promise<Que
     ok: true,
     value: {
       ...(project ? { project: { id: project.id, name: project.name } } : {}),
-      template: templateFor(rules, settings),
+      template: templateFor(rules, settings, templateBefore(deps, project?.id)),
       atOnce: settings.atOnce,
       overrides: projectChoices(rules, settings, startCommand !== ''),
       ...(startCommand === '' ? {} : { start: { command: startCommand, ...(rules.ownBranch ? { ownBranch: true as const } : {}) } }),

@@ -6,8 +6,9 @@
 //  1. The session the project names, while that is still a PM.
 //  2. Else one of the PM sessions that were made in the project before there was
 //     a standing PM: the one with a job open, else the one whose last job is the
-//     newest, else the one made last. The others stay what they are, with their
-//     jobs, until the migration (issue 2260).
+//     newest, else the one made last. After the upgrade (issue 2260) there is
+//     such a one only where that could not read the PM's folder, or found it in
+//     no repository: its project gets it when the folder is opened as one.
 //  3. Else a new one: a card, and nothing more. No process, no conversation, and
 //     none of the user's plan, until somebody writes to it (`PmSessions.isIdle`).
 //
@@ -44,6 +45,17 @@ export interface ProjectPmsDeps {
 }
 
 const titleOf = (project: Pick<ProjectRecord, 'name'>): string => `PM: ${project.name}`;
+
+/** The card of a PM nobody has written to: no process, and no conversation. */
+export function pmCardFor(project: Pick<ProjectRecord, 'name' | 'primaryPath'>, id: string): PersistedSession {
+  return {
+    id,
+    identity: { title: titleOf(project), folder: project.primaryPath, providerId: CLAUDE_PROVIDER_ID },
+    layoutSlot: 0,
+    suspendedAt: '',
+    pm: true,
+  };
+}
 
 export class ProjectPms {
   private readonly underWay = new Map<string, Promise<string | undefined>>();
@@ -118,13 +130,7 @@ export class ProjectPms {
 
   private make(project: ProjectRecord): string {
     const id = crypto.randomUUID();
-    this.deps.store.upsertSession({
-      id,
-      identity: { title: titleOf(project), folder: project.primaryPath, providerId: CLAUDE_PROVIDER_ID },
-      layoutSlot: 0,
-      suspendedAt: '',
-      pm: true,
-    });
+    this.deps.store.upsertSession(pmCardFor(project, id));
     return id;
   }
 

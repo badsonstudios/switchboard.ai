@@ -53,6 +53,8 @@ export interface MenuActions {
    * are one implementation.
    */
   userManual?: () => void;
+  /** Help ▸ What the Update Changed (issue 2260); absent = no upgrade changed anything here */
+  whatChanged?: () => void;
   /**
    * File > Open File… (#569).
    *
@@ -202,6 +204,9 @@ export function buildMenuTemplate(
     // FIRST, because it is the entry a new user opens Help looking for. No
     // ellipsis: it opens a document, it does not ask for anything first.
     help.push({ label: 'User Manual', click: () => actions.userManual?.() });
+  }
+  if (actions.whatChanged) {
+    help.push({ label: 'What the Update Changed', click: () => actions.whatChanged?.() });
   }
   if (actions.checkForUpdates) {
     help.push({ label: 'Check for Updates…', click: () => actions.checkForUpdates?.() });

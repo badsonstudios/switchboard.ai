@@ -614,6 +614,7 @@
       "workerBrief": "Every worker session in this project reads this, with a start command too."
     },
     "templateDefault": "Default template: {name}",
+    "templateBefore": "What its last job had before the update: {name}",
     "templateGone": "{name} (not in your Settings)",
     "mergeUnread": "Can’t be read: work waits for you",
     "lock": {
@@ -1309,9 +1310,12 @@
   },
   "workspace": {
     "readOnlyTitle": "Nothing in this workspace will be saved.",
-    "readOnlyBody": "Its file was written by a newer version of switchboard.ai, and saving it from this one would throw away whatever that version added — so the file is being left untouched. Everything here works normally, but nothing you change this run — sessions, layout, groups, settings — will be there next launch. Run the newer version of switchboard.ai again to save as normal.",
+    "readOnlyBody": "Its file was written by a newer version of switchboard.ai, and saving it from this one would throw away whatever that version added — so the file is being left untouched. Everything here works normally, but nothing you change this run — sessions, layout, projects, settings — will be there next launch. Run the newer version of switchboard.ai again to save as normal.",
+    "notUpgradedTitle": "Switchboard could not update this workspace, so it changed nothing.",
+    "notUpgradedBackup": "It makes a copy of what it had saved first, in {folder}, and that copy could not be made: {error}. Your sessions work, but nothing you change this time will be there next time. Check that the drive has free space, close Switchboard and start it again: it then tries again.",
+    "notUpgradedChange": "What it had saved is as it was, and there is a copy of it in {folder}. This went wrong: {error}. Your sessions work, but nothing you change this time will be there next time. Close Switchboard and start it again: it then tries again.",
     "saveFailedTitle": "This workspace isn't being saved.",
-    "saveFailedBody": "switchboard.ai keeps failing to write {file} — usually a drive with no room left, a permission on that folder, or another program (a backup or anti-virus tool) holding the file open. Everything here works normally, and nothing on screen is lost, but changes since the last save that worked — sessions, layout, groups, settings — won't be there next launch. Check that drive for free space and close anything that might have the file open; switchboard.ai keeps trying, and this notice goes away by itself the moment a save works."
+    "saveFailedBody": "switchboard.ai keeps failing to write {file} — usually a drive with no room left, a permission on that folder, or another program (a backup or anti-virus tool) holding the file open. Everything here works normally, and nothing on screen is lost, but changes since the last save that worked — sessions, layout, projects, settings — won't be there next launch. Check that drive for free space and close anything that might have the file open; switchboard.ai keeps trying, and this notice goes away by itself the moment a save works."
   },
   "preflight": {
     "missingCli": "claude CLI not found — install it and log in: npm install -g @anthropic-ai/claude-code, then run `claude` once. New sessions are disabled until then.",
@@ -2874,6 +2878,7 @@
   "commands": {
     "perfSummary": "Show performance summary",
     "userManual": "User manual",
+    "whatChanged": "What the update changed",
     "manualMissing": "The user manual is not installed with this build",
     "reportProblem": "Report a problem…",
     "featureRequest": "Feature request…",
@@ -3784,6 +3789,33 @@
         "no-file": "That file could not be opened."
       }
     }
+  },
+  "upgrade": {
+    "title": "Switchboard has changed how sessions are arranged. No session was closed, and no file, branch or worktree of yours was touched.",
+    "line": {
+      "pms": "{count, plural, one {1 PM session is its project's PM now, with its conversation and its jobs.} other {# PM sessions are the PM of their project now, with their conversations and their jobs.}}",
+      "pmsNew": "{count, plural, one {1 project had no PM and has one now. It starts when you first write to it.} other {# projects had no PM and have one now. Each starts when you first write to it.}}",
+      "projectsOpened": "{count, plural, one {1 repository was opened as a project, because a PM session worked in it.} other {# repositories were opened as projects, because a PM session worked in them.}}",
+      "pmsPlain": "{count, plural, one {1 PM session is a plain session now, because a project has one PM. Its conversation is kept.} other {# PM sessions are plain sessions now, because a project has one PM. Their conversations are kept.}}",
+      "jobsMoved": "{count, plural, one {1 job of such a session is on its project's board now, with its worker sessions. What the PM inherited is written in its message box and was not sent.} other {# jobs of such sessions are on their projects' boards now, with their worker sessions. What a PM inherited is written in its message box and was not sent.}}",
+      "itemsRenamed": "{count, plural, one {1 item has another number there, because that board had an item with the same one.} other {# items have another number there, because that board had an item with the same one.}}",
+      "jobsOpen": "{count, plural, one {1 job was not finished. It carries on.} other {# jobs were not finished. They carry on.}}",
+      "jobsPast": "{count, plural, one {1 finished job is in its project's list of finished jobs.} other {# finished jobs are in their projects' lists of finished jobs.}}",
+      "jobsPastKept": "{count, plural, one {1 older finished job has no room in that list. It is kept in the backup, and in Switchboard's own file.} other {# older finished jobs have no room in that list. They are kept in the backup, and in Switchboard's own file.}}",
+      "templates": "{count, plural, one {1 project's next jobs go through the stages its last job had.} other {The next jobs of # projects go through the stages their last job had.}}",
+      "unlinked": "{count, plural, one {1 session that another session had started stands by itself now. Nothing in it changed.} other {# sessions that another session had started stand by themselves now. Nothing in them changed.}}",
+      "unreported": "{count, plural, one {1 of those had not reported yet. It does not report to the other session any more: what it says is in its own conversation. Its name is in the message box of the session that started it.} other {# of those had not reported yet. They do not report to the other session any more: what they say is in their own conversations. Their names are in the message box of the session that started them.}}",
+      "reports": "{count, plural, one {1 report that had not been read is in the message box of the session it was for. It was not sent.} other {# reports that had not been read are in the message boxes of the sessions they were for. They were not sent.}}",
+      "reportsLeft": "{count, plural, one {1 report was for a session that is closed. It is in the conversation of the session that wrote it.} other {# reports were for sessions that are closed. They are in the conversations of the sessions that wrote them.}}",
+      "groups": "{count, plural, one {1 session group is gone. Its sessions are under Plain sessions, in the order they had.} other {# session groups are gone. Their sessions are under Plain sessions, in the order they had.}}",
+      "products": "{count, plural, one {1 project group is gone from the list. Its name and its projects are written in} other {# project groups are gone from the list. Their names and their projects are written in}}",
+      "workspaces": "{count, plural, one {The workspace belongs to its project now.} other {The one workspace is now one for each of # projects.}}",
+      "pinned": "{count, plural, one {1 pinned session stays on screen in every project.} other {# pinned sessions stay on screen in every project.}}",
+      "pmsLeft": "{count, plural, one {1 PM session was left as it was, because its folder could not be read or is in no repository. It is the PM of its project once you open that folder as a project.} other {# PM sessions were left as they were, because their folders could not be read or are in no repository. Open such a folder as a project, and the project has its PM.}}",
+      "unread": "{count, plural, one {1 saved record could not be read. It is kept as it was, and not used.} other {# saved records could not be read. They are kept as they were, and not used.}}"
+    },
+    "backup": "To go back, follow the page \"HOW TO GO BACK\" in the folder with what was saved before:",
+    "again": "The page \"What changed\" in the user manual says it all in more words. This list is under Help, What the Update Changed."
   },
   "pinnedCards": {
     "title": "Where pinned cards sit",
