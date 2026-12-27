@@ -70,6 +70,9 @@ export function setPmKeeper(fn: KeepClosed): () => void {
   };
 }
 
+/** Before a PM's card is shown by something that is not to start it: a hand-over, and "Show the board" (issue 2255). */
+export const keepPmClosed = (cardId: string): void => keepClosed?.(cardId);
+
 /** `view`: the window the menu was in, where a refusal is said. */
 export async function handToPm(cardId: string, view?: Window): Promise<void> {
   const t: Translate = (key, vars) => String(i18next.t(key, vars));
@@ -89,7 +92,7 @@ export async function handToPm(cardId: string, view?: Window): Promise<void> {
   if (!pm) return no('noPm');
   if (!putInBox(pm, cardId, made.text)) return no('full');
   if (sessionStore.getPresentation(pm).view !== DEFAULT_PANEL_ID) sessionStore.setPresentation(pm, { view: DEFAULT_PANEL_ID });
-  keepClosed?.(pm);
+  keepPmClosed(pm);
   openSessionLink(pm, 'hand-to-pm');
   announce(t('pm.hand.done'));
 }

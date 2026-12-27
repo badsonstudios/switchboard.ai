@@ -11,11 +11,11 @@ import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
 import { announce } from './live-region';
+import { keepPmClosed } from './hand-to-pm';
 import { nativeAlert } from './native-dialog';
 import { sessionStore } from '../store/session-store';
-import { hasPanel } from './ladder';
 import { pmRecordFor } from './pm-records';
-import { openSessionLink, sessionExited } from './session-link';
+import { openSessionLink } from './session-link';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -34,14 +34,9 @@ async function resume(cardId: string, view?: Window): Promise<void> {
 
 /** Bring up this PM's card on its board, and start nothing for it. */
 function showBoard(cardId: string): void {
-  const card = sessionStore.getState().sessions.find((s) => s.id === cardId);
-  const { ladder } = sessionStore.getPresentation(cardId);
-  // not running: its card would start it as soon as it is seen, on screen here or in
-  // another workspace. One that ended in front of the user says so already, and one
-  // that never started is not started for being looked at.
-  const asleep =
-    card !== undefined && sessionExited(card) && card.status !== 'not-started' && !(card.status === 'ended' && hasPanel(ladder));
-  sessionStore.setPresentation(cardId, { view: 'pm-board', ...(asleep ? { suspended: true } : {}) });
+  sessionStore.setPresentation(cardId, { view: 'pm-board' });
+  // its card would start it as soon as it is seen, and again at the next launch
+  keepPmClosed(cardId);
   openSessionLink(cardId, 'pm-board');
 }
 

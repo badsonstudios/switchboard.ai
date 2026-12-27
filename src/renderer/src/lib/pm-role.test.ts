@@ -9,6 +9,7 @@ import { sessionMenuItems, sessionTabMenuItems, type SessionMenuRuns } from './s
 import { sessionStore } from '../store/session-store';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
+import { setPmKeeper } from './hand-to-pm';
 import { PM_REFUSALS, pmMenuItems, pmRefusalWords } from './pm-role';
 
 const alerts = vi.hoisted(() => [] as unknown[][]);
@@ -49,28 +50,17 @@ describe('the PM item on a session menu', () => {
     }
   });
 
-  it('Show the board brings the card up on it, and a closed PM stays closed (issue 2255)', () => {
+  it('Show the board brings the card up on it, and what keeps a closed PM closed is asked first (issue 2255)', () => {
     hold({});
-    const shown: string[] = [];
-    setSessionOpener((id) => shown.push(id));
-    const press = (status: string, ladder: 'hidden' | 'expanded', liveId?: string) => {
-      sessionStore.initPresentation(new Map());
-      sessionStore.setSessions([{ id: 'a', title: 'a', status: status as 'idle', ...(liveId ? { liveId } : {}) }]);
-      sessionStore.setPresentation('a', { ladder });
-      pmMenuItems(S, t)[0].run();
-      const { view, suspended } = sessionStore.getPresentation('a');
-      return [view, suspended];
-    };
-    // folded away with its session gone: seeing its card would start it
-    expect(press('suspended', 'hidden')).toEqual(['pm-board', true]);
-    expect(press('ended', 'hidden')).toEqual(['pm-board', true]);
-    // on the card list, in this workspace or in one that is not on screen: it has not been looked at since the app opened
-    expect(press('suspended', 'expanded')).toEqual(['pm-board', true]);
-    // running, folded away; on screen already; and one that never started, which main does not start for being looked at
-    expect(press('idle', 'hidden', 'live')).toEqual(['pm-board', false]);
-    expect(press('ended', 'expanded')).toEqual(['pm-board', false]);
-    expect(press('not-started', 'hidden')).toEqual(['pm-board', false]);
-    expect(shown).toHaveLength(6);
+    sessionStore.initPresentation(new Map());
+    sessionStore.setSessions([{ id: S.id, title: 'a', status: 'suspended' }]);
+    const done: string[] = [];
+    setSessionOpener((id) => done.push(`shown ${id} on ${sessionStore.getPresentation(id).view}`));
+    // which PM it leaves alone is the grid's to know (`keepClosed`, `SessionGrid.restored-start.test`)
+    const off = setPmKeeper((id) => done.push(`kept ${id}`));
+    pmMenuItems(S, t)[0].run();
+    expect(done).toEqual([`kept ${S.id}`, `shown ${S.id} on pm-board`]);
+    off();
     resetSessionOpenerForTest();
     sessionStore.setSessions([]);
     sessionStore.initPresentation(new Map());

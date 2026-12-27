@@ -7183,8 +7183,8 @@ export function landsFor(opts: { raiseWindow?: boolean; via?: string } | undefin
 }
 
 /**
- * "Hand to the PM…" goes to the PM's card, and showing a card starts its
- * session (issue 2259). One that is not running is shown closed instead, with
+ * "Hand to the PM…" and "Show the board" (issue 2255) go to the PM's card, and
+ * showing a card starts its session (issue 2259). One that is not running is shown closed instead, with
  * Resume, now and after a relaunch; one that says why it is not running goes on
  * saying it. A PM that has had no message starts nothing by being shown, and one
  * that is waiting in line since the relaunch is starting already.

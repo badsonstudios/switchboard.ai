@@ -7,15 +7,15 @@
 // tools fill on one board; that the wrap-up command runs once for the job that
 // ended, that its items then go to Finished jobs and the other job's stay; that
 // it all fits in a narrow card, and in a low one with ten jobs; and that the board
-// of a PM that never started, that was closed, or whose project is not on screen,
-// comes up without starting it.
+// of a PM that never started, that was closed, that ended by itself, or whose
+// project is not on screen, comes up without starting it, now and after a relaunch.
 //
 // The fake AI, no real turns: what a PM makes of a message is played through the
 // production handlers, as `fixtures/pm-job.ts` says.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, type LaunchedApp, pollAsync } from './fixtures/app';
+import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
 import { addSession, makeRepo, openProject, row } from './fixtures/two-projects';
@@ -219,7 +219,7 @@ test.describe('one board per project (issue 2255)', () => {
     }
   });
 
-  test('Show the board starts no PM, also one whose project is not on screen', async () => {
+  test('Show the board starts no PM: not one whose project is not on screen, and not a closed one after a relaunch', async () => {
     test.setTimeout(180_000);
     const mill = makeRepo('mill', ['wheel']);
     const barn = makeRepo('barn', ['x']);
@@ -234,7 +234,7 @@ test.describe('one board per project (issue 2255)', () => {
 
     a = await launchApp({ home: first.home, env: ENV });
     const w = a.window;
-    const liveOf = async (title: string): Promise<string | undefined> => (await card(w, title))?.liveId;
+    const liveOf = async (title: string): Promise<string | undefined> => (await card(a!.window, title))?.liveId;
     await expect.poll(() => liveOf('PM: barn'), { timeout: 25_000 }).toBeTruthy();
     await expect.poll(() => liveOf('wheel'), { timeout: 25_000 }).toBeTruthy();
     expect(await liveOf('PM: mill')).toBeUndefined();
@@ -250,5 +250,71 @@ test.describe('one board per project (issue 2255)', () => {
     await expect(board.locator('[data-pm-away-go]')).toHaveText('Start the PM');
     await board.locator('[data-pm-away-go]').click();
     await expect.poll(() => liveOf('PM: mill'), { timeout: 25_000 }).toBeTruthy();
+
+    // ── closed by the user, shown for its board, and the app closed on that ──
+    const { cardId } = (await card(w, 'PM: mill'))!;
+    w.on('dialog', (d) => void d.accept());
+    await row(w, 'PM: mill').hover();
+    await row(w, 'PM: mill').getByTitle('Close session').click();
+    await expect.poll(() => liveOf('PM: mill'), { timeout: 15_000 }).toBeUndefined();
+    await showBoard(w, 'PM: mill');
+    await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
+    await expectSaved(
+      first.home,
+      (ws) => (uiValue(ws, 'presentation') as Record<string, { view?: string }> | undefined)?.[cardId]?.view === 'pm-board',
+      'the board in front'
+    );
+    await a.close();
+    a = await launchApp({ home: first.home, env: ENV });
+    const again = a.window;
+    const back = again.locator('[data-pm-board]:visible').locator('[data-pm-away="not-running"]');
+    await expect(back).toBeVisible({ timeout: 25_000 });
+    // it was the card in front, so it had the first turn to start: by the time
+    // the one behind it runs, it would have
+    await row(again, 'wheel').locator('[data-rail-title]').click();
+    await expect.poll(() => liveOf('wheel'), { timeout: 25_000 }).toBeTruthy();
+    expect(await liveOf('PM: mill')).toBeUndefined();
+    await row(again, 'PM: mill').locator('[data-rail-title]').click();
+    await expect(back).toBeVisible({ timeout: 15_000 });
+    expect(await liveOf('PM: mill')).toBeUndefined();
   });
+
+  for (const code of [0, 3]) {
+    test(`Show the board starts no PM that ended by itself before anybody looked at it (exit ${code})`, async () => {
+      test.setTimeout(180_000);
+      const { repo, dirs } = makeRepo('forge', ['bell']);
+      const first = (a = await launchApp({ env: ENV }));
+      await openProject(first, repo);
+      const pm = await begin(first.window, 'PM: forge');
+      await startJob(first, pm, { words: 'Cast the bell' });
+      await tool('addItems', pm.liveId, { items: [{ id: '1', title: 'One' }] });
+      expect(await first.window.evaluate((id) => window.switchboard.pm.control(id, 'pause'), pm.cardId)).toMatchObject({ ok: true });
+      await addSession(first, dirs[0], true);
+      await expectSaved(first.home, (ws) => JSON.stringify(ws).includes('"state":"paused"'), 'the pause');
+      await first.close();
+
+      a = await launchApp({ home: first.home, env: ENV });
+      const w = a.window;
+      const live = async (title = 'PM: forge'): Promise<string | undefined> => (await card(w, title))?.liveId;
+      await expect.poll(() => live('bell'), { timeout: 25_000 }).toBeTruthy();
+      expect(await live()).toBeUndefined();
+      // it opens by itself, behind the other tab, and its process ends there
+      await row(w, 'PM: forge').click({ button: 'right' });
+      await w.locator('[data-rail-menu-item="pm-resume"]').click();
+      await expect.poll(live, { timeout: 25_000 }).toBeTruthy();
+      const id = (await live())!;
+      await w.evaluate(([to, text]) => window.switchboard.sessions.submitPrompt(to, text), [id, `!exit ${code}`] as const);
+      const running = async (): Promise<boolean> =>
+        (await w.evaluate(() => window.switchboard.sessions.summaries())).some((x) => x.name === 'PM: forge' && !x.exited);
+      await expect.poll(running, { timeout: 25_000 }).toBe(false);
+      await showBoard(w, 'PM: forge');
+      const board = w.locator('[data-pm-board]:visible');
+      await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
+      await expect(board.locator('[data-pm-away-go]')).toHaveText('Start the PM');
+      expect(await running()).toBe(false);
+      await board.locator('[data-pm-away-go]').click();
+      await expect(board.locator('[data-pm-away]')).toHaveCount(0, { timeout: 25_000 });
+      expect(await live()).not.toBe(id);
+    });
+  }
 });

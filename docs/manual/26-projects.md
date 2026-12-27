@@ -510,7 +510,7 @@ board stays for the next one.
 - **It has not started yet:** the same. Its card has the two tabs **Session** and **Board**.
   Looking starts nothing.
 - **You closed it:** right-click it in the Sessions list and choose **Show the board**. It stays
-  closed. (A plain click on it starts it again.)
+  closed, also when you close and open Switchboard. (A plain click on it starts it again.)
 - **It stopped or could not start:** click it, then click **Board**.
 
 While the PM is not running, a line at the top of the board says so. **Start the PM** on it

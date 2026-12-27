@@ -7599,7 +7599,8 @@ field. What this left open was settled so:
 - **Without a running PM** its card has two tabs, Session and Board: not started,
   suspended, and could not start. One whose session ended has all its tabs, and what the card
   says about that no longer covers the board. A closed PM's row still starts it, so its menu
-  has **Show the board**, which does not. The board's own button is **Start the PM**, because
+  has **Show the board**, which does not: it goes through the same `keptClosed` as a
+  hand-over (step 14), so the PM is still closed after a relaunch. The board's own button is **Start the PM**, because
   **Resume** beside it lets paused work go on.
 - **The Jobs strip** takes at most about a third of the board and then scrolls by itself, so
   that items stay in view under many jobs.
