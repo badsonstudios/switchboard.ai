@@ -16,7 +16,7 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { SessionGrid, startOffScreen, type CardParams } from './SessionGrid';
+import { SessionGrid, keepClosed, startOffScreen, type CardParams } from './SessionGrid';
 import { restoredStarts, START_BATCH } from '../lib/start-queue';
 import { wakeCard } from '../lib/wake-cards';
 
@@ -257,6 +257,91 @@ describe('main opens a card’s session again', () => {
     await ends(`live-${id}`);
     await wake(`other-${id}`);
     expect(overlay()).toBeDefined();
+  });
+});
+
+// "Hand to the PM…" shows the PM's card, and showing a card starts it (issue 2259)
+describe('the card work is handed to is not started by being shown', () => {
+  const kept = (id: string): boolean => {
+    keepClosed(id);
+    const { suspended, keptClosed } = sessionStore.getPresentation(id);
+    expect(keptClosed).toBe(suspended);
+    return suspended;
+  };
+  const lay = (id: string, row: object): void => sessionStore.setSessions([{ id, title: 'acme', ...row }] as never);
+
+  it('closed, or crashed and folded away: shown closed, and it stays that until it is opened', async () => {
+    for (const status of ['suspended', 'crashed']) {
+      const id = `card-${++seq}`;
+      lay(id, { status, conversation: true });
+      expect(kept(id), status).toBe(true);
+      await mountCard(id, true);
+      expect(host.textContent, status).toContain('Resume');
+      expect(created, status).toEqual([]);
+      await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Resume')!.click());
+      await flush();
+      expect(created, status).toEqual([id]);
+      expect(sessionStore.getPresentation(id), status).toMatchObject({ suspended: false, keptClosed: false });
+      created = [];
+      await act(async () => root!.unmount());
+      root = createRoot(host);
+    }
+  });
+
+  it('ended on screen: it goes on saying why', async () => {
+    const id = `card-${++seq}`;
+    await mountCard(id, true);
+    await act(async () => exited.forEach((cb) => cb({ sessionId: `live-${id}`, code: 3 })));
+    lay(id, { status: 'crashed', conversation: true });
+    expect(kept(id)).toBe(false);
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toContain('Restart');
+  });
+
+  it('waiting its turn after a relaunch: it is starting already', async () => {
+    const id = `card-${++seq}`;
+    restoredBehindFullSlots(id);
+    await mountCard(id);
+    expect(waitingPanel()).not.toBeNull();
+    lay(id, { status: 'not-started', conversation: true });
+    expect(kept(id)).toBe(false);
+    expect(waitingPanel()).not.toBeNull();
+  });
+
+  it('its own start under way: it runs, so it is not left marked as closed', async () => {
+    const id = `card-${++seq}`;
+    let answer = (): void => {};
+    const { sessions } = (window as unknown as { switchboard: { sessions: { create: (o: { cardId: string }) => Promise<unknown> } } }).switchboard;
+    const create = sessions.create;
+    sessions.create = async (o) => {
+      await new Promise<void>((go) => (answer = go));
+      return create(o);
+    };
+    await mountCard(id, true);
+    act(() => {
+      lay(id, { status: 'not-started', conversation: true });
+      expect(kept(id)).toBe(true);
+    });
+    await act(async () => answer());
+    await flush();
+    expect(created).toEqual([id]);
+    expect(sessionStore.getPresentation(id)).toMatchObject({ suspended: false, keptClosed: false });
+    // the same start, for a card that is not on screen
+    const off = `card-${++seq}`;
+    const start = startOffScreen(off, 'acme', { folder: 'C:/acme' });
+    lay(off, { status: 'not-started', conversation: true });
+    expect(kept(off)).toBe(true);
+    await act(async () => answer());
+    await start;
+    expect(sessionStore.getPresentation(off)).toMatchObject({ suspended: false, keptClosed: false });
+  });
+
+  it('at work, never asked anything, or gone: nothing to keep closed', () => {
+    const id = `card-${++seq}`;
+    lay(id, { status: 'working', liveId: 'live' });
+    expect(kept(id)).toBe(false);
+    lay(id, { status: 'not-started' });
+    expect(kept(id)).toBe(false);
+    expect(kept('nobody')).toBe(false);
   });
 });
 

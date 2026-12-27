@@ -82,7 +82,7 @@ export type LineageMap = ReadonlyMap<string, string>;
 export const NO_LINEAGE: LineageMap = new Map<string, string>();
 
 /** ui-blob key (§5.25: the nesting survives relaunch). */
-export const LINEAGE_KEY = 'dispatchLineage';
+export { LINEAGE_KEY } from '../../../shared/dispatch-lineage';
 
 /**
  * How deep a row may be indented.

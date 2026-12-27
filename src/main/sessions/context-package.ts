@@ -63,6 +63,7 @@
 // formatted by hand. Timestamps that appear in the output come FROM THE
 // TRANSCRIPT, which is stable by construction.
 import { DerivationCaps, FeedBlock, TEXT_CAP, touchedPath } from '../feed/blocks';
+import { promptParts } from '../feed/last-prompt';
 import { isCommandPlumbing } from '../../shared/command-invocation';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { cleanSenderName } from '../../shared/sibling-message';
@@ -222,6 +223,15 @@ export interface ContextPackage {
   coverage: 'whole' | 'recent' | 'unreadable';
   sections: PackageSection[];
   /**
+   * What the window held and the document does not, in words ("3 earlier
+   * instructions"). `coverage` is about the READ, and a read of all of it
+   * still leaves things out: the document must not then say it covers the whole
+   * conversation (issue 2259).
+   */
+  leftOut?: readonly string[];
+  /** The user's own words, uncut: for a document that is sent as theirs (`pm/hand-over.ts`). */
+  own?: OwnWords;
+  /**
    * The sum of the section estimates — the CONTENT, not the document.
    *
    * `renderPackage` adds headings, a preamble and the session's own details on
@@ -249,6 +259,8 @@ export interface PackageSource {
    * would risk double-counting against an overlapping tail.
    */
   goalFromHead?: string;
+  /** the user's own words there (`ownWordsIn`), for a read that was cut */
+  ownFromHead?: Pick<OwnWords, 'later' | 'typed'>;
   /** The window began after the file's start — there is older history unread. */
   cut: boolean;
   /**
@@ -545,6 +557,61 @@ export function isCompactSummaryEntry(entry: Record<string, unknown>): boolean {
   return entry.isCompactSummary === true;
 }
 
+/** What the user themselves asked for (issue 2259), and what other sessions said there. */
+export interface OwnWords {
+  /** the first thing they asked; absent when there is none, or it is not in what was read */
+  first?: string;
+  /** everything after it, uncut, oldest first */
+  later: readonly string[];
+  /** did they type any of it? A picture alone is a prompt, but says no words */
+  typed: boolean;
+  /** all they typed is from the beginning of a read that was cut: between there and the end can be more */
+  fromStart?: true;
+  /** messages of other sessions, oldest first */
+  messages: readonly { from: string; text: string }[];
+}
+
+/**
+ * The user's own words, block by block. Stricter than `promptText`, which the
+ * document's sections use and which takes a whole turn as it stands: for a
+ * reader that is told "this is what I asked for", a message of another session
+ * or its attached work must not pass for that.
+ */
+function ownWordsOf(blocks: readonly FeedBlock[]): Omit<OwnWords, 'first'> {
+  const later: string[] = [];
+  const messages: OwnWords['messages'][number][] = [];
+  let typed = false;
+  for (const b of blocks) {
+    const parts = promptParts(b);
+    if (!parts || isBriefingText(parts.typed)) continue;
+    messages.push(...parts.messages);
+    // `/clear` and the like steer the session, and ask for nothing
+    if (parts.bareCommand) continue;
+    if (parts.typed) {
+      typed = true;
+      later.push(parts.typed);
+    } else if (b.attachments && parts.messages.length === 0) {
+      const sent = promptText({ ...b, text: '' });
+      if (sent !== undefined) later.push(sent);
+    }
+  }
+  return { later, typed, messages };
+}
+
+/**
+ * The turns of the user with nothing cut off: what stands in front of their
+ * words can be longer than `PACKAGE_CAPS` keeps, and their words would be gone.
+ * The read itself bounds it.
+ */
+const WHOLE_TURNS: DerivationCaps = { text: Number.MAX_SAFE_INTEGER, detail: 0, summary: 0, edit: 0, todos: 0 };
+const wholeTurns = (entries: readonly Record<string, unknown>[]): FeedBlock[] =>
+  blocksFrom(entries.filter((e) => e.type === 'user' && !isCompactSummaryEntry(e)), WHOLE_TURNS);
+
+/** What the user themselves asked for in these entries, all of it in `later`. */
+export function ownWordsIn(entries: readonly Record<string, unknown>[]): Omit<OwnWords, 'first'> {
+  return ownWordsOf(wholeTurns(entries));
+}
+
 /** Prose the user actually typed, oldest first. */
 function userTexts(blocks: readonly FeedBlock[]): string[] {
   const out: string[] = [];
@@ -577,6 +644,7 @@ export function buildContextPackage(src: PackageSource): ContextPackage {
     session: src.session,
     material: materialFromEntries(src.entries),
     goalFromHead: src.goalFromHead,
+    ownFromHead: src.ownFromHead,
     cut: src.cut,
     unreadable: src.unreadable,
   });
@@ -597,6 +665,8 @@ export interface PackageMaterial {
   files: Map<string, FileTouch>;
   /** a compaction summary was dropped — evidence of older history (see below) */
   compacted: boolean;
+  /** the user's turns uncut, where the source has them (`ownWordsOf`) */
+  turns?: readonly FeedBlock[];
 }
 
 /** A Claude-shaped transcript's entries, normalised. */
@@ -636,7 +706,7 @@ export function materialFromEntries(all: readonly Record<string, unknown>[]): Pa
   // tool calls today, so this changes nothing; it is written this way so that a
   // list built from lines the rest of the document has dropped stays impossible
   // rather than merely unlikely.
-  return { blocks: blocksFrom(entries, PACKAGE_CAPS), files: filesTouched(entries), compacted };
+  return { blocks: blocksFrom(entries, PACKAGE_CAPS), files: filesTouched(entries), compacted, turns: wholeTurns(entries) };
 }
 
 /**
@@ -683,10 +753,29 @@ export interface MaterialSource {
   session: SessionSummary;
   material: PackageMaterial;
   goalFromHead?: string;
+  /** the user's own words there (`ownWordsIn`), for a read that was cut */
+  ownFromHead?: Pick<OwnWords, 'later' | 'typed'>;
   cut: boolean;
   unreadable?: boolean;
   /** whose prose the recent activity names; absent = `Claude`, as before (#1295) */
   assistantLabel?: string;
+}
+
+/**
+ * `OwnWords` of the whole conversation: the first of them is not in a read that
+ * was cut, as with the Goal below. Nor need any other be: one prompt and hours
+ * of work is an ordinary session. Then the ones at the beginning are the last
+ * that are known.
+ */
+function ownWords(src: MaterialSource): OwnWords {
+  const said = ownWordsOf(src.material.turns ?? src.material.blocks);
+  const head = src.ownFromHead;
+  const first = head?.later[0] ?? (src.cut ? undefined : said.later[0]);
+  if (head?.typed && !said.typed) {
+    return { ...said, first, later: [...head.later.slice(1), ...said.later], typed: true, fromStart: true };
+  }
+  if (first === undefined) return said;
+  return { ...said, first, later: said.later[0] === first ? said.later.slice(1) : said.later };
 }
 
 /** Build a package from normalised material. Pure: same input, same output. */
@@ -903,6 +992,8 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     // section's empty sentence to its hedged form, which is where the lie was.
     coverage: src.unreadable ? 'unreadable' : src.cut || compacted ? 'recent' : 'whole',
     sections,
+    ...(later.length > keptInstructions.length ? { leftOut: [earlierInstructions(later.length - keptInstructions.length)] } : {}),
+    own: ownWords(src),
     tokens: sections.reduce((n, s) => n + s.tokens, 0),
   };
 }
@@ -982,6 +1073,16 @@ export const COVERAGE_LINE: Record<ContextPackage['coverage'], string> = {
     'them that no work was done.',
 };
 
+/** How `leftOut` names the instructions that are not in the document. */
+export const earlierInstructions = (n: number): string => `${n} earlier instruction${n === 1 ? '' : 's'}`;
+
+/** `COVERAGE_LINE`, and what is missing all the same. */
+function coverageLine(pkg: ContextPackage): string {
+  if (!pkg.leftOut?.length || pkg.coverage === 'unreadable') return COVERAGE_LINE[pkg.coverage];
+  const read = pkg.coverage === 'whole' ? 'the conversation, but not all of it' : COVERAGE_LINE.recent;
+  return `${read}. Left out here: ${pkg.leftOut.join(', ')}`;
+}
+
 /**
  * Group a number without `toLocaleString` — see the header on byte-stability.
  *
@@ -1038,7 +1139,7 @@ export function renderPackage(pkg: ContextPackage): string {
   lines.push('');
   lines.push(`- **Session:** ${pkg.session.name} (${pkg.session.providerId})`);
   lines.push(`- **Folder:** ${pkg.session.folder}`);
-  lines.push(`- **Covers:** ${COVERAGE_LINE[pkg.coverage]}`);
+  lines.push(`- **Covers:** ${coverageLine(pkg)}`);
   lines.push(`- **Estimated size:** ~${groupDigits(pkg.tokens)} tokens of content`);
   for (const s of pkg.sections) {
     lines.push('');

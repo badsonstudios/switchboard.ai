@@ -1304,7 +1304,9 @@ export class SessionStore {
   setPresentation(cardId: string | undefined, patch: Partial<CardPresentation>): void {
     if (!cardId) return; // a panel with no card id has no durable identity
     const cur = this.getPresentation(cardId);
-    const next: CardPresentation = Object.freeze({ ...cur, ...patch });
+    const to = { ...cur, ...patch };
+    // opened again, whichever way: nothing keeps it closed any more (issue 2259)
+    const next: CardPresentation = Object.freeze({ ...to, keptClosed: to.keptClosed && to.suspended });
     // a no-op write must not publish a new object: slots are recaptured on
     // every layout change, and identity is what tells React to re-render
     if (samePresentation(cur, next)) return;

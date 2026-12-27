@@ -804,6 +804,8 @@ export const CHANNEL_CAPABILITIES = {
   // the two Markdown files included, is `settings.*`.
   'pm:all': 'sessions.read',
   'pm:firstMessage': 'sessions.write',
+  // a session's conversation in short, as `sessions:contextOffer` is
+  'pm:handOver': 'transcripts.read',
   'pm:setAtOnce': 'sessions.write',
   'pm:control': 'sessions.write',
   'pm:getSettings': 'settings.read',

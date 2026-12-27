@@ -3,7 +3,7 @@
 // and that only the user's own words come back.
 import { describe, it, expect } from 'vitest';
 import type { FeedBlock } from './blocks';
-import { LAST_PROMPT_CAP, lastPromptOf } from './last-prompt';
+import { LAST_PROMPT_CAP, lastPromptOf, promptParts } from './last-prompt';
 
 let seq = 0;
 const block = (b: Partial<FeedBlock> & { kind: FeedBlock['kind'] }): FeedBlock =>
@@ -116,6 +116,21 @@ describe('lastPromptOf', () => {
       attachmentOnly: false,
       from: 'api',
     });
+  });
+
+  it('what the user typed behind a message they sent on is what was asked; with nothing typed, the last message', () => {
+    const sent = (ref: string, from: string, text: string): string =>
+      `[Message ${ref} from another switchboard session, "${from}" (session id x). The user reviewed it and sent it on to you.]\n${text}\n[End of message ${ref} from "${from}".]`;
+    const both = `${sent('1a', 'api', 'use v2')}\n\n${sent('2b', 'web', 'and the new font')}`;
+    expect(lastPromptOf([user(`${both}\n\ndo the first one`)])).toMatchObject({ text: 'do the first one' });
+    expect(lastPromptOf([user(`${both}\n\ndo the first one`)])).not.toHaveProperty('from');
+    expect(lastPromptOf([user(both)])).toMatchObject({ text: 'and the new font', from: 'web' });
+    expect(promptParts(user(`${both}\n\ndo the first one`))!.messages).toEqual([
+      { from: 'api', text: 'use v2' },
+      { from: 'web', text: 'and the new font' },
+    ]);
+    // one that is quoted further down is part of what the user wrote
+    expect(promptParts(user(`what is this?\n${both}`))!.typed).toContain('what is this?\n[Message 1a');
   });
 
   it('context the app attached is cut by its SHAPE when the block has no ranges (after a restart)', () => {

@@ -18,6 +18,9 @@
 //                            to is the one it left BEFORE the window.
 //   • unopened             — persisted (issue 1892): a worker nobody has
 //                            opened must not gain a view at the next launch.
+//   • keptClosed           — persisted (issue 2259): a closed PM whose card was
+//                            put on screen by a hand-over. It comes back
+//                            suspended, where any other card starts.
 //   • poppedOut, suspended — reflected only. dockview's own layout JSON already
 //                            round-trips popout location and geometry, and a
 //                            second copy of that in our blob is just two
@@ -87,6 +90,12 @@ export interface CardPresentation {
    * a relaunch does not hand it a view either.
    */
   readonly unopened: boolean;
+  /**
+   * Suspended because its card was shown without the user opening it (issue
+   * 2259). Persisted, so that the next launch does not start it either. Gone as
+   * soon as it is not suspended (`setPresentation`).
+   */
+  readonly keptClosed: boolean;
 }
 
 /** Frozen and shared: an unknown card must return the SAME object every call,
@@ -99,6 +108,7 @@ export const DEFAULT_PRESENTATION: CardPresentation = Object.freeze({
   poppedOut: false,
   suspended: false,
   unopened: false,
+  keptClosed: false,
 });
 
 /** The persisted subset — see the header for why it is a subset. */
@@ -109,6 +119,8 @@ export interface PersistedPresentation {
   home?: SlotRef | null;
   /** only ever written as `true` (issue 1892) */
   unopened?: boolean;
+  /** the same (issue 2259) */
+  keptClosed?: boolean;
 }
 
 export const PRESENTATION_KEY = 'presentation';
@@ -156,8 +168,9 @@ export function fromPersisted(raw: unknown): CardPresentation {
     slot: readSlot(r.slot),
     home: readSlot(r.home),
     poppedOut: false,
-    suspended: false,
+    suspended: r.keptClosed === true,
     unopened: r.unopened === true,
+    keptClosed: r.keptClosed === true,
   });
 }
 
@@ -205,6 +218,7 @@ export function persistablePresentation(
     if (p.slot) entry.slot = p.slot;
     if (p.home) entry.home = p.home;
     if (p.unopened) entry.unopened = true;
+    if (p.keptClosed) entry.keptClosed = true;
     if (Object.keys(entry).length > 0) out[cardId] = entry;
   }
   return out;
@@ -234,6 +248,7 @@ export function samePresentation(a: CardPresentation, b: CardPresentation): bool
     a.poppedOut === b.poppedOut &&
     a.suspended === b.suspended &&
     a.unopened === b.unopened &&
+    a.keptClosed === b.keptClosed &&
     sameSlot(a.slot, b.slot) &&
     sameSlot(a.home, b.home)
   );
@@ -245,6 +260,7 @@ export function persistedChanged(a: CardPresentation, b: CardPresentation): bool
     a.view !== b.view ||
     a.ladder !== b.ladder ||
     a.unopened !== b.unopened ||
+    a.keptClosed !== b.keptClosed ||
     !sameSlot(a.slot, b.slot) ||
     !sameSlot(a.home, b.home)
   );

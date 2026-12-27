@@ -109,6 +109,9 @@ test.describe('PM sessions (issue 2143)', () => {
     const named = await start(plain.liveId, ask);
     expect(named.ok).toBe(false);
     expect(named.reason).toContain('This project\'s PM is "PM: who-repo". Do the work here, or tell the user');
+    // ...and what its own menu has for that (issue 2259)
+    expect(named.reason).toContain('"Hand to the PM…" in this session\'s menu');
+    expect(alone.reason).not.toContain('Hand to the PM');
     // nothing was opened for either
     const titles = async (): Promise<string[]> =>
       ((await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{ title: string }>).map((c) => c.title).sort();

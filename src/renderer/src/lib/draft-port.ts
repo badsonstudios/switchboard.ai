@@ -6,6 +6,13 @@ import { loadDraft, loadDraftPastes, saveDraft } from './composer-draft';
 type Change = (draft: string) => string;
 
 const boxes = new Map<string, (change: Change) => void>();
+const closedListeners = new Set<() => void>();
+
+/** Told when the draft of a card whose box is NOT on screen was changed from outside it. */
+export function subscribeClosedDrafts(listener: () => void): () => void {
+  closedListeners.add(listener);
+  return () => void closedListeners.delete(listener);
+}
 
 /** The prompt box of this card is on screen. Returns the "it is gone" call. */
 export function registerDraftBox(cardId: string | undefined, apply: (change: Change) => void): () => void {
@@ -18,6 +25,7 @@ export function registerDraftBox(cardId: string | undefined, apply: (change: Cha
 
 export function changeDraft(cardId: string, change: Change): void {
   const box = boxes.get(cardId);
-  if (box) box(change);
-  else saveDraft(cardId, change(loadDraft(cardId)), loadDraftPastes(cardId));
+  if (box) return box(change);
+  saveDraft(cardId, change(loadDraft(cardId)), loadDraftPastes(cardId));
+  for (const l of closedListeners) l();
 }

@@ -7678,6 +7678,52 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
   replaces what was lost when "Make this a PM session" was removed, and reuses
   the briefing Dispatch already writes for the Doc Writer role.
 
+**As built (step 14, issue 2259).** What this left open was settled so:
+
+- **The briefing is the Doc Writer's document under a short opening in the user's
+  voice** ("This is new work from me… Start a job for it"). Without it a PM reads a
+  summary of another session, and no job starts. `main/pm/hand-over.ts`.
+- **The job is what the user asked for last.** The document's Goal is the first prompt of
+  the session, and a talk turns into real work later on. So the last three instructions
+  come first, the first prompt is only "How it began", and the opening says so.
+- **Only the user's own words are "what I asked for".** Messages of other sessions are
+  background under a heading of their own; attached work, dropped contexts and interrupt
+  markers are cut out, and out of the first prompt too. The rules are the ones the hover on
+  a session uses (`promptParts` in `feed/last-prompt.ts`). With no words of the user there
+  is no briefing, and they are told.
+- **Of a long talk the end and the first 128 KB are read.** With nothing typed in the end,
+  the newest words of the beginning are the job, and "Covers" says that what was asked for
+  in the middle is not in it.
+- **It carries every instruction while there is room**, not the Doc Writer's six. It is at
+  most 16,000 characters, so the box of a PM that has not started (20,000) takes it. What
+  goes first: the last turns word for word, what other sessions sent, the oldest
+  instructions down to six, the end of the list of files, then the other older
+  instructions. The last three always stay.
+- **What was left out is said** in the document's "Covers" line, which used to say "the
+  whole conversation" whatever was missing. That line is corrected wherever the whole
+  document is used (Doc Writer, a context dropped on a session, `get_session_context`);
+  nothing else of it changed there.
+- **Who gets the item.** A session in a project's workspace, its worktrees included,
+  that is no PM and that no other session started or dispatched: what those two find
+  goes back to the session that asked. It is in the card's ⋯ menu and in the one session
+  menu (list, strip and tab), not in the palette.
+- **It takes the user to the PM's card and never starts the PM.** Showing a card that is
+  not running starts its session, so a closed PM is first marked as suspended: it comes up
+  closed, with Resume, and says that an unsent message is in its box. That mark is saved
+  for this card (`keptClosed` in its presentation), or the next launch would start it.
+  Opening the card in any way takes it off, and so does a start that was already under way.
+- **What is typed in the PM's box stays in front.** When both do not fit, nothing is
+  put in and the user is told, because a draft over the limit is not saved at all.
+- **A second hand-over of the same session replaces its first**, as long as that still
+  stands in the box word for word; one the user changed is their text, and both stay.
+  Only its beginning, length and hash are kept to find it again.
+- **An empty session, one in which the user typed nothing, one that cannot be read and one
+  on another AI** are refused in
+  words. Only Claude's conversations can be read.
+- **Dispatch on a PM** is gone from the card's menu, from "Dispatch again" and from the
+  palette, which got a way to leave a command out for a session. A PM session from
+  before step 9 counts as a PM until the migration (step 15).
+
 #### G. From the phone
 
 Tickets: "Where do Dispatch and Remote Control fit?" (2218) and "Can a worker

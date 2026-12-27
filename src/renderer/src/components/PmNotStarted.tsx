@@ -6,9 +6,21 @@ import { useTranslation } from 'react-i18next';
 import { JOB_TEXT_MAX } from '../../../shared/pm';
 import { loadDraft, saveDraft } from '../lib/composer-draft';
 import { registerDraftBox } from '../lib/draft-port';
+import { useUnsentToPm } from '../lib/hand-to-pm';
 import { beginFirst, registerFirstBox, sendFirstMessage } from '../lib/pm-first';
 import { pmRefusalWords } from '../lib/pm-role';
 import '../theme/pm-board.css';
+
+/** On the card of a PM that is not running, which shows no message box: one it holds is not lost (issue 2259). */
+export function UnsentToClosedPm({ cardId }: { cardId: string | undefined }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  if (!useUnsentToPm(cardId)) return null;
+  return (
+    <div data-testid="pm-unsent" style={{ color: 'var(--text)', fontSize: 12, marginBlockStart: 12, maxInlineSize: 260, marginInline: 'auto' }}>
+      {t('pm.hand.unsent')}
+    </div>
+  );
+}
 
 export function PmNotStarted(props: {
   cardId: string;

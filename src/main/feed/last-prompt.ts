@@ -25,11 +25,16 @@
 //     Cut out, by the block's own ranges when it has them and by the marker's
 //     shape when it does not (after a restart the ranges are no longer made).
 //
+// The last two stand IN FRONT of what the user typed, in the same turn, when
+// they sent it on themselves. `promptParts` takes one block apart by these
+// rules; the briefing for a project's PM uses it too (issue 2259), so there is
+// one answer to "did the user say this".
+//
 // LAZY: asked for when a hover has lasted long enough to mean it, never kept
 // up to date per message. A busy session pays nothing for a tooltip nobody is
 // looking at.
 import { clipCodeUnits } from '../../shared/clip-text';
-import { commandInvocation, isCommandPlumbing } from '../../shared/command-invocation';
+import { commandInvocation, commandWords, isCommandPlumbing } from '../../shared/command-invocation';
 import { BLOCK_CAP, type FeedBlock } from './blocks';
 
 /** enough to recognise the task; the popup shows a few lines of it */
@@ -50,9 +55,17 @@ export interface LastPrompt {
 /** a context section this app attached, by shape: `injected-context.ts` writes both lines */
 const CONTEXT_SECTION =
   /\[Context (\S+) from another switchboard session,[^\n]*\]\n?[\s\S]*?\[End of context \1 from [^\n]*\]\n?/g;
-/** a message another session sent: `sibling-message.ts`'s `formatSiblingPrompt` */
+/** a message another session sent, in front: `sibling-message.ts`'s `formatSiblingPrompt` */
 const SIBLING_MESSAGE =
-  /^\[Message (\S+) from another switchboard session, "([^"\n]*)"[^\n]*\]\n([\s\S]*?)\n\[End of message \1 from [^\n]*\]\s*$/;
+  /^\s*\[Message (\S+) from another switchboard session, "([^"\n]*)"[^\n]*\]\n([\s\S]*?)\n\[End of message \1 from [^\n]*\](?=\s|$)/;
+/**
+ * A context the user dropped on this session, in front: `renderPackage` or one
+ * section of it. It has no closing line, only the blank line it ends with and
+ * the one the composer puts behind it (`withForwarded`).
+ */
+const DROPPED_CONTEXT =
+  /^\s*# Context from "[^\n]*" \(session\)[^\n]*\n\nThis (?:handoff was|is one section of a handoff) extracted mechanically from the session/;
+const DROPPED_CONTEXT_END = '\n\n\n';
 const INTERRUPT_MARKER = '[Request interrupted';
 const COMPACT_SUMMARY = 'This session is being continued from a previous conversation';
 
@@ -79,6 +92,54 @@ function withoutContext(block: FeedBlock): string {
   return (out + text.slice(at)).replace(CONTEXT_SECTION, '');
 }
 
+/**
+ * What stands behind a dropped context, or `null` when none is in front. The
+ * LAST such gap, because the context quotes a conversation and may hold one: the
+ * other way round, another session's words would pass for the user's. What is
+ * sent never ends in a line break unless nothing was typed.
+ */
+function behindDropped(text: string): string | null {
+  if (!DROPPED_CONTEXT.test(text)) return null;
+  const at = text.endsWith('\n') ? -1 : text.lastIndexOf(DROPPED_CONTEXT_END);
+  return at < 0 ? '' : text.slice(at + DROPPED_CONTEXT_END.length);
+}
+
+/** One `user` block, taken apart. */
+export interface PromptParts {
+  /** what the user typed, tidied; a slash command as they write it, arguments and all. '' for nothing */
+  typed: string;
+  /** `typed` as a surface shows it: the same, but a command on one line */
+  shown: string;
+  /** it is a slash command with no arguments */
+  bareCommand: boolean;
+  /** messages of other sessions that came with it, in order */
+  messages: { from: string; text: string }[];
+}
+
+/** What a block says and who said it, or `null` for one that is no prompt at all. */
+export function promptParts(b: FeedBlock): PromptParts | null {
+  if (b.kind !== 'user' || b.sidechain) return null;
+  const raw = (b.text ?? '').trim();
+  if (raw.startsWith(INTERRUPT_MARKER) || raw.startsWith(COMPACT_SUMMARY)) return null;
+  if (raw && isCommandPlumbing(raw)) {
+    const typed = commandWords(raw);
+    const shown = commandInvocation(raw);
+    // markup with no command in it: nothing a person asked
+    return typed && shown ? { typed, shown, bareCommand: !/\s/.test(typed), messages: [] } : null;
+  }
+  const messages: PromptParts['messages'] = [];
+  let rest = withoutContext(b);
+  for (;;) {
+    const m = rest.match(SIBLING_MESSAGE);
+    const behind = m ? rest.slice(m[0].length) : behindDropped(rest);
+    if (behind === null) break;
+    if (m) messages.push({ from: m[2], text: tidy(m[3]) });
+    rest = behind;
+  }
+  const typed = tidy(rest);
+  return { typed, shown: typed, bareCommand: false, messages };
+}
+
 /** trailing spaces off each line, the ends trimmed, the lines in between kept */
 const tidy = (s: string): string => s.replace(/[ \t]+\n/g, '\n').trim();
 
@@ -97,23 +158,12 @@ const tidy = (s: string): string => s.replace(/[ \t]+\n/g, '\n').trim();
 export function lastPromptOf(blocks: readonly FeedBlock[], cap = BLOCK_CAP): LastPrompt | null {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i];
-    if (b.kind !== 'user' || b.sidechain) continue;
-    const raw = (b.text ?? '').trim();
-    if (raw.startsWith(INTERRUPT_MARKER) || raw.startsWith(COMPACT_SUMMARY)) continue;
-
-    let words: string;
-    let from: string | undefined;
-    const sibling = SIBLING_MESSAGE.exec(raw);
-    if (raw && isCommandPlumbing(raw)) {
-      const command = commandInvocation(raw);
-      if (!command) continue; // markup with no command in it: nothing a person asked
-      words = command;
-    } else if (sibling) {
-      from = sibling[2];
-      words = tidy(sibling[3]);
-    } else {
-      words = tidy(withoutContext(b));
-    }
+    const parts = promptParts(b);
+    if (!parts) continue;
+    // the user's own words, and with none the message that asked instead of them
+    const message = parts.shown ? undefined : parts.messages.at(-1);
+    const words = parts.shown || (message?.text ?? '');
+    const from = message?.from;
 
     if (!words) {
       if (b.attachments) return { text: null, cut: false, attachmentOnly: true };

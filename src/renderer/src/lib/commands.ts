@@ -143,6 +143,8 @@ export interface Command<Ctx extends CommandContext = CommandContext> {
   /** preconditions; the palette greys unmet ones out with disabledReasonKey */
   enabled?: (ctx: Ctx) => boolean;
   disabledReasonKey?: string;
+  /** false = not listed in the palette at all: not something this session can ever do */
+  offered?: (ctx: Ctx) => boolean;
   /**
    * Pressed in a popped-out session's window, this acts on THAT session, in
    * that window (#1214). The key bridge reads it to know the main window is

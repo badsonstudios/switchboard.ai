@@ -530,6 +530,20 @@ describe('the goal is never guessed (review blocker)', () => {
     expect(sectionOf(r.value, 'goal').text).toBe('THE ORIGINAL TASK');
   });
 
+  it('the first of the user’s OWN words comes from there as well, past what another session sent (issue 2259)', () => {
+    const sent =
+      '[Message 1a from another switchboard session, "Harbour" (session id x). It was delivered.]\n' +
+      'their words\n[End of message 1a from "Harbour".]';
+    const filler = assistantLine('f'.repeat(4_000));
+    const lines = [userLine(sent), userLine('THE ORIGINAL TASK')];
+    const needed = Math.ceil(PACKAGE_TAIL_BYTES / (filler.length + 1)) + 20;
+    for (let i = 0; i < needed; i++) lines.push(filler);
+    lines.push(userLine('and then this'));
+    const r = queriesOver(writeTranscript(lines)).sessionContext('TradingApp');
+    if (!r.ok) throw new Error('expected a package');
+    expect(r.value.own).toMatchObject({ first: 'THE ORIGINAL TASK', later: ['and then this'], typed: true });
+  });
+
   it('does not lose a session that opened with an attachment and no words', () => {
     // #491's attachment-only turn produces a block with no text at all, so a
     // filter on text alone drops it — and a session that OPENED that way would
@@ -926,6 +940,7 @@ describe('no model runs on the default path', () => {
     'transcript-blocks.ts',
     'queries.ts',
     '../feed/blocks.ts',
+    '../feed/last-prompt.ts',
     // #1303: Claude's block derivation, which `transcript-blocks.ts` renders
     // through. It moved out of `feed/blocks.ts` into the Claude provider; it
     // is the same pure function it was, and it is held to the PURE bar below.
@@ -967,6 +982,8 @@ describe('no model runs on the default path', () => {
     // #704: it opens nothing. It is handed a string and a plain object and
     // answers a question about them.
     '../feed/injected.ts',
+    // issue 2259: one block in, whose words are in it out
+    '../feed/last-prompt.ts',
     '../feed/picture-data.ts',
     // #1303: one transcript line in, intents out — no I/O, no state
     '../providers/claude-transcript.ts',
@@ -1119,6 +1136,17 @@ describe('what it says when it had to leave something out', () => {
     // one worth losing.
     expect(s.text).toContain(`correction ${MAX_INSTRUCTIONS + 2}`);
     expect(s.text).not.toContain('correction 0');
+  });
+
+  it('does not say "the whole conversation" when earlier instructions were dropped, and says how many (issue 2259)', () => {
+    const talk = (n: number, cut = false): string =>
+      renderPackage(build([userLine('goal'), ...Array.from({ length: n }, (_, i) => userLine(`correction ${i}`))], { cut }));
+    expect(talk(MAX_INSTRUCTIONS)).toContain('- **Covers:** the whole conversation\n');
+    expect(talk(MAX_INSTRUCTIONS + 1)).not.toContain('the whole conversation');
+    expect(talk(MAX_INSTRUCTIONS + 1)).toContain('Left out here: 1 earlier instruction\n');
+    expect(talk(MAX_INSTRUCTIONS + 3)).toContain('Left out here: 3 earlier instructions\n');
+    // a cut read says both: what it did not reach, and what it dropped of what it did
+    expect(talk(MAX_INSTRUCTIONS + 3, true)).toMatch(/older history not included here\. Left out here: \d+ earlier/);
   });
 
   it('keeps the files touched MOST RECENTLY and counts the earlier ones', () => {

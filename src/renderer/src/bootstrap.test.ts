@@ -55,6 +55,7 @@ function noopDeps(): CommandDeps {
     openSettings: () => {},
     openMcpManager: () => {},
     dispatchTemplates: [],
+    isPm: () => false,
     dispatchFrom: () => {},
     handContext: () => {},
     canHandContext: () => false,

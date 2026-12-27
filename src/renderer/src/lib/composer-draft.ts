@@ -43,6 +43,9 @@ const PREFIX = 'composerDraft.';
  */
 const PASTES_PREFIX = 'composerPastes.';
 
+/** What `lib/hand-to-pm` put in a PM's box, by the card it came from: pruned with that card. */
+export const HANDED_PREFIX = 'handedToPm.';
+
 /** The pastes key for one card. */
 export function pastesKey(cardId: string): string {
   return `${PASTES_PREFIX}${cardId}`;
@@ -82,7 +85,8 @@ export function staleDraftKeys(
     (k) =>
       (k.startsWith(PREFIX) && !known.has(k.slice(PREFIX.length))) ||
       (k.startsWith(PASTES_PREFIX) && !known.has(k.slice(PASTES_PREFIX.length))) ||
-      (k.startsWith(MARKS_PREFIX) && !known.has(k.slice(MARKS_PREFIX.length)))
+      (k.startsWith(MARKS_PREFIX) && !known.has(k.slice(MARKS_PREFIX.length))) ||
+      (k.startsWith(HANDED_PREFIX) && !known.has(k.slice(HANDED_PREFIX.length)))
   );
 }
 
@@ -116,6 +120,12 @@ const tooLong = new Set<string>();
 /** Is there anything typed there and not sent? Asked before a card is closed with nobody looking (issue 2147). */
 export function hasDraft(cardId: string): boolean {
   return tooLong.has(cardId) || loadDraft(cardId).trim() !== '' || loadDraftPastes(cardId).length > 0;
+}
+
+/** How long it is, with the text behind its folded pastes. `Infinity`: longer than is kept, so nobody here knows. */
+export function draftSize(cardId: string): number {
+  if (tooLong.has(cardId)) return Infinity;
+  return loadDraftPastes(cardId).reduce((n, p) => n + p.text.length + p.token.length, loadDraft(cardId).length);
 }
 
 function isPaste(v: unknown): v is FoldedPaste {

@@ -8,6 +8,7 @@
 //
 // A row whose preconditions aren't met still appears — greyed, with the reason
 // (§5.8: the palette is the map of what exists, not only of what's available).
+// The exception is a command that says it is not `offered` for this session.
 import { Command, CommandContext } from './commands';
 import { fuzzyRank, FuzzyMatch } from './fuzzy';
 
@@ -41,7 +42,8 @@ const CATEGORY_GO_TO = 'commands.category.goTo';
  * authored order, then one "Go to <title>" row per session in rail order.
  */
 export function paletteRows<Ctx extends CommandContext>(src: PaletteSource<Ctx>): PaletteRow[] {
-  const rows: PaletteRow[] = src.commands.map((cmd) => {
+  const offered = src.commands.filter((cmd) => cmd.offered?.(src.ctx) ?? true);
+  const rows: PaletteRow[] = offered.map((cmd) => {
     let enabled = true;
     try {
       enabled = cmd.enabled ? cmd.enabled(src.ctx) : true;

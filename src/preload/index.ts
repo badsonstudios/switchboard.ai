@@ -31,6 +31,7 @@ import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChan
 import type { ProjectGroupRecord, ProjectMoveTarget, ProjectTopRef } from '../shared/project-groups';
 import type {
   FirstMessage,
+  HandOver,
   JobControl,
   PmAnswer,
   PmChange,
@@ -1591,6 +1592,8 @@ const api = {
     all: (): Promise<PmRecord[]> => ipcRenderer.invoke('pm:all'),
     /** what the user typed to a PM that has not started: start its card with this `startId` */
     firstMessage: (cardId: string, text: string): Promise<PmAnswer<FirstMessage>> => ipcRenderer.invoke('pm:firstMessage', cardId, text),
+    /** a plain session's conversation as a message for its project's PM; nothing is sent */
+    handOver: (sessionId: string): Promise<HandOver> => ipcRenderer.invoke('pm:handOver', sessionId),
     /** worker sessions at once, for the whole project */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
     /** Pause, Resume or Stop the project's work; `asked`: worker sessions that were asked to wrap up */

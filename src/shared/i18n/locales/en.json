@@ -515,6 +515,24 @@
       "resume": "Resume the work",
       "resumeHint": "The paused work of this project goes on. If the PM is closed, it is opened."
     },
+    "hand": {
+      "menu": "Hand to the PM…",
+      "menuHint": "Puts what this session is about into the message box of the project’s PM: the goal, what you decided, the files touched. Nothing is sent until you send it there.",
+      "notRunning": "This session is not running, so its conversation cannot be read. Start it again first.",
+      "done": "The briefing is in the PM’s message box. Nothing was sent.",
+      "unsent": "There is an unsent message in this PM’s message box. Open the session again to read it and send it.",
+      "refused": {
+        "empty": "Nothing has been asked in this session yet, so there is nothing to hand over. Give the work to the PM in its own message box.",
+        "notTyped": "You have not said in your own words what the work is in this session: it holds only messages from other sessions, attached context, pictures or commands. Nothing was put in the PM’s message box. Give the work to the PM there.",
+        "notFound": "This conversation is too long for Switchboard to read all of it, and it found nothing that you typed yourself in the parts it read. Nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
+        "unreadable": "Switchboard could not read this session’s conversation, so nothing was put in the PM’s message box.",
+        "gone": "This session is not running any more, so its conversation could not be read. Start it again and try once more.",
+        "otherAi": "Switchboard cannot read the conversations of {ai}, so nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
+        "noPm": "This session is not in a project any more, so there is no PM to hand it to.",
+        "full": "The message box of the PM already holds a long message, and the briefing does not fit behind it. Send that message or make it shorter, then try again.",
+        "noAnswer": "Switchboard did not answer, so nothing was put in the PM’s message box. Try again."
+      }
+    },
     "first": {
       "title": "This project’s PM has not started",
       "body": "Tell it what to work on. It splits the work into items and runs them side by side in worker sessions. Your first message starts it, and until then it uses none of your plan.",

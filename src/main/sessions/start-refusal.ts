@@ -11,6 +11,8 @@ export interface NotAPm {
   project?: { pm?: string } | null;
   /** it IS a PM, its project's or not, but runs on another AI for now, where it has no part in a board */
   onOtherAi?: boolean;
+  /** its card has "Hand to the PM…" (issue 2259), and its conversation can be read for it */
+  handOver?: boolean;
   /** it was started by another session itself */
   started: boolean;
   /** how many sessions it started before only a PM could, that are still there */
@@ -31,12 +33,14 @@ export function notAPmWords(c: NotAPm): string {
       : pm
         ? `This project's PM is "${pm}".`
         : '';
+  const handOver =
+    pm && c.handOver ? ' ("Hand to the PM…" in this session\'s menu puts a briefing of this conversation in the PM\'s message box)' : '';
   const instead = c.started
     ? 'Do the work here, or say at the end what else needs a session of its own'
     : 'Do the work here, or tell the user what needs a session of its own. The user can ' +
       (c.project === null
         ? "start one, use Dispatch in this session's menu, or open this folder's repository as a project, which gives it a PM"
-        : "give it to the PM, start a session, or use Dispatch in this session's menu");
+        : `give it to the PM${handOver}, start a session, or use Dispatch in this session's menu`);
   const one = c.earlier === 1;
   const report = one ? '. Its report still comes to you' : '. The reports still to come reach you as before';
   const earlier =

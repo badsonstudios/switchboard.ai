@@ -2,6 +2,7 @@
 //
 //   pm:all              IN   every PM's record (its jobs, open and past)
 //   pm:firstMessage     IN   what the user typed to a PM that has not started: (cardId, text)
+//   pm:handOver         IN   a plain session's conversation as a message for the PM: (live session id)
 //   pm:setAtOnce        IN   worker sessions at once, for the project
 //   pm:control          IN   Pause, Resume or Stop the project's work: (cardId, JobControl)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
@@ -24,6 +25,7 @@ import {
   isPmTextKey,
   resetPmSettings,
   type FirstMessage,
+  type HandOver,
   type PmAnswer,
   type PmRecord,
   type PmSettings,
@@ -36,6 +38,7 @@ import {
 import type { PmRulesFile, PmRulesSave } from '../../shared/pm-rules';
 import type { IpcBroker } from '../ipc/broker';
 import type { Logger } from '../log/logger';
+import { handOver, type HandOverDeps } from './hand-over';
 import type { PmSessions } from './pm-sessions';
 import type { PmRulesFiles } from './pm-rules-file';
 import type { PmTexts } from './pm-texts';
@@ -45,6 +48,7 @@ export interface PmIpcDeps {
   pm: PmSessions;
   texts: PmTexts;
   rules: PmRulesFiles;
+  handOver: HandOverDeps;
   store: { getPmSettings(): PmSettings; setPmSettings(next: PmSettings): PmSettings };
   /** tell the window the settings moved */
   pushSettings(settings: PmSettings): void;
@@ -58,6 +62,17 @@ export function registerPmIpc(deps: PmIpcDeps): void {
 
   broker.handle('pm:all', (): PmRecord[] => pm.all());
   broker.handle('pm:firstMessage', (_e, cardId: unknown, text: unknown): PmAnswer<FirstMessage> => pm.firstMessage(cardId, text));
+  broker.handle('pm:handOver', (_e, asked: unknown): HandOver => {
+    const sessionId = typeof asked === 'string' ? asked : '';
+    try {
+      const made = handOver(deps.handOver, sessionId);
+      log.info('pm: a conversation for the PM', { sessionId, ...(made.ok ? { chars: made.text.length } : { refused: made.reason }) });
+      return made;
+    } catch (err) {
+      log.warn('pm:handOver threw', { sessionId, error: errorText(err) });
+      return { ok: false, reason: 'unreadable' };
+    }
+  });
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
   broker.handle('pm:control', (_e, cardId: unknown, what: unknown) => pm.control(cardId, what));
 

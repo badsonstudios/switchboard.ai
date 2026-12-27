@@ -17,6 +17,7 @@ import {
   pruneDrafts,
   saveDraft,
   staleDraftKeys,
+  HANDED_PREFIX,
 } from './composer-draft';
 import { loadUiState, uiFlush, uiGet, UI_PUSH_DELAY_MS } from './ui-state';
 
@@ -166,6 +167,8 @@ describe('staleDraftKeys / pruneDrafts', () => {
 
   it('names only the draft keys whose card is gone', () => {
     expect(staleDraftKeys(blob, new Set(['alive']))).toEqual([draftKey('gone')]);
+    const handed = { [`${HANDED_PREFIX}gone`]: {}, [`${HANDED_PREFIX}alive`]: {} };
+    expect(staleDraftKeys(handed, new Set(['alive']))).toEqual([`${HANDED_PREFIX}gone`]);
   });
 
   it('leaves everything that is not a draft alone', () => {
