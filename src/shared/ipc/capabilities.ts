@@ -444,7 +444,7 @@ export const CHANNEL_CAPABILITIES = {
   // what changed inside one submodule (issue 1615): a status read of a
   // repository inside the folder `git:status` already reads, read-only
   'git:submodule': 'git.read',
-  'groups:list': 'groups.read',
+  'groups:orderFrom': 'groups.read',
   'groups:palette': 'groups.read',
   // Projects (E42, #1637). The list and the record edits organise the rail,
   // the same power a group has; `inspect` and `worktrees` RUN GIT in the
@@ -875,6 +875,10 @@ export const CHANNEL_CAPABILITIES = {
   'workspace:getUi': 'workspace.read',
   'workspace:getWorkspaces': 'workspace.read',
   'workspace:isReadOnly': 'workspace.read',
+  'workspace:whyReadOnly': 'workspace.read',
+  // what the one upgrade changed (issue 2260): counts, and where the backup is
+  'workspace:upgradeSummary': 'workspace.read',
+  'workspace:upgradeRead': 'workspace.write',
   // whether the workspace file can still be written (#207). A READ of the
   // store's own health — it starts nothing and changes nothing.
   'workspace:saveState': 'workspace.read',

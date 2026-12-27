@@ -120,6 +120,13 @@ describe('the finish command', () => {
     expect(w.result).toEqual({ ok: true });
   });
 
+  it('an item that got another number in the update is finished by the one its project knows (issue 2260)', async () => {
+    const w = world();
+    void w.finish(item({ id: '12.2', was: '12' }));
+    await tick();
+    expect(w.sent[0].text).toBe('/finish-ticket 12');
+  });
+
   it('a turn that ends without an error does not count as a command that worked', async () => {
     const w = world();
     void w.finish();

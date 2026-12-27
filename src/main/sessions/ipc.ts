@@ -3868,8 +3868,6 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // was made with; absent keeps following the setting
         ...(ownExtra !== undefined ? { claudeExtraArgs: checkExtraArgs(ownExtra).usable } : {}),
         ...(kept ? { standing: kept } : {}),
-        // the group it was in is kept, unused (issue 2257); a new card has none
-        groupId: prior?.groupId,
         // the switch this start was waiting for has now arrived (#1294) — so a
         // later start, a relaunch included, is not briefed again
         // …and what that arrival WAS (#1295): a switch back resumed the AI's own
@@ -4920,7 +4918,6 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           status: cardStatusOf(rec),
           ...(!rec && deps.startedSessions?.isIdlePm?.(card.id) ? { notStarted: true as const } : {}),
           liveId,
-          groupId: card.groupId,
           // The transport this card's next session will be ASKED for, by the SAME
           // precedence `sessions:create` applies. Read it off `card`, above the
           // await below, so it comes from the same synchronous snapshot as

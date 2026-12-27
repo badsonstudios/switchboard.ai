@@ -48,12 +48,12 @@ const tab = (part: 'worktrees' | 'rules'): HTMLButtonElement => q(`[data-project
 const showing = (): string | undefined => q('[role="tab"][aria-selected="true"]').dataset.projectSettingsTab;
 const trees = <T extends HTMLElement = HTMLInputElement>(name: string): T => q<T>(`[data-project-settings-${name}]`);
 
-async function mountWindow(): Promise<void> {
+async function mountWindow(project: RailProject = PROJECT): Promise<void> {
   root = createRoot(document.body.appendChild(document.createElement('div')));
   await act(async () =>
     root.render(
       <ProjectSettingsDialog
-        project={PROJECT}
+        project={project}
         appRoot={null}
         loadBranches={() => Promise.resolve(null)}
         pickFolder={() => Promise.resolve(null)}
@@ -187,6 +187,16 @@ describe('the project’s own choices (issue 2248)', () => {
     expect(words('qaMode')).toBe('Settings: A separate reviewer');
     expect(words('qaRounds')).toBe('Settings: 3');
     expect(save().disabled).toBe(false);
+  });
+
+  it('the template is the one its last job had before the update, while that is in Settings (issue 2260)', async () => {
+    await mountWindow({ ...PROJECT, template: 'general' });
+    await click(tab('rules'));
+    expect(words('template')).toBe('What its last job had before the update: General');
+    await close();
+    await mountWindow({ ...PROJECT, template: 'Gone' });
+    await click(tab('rules'));
+    expect(words('template')).toMatch(/^Default template: /);
   });
 
   it('are saved in the file, and handed back to Settings', async () => {

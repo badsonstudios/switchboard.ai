@@ -88,6 +88,12 @@ export interface ProjectRecord {
    * write to.
    */
   pm?: string;
+  /**
+   * The stage template its last job used before every project had one PM (issue
+   * 2260), by name, when that is not the one in Settings. A new job takes it
+   * while the project's own rules name none.
+   */
+  template?: string;
 }
 
 // ── Finishing a worktree (E42 step 3, #1638; mockup screen D) ───────────────

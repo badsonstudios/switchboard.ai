@@ -13,10 +13,11 @@ import {
   WorkspaceStore,
   displayFingerprint,
   PersistedSession,
+  BEFORE_UPGRADE,
   CURRENT_VERSION,
   type NotificationPrefs,
 } from './store';
-import { PLACEHOLDER_GROUP_NAME } from './stored-groups';
+import { PLACEHOLDER_GROUP_NAME, storedGroupsOf, storedProjectGroupsOf } from './stored-groups';
 // TYPE-ONLY, and it must stay that way: `preload/index.ts` calls
 // `contextBridge.exposeInMainWorld` at import time and there is no
 // contextBridge in a vitest process. `import type` is erased entirely.
@@ -385,9 +386,9 @@ describe('per-arrangement window memory (#864: monitor sleep)', () => {
   });
 });
 
-// Issue 2257. Groups left the app; what 0.8.167 stored about them did not. Going
-// back to that version has to work, and issue 2260 turns them into the new shape,
-// so the app running and saving must give them back as it found them.
+// Issue 2257. Groups left the app; what 0.8.167 stored about them is the upgrade's
+// to change (issue 2260), after its backup and in one write. So a store that loads
+// and saves such a file by itself gives them back as it found them.
 describe('what 0.8.167 stored about groups comes out as it went in (issue 2257)', () => {
   const project = (id: string, more: object = {}) => ({
     id,
@@ -508,11 +509,12 @@ describe('what 0.8.167 stored about groups comes out as it went in (issue 2257)'
     fs.writeFileSync(file, JSON.stringify(old()));
     const st = makeStore(file);
     st.load();
-    expect(st.listGroups().map((g) => [g.id, g.name])).toEqual([
+    const { groups, projectGroups, projects } = st.snapshot();
+    expect(storedGroupsOf(groups).map((g) => [g.id, g.name])).toEqual([
       ['g2', 'Docs'],
       ['g1', PLACEHOLDER_GROUP_NAME],
     ]);
-    expect(st.listProjectGroups()).toEqual([
+    expect(storedProjectGroupsOf(projectGroups, projects.map((p) => p.id))).toEqual([
       { id: 'pg1', name: 'Together', color: '#8f6fd8', projectIds: ['three', 'one'] },
     ]);
   });
@@ -1930,6 +1932,7 @@ describe('a blank group name is read as a placeholder (#327)', () => {
     st.load();
     return st;
   };
+  const groupsOf = (st: WorkspaceStore) => storedGroupsOf(st.snapshot().groups);
 
   it('an empty name becomes a placeholder — the group and its members survive', () => {
     write(
@@ -1937,7 +1940,7 @@ describe('a blank group name is read as a placeholder (#327)', () => {
       [{ ...sess('a'), groupId: 'g1' }]
     );
     const st = read();
-    expect(st.listGroups()).toEqual([
+    expect(groupsOf(st)).toEqual([
       { id: 'g1', name: 'Untitled group', color: '#4a90d9', notifyScope: 'muted' },
     ]);
     expect(st.listSessions()[0].groupId).toBe('g1');
@@ -1945,7 +1948,7 @@ describe('a blank group name is read as a placeholder (#327)', () => {
 
   it('a whitespace-only name counts as blank — it renders just as empty', () => {
     write([{ id: 'g1', name: ' \t\n ', color: '#4a90d9' }]);
-    expect(read().listGroups()[0].name).toBe(PLACEHOLDER_GROUP_NAME);
+    expect(groupsOf(read())[0].name).toBe(PLACEHOLDER_GROUP_NAME);
   });
 
   it('a name that renders is left exactly as written, padding and all', () => {
@@ -1954,13 +1957,13 @@ describe('a blank group name is read as a placeholder (#327)', () => {
       { id: 'g2', name: '  Dev  ', color: '#8f6fd8' },
     ]);
     const warns: Line[] = [];
-    expect(read(warns).listGroups().map((g) => g.name)).toEqual(['IT', '  Dev  ']);
+    expect(groupsOf(read(warns)).map((g) => g.name)).toEqual(['IT', '  Dev  ']);
     expect(warns).toEqual([]);
   });
 
   it('a structurally broken group is still left out — a placeholder is for recoverable fields', () => {
     write([{ id: 'g1', name: 42, color: '#4a90d9' }, { id: 'g2', color: '#8f6fd8' }]);
-    expect(read().listGroups()).toEqual([]);
+    expect(groupsOf(read())).toEqual([]);
   });
 });
 
@@ -2905,13 +2908,16 @@ describe('schema version dispatch (P2-E15-13, §5.26 / AR-P2-9)', () => {
     ['a v1 string', '1'],
     ['unusable garbage', 'abc'],
     ['null', null],
+    ['v4, what 0.8.167 wrote', 4],
   ])('%s loads as v1 — sanitized, writable, and silent', (_label, version) => {
     writeFile(version);
     const warns: Line[] = [];
     const st = makeStore(file, fakeLogger(warns));
     const s = st.load();
 
-    expect(s.version).toBe(CURRENT_VERSION);
+    // lifted no further than this: the last step is main/upgrade's, after its backup
+    expect(s.version).toBe(BEFORE_UPGRADE);
+    expect(st.needsUpgrade()).toBe(true);
     expect(s.sessions.map((x) => x.id)).toEqual(['a']);
     expect(s.groups).toEqual([{ id: 'g1', name: 'IT', color: '#4a90d9' }]);
     expect(s.layout).toEqual({ grid: 'opaque' });
@@ -3562,7 +3568,7 @@ describe('saved colours are moved off the family reserved for "needs you" (#1165
     });
     const st = makeStore(file);
     st.load();
-    expect(st.listGroups().map((g) => [g.id, g.color])).toEqual([
+    expect(storedGroupsOf(st.snapshot().groups).map((g) => [g.id, g.color])).toEqual([
       ['g1', '#5b6ee1'],
       ['g2', '#a35fd0'],
       ['g3', '#4a90d9'],
@@ -3575,7 +3581,7 @@ describe('saved colours are moved off the family reserved for "needs you" (#1165
     st.load();
     // pure yellow is 60 degrees: coral (5) is nearer than green (128)
     expect(st.listSessions()[0].identity.accentColor).toBe('#f0776b');
-    const group = st.listGroups()[0].color;
+    const group = storedGroupsOf(st.snapshot().groups)[0].color;
     expect(group).not.toBe('#ffd700');
     expect(GROUP_PALETTE as readonly string[]).toContain(group);
   });
@@ -3615,7 +3621,7 @@ describe('v3 -> v4: one conversation per AI (#1294)', () => {
     store.save();
     const after = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: number; sessions: PersistedSession[] };
     expect(after.version).toBe(4);
-    expect(CURRENT_VERSION).toBe(4);
+    expect(BEFORE_UPGRADE).toBe(4);
     expect(after.sessions).toEqual(before.sessions);
   });
 

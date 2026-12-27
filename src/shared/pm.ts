@@ -613,6 +613,11 @@ export interface ItemEnding {
 export interface JobItem {
   /** the PM's own handle for it: a ticket number, or a short name */
   id: string;
+  /**
+   * The id it was given, when it came to this board from another one that had an
+   * item of the same id (issue 2260). The project's commands go on with it.
+   */
+  was?: string;
   title: string;
   /** an http(s) address */
   link?: string;
@@ -628,6 +633,9 @@ export interface JobItem {
   ending?: ItemEnding;
   after?: ItemAfter;
 }
+
+/** What an item is called in the project's own commands. */
+export const commandIdOf = (item: Pick<JobItem, 'id' | 'was'>): string => item.was ?? item.id;
 
 export const JOB_STATES = ['running', 'paused', 'finished'] as const;
 export type JobState = (typeof JOB_STATES)[number];
@@ -1035,8 +1043,10 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const ended = end && isItemEnding(end.kind) && isTime(end.at);
   const after = ended ? afterOf(r.after) : undefined;
   const starting = ended ? undefined : startOf(r.starting);
+  const was = typeof r.was === 'string' ? lineOf(r.was, ITEM_ID_MAX) : '';
   return {
     id,
+    ...(was ? { was } : {}),
     title,
     ...(link ? { link } : {}),
     stage,

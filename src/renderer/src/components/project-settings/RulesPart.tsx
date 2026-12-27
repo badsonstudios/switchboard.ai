@@ -63,6 +63,8 @@ export interface RulesPart extends Omit<SettingsPart, 'save'> {
 
 export function useRulesPart(props: {
   projectId: string;
+  /** the template its last job had before the update (issue 2260): what counts while the rules name none */
+  templateBefore?: string;
   /** the window is saving */
   busy: boolean;
   /** the user keeps their text over what the file says now */
@@ -193,6 +195,7 @@ export function useRulesPart(props: {
   const names = settings.stageTemplates.map((x) => x.name);
   const template = shown?.template ?? '';
   const known = names.find((n) => n.toLowerCase() === template.toLowerCase());
+  const before = names.find((n) => n.toLowerCase() === props.templateBefore?.toLowerCase());
   const fromSettings = (value: string): string => t('pmJob.fromSettings', { value });
   const byCommand = (shown?.startCommand.trim() ?? '') !== '';
 
@@ -232,7 +235,10 @@ export function useRulesPart(props: {
       )}
       {pick('template', {
         value: known ?? template,
-        nothing: { value: '', name: t('pmRules.templateDefault', { name: defaultTemplateOf(settings).name }) },
+        nothing: {
+          value: '',
+          name: before ? t('pmRules.templateBefore', { name: before }) : t('pmRules.templateDefault', { name: defaultTemplateOf(settings).name }),
+        },
         options: [
           ...(template !== '' && !known ? [{ value: template, name: t('pmRules.templateGone', { name: template }) }] : []),
           ...names.map((n) => ({ value: n, name: n })),

@@ -1038,9 +1038,10 @@ choice is remembered.
 
 Everything on this page is kept in one file, and switchboard writes it as you
 go. Occasionally it won't — and when that happens it says so in plain words
-across the top of the window, in a strip you can't dismiss. There are two
+across the top of the window, in a strip you can't dismiss. There are three
 reasons it appears, and they read differently: switchboard **won't** write the
-file (this section), or switchboard **can't** ([the next one](#when-saving-keeps-failing)).
+file (this section), switchboard **can't** ([the next one](#when-saving-keeps-failing)),
+or the update to 0.9.0 [could not be done](36-what-changed.md#if-something-goes-wrong).
 
 The first one says **nothing in this workspace will be saved**, because its file
 was written by a newer version of switchboard.

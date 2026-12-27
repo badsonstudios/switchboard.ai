@@ -22,6 +22,7 @@ import type {
 } from '../shared/projects';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { HtmlInput, HtmlPreviewEvent, HtmlPreviewMessage, HtmlPreviewRequest, HtmlSurface } from '../shared/html-preview';
+import type { OrderFrom, ReadOnlyWhy, UpgradeSummary } from '../shared/upgrade';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
@@ -290,6 +291,11 @@ const api = {
      * this run changes will be saved (#110/#168). Fixed at load — one read.
      */
     isReadOnly: (): Promise<boolean> => ipcRenderer.invoke('workspace:isReadOnly'),
+    /** why this run saves nothing; null when it does (issue 2260) */
+    whyReadOnly: (): Promise<ReadOnlyWhy | null> => ipcRenderer.invoke('workspace:whyReadOnly'),
+    /** what the one upgrade from 0.8.167 changed here; null = nothing to tell */
+    upgradeSummary: (): Promise<UpgradeSummary | null> => ipcRenderer.invoke('workspace:upgradeSummary'),
+    upgradeRead: (): void => ipcRenderer.send('workspace:upgradeRead'),
     /**
      * Can the workspace file still be written? (#207)
      *
@@ -1291,8 +1297,8 @@ const api = {
   },
   /** Groups are gone (issue 2257): the old ones, to read, and the colours a project can have. */
   groups: {
-    list: (): Promise<Array<{ id: string; name: string; color: string }>> =>
-      ipcRenderer.invoke('groups:list'),
+    /** who was where before the upgrade, for the first order of the plain sessions; `from` null = there is nothing to go by */
+    orderFrom: (): Promise<{ from: OrderFrom | null }> => ipcRenderer.invoke('groups:orderFrom'),
     palette: (): Promise<string[]> => ipcRenderer.invoke('groups:palette'),
   },
   /**

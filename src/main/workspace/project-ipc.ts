@@ -112,7 +112,7 @@ async function isDirectory(p: string): Promise<boolean> {
 }
 
 /** The folder's name, from a path git printed (forward slashes) or a native one. */
-function baseName(p: string): string {
+export function baseName(p: string): string {
   return p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 }
 

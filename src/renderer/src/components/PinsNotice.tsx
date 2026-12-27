@@ -4,6 +4,7 @@
 // included, and never comes back.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useUpgradeSummary } from '../lib/upgrade-summary';
 import { pinsNoticeRead, usePinsNotice } from '../lib/pinned-cards';
 
 const bar: React.CSSProperties = {
@@ -23,7 +24,9 @@ const bar: React.CSSProperties = {
 
 export function PinsNotice(): React.JSX.Element {
   const { t } = useTranslation();
-  const count = usePinsNotice();
+  const pins = usePinsNotice();
+  // the summary of the upgrade says it, among the rest (issue 2260)
+  const count = useUpgradeSummary()?.counts.pinned ? 0 : pins;
   return (
     // always there, so that what it comes to say is read out (WorkspaceNoticeBanner)
     <div role="status" data-testid="pins-notice" style={count > 0 ? bar : undefined}>

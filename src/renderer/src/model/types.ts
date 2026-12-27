@@ -46,7 +46,7 @@ export interface RailSession {
    * paint.
    */
   status?: RailCardStatus;
-  /** what 0.8.167 filed it in, off main's record: read once, for the order the plain sessions start in (issue 2257) */
+  /** the session group of 0.8.167 and before: nothing sends it any more, the upgrade took it off the record (issue 2260) */
   groupId?: string;
   /** the top of the checkout its folder is in, as git prints it, or the folder */
   autoKey?: string;

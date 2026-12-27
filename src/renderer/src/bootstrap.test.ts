@@ -50,6 +50,8 @@ function noopDeps(): CommandDeps {
     reportProblem: () => {},
     featureRequest: () => {},
     userManual: () => {},
+    canShowWhatChanged: () => false,
+    whatChanged: () => {},
   showPerfSummary: () => {},
     closeAllDocuments: () => {},
     openSettings: () => {},

@@ -120,6 +120,9 @@ export interface CommandDeps {
   searchFiles: (popoutCardId: string | null, page?: Document) => void;
   /** Help ▸ User manual — opens the bundled manual in the document viewer */
   userManual: () => void;
+  /** Help ▸ What the Update Changed (issue 2260): there is one only where the upgrade changed something */
+  canShowWhatChanged: () => boolean;
+  whatChanged: () => void;
   /** Help ▸ Report a problem… — opens the report dialog (#815) */
   reportProblem: () => void;
   /** Help ▸ Feature request… — opens the feature-request dialog (#1008) */
@@ -1047,6 +1050,16 @@ export function buildCommands(deps: CommandDeps): Command[] {
       categoryKey: CATEGORY_HELP,
       scope: 'typing-ok',
       run: () => deps.userManual(),
+    },
+    {
+      // Help ▸ What the Update Changed (issue 2260): the summary of the one
+      // upgrade, on screen again. The menu delivers this id, as above.
+      id: 'app.whatChanged',
+      titleKey: 'commands.whatChanged',
+      categoryKey: CATEGORY_HELP,
+      scope: 'typing-ok',
+      enabled: () => deps.canShowWhatChanged(),
+      run: () => deps.whatChanged(),
     },
     {
       // Help ▸ Report a problem… (#815). The MENU delivers this same id rather

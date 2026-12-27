@@ -23,14 +23,12 @@ import fs from 'fs';
 import path from 'path';
 import { Rectangle } from 'electron';
 import { LogFields, Logger } from '../log/logger';
-import { writeFileDurable } from '../fs/durable-write';
+import { fsyncDir, writeFileDurable } from '../fs/durable-write';
 import { SessionIdentity } from '../sessions/session-manager';
 import { sanitizeLineage, type ParkedConversation } from '../sessions/lineage';
 import { MAX_AI_SWITCHES, isProviderIdShape, isSaneAiSwitchMark, type AiSwitchMark } from '../../shared/ai-switch';
 import { ACCENTS, RETIRED_ACCENTS } from '../../shared/accents';
 import { GROUP_PALETTE } from '../../shared/group-palette';
-import type { ProjectGroupRecord } from '../../shared/project-groups';
-import { storedGroupsOf, storedProjectGroupsOf, type PersistedGroup } from './stored-groups';
 import { outOfReserved } from '../../shared/reserved-hue';
 import { UntangleChange, untangleDuplicateConversations } from '../sessions/untangle';
 // #877: the size is a NAMED value shared with the renderer, so the rail and the
@@ -119,6 +117,17 @@ import {
   type PinnedConversation,
 } from '../../shared/session-history';
 import type { RepoMark } from '../../shared/moved-folder';
+import {
+  orderFromOf,
+  unreadRecordsOf,
+  upgradeSummaryOf,
+  type OrderFrom,
+  type ReadOnlyWhy,
+  type UnreadRecord,
+  type UpgradeSummary,
+} from '../../shared/upgrade';
+import { orderFromOfState } from '../upgrade/order-from';
+import type { Patience } from '../upgrade/patience';
 import { isConversationId } from '../transcripts/paths';
 import { samePath } from '../project-key';
 
@@ -271,8 +280,8 @@ export interface PersistedSession {
    * the user's; nothing here needs a migration because that rule is exact.
    */
   labelSource?: 'auto' | 'user';
-  /** the group it was in while there were session groups (E12). Kept as it was
-   *  stored and never set on a new session: issue 2260 reads it. */
+  /** the group it was in while there were session groups (E12). Read by the
+   *  upgrade, which takes it off (issue 2260); never set on a new session. */
   groupId?: string;
   /**
    * The notification cue this card rings (P2-E14-05a, §5.9 + §5.11) — a name
@@ -396,13 +405,14 @@ export interface PersistedWindow extends WindowState {
 export type { NotificationPrefs };
 
 export interface WorkspaceState {
-  version: typeof CURRENT_VERSION;
+  /** `CURRENT_VERSION`, or 4: a file the upgrade (issue 2260, `main/upgrade`) has not changed yet */
+  version: number;
   sessions: PersistedSession[];
   /**
    * The session groups of 0.8.167 and before, AS THE FILE HAS THEM (issue 2257):
-   * no part of the app shows or changes them any more, so they are carried and
-   * written back untouched, for that version and for the step that turns them
-   * into the new shape (issue 2260). Read them with `listGroups`.
+   * no part of the app shows or changes them. Only the upgrade reads them (issue
+   * 2260, with `stored-groups`) and empties them; until then they are carried and
+   * written back untouched.
    */
   groups: unknown;
   window: PersistedWindow | null;
@@ -675,7 +685,7 @@ export interface WorkspaceState {
    * from folders, never stored here, so losing this list costs only the cards.
    */
   projects: ProjectRecord[];
-  /** Project groups (#1801), kept exactly as `groups` above is. Read them with `listProjectGroups`. */
+  /** Project groups (#1801), kept exactly as `groups` above is. */
   projectGroups: unknown;
   /**
    * The app-wide project settings (#1506): where new worktrees go when a
@@ -695,6 +705,12 @@ export interface WorkspaceState {
    * folder cap drops the stalest folder.
    */
   pinnedConversations: PinnedFolder[];
+  /** What the upgrade from 0.8.167 did (issue 2260), for as long as the file lives: the user can read it again. */
+  upgrade?: UpgradeSummary;
+  /** What the first order of the plain sessions is made from. Gone once that order is on record. */
+  orderFrom?: OrderFrom;
+  /** Records the upgrade could not read, or had no room for. Nothing uses them, and nothing removes them. */
+  unread?: UnreadRecord[];
 }
 
 /** One folder's pins (issue 1657). `folder` is spelled as it was first pinned. */
@@ -704,13 +720,23 @@ export interface PinnedFolder {
 }
 
 /** The schema version this build writes. Bump it and add a MIGRATIONS entry. */
-export const CURRENT_VERSION = 4;
+export const CURRENT_VERSION = 5;
+
+/**
+ * The version of a file from before the simpler session model (issue 2260). A
+ * file up to here is read as it is, and `main/upgrade` turns it into the
+ * current one, once, with a backup before it: that takes more than one file
+ * and has to ask the disk, so it is no entry of the table below. Until it has
+ * run, the state says 4 and would be saved as 4.
+ */
+export const BEFORE_UPGRADE = 4;
 
 /**
  * Version dispatch (P2-E15-13, §5.26, AR-P2-9).
  *
  * Keyed by the version found IN THE FILE; each entry lifts that shape **all the
- * way to the current one** — entries are not chained. The field-by-field
+ * way to v4, or to the current one** — entries are not chained. From v4 to v5 is
+ * `main/upgrade`'s (issue 2260). The field-by-field
  * sanitization in `load()` then runs unchanged: the migration decides *what the
  * fields mean*, the sanitizer decides *whether they are usable*. That
  * belt-and-braces split is deliberate — a migration can be wrong about a
@@ -824,8 +850,23 @@ const MIGRATIONS: Record<number, Migration | undefined> = {
   // v2 -> v4: the transport kind is gone (#952), then the per-AI lift (#1294)
   2: (raw) => liftToPerAiConversations(dropUnknownTransport(raw)),
   3: liftToPerAiConversations, // v3 -> v4 (#1294): see above — no card changes
-  4: (raw) => raw, // identity: v4 IS the current shape
+  4: (raw) => raw, // identity: what `main/upgrade` starts from
+  5: (raw) => raw, // identity: v5 IS the current shape
 };
+
+/** Is the plain sessions' order on record (`lib/presentation-boot`)? */
+function hasPlainOrder(ui: unknown): boolean {
+  const order = ui && typeof ui === 'object' ? (ui as Record<string, unknown>).plainOrder : undefined;
+  return order !== undefined && order !== null;
+}
+
+/** The order of the lists there were, which the plain order was made from (issue 2257). */
+function withoutOldOrder(ui: unknown): unknown {
+  if (!ui || typeof ui !== 'object' || !('railOrder' in ui)) return ui;
+  const next: Record<string, unknown> = { ...ui };
+  delete next.railOrder;
+  return next;
+}
 
 /** No entry for this version (a future file, or a table gap): read it as-is. */
 const passthrough: Migration = (raw) => raw;
@@ -951,6 +992,10 @@ export class WorkspaceStore {
   private state: WorkspaceState = emptyState();
   private saveTimer: NodeJS.Timeout | null = null;
   private readOnly = false;
+  /** why, for the notice on screen */
+  private readOnlyWhy: ReadOnlyWhy | undefined;
+  /** from the load until the upgrade is over: nothing may be written, and what was asked for is done then */
+  private held: { wanted: boolean } | null = null;
   /** what the last `load()` untied (#539) — empty on every ordinary launch */
   private untangleChanges: UntangleChange[] = [];
   /**
@@ -990,8 +1035,11 @@ export class WorkspaceStore {
     private readonly onSaveState?: (state: WorkspaceSaveState) => void
   ) {}
 
-  load(): WorkspaceState {
+  /** `hold`: save nothing until `release` or `commitUpgrade` (issue 2260). */
+  load(opts: { hold?: boolean } = {}): WorkspaceState {
     this.readOnly = false;
+    this.readOnlyWhy = undefined;
+    this.held = opts.hold ? { wanted: false } : null;
     this.untangleChanges = [];
     // Both of these describe the file THIS load found; a re-load starts from
     // neither of them.
@@ -1117,6 +1165,81 @@ export class WorkspaceStore {
     if (restored) this.saveSoon();
     this.keepBeforeProjects();
     return this.snapshot();
+  }
+
+  // ── the upgrade (issue 2260) ──────────────────────────────────────────────
+
+  /** The file is from before the simpler session model, and may be written. */
+  needsUpgrade(): boolean {
+    return !this.readOnly && this.state.version === BEFORE_UPGRADE;
+  }
+
+  /** What the file held that this run was read from; null for a run that started empty. */
+  loadedBody(): string | null {
+    return this.backupBody;
+  }
+
+  /** Nothing holds the saves any more. */
+  release(): void {
+    const wanted = this.held?.wanted === true;
+    this.held = null;
+    if (wanted) this.saveSoon();
+  }
+
+  /**
+   * The upgraded state in place of the one that was read, in one write. Throws
+   * when it did not land, and everything is as it was before the call.
+   *
+   * Not `save()` again and again: each of those writes a new `.tmp`, which is one
+   * more file for a scanner to open and so to keep from being renamed. Here it is
+   * written once, and only the rename waits.
+   */
+  async commitUpgrade(next: WorkspaceState, patient: Patience): Promise<void> {
+    const body = JSON.stringify(next, null, 2);
+    const tmp = `${this.file}.tmp`;
+    await patient(() => {
+      if (!this.rescuePostMortem()) throw Object.assign(new Error('the damaged workspace file could not be set aside yet'), { code: 'EBUSY' });
+    });
+    await patient(() => fs.writeFileSync(tmp, body, { flush: true }));
+    await patient(() => fs.renameSync(tmp, this.file));
+    fsyncDir(path.dirname(this.file));
+    // the rescue may have asked for a save of its own
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.state = JSON.parse(body) as WorkspaceState;
+    this.held = null;
+    this.keepBackup(body);
+  }
+
+  /** The upgrade was not done: this run shows what is there, and writes nothing. The next start tries again. */
+  refuseUpgrade(step: 'backup' | 'change', error: string, folder: string): void {
+    this.readOnly = true;
+    this.readOnlyWhy = { why: 'not-upgraded', step, error, folder };
+    this.held = null;
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+  }
+
+  /** Why this run saves nothing; undefined when it does. */
+  whyReadOnly(): ReadOnlyWhy | undefined {
+    return this.readOnly ? (this.readOnlyWhy ?? { why: 'newer' }) : undefined;
+  }
+
+  upgradeSummary(): UpgradeSummary | undefined {
+    return this.state.upgrade && { ...this.state.upgrade, counts: { ...this.state.upgrade.counts } };
+  }
+
+  /** The user has closed the summary. */
+  upgradeRead(): void {
+    if (!this.state.upgrade || this.state.upgrade.read) return;
+    this.state.upgrade = { ...this.state.upgrade, read: true };
+    this.saveSoon();
+  }
+
+  /** Who was where before the upgrade, while the first order of the plain sessions is still to be made. */
+  orderFrom(): OrderFrom | undefined {
+    if (this.state.version === BEFORE_UPGRADE) return orderFromOfState(this.state);
+    return this.state.orderFrom && structuredClone(this.state.orderFrom);
   }
 
   /**
@@ -1391,14 +1514,22 @@ export class WorkspaceStore {
         'the detailed performance capture setting in the workspace file was not true or false — leaving it off'
       );
 
+    // the order is on record: what it was made from has done its work (issue 2260)
+    const ordered = !this.readOnly && hasPlainOrder(raw.ui);
+    const upgrade = upgradeSummaryOf(raw.upgrade);
+    const orderFrom = ordered ? undefined : orderFromOf(raw.orderFrom);
+    const unread = unreadRecordsOf(raw.unread);
     return {
-      version: CURRENT_VERSION,
+      version: fileVersion <= BEFORE_UPGRADE ? BEFORE_UPGRADE : CURRENT_VERSION,
+      ...(upgrade ? { upgrade } : {}),
+      ...(orderFrom ? { orderFrom } : {}),
+      ...(unread.length > 0 ? { unread } : {}),
       sessions,
       groups: raw.groups ?? [],
       window: window.value,
       layout: raw.layout ?? null,
       workspaces: raw.workspaces ?? null,
-      ui: raw.ui ?? null,
+      ui: (ordered && fileVersion > BEFORE_UPGRADE ? withoutOldOrder(raw.ui) : raw.ui) ?? null,
       notifications: notifications.value,
       rules,
       dispatchTemplates,
@@ -1815,19 +1946,6 @@ export class WorkspaceStore {
     // ...and its jobs (issue 2143); the readable copies of them stay on disk
     this.state.pmRecords = this.state.pmRecords.filter((r) => r.cardId !== id);
     this.saveSoon();
-  }
-
-  /** The old session groups that can be read, in their order. There is no writer (issue 2257). */
-  listGroups(): PersistedGroup[] {
-    return storedGroupsOf(this.state.groups);
-  }
-
-  /** The same for the old project groups: only those with a project that is still there. */
-  listProjectGroups(): ProjectGroupRecord[] {
-    return storedProjectGroupsOf(
-      this.state.projectGroups,
-      this.state.projects.map((p) => p.id)
-    );
   }
 
   listProjects(): ProjectRecord[] {
@@ -2669,6 +2787,10 @@ export class WorkspaceStore {
       this.saveTimer = null;
     }
     if (this.readOnly) return false; // never downgrade a future-version file to ours
+    if (this.held) {
+      this.held.wanted = true;
+      return false;
+    }
     // A damaged file that a failed set-aside left behind is still sitting at
     // `this.file`, and the rename below is what destroys it (#352). Nothing
     // pending is the normal case, and it answers instantly.
@@ -2826,6 +2948,10 @@ export class WorkspaceStore {
 
   saveSoon(): void {
     if (this.readOnly) return;
+    if (this.held) {
+      this.held.wanted = true;
+      return;
+    }
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 500);
     this.saveTimer.unref?.();
@@ -3109,6 +3235,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     worktreeRoot: rawRoot,
     purposes: rawPurposes,
     worktreeOrder: rawOrder,
+    template: rawTemplate,
     ...rest
   } = p;
   const made = stringList(rawMade, (s) => s.length > 0 && s.length <= 1024);
@@ -3131,6 +3258,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     ...(setupCommand ? { setupCommand } : {}),
     ...(purposes ? { purposes } : {}),
     ...(worktreeOrder ? { worktreeOrder } : {}),
+    ...(typeof rawTemplate === 'string' && rawTemplate !== '' ? { template: rawTemplate } : {}),
   };
 }
 

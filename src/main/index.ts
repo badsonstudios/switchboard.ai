@@ -216,6 +216,8 @@ import { SideCallUsage } from './usage/side-call-usage';
 import type { OneShotUsage, ProviderCapabilities } from './extensibility/contributions';
 import { priceUsage } from './usage/price';
 import { conversationFile } from './transcripts/paths';
+import { claudeProjectsRoot } from './providers/claude';
+import { runUpgrade } from './upgrade/run';
 import { cardStatusOf, isMidTurn } from '../shared/sessions';
 import type { SessionNoteChange } from '../shared/session-note';
 import { DispatchResults } from './sessions/dispatch-results';
@@ -325,10 +327,9 @@ if (!isPrimaryInstance) {
       }
       // No window to raise. On macOS the app survives its last window and only
       // `activate` reopens one — a second launch is the other way a user asks
-      // for that, and doing nothing would look like a dead app. Guarded on
-      // `isReady` because createWindow() needs the workspace store, which the
-      // bootstrap has not built yet if a second launch races our own startup.
-      if (app.isReady() && BrowserWindow.getAllWindows().length === 0) createWindow();
+      // for that, and doing nothing would look like a dead app.
+      if (firstWindowMade) reopenWindow();
+      else if (sink) log.app.info('second launch while the app is starting: its window is on the way');
     } catch (err) {
       // A second launch must never be able to take the running app down. The
       // log line is best-effort too: `sink` does not exist until `whenReady`.
@@ -830,6 +831,24 @@ function bornOnTestDisplay<O extends { width: number; height: number; x?: number
   }
 }
 
+/** Set by the start, when it has made the app's first window. */
+let firstWindowMade = false;
+
+/**
+ * A window for whoever asks for one from outside the start: a second launch, the
+ * dock. NEVER BEFORE THE START HAS MADE ITS OWN (issue 2260). Until then nothing
+ * answers a page: a window that early is an app with no sessions in it, and the
+ * first setting changed there is saved over every view setting there is. The start
+ * can take a while, because the upgrade waits for a file that somebody has open.
+ *
+ * `createWindow()` is called here and by the start, and nowhere else
+ * (`single-instance.test.ts`). A start that fails before its window ends the
+ * process, so nobody is left waiting for a window that never comes.
+ */
+function reopenWindow(): void {
+  if (firstWindowMade && BrowserWindow.getAllWindows().length === 0) createWindow();
+}
+
 function createWindow(): BrowserWindow {
   // A window can close WITHOUT the app quitting (macOS keeps running; the dock
   // icon reopens one). Reset the close-time state or the second window would
@@ -1248,7 +1267,18 @@ app
       // reads `workspace:saveState` when it mounts and catches up.
       (state) => pushToRenderer?.(currentWindow, 'workspace:saveStateChanged', state)
     );
-    workspace.load();
+    // THE ONE UPGRADE from 0.8.167 (issue 2260): before anything below reads the
+    // store, and before there is a window. Nothing is saved until it is over.
+    workspace.load({ hold: true });
+    await runUpgrade({
+      store: workspace,
+      dataDir: app.getPath('userData'),
+      conversation: ({ providerId, folder, nativeId, workFolder, filedUnder }) =>
+        providerId === CLAUDE_PROVIDER_ID
+          ? ([filedUnder, workFolder, folder].flatMap((f) => (f && conversationFile(claudeProjectsRoot(), f, nativeId)) || [])[0] ?? null)
+          : null,
+      log: createLogger(sink, 'workspace'),
+    });
     // Main's own translator (#471, §5.21). AFTER `workspace.load()`, because
     // the language preference lives in the workspace `ui` blob — the same
     // value the renderer's language switcher writes — and BEFORE anything that
@@ -1327,6 +1357,10 @@ app
     // reads this to say so on screen instead (#168). Latched at load, so one
     // read at boot is the whole answer; nothing pushes a change.
     broker.handle('workspace:isReadOnly', () => workspace.isReadOnly());
+    // ...and why (issue 2260): the file is from a newer version, or the upgrade was not done
+    broker.handle('workspace:whyReadOnly', () => workspace.whyReadOnly() ?? null);
+    broker.handle('workspace:upgradeSummary', () => workspace.upgradeSummary() ?? null);
+    broker.on('workspace:upgradeRead', () => workspace.upgradeRead());
     // The other half of the same story (#207): the file is writable in
     // principle, but the writes are failing — a full disk, a permission, an
     // anti-virus sitting on the folder. Unlike read-only this comes and goes,
@@ -1888,13 +1922,11 @@ app
     });
     aiCatalog.registerPersisted();
     log.app.info('contributions registered', { manifests: registry.manifests() });
-    // Detection runs after the first window is SHOWN, never before; if a
-    // second-instance race already showed one, run now.
+    // Detection runs after the first window is SHOWN, never before.
     const startDetection = (): void => {
       void aiCatalog.detectAll('startup');
     };
-    if (currentWindow && !currentWindow.isDestroyed() && currentWindow.isVisible()) setImmediate(startDetection);
-    else onFirstWindowShown = startDetection;
+    onFirstWindowShown = startDetection;
 
     // Which provider a brand-new card runs on: the user's chosen default AI
     // when it is registered, else the first REGISTERED adapter (Claude in
@@ -2744,6 +2776,15 @@ app
               log.app.warn('menu user-manual could not reach the renderer');
             }
           },
+          ...(workspace.upgradeSummary()
+            ? {
+                whatChanged: () => {
+                  if (!acceleratorDeps(false).deliver('app.whatChanged')) {
+                    log.app.warn('menu what-changed could not reach the renderer');
+                  }
+                },
+              }
+            : {}),
           // Help ▸ Feature request… (#1008). The line above, for its reason.
           featureRequest: () => {
             if (!acceleratorDeps(false).deliver('app.featureRequest')) {
@@ -2755,6 +2796,7 @@ app
     );
     snapshotPopoutBoxes(); // before the renderer can rewrite the layout (#86)
     createWindow(); // sets currentWindow; IPC/notifier read it via closure
+    firstWindowMade = true;
     const feed = new EventFeed();
     feed.setWakeupProbe((sessionId) => streamWakeups.dueAt(sessionId));
     // …and the Events list does not drop a demand main is still holding (#1258):
@@ -5104,9 +5146,7 @@ app
       staticServer?.close();
       scheduleForcedExit();
     });
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
-    });
+    app.on('activate', reopenWindow);
 
     // SWITCHBOARD_AUTOCLOSE=<seconds>: scripted smoke checks (spike pattern)
     const autoclose = Number(process.env.SWITCHBOARD_AUTOCLOSE);

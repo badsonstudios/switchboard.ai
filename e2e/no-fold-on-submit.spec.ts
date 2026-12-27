@@ -64,7 +64,7 @@ test.describe('sending a prompt never moves a card (#1485)', () => {
     const ui = persistedUi(ws) as Record<string, unknown>;
     // the owner's case was a GROUP override, from when there were groups (issue 2257)
     const groupId = 'group-solo';
-    Object.assign(ws, { groups: [{ id: groupId, name: 'SOLO', color: '#6f9ceb' }] });
+    Object.assign(ws, { version: 4, groups: [{ id: groupId, name: 'SOLO', color: '#6f9ceb' }] });
     ws.sessions!.find((x) => x.id === cardId)!.groupId = groupId;
     ui.presentationPolicy = {
       global: 'auto-collapse',

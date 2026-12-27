@@ -1,7 +1,7 @@
 // Project groups (#1801): several projects under one heading, in 0.8.167 and
-// before. Nothing draws them any more (issue 2257). What the workspace file
-// holds of them stays there, and this is how it is read, for the step that
-// turns them into products (issue 2260).
+// before. Nothing draws them any more (issue 2257). This is how
+// the upgrade reads what the workspace file holds of them, to write them into
+// `products.md` (issue 2260).
 //
 // CONSTANT-ONLY, NO IMPORTS.
 

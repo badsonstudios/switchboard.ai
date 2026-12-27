@@ -33,6 +33,7 @@ import {
   YOU_CLOSED_IT,
   allJobs,
   atOnceOf,
+  commandIdOf,
   currentJobs,
   effectivePolicy,
   isJobControl,
@@ -638,6 +639,7 @@ export class PmSessions {
         hasCi: (f) => this.deps.hasCi(f),
         projectOf: (f) => this.deps.projectOf(f),
         rules: (id) => this.deps.rules(id),
+        template: (id) => this.deps.projects().find((p) => p.id === id)?.template,
         log: this.deps.log,
       },
       folder
@@ -1025,7 +1027,7 @@ export class PmSessions {
     const p = effectivePolicy(settings, job);
     // a reviewer reads somebody else's work, so it follows the worker brief
     const start = item && purpose === 'work' ? job?.start : undefined;
-    const command = start && item ? fillCommand(start.command, item.id) : undefined;
+    const command = start && item ? fillCommand(start.command, commandIdOf(item)) : undefined;
     if (start && !command) {
       return refuse(
         `the start command of this job (${start.command || 'it cannot be read any more'}) cannot be run for item "${item?.id}". ` +

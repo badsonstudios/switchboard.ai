@@ -187,6 +187,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Changed
 
+- **The first start brings what you have over to all this, once.** Switchboard first copies what
+  it had saved to a folder of its own. Then each project gets its one PM: the PM session you used
+  last there. Other PM sessions become plain sessions, and their jobs go to the project's board with
+  their worker sessions. Sessions that an ordinary session had started stand by themselves, and a
+  report that nobody had read is in the message box of the session it was for. No session is
+  closed, no message is sent, and no file, branch or worktree is touched. A list says what changed,
+  with numbers; **Help ▸ What the Update Changed** shows it again. The manual has a page, **What changed in
+  0.9.0**, that also says how to go back to 0.8.167. (Issue 2260)
 - **A PM has no Dispatch… any more**, in its menu or in the command palette. It writes no
   code, so there is nothing of its own to review. Every other session still has it.
   (Issue 2259)
@@ -200,8 +208,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   it, and not only when the next one begins. The ones you have are still there. (Issue 2255)
 - **Groups are gone from the Sessions list**: the ones you made, the automatic ones and project
   groups, with **+ group**, **Move to group**, and the settings **Group style** and **Project group
-  style**. Your sessions are under **Plain sessions** in the order they had. The groups are still in
-  your saved workspace, so going back to the version before loses nothing. (Issue 2257)
+  style**. Your sessions are under **Plain sessions** in the order they had. The names of
+  your project groups, and which projects were in them, are written in a file, `products.md`.
+  (Issues 2257 and 2260)
 - **Worktrees are gone from the Sessions list**, and so are their order and the PRIMARY and FOUND tags.
   They are in **Manage worktrees…** and on the board. Hiding one, finishing one and starting a
   session in one work as before, from there. (Issue 2257)
@@ -217,14 +226,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   name of its project's PM, and does the work itself or tells you. You still start sessions
   yourself, and **Dispatch** in a session's menu works as before. The setting **Let sessions
   start other sessions** is gone, whatever you had chosen. (Issue 2258)
-- **If a session of yours had already started others**, they go on, and nothing is closed.
-  Their reports still reach it, also when it was not running at that moment, and it can still
-  write to them and close them. It just can't start another: give the rest to the PM. If you
-  had that setting off, its messages to them waited for your Enter; now they go straight in.
-  (Issue 2258)
 - **The notes sessions leave each other are called shared notes**, and a session that runs
   others is called what it is, a PM. The manual page "Sessions that start other sessions" is
   gone; what still holds is on the Projects page. (Issue 2258)
+
+### Fixed
+
+- **Starting Switchboard again while it is still starting opens one window.** The second start could
+  open a window of its own, with no sessions in it. (Issue 2260)
 
 ## 0.8.167 — 2026-12-26
 
