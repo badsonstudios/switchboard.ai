@@ -10,8 +10,10 @@
 // nothing was sent; and that the summary is there once, and again when asked for.
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { expectSaved, launchApp, type LaunchedApp, pollAsync, readWorkspaceFile, sessionStatuses, workspaceJsonPath, writeWorkspaceFile } from './fixtures/app';
+import { expectSaved, findFile, launchApp, launchSecondInstance, type LaunchedApp, poll, pollAsync, readWorkspaceFile, sessionStatuses, workspaceJsonPath, writeWorkspaceFile } from './fixtures/app';
+import { holdFile } from './fixtures/held-file';
 import { teardown } from './fixtures/stream-session';
 import { addSession, makeRepo, openPm, palette, project, row, savedBeforeTheUpdate, tabsOn } from './fixtures/two-projects';
 
@@ -89,7 +91,8 @@ async function leftBy167(): Promise<{ home: string; id: (title: string) => strin
   };
   const by = (title: string, more: Raw = {}): Raw => ({ startedBy: { cardId: cardId(title), name: title, at: at(2), ...more } });
   const alpha = of('one').identity.folder;
-  add('worker-one', alpha, by('one'));
+  // quiet, and its PM was told so: nothing is left to say at a restart, so its job waits
+  add('worker-one', alpha, by('one', { toldIdle: true }));
   add('worker-two', alpha, by('two', { reported: 'done', untold: 'The tills are in.' }));
   ws.sessions.push({ ...solo, id: 'card-solo', pm: true });
   add('helper', of('loose').identity.folder, by('loose', { reported: 'done', untold: 'The labels are printed.' }));
@@ -264,5 +267,64 @@ test.describe('a data folder of version 0.8.167 (issue 2260)', () => {
     const second = read(home);
     for (const key of ['version', 'projects', 'pmRecords', 'upgrade', 'unread']) expect(second[key], key).toEqual(first[key]);
     expect(second.sessions.map((s) => [s.id, s.pm, s.startedBy])).toEqual(first.sessions.map((s) => [s.id, s.pm, s.startedBy]));
+  });
+
+  // The upgrade waits while somebody has the workspace file open, and until it is done
+  // there is no window. Whoever sees nothing double-clicks again. That second start must
+  // not get a window of its own: an empty app, where one click on a setting saves its
+  // empty settings over every one there is.
+  test('started again while it waits for a file: one window, with everything in it', async () => {
+    test.skip(process.platform !== 'win32', 'only Windows refuses to replace a file that somebody has open');
+    test.setTimeout(240_000);
+    const { home: made, id, body } = await leftBy167();
+
+    for (const secondStarts of [[0, 6_000], [6_000]]) {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-'));
+      fs.cpSync(made, home, { recursive: true });
+      const release = await holdFile(workspaceJsonPath(home), 'Read');
+      const start = launchApp({ home, env: ENV });
+      start.catch(() => undefined); // it is awaited below, whatever happens in between
+      try {
+        // the backup is whole, so what it waits for now is the file
+        await poll(() => backups(home).some((n) => fs.existsSync(path.join(dataDir(home), n, 'HOW TO GO BACK.txt'))) || null);
+        const waiting = Date.now();
+        for (const at of secondStarts) {
+          await new Promise((r) => setTimeout(r, Math.max(0, waiting + at - Date.now())));
+          expect(await launchSecondInstance(home)).toMatchObject({ code: 0, timedOut: false });
+        }
+        expect(fs.readFileSync(workspaceJsonPath(home), 'utf8'), 'the upgrade is still waiting').toBe(body);
+      } finally {
+        await release();
+        a = await start.catch(() => undefined);
+      }
+      const upgraded = await poll(() => {
+        const ws = read(home);
+        return ws.version === 5 ? ws : null;
+      });
+
+      const w = a!.window;
+      await expect(row(w, 'one')).toBeVisible({ timeout: 25_000 });
+      await expect(notice(w)).toBeVisible();
+      expect((await titles(w)).filter((t) => ['one', 'three', 'four', 'loose', 'helper', 'still-busy', 'sent'].includes(t))).toHaveLength(7);
+      expect(await a!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+      const said = fs.readFileSync(findFile(home, 'switchboard.log')!, 'utf8').split('second launch while the app is starting').length - 1;
+      expect(said, 'the second starts that came while it waited').toBe(secondStarts.length);
+
+      // a click on a setting that is saved: it is added to the others
+      await project(w, 'alpha').locator('[data-project-toggle]').click();
+      const fold = `project:${upgraded.projects.find((p) => p.name === 'alpha')!.id}`;
+      await expectSaved(home, (ws) => ((ws.ui as Raw | undefined)?.railCollapsed as string[] | undefined)?.includes(fold) === true, 'the fold');
+      const ui = read(home).ui;
+      for (const card of ['loose', 'two']) {
+        const key = `composerDraft.${id(card)}`;
+        expect(upgraded.ui[key], key).toBeTruthy();
+        expect(ui[key], key).toBe(upgraded.ui[key]);
+      }
+      expect(Object.keys(upgraded.ui).filter((k) => !(k in ui))).toEqual([]);
+      expect(ui.pinned).toEqual([id('four')]);
+      expect(ui.plainOrder).toEqual(expect.arrayContaining(['one', 'three', 'loose'].map(id)));
+      await teardown(a);
+      a = undefined;
+    }
   });
 });

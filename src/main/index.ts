@@ -327,10 +327,9 @@ if (!isPrimaryInstance) {
       }
       // No window to raise. On macOS the app survives its last window and only
       // `activate` reopens one — a second launch is the other way a user asks
-      // for that, and doing nothing would look like a dead app. Guarded on
-      // `isReady` because createWindow() needs the workspace store, which the
-      // bootstrap has not built yet if a second launch races our own startup.
-      if (app.isReady() && BrowserWindow.getAllWindows().length === 0) createWindow();
+      // for that, and doing nothing would look like a dead app.
+      if (firstWindowMade) reopenWindow();
+      else if (sink) log.app.info('second launch while the app is starting: its window is on the way');
     } catch (err) {
       // A second launch must never be able to take the running app down. The
       // log line is best-effort too: `sink` does not exist until `whenReady`.
@@ -830,6 +829,24 @@ function bornOnTestDisplay<O extends { width: number; height: number; x?: number
     log.app.warn('could not place the window on the test screen', { error: errorText(err) });
     return opts;
   }
+}
+
+/** Set by the start, when it has made the app's first window. */
+let firstWindowMade = false;
+
+/**
+ * A window for whoever asks for one from outside the start: a second launch, the
+ * dock. NEVER BEFORE THE START HAS MADE ITS OWN (issue 2260). Until then nothing
+ * answers a page: a window that early is an app with no sessions in it, and the
+ * first setting changed there is saved over every view setting there is. The start
+ * can take a while, because the upgrade waits for a file that somebody has open.
+ *
+ * `createWindow()` is called here and by the start, and nowhere else
+ * (`single-instance.test.ts`). A start that fails before its window ends the
+ * process, so nobody is left waiting for a window that never comes.
+ */
+function reopenWindow(): void {
+  if (firstWindowMade && BrowserWindow.getAllWindows().length === 0) createWindow();
 }
 
 function createWindow(): BrowserWindow {
@@ -1905,13 +1922,11 @@ app
     });
     aiCatalog.registerPersisted();
     log.app.info('contributions registered', { manifests: registry.manifests() });
-    // Detection runs after the first window is SHOWN, never before; if a
-    // second-instance race already showed one, run now.
+    // Detection runs after the first window is SHOWN, never before.
     const startDetection = (): void => {
       void aiCatalog.detectAll('startup');
     };
-    if (currentWindow && !currentWindow.isDestroyed() && currentWindow.isVisible()) setImmediate(startDetection);
-    else onFirstWindowShown = startDetection;
+    onFirstWindowShown = startDetection;
 
     // Which provider a brand-new card runs on: the user's chosen default AI
     // when it is registered, else the first REGISTERED adapter (Claude in
@@ -2781,6 +2796,7 @@ app
     );
     snapshotPopoutBoxes(); // before the renderer can rewrite the layout (#86)
     createWindow(); // sets currentWindow; IPC/notifier read it via closure
+    firstWindowMade = true;
     const feed = new EventFeed();
     feed.setWakeupProbe((sessionId) => streamWakeups.dueAt(sessionId));
     // …and the Events list does not drop a demand main is still holding (#1258):
@@ -5130,9 +5146,7 @@ app
       staticServer?.close();
       scheduleForcedExit();
     });
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
-    });
+    app.on('activate', reopenWindow);
 
     // SWITCHBOARD_AUTOCLOSE=<seconds>: scripted smoke checks (spike pattern)
     const autoclose = Number(process.env.SWITCHBOARD_AUTOCLOSE);

@@ -44,7 +44,7 @@ const everything = (): Record<string, unknown> =>
     sessions: [
       card('first', '/work/shop', { pm: true }),
       card('second', '/work/shop', { pm: true, keptNews: [{ cardId: 'k', name: 'Closed', reported: 'done', untold: 'News.' }] }),
-      card('w1', '/work/shop', { startedBy: startedBy('first') }),
+      card('w1', '/work/shop', { startedBy: startedBy('first', { toldIdle: true }) }),
       card('w2', '/work/shop', { startedBy: startedBy('second', { reported: 'done', untold: 'All in.' }) }),
       card('boss', '/notes', { groupId: 'g' }),
       card('child', '/notes', { startedBy: startedBy('boss', { reported: 'done', untold: 'Child report.' }) }),

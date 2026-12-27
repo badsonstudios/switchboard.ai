@@ -346,15 +346,19 @@ describe('two or more PM sessions in one project', () => {
 
     it('a job with no items, and one with a session that is quiet, wait until the message is sent, and are named in it', () => {
       expect(of({}).box('first')).toContain('- Job 2 ("Do two"), which has no items yet');
-      const quiet = of(on());
+      const quiet = of(on(), { toldIdle: true });
       expect(quiet.counts).toMatchObject({ jobsOpen: 1, jobsWaiting: 1 });
       expect(quiet.box('first')).toContain('It waits until this message is sent');
       // one the user has taken over goes on when they do
       expect(of(on({ working: true, youAt: at(20) })).counts).toMatchObject({ jobsWaiting: 1 });
+      expect(of(on({ youAt: at(20) })).counts).toMatchObject({ jobsWaiting: 1 });
+      // the PM was told that it ended, and a restart does not say it again
+      expect(of(on({ working: true }), { toldEnded: true }).counts).toMatchObject({ jobsWaiting: 1 });
     });
 
     it.each([
       ['a worker session that was cut off', on({ working: true }), {}],
+      ['a quiet worker session, which the PM has not heard', on(), {}],
       ['a report the PM was never given', on(), { reported: 'done' as const, untold: 'All in.' }],
       ['a worker session that died, which the PM has not heard', on({ failed: 'died' }), {}],
       ['a start that was cut off', { items: [item('5', { starting: { name: 'w', at: at(8), purpose: 'work' } })] }, {}],
@@ -370,7 +374,8 @@ describe('two or more PM sessions in one project', () => {
     const other = card('x', '/work/shop', { pm: true });
     (other.identity as { providerId: string }).providerId = 'codex';
     const d = upgrade(file({ projects: [project('shop')], sessions: [other], pmRecords: [record('x', { job: job('one') })] }));
-    expect(d.counts).toEqual({ pmsNewAi: 1, pmsPlain: 1, jobsMoved: 1, jobsWaiting: 1 });
+    expect(d.counts).toEqual({ pmsNewAi: 1, jobsMoved: 1, jobsWaiting: 1 });
+    expect(d.session('x').pm).toBeUndefined();
     expect(currentJobs(d.board(pmOf(d, 'shop')!)).map((j) => j.id)).toEqual(['one']);
   });
 

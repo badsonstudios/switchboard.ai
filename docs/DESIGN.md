@@ -8025,6 +8025,9 @@ What the table left open was settled so:
 - **Files somebody holds open.** On Windows a virus scanner opens every new file, and until it lets go, neither the
   file nor the folder it is in can be renamed. So the upgrade removes nothing, and the one rename it needs
   is that of `workspace.json.tmp`. That is written once, and only its rename is tried again, for up to 12 seconds.
+- **No window before the start's own.** Whoever sees nothing in that time starts the app again. A second start (or
+  the dock) makes no window until the start has made the first one: one that early is an empty app, and a click on a
+  setting there would save its empty view settings over the real ones. A start that fails before its window ends the process, so the next one is a new start.
 - **"Used most recently"** is the last thing said in the PM's conversation, by either side; without
   one, the newest time in its jobs; else the one further down the list. What step 9 may have written
   as a project's PM does not count.

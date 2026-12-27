@@ -77,7 +77,7 @@ function withoutOldLists(ui: Ui): Ui {
 /**
  * Nobody goes on with this job before its PM does: a restart (`pm/resume-plan`)
  * brings back a worker session that was cut off, and gives a PM the reports, the
- * failures and the cut-off starts it has not heard of. With none of those the job
+ * failures, the quiet sessions and the cut-off starts it has not heard of. With none of those the job
  * stands still, one without items too.
  */
 function waitsForThePm(job: Job, card: (id: string) => PersistedSession | undefined): boolean {
@@ -90,7 +90,8 @@ function waitsForThePm(job: Job, card: (id: string) => PersistedSession | undefi
       const link = s && card(s.cardId)?.startedBy;
       if (!link) return false;
       if (link.reported) return link.untold !== undefined;
-      return (s.working === true && s.youAt === undefined) || (s.failed === 'died' && !link.toldEnded);
+      if (s.failed === 'died' || link.toldEnded) return !link.toldEnded;
+      return s.youAt === undefined && (s.working === true || !link.toldIdle);
     });
   });
 }
@@ -110,9 +111,10 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
   // ── which project each PM is in ───────────────────────────────────────────
   const known = [...state.projects];
   const pmsOf = new Map<string, PersistedSession[]>();
-  const step = (s: PersistedSession): void => {
+  /** `told`: another line of the summary says so already */
+  const step = (s: PersistedSession, told = false): void => {
     delete s.pm;
-    add('pmsPlain');
+    if (!told) add('pmsPlain');
   };
   for (const card of state.sessions.filter((s) => s.pm === true)) {
     const last = allJobs(recordOf(card.id)).at(-1);
@@ -184,7 +186,7 @@ export function upgradeState(from: WorkspaceState, facts: UpgradeFacts, how: Upg
     for (const c of others) {
       records.delete(c.id);
       heirOf.set(c.id, its.id);
-      step(c);
+      step(c, pm === undefined);
     }
     if (merged.moved.length > 0 || merged.past > 0) records.set(its.id, merged.record);
     add('jobsMoved', merged.moved.length);

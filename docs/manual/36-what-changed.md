@@ -14,7 +14,9 @@ touched.**
 
 ## The first start
 
-1. Before it changes anything, Switchboard copies what it had saved to a folder of its own.
+1. Before it changes anything, Switchboard copies what it had saved to a folder of its own. When
+   another program, such as a virus scanner, has one of those files open, it can take some seconds
+   until the window opens. Starting Switchboard again does no harm: there is one window, when it is done.
 2. At the top of the window a list says what changed, with numbers. Your sessions are under it, and
    you can work while it is there.
 3. Press **Got it** when you have read it. To read it again, choose **Help ▸ What the Update

@@ -227,6 +227,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   others is called what it is, a PM. The manual page "Sessions that start other sessions" is
   gone; what still holds is on the Projects page. (Issue 2258)
 
+### Fixed
+
+- **Starting Switchboard again while it is still starting opens one window.** The second start could
+  open a window of its own, with no sessions in it. (Issue 2260)
+
 ## 0.8.167 — 2026-12-26
 
 ### Added

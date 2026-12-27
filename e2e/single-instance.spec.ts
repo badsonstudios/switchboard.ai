@@ -11,7 +11,8 @@
 // Focus is deliberately NOT asserted here. A raise is a window-manager
 // behaviour, and CI runs headless under xvfb with no WM to honour it; the
 // unminimize/show/focus sequence is unit-tested instead
-// (`src/main/single-instance.test.ts`).
+// (`src/main/single-instance.test.ts`). That the second launch reaches the window
+// at all is: it is hidden first, and has to be on screen again.
 import { test, expect } from '@playwright/test';
 import {
   findTokens,
@@ -37,6 +38,10 @@ test.describe('a second launch does not start a second app', () => {
       return t.size >= 1 ? t : null;
     });
 
+    const onScreen = (): Promise<boolean[]> => a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((x) => x.isVisible()));
+    await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((x) => x.hide()));
+    await expect.poll(onScreen).toEqual([false]);
+
     const second = await launchSecondInstance(a.home);
     expect(second.timedOut, `second instance never exited (stderr: ${second.stderr})`).toBe(false);
     expect(second.code, `second instance exited badly (stderr: ${second.stderr})`).toBe(0);
@@ -44,7 +49,8 @@ test.describe('a second launch does not start a second app', () => {
     // bootstrap does, so this is startup-to-exit with no window and no state
     expect(second.ms).toBeLessThan(15_000);
 
-    // the running app is untouched: still one window...
+    // the running app is untouched: still one window, brought back...
+    await expect.poll(onScreen).toEqual([true]);
     expect(a.app.windows().length).toBe(1);
     // ...still answering...
     const cards = await a.window.evaluate(() => window.switchboard.sessions.cards());
