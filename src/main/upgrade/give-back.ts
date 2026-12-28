@@ -41,9 +41,17 @@ export function pmsToBe(state: Pick<WorkspaceState, 'sessions'>, copy: OldCopy |
 
 const timeOf = (j: Job): string => j.finishedAt ?? j.startedAt;
 
+/**
+ * A job of a board that several PMs shared. That board had one pause for the whole
+ * project, so it was given to all of them, and Resume all ends it (`pausedAlone`).
+ */
+function shared(job: Job): Job {
+  return job.paused && job.paused.why !== 'week' ? { ...job, paused: { ...job.paused, all: true } } : job;
+}
+
 /** A job as it leaves the PM that had it: what was about that session's own turn stays behind. */
 function leaving(job: Job): Job {
-  const next = { ...job };
+  const next = { ...shared(job) };
   delete next.turn;
   delete next.editedFrom;
   // asked for by a session that will not write it now: its PM is asked, as if nobody had been
@@ -122,7 +130,8 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
       return true;
     };
     const past = r.past.filter((j) => !goes(j));
-    records.set(r.cardId, withJobs({ ...r, past }, currentJobs(r).filter((j) => !goes(j))));
+    const stay = currentJobs(r).filter((j) => !goes(j));
+    records.set(r.cardId, withJobs({ ...r, past }, stay.length < currentJobs(r).length ? stay.map(shared) : stay));
   }
   // finished ones the one list had no room for: 0.9.0 kept them in the file, with nobody
   const unread = (state.unread ?? []).filter((u) => {

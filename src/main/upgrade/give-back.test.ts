@@ -178,12 +178,30 @@ describe('a job that goes back', () => {
     expect(d.counts.itemsBack).toBeUndefined();
   });
 
+  it('a pause of a board that nobody shared is that PM’s own, and one for the week is said to nobody', () => {
+    const pause = (id: string, why: 'user' | 'week') => (now: File): void => {
+      for (const j of currentJobs(now.pmRecords.find((r) => r.cardId === id))) Object.assign(j, { state: 'paused', paused: { why, at: at(12) } });
+    };
+    expect(currentJobs(from090(pause('api-pm', 'user')).board('api-pm'))[0].paused).toEqual({ why: 'user', at: at(12) });
+    expect(currentJobs(from090(pause(KEPT, 'week')).board('build'))[0].paused).toEqual({ why: 'week', at: at(12) });
+  });
+
+  it('...and of the job that stays, when another one goes', () => {
+    const d = from090((now) => {
+      const r = now.pmRecords.find((x) => x.cardId === KEPT)!;
+      r.also = [...(r.also ?? []), job('begun-since', { no: 9 })];
+      for (const j of currentJobs(r)) Object.assign(j, { state: 'paused', paused: { why: 'stop', at: at(12) } });
+    });
+    expect(currentJobs(d.board(KEPT)).map((j) => [j.id, j.paused?.all])).toEqual([['begun-since', true]]);
+  });
+
   it('paused stays paused, also when only the other one was: nobody starts what the user stopped', () => {
     const paused = { why: 'user' as const, at: at(12) };
     const d = from090((now) => {
       for (const j of currentJobs(kept(now))) Object.assign(j, { state: 'paused', paused });
     });
-    for (const id of ['build', 'design']) expect(currentJobs(d.board(id))[0]).toMatchObject({ state: 'paused', paused });
+    // the one pause was the whole project's, so Resume all ends it on every board
+    for (const id of ['build', 'design']) expect(currentJobs(d.board(id))[0]).toMatchObject({ state: 'paused', paused: { ...paused, all: true } });
     expect(d.counts).toMatchObject({ jobsPaused: 2, jobsWaiting: 1 });
     expect(d.box('build')).toContain('2 items, 2 not ended, paused.');
     expect(d.box('build')).toContain('when the user presses Resume the work');

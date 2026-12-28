@@ -88,7 +88,7 @@ send it, or changed it, there is a new one behind it that says what went back to
 
 **Work that is paused** stays paused, on every board. In 0.9.0 one pause held all the jobs of a project,
 so a job can be paused because another one was. Press **Resume the work** on each board where you want
-to go on.
+to go on, or choose **Resume all** in the project's **⋯** menu.
 
 **A session of your own that had started others** (only from 0.8.167). They are all still there, and what they were doing is in
 their own conversations. A report the first session had not read yet is in its message box, behind

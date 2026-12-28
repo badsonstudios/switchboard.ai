@@ -8152,6 +8152,7 @@ read, and only asked who and whose: how a job stands is what the file says now.
   An open one that is not in the file any more is not made again.
 - **Each PM has its own number at once again**, the one that stayed too, unless somebody has set another one since.
 - **A pause stays**, also one that came from another job: nothing the user stopped goes on by itself.
+  0.9.0 had one pause for a project, so on each board it counts as given to all PMs, and Resume all ends it.
 - **A turn on such a job that the other PM was in** is not gone on with, and the message in the box says so.
 - **Worker sessions** of those jobs report to their PM again, also those started since, with what nobody has been given yet.
 - **The messages.** 0.9.0's text about what a PM inherited is taken out of its box when every line of it is as that version
