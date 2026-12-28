@@ -211,7 +211,8 @@ import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
 import { GuardedRefresh, latestWins } from './lib/latest-wins';
 import { TURN_END_REFRESH_MS, turnEndedInProject } from './lib/turn-ended-in-project';
-import { workFolderOf } from './lib/list-order';
+import { keepKeyboardAt } from './lib/list-keyboard';
+import { workFolderOf, type RowPlace } from './lib/list-order';
 import { movedProjects } from './lib/project-order';
 import { setWorktreeActions, setWorktreeFacts } from './lib/worktree-facts';
 import { interpretPushAnswer } from './lib/push-answer';
@@ -700,7 +701,9 @@ export function App(): React.JSX.Element {
   const dispatchRetire = useSyncExternalStore(subscribeStore, () =>
     sessionStore.getDispatchRetire()
   );
-  const reorderPlain = React.useCallback((ids: string[]) => sessionStore.setPlainOrder(ids), []);
+  // which project each session is in, for the Sessions list (issue 2354)
+  const inProject = useSyncExternalStore(subscribeStore, () => sessionStore.getWorkspaces());
+  const arrangeRows = React.useCallback((place: RowPlace, ids: string[]) => sessionStore.arrange(place, ids), []);
   const reorderSession = React.useCallback(
     (cardId: string, dir: 'up' | 'down') => sessionStore.reorderSession(cardId, dir === 'up' ? -1 : 1),
     []
@@ -1781,6 +1784,17 @@ export function App(): React.JSX.Element {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refreshProjects]);
+  // a project's PMs in another order (issue 2354): shown at once, as a moved
+  // project is, and read again once main has written it
+  useEffect(() => {
+    sessionStore.setPmOrderPersister((projectId, ids) => {
+      projectEdits.n++;
+      void bridge.projects
+        ?.orderPms?.(projectId, ids)
+        .catch(() => false)
+        .then(() => refreshProjects());
+    });
+  }, [projectEdits, refreshProjects]);
   // a session became a PM, or is none any more: its project's list says so too
   // (issue 2352). Not for what is known already, as after a start.
   useEffect(() => {
@@ -3704,6 +3718,8 @@ export function App(): React.JSX.Element {
   const addPm = async (projectId: string, ask: NewPm): Promise<string | null> => {
     const added = await addPmCard(projectId, ask);
     if ('wrong' in added) return added.wrong;
+    // the window with the button goes: the keyboard goes to the new PM's row
+    keepKeyboardAt(added.cardId);
     setNewPmFor(null);
     void focusSession(added.cardId, { via: 'rail' });
     return null;
@@ -4179,7 +4195,7 @@ export function App(): React.JSX.Element {
         }}
         {...(bridge.pm?.add ? { onAddPm: (id: string) => setNewPmFor({ project: id }) } : {})}
         onPlace={(placement) => placeSessions(placement)}
-        onReorder={reorderPlain}
+        onReorder={arrangeRows}
       />
       {/* §5.8's batch prompt (P2-E9-11). LAST in the stack of bands, directly
           above the workspace, on purpose: it is the only one of them that comes
@@ -4243,7 +4259,8 @@ export function App(): React.JSX.Element {
             reviews={reviews}
             work={pmWork}
             staying={staying}
-            onReorder={reorderPlain}
+            inProject={inProject}
+            onReorder={arrangeRows}
             projects={projects}
             projectActions={bridge.projects ? projectActions : undefined}
             projectPrs={projectPrs}

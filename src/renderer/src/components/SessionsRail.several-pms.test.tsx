@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // A project with several PMs, and one with none (issue 2352): the project's row,
-// a row for each PM with its work under it, and what the project's row says of
-// them all while they are folded away. How it is to look is issue 2354's.
+// a row for each PM with its work under it, then the user's own sessions there,
+// and what the project's row says of them all while they are folded away. That row
+// is a heading whether the project has several PMs, one or none (issue 2354).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,6 +96,7 @@ async function mount(project: RailProject, sessions = ALL, needing: string[] = [
         onDiff={noop}
         onClose={noop}
         onTogglePin={noop}
+        inProject={new Map(sessions.map((x) => [x.id, project.id]))}
         projects={[project]}
         projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop, show, addPm }}
       />
@@ -128,25 +130,32 @@ describe('a project with two PMs', () => {
   it('has a row for each, with its own work under it and not the other’s', async () => {
     await mount(SHOP);
     const card = $('[data-project-card="shop"]')!;
-    expect(card.querySelector('[data-project-header]')!.getAttribute('data-pm')).toBeNull();
     const blocks = [...card.querySelectorAll<HTMLElement>('[data-pm-block]')];
     expect(blocks.map((b) => b.dataset.pmBlock)).toEqual(['till', 'web']);
     expect(blocks.map((b) => [...b.querySelectorAll('[data-rail-open]')].map((e) => e.getAttribute('data-rail-open')))).toEqual([
       ['till', 'w1'],
       ['web', 'w2'],
     ]);
-    // the user's own session is not in the card
-    expect(card.querySelector('[data-rail-open="mine"]')).toBeNull();
-    expect($('[data-rail-open="mine"]')).not.toBeNull();
+    // the user's own session is in the card too, after the PMs, and in no list of its own
+    const own = card.querySelector('[data-project-own]')!;
+    expect(rows(own)).toEqual(['mine']);
+    expect(own.getAttribute('aria-label')).toBe('Your own sessions in Shop');
+    expect(rows()).toEqual(['till', 'w1', 'web', 'w2', 'mine']);
     // both are counted on the project's row
     expect($('[data-project-working]')!.dataset.projectWorking).toBe('2');
   });
 
-  it('a click on the project shows it, and a click on a PM opens that PM', async () => {
+  it('a click on the project folds it and no more, its menu shows it, and a click on a PM opens that PM', async () => {
     await mount(SHOP);
     await click('[data-project-name]');
-    expect(show).toHaveBeenCalledWith('shop');
+    expect(rows($('[data-project-card="shop"]')!)).toEqual([]);
+    await click('[data-project-name]');
+    expect(rows($('[data-project-card="shop"]')!)).toHaveLength(5);
+    expect(show).not.toHaveBeenCalled();
     expect(onFocus).not.toHaveBeenCalled();
+    await click('[data-project-menu]');
+    await act(async () => document.querySelector<HTMLElement>('[data-group-menu-item="show"]')!.click());
+    expect(show).toHaveBeenCalledWith('shop');
     await click('[data-rail-open="web"]');
     expect(onFocus).toHaveBeenCalledWith('web');
   });
@@ -171,11 +180,13 @@ describe('a project with two PMs', () => {
   });
 });
 
-it('a project with one PM is that PM’s row, as before', async () => {
+it('a project with one PM is a heading with that PM’s row under it, as one with several', async () => {
   await mount({ ...SHOP, pms: ['till'] });
-  expect($('[data-project-header]')!.getAttribute('data-pm')).toBe('till');
-  expect($('[data-pm-block]')).toBeNull();
+  expect([...host.querySelectorAll<HTMLElement>('[data-pm-block]')].map((b) => b.dataset.pmBlock)).toEqual(['till']);
   await click('[data-project-name]');
+  expect(onFocus).not.toHaveBeenCalled();
+  await click('[data-project-name]');
+  await click('[data-rail-open="till"]');
   expect(onFocus).toHaveBeenCalledWith('till');
 });
 
@@ -184,8 +195,8 @@ it('a project whose PMs the user closed or changed says so, and offers a new one
   expect($('[data-project-no-pm]')!.textContent).toContain('This project has no PM.');
   await click('[data-project-add-pm]');
   expect(addPm).toHaveBeenCalledWith('shop');
-  await click('[data-project-name]');
-  expect(show).toHaveBeenCalledWith('shop');
+  // and the user's own sessions are there all the same
+  expect(rows($('[data-project-card="shop"]')!)).toEqual(['mine']);
   await mount({ ...SHOP, pms: undefined }, [s('mine')]);
   expect($('[data-project-no-pm]')).toBeNull();
 });

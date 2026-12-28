@@ -1,5 +1,7 @@
-// The Sessions list (issue 2256), in the real app: Needs you, then the projects,
-// each its PM's row with its running work under it, then the plain sessions.
+// The Sessions list (issues 2256 and 2354), in the real app: Needs you, then the
+// projects, each a heading with its PM's row, that one's running work and the
+// user's own sessions there, then the plain sessions. Several PMs in one project:
+// several-pms-list.spec.ts.
 //
 // Who stands where, what is counted and what every line says are the units'
 // (`groups*.test`, `session-tree.test`, `pm-board.test`, `ProjectCard.*`,
@@ -22,7 +24,7 @@ import {
 } from './fixtures/app';
 import { FULL_ENV, type FullList, ITEMS, LONG, PLAIN, PROJECTS, savedFullList, STORE } from './fixtures/full-list';
 import { teardown } from './fixtures/stream-session';
-import { MOD, project, rail } from './fixtures/two-projects';
+import { MOD, openPm, project, rail } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -61,17 +63,20 @@ test.describe('the Sessions list (issue 2256)', () => {
           )
       );
   const WORK = ITEMS.filter((i) => !i.over).flatMap((i) => [`1 ${i.title}`, ...(i.review ? [`2 ${i.review}`] : [])]);
-  const OWN = PLAIN.map((p) => `${p.under ? 1 : 0} ${p.name}`);
+  /** the user's own sessions in this project, or in none; one started for another is where that one is */
+  const own = (at?: string): string[] =>
+    PLAIN.filter((p) => (p.under ? PLAIN.find((q) => q.name === p.under)! : p).at === at).map((p) => `${p.under ? 1 : 0} ${p.name}`);
+  const block = (name: string): string[] => [`[${name}]`, `0 PM: ${name}`, ...(name === STORE ? WORK : []), ...own(name)];
 
   test('each block in its place; a line opens its session, a PM that is not running stays so, and an item that ends goes', async () => {
     test.setTimeout(180_000);
     const full = await savedFullList();
     const w = await open(full);
-    await expect.poll(() => rows(w), { timeout: 15_000 }).toEqual([`[${STORE}]`, ...WORK, ...PROJECTS.slice(1).map((p) => `[${p}]`), '--', ...OWN]);
+    await expect.poll(() => rows(w), { timeout: 15_000 }).toEqual([...PROJECTS.flatMap(block), '--', ...own()]);
 
-    // ── the project's row is its PM: its conversation and its board, and nothing starts ──
+    // ── a PM's row: its conversation and its board, and nothing starts ──
     const billing = full.id('PM: billing-api');
-    await project(w, 'billing-api').locator('[data-project-name]').click();
+    await openPm(w, 'billing-api');
     await expect(inFront(w, billing)).toBeVisible({ timeout: 15_000 });
     await expect(w.locator('[data-vtab="feed"]')).toBeVisible();
     await w.locator('[data-vtab="pm-board"]').click();
@@ -108,7 +113,7 @@ test.describe('the Sessions list (issue 2256)', () => {
 
     // ── an item that ends: off the list, on the board ──
     const pm = full.id(`PM: ${STORE}`);
-    await project(w, STORE).locator('[data-project-name]').click();
+    await openPm(w, STORE);
     await w.locator('[data-vtab="feed"]').click();
     const live =
       (await liveOf(pm)) ??
@@ -127,7 +132,7 @@ test.describe('the Sessions list (issue 2256)', () => {
     expect(ended.ok, ended.reason).toBe(true);
     await expect(line(w, '426')).toHaveCount(0, { timeout: 15_000 });
     // the totals are of what is listed, at the top, at the foot and in the status bar
-    const total = `${await rail(w).locator('.rail-row[data-last-prompt-for], [data-project-header]').count()} sessions`;
+    const total = `${await rail(w).locator('.rail-row[data-last-prompt-for]').count()} sessions`;
     await expect(rail(w).getByText(total, { exact: true })).toBeVisible();
     await expect(w.locator('footer').getByText(total, { exact: true })).toBeVisible();
     await w.locator('[data-vtab="pm-board"]').click();
@@ -149,8 +154,10 @@ test.describe('the Sessions list (issue 2256)', () => {
     const says = project(w, STORE).locator('[data-project-summary]');
     await expect(says).toHaveText('5 working');
     await project(w, STORE).locator('[data-project-toggle]').click();
-    await expect.poll(async () => (await rows(w)).slice(0, 3)).toEqual([`[${STORE}]`, '[billing-api]', '[mobile-app]']);
-    await expect(says).toHaveText('5 working');
+    await expect.poll(async () => (await rows(w)).slice(0, 5)).toEqual([`[${STORE}]`, ...block('billing-api')]);
+    // ...and one more: its PM's turn is over. Waited for, because it takes a second
+    // line, and what is under it moves down
+    await expect(says).toHaveText('5 working · PM replied', { timeout: 20_000 });
     // the pointer, by the name, onto the top half of the first one: with that
     // one folded, so that both are on screen in a short window
     const from = (await project(w, 'mobile-app').locator('[data-project-name]').boundingBox())!;
@@ -163,8 +170,8 @@ test.describe('the Sessions list (issue 2256)', () => {
     await w.mouse.up();
     await expect.poll(() => names(w)).toEqual(['mobile-app', STORE, 'billing-api', LONG]);
 
-    // Ctrl and a number counts what is on screen: from a plain session in a
-    // project's folder, 1 is that project's PM, and it is not started
+    // Ctrl and a number counts what is on screen: from the user's own session in a
+    // project, 1 is that project's PM, and it is not started
     await rowOf(w, full.id('Learn Rust')).click();
     await expect(inFront(w, full.id('Learn Rust'))).toBeVisible({ timeout: 15_000 });
     await w.keyboard.press(`${MOD}+1`);
@@ -176,9 +183,10 @@ test.describe('the Sessions list (issue 2256)', () => {
 
     w = await open(full);
     await expect.poll(() => names(w)).toEqual(['mobile-app', STORE, 'billing-api', LONG]);
-    await expect.poll(async () => (await rows(w)).slice(0, 3)).toEqual(['[mobile-app]', `[${STORE}]`, '[billing-api]']);
+    await expect.poll(async () => (await rows(w)).slice(0, 3)).toEqual(block('mobile-app'));
+    await expect.poll(async () => (await rows(w)).slice(3, 5)).toEqual([`[${STORE}]`, '[billing-api]']);
     await project(w, STORE).locator('[data-project-toggle]').click();
-    await expect.poll(async () => (await rows(w)).slice(1, 2 + WORK.length)).toEqual([`[${STORE}]`, ...WORK]);
+    await expect.poll(async () => (await rows(w)).slice(3, 3 + block(STORE).length)).toEqual(block(STORE));
   });
 
   test('a full list fits in every look, at its narrowest and as it opens, with letters wider than these', async () => {
@@ -227,7 +235,7 @@ test.describe('the Sessions list (issue 2256)', () => {
             out.push(`"${rects[i].e.textContent.slice(0, 24)}" is over "${rects[i - 1].e.textContent.slice(0, 24)}"`);
         }
         // the line's number, title and stage are all three there
-        for (const l of list.querySelectorAll<HTMLElement>('[data-project-rows] .rail-row')) {
+        for (const l of list.querySelectorAll<HTMLElement>('[data-pm-workers] .rail-row')) {
           for (const part of ['[data-pm-item]', '[data-rail-title]', '[data-rail-state]']) {
             if (!((l.querySelector(part)?.getBoundingClientRect().width ?? 0) > 4)) out.push(`${part} is missing in "${l.textContent.slice(0, 30)}"`);
           }

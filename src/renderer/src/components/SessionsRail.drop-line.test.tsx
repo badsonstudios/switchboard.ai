@@ -19,6 +19,7 @@ import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey } from '../../../shared/projects';
 import { uiDelete, uiSet } from '../lib/ui-state';
 import { treeFoldKey } from '../lib/rail-collapse';
+import type { RowPlace } from '../lib/list-order';
 import { LIST_LOOK_KEY, LIST_LOOKS, resetListLookForTests } from '../lib/list-look';
 
 declare global {
@@ -52,6 +53,8 @@ interface List {
   pms?: string[];
   pinned?: string[];
   folded?: string[];
+  /** the project's own PMs, and the user's sessions that are listed in it (issue 2354) */
+  project?: { pms: string[]; own: string[] };
 }
 
 /** loose sessions boss (which started a and b), x and y: the ticket's own list */
@@ -86,6 +89,17 @@ const LISTS: Record<string, List> = {
     reviews: { r1: 'w1' },
     pms: ['pm'],
   },
+  'a project with three PMs and sessions of its own, and sessions outside it': {
+    sessions: [
+      ...['m1', 'm2', 'm3', 'boss', 'here', 'there', 'mine'].map((id) => at(id, '/p')),
+      ...['w1', 'r1', 'w2'].map((id) => at(id, '/wt/1')),
+      ...['x', 'xa', 'y'].map(loose),
+    ],
+    starters: { w1: 'm1', r1: 'm1', w2: 'm2', here: 'boss', there: 'boss', xa: 'x' },
+    reviews: { r1: 'w1' },
+    pms: ['m1', 'm2', 'm3'],
+    project: { pms: ['m1', 'm2', 'm3'], own: ['boss', 'here', 'there', 'mine'] },
+  },
   'pinned trees above ones that are not': {
     sessions: ['x', 'boss', 'a', 'b', 'p2', 'y'].map(loose),
     starters: { a: 'boss', b: 'boss' },
@@ -107,9 +121,12 @@ const LISTS: Record<string, List> = {
   },
 };
 
-let written: string[] | null;
+let written: { place: RowPlace; ids: string[] } | null;
 let mounts = 0;
-async function draw(list: List, order: readonly string[] = []): Promise<void> {
+/** the list, and as the app draws it after such a move: a place's rows are ordered by themselves */
+async function draw(list: List, after: typeof written = null): Promise<void> {
+  const order = after?.place.of === 'own' ? after.ids : [];
+  const pms = after?.place.of === 'pms' ? after.ids : list.project?.pms;
   const by = (o: Record<string, string> = {}): Map<string, string> => new Map(Object.entries(o));
   await act(async () => {
     root.render(
@@ -125,13 +142,14 @@ async function draw(list: List, order: readonly string[] = []): Promise<void> {
         reviews={by(list.reviews)}
         lineage={by(list.dispatched)}
         pms={new Set(list.pms ?? [])}
-        onReorder={(ids) => void (written = ids)}
+        inProject={new Map((list.project?.own ?? []).map((id) => [id, P.id]))}
+        onReorder={(place, ids) => void (written = { place, ids })}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
         onClose={noop}
         onTogglePin={noop}
-        projects={list.sessions.some((s) => s.repoKey) ? [P] : []}
+        projects={list.sessions.some((s) => s.repoKey) ? [{ ...P, ...(pms ? { pms } : {}) }] : []}
         projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
       />
     );
@@ -170,14 +188,15 @@ const without = (gone: Set<string>): string[] => rowEls().map(idOf).filter((id) 
 
 /** the rows on screen that hang off the same one, from the top: itself too */
 function siblings(id: string): string[] {
-  const inProject = (x: string): boolean => !!row(x).closest('[data-project-card]');
-  const ids = rowEls().map(idOf).filter((x) => inProject(x) === inProject(id));
+  // a project's PMs, its own sessions, and the plain ones are three lists
+  const list = (x: string): Element | null => row(x).closest('[data-project-own], [data-project-card]');
+  const ids = rowEls().map(idOf).filter((x) => list(x) === list(id));
   const starter = (x: string): string | undefined => ids.slice(0, ids.indexOf(x)).reverse().find((up) => depth(up) < depth(x));
   return ids.filter((x) => depth(x) === depth(id) && starter(x) === starter(id));
 }
 /** what those become when `id` is let go on that half of one of them: worked out
- *  from the screen alone. Null where the list has a say of its own: a PM session
- *  is always first, its workers have an order, and pinned rows are above the rest */
+ *  from the screen alone. Null where the list has a say of its own: a PM of no project
+ *  is always first, a PM's workers have an order, and pinned rows are above the rest */
 function wanted(list: List, id: string, on: string, half: 'upper' | 'lower'): string[] | null {
   const now = siblings(id);
   const own = (x: string): boolean => (list.pinned ?? []).includes(x);
@@ -185,7 +204,9 @@ function wanted(list: List, id: string, on: string, half: 'upper' | 'lower'): st
     for (let at: string | undefined = x; at; at = list.starters?.[at]) if (list.pms?.includes(at)) return true;
     return false;
   };
-  if (!now.includes(on) || inPm(id) || inPm(on) || own(id) !== own(on)) return null;
+  // a project's PMs are in an order of the user's own (issue 2354)
+  const placed = (x: string): boolean => inPm(x) && !list.project?.pms.includes(x);
+  if (!now.includes(on) || placed(id) || placed(on) || own(id) !== own(on)) return null;
   const rest = now.filter((x) => x !== id);
   rest.splice(rest.indexOf(on) + (half === 'lower' ? 1 : 0), 0, id);
   return rest.join() === now.join() ? null : rest;

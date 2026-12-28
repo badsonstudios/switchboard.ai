@@ -301,7 +301,7 @@ Good to know:
 ## Who needs you, in the Sessions list
 
 The [Sessions list](34-sessions-list.md) is where you see every
-session you have and what each one is doing. A project's row says how many things in it need
+session you have and what each one is doing. A project's heading says how many things in it need
 you, also when it is folded. It works the same whether you keep
 it down the left or
 [across the top](07-workspace.md#listing-sessions-across-the-top-instead).
@@ -365,7 +365,7 @@ about a second and a half** after you land, then the outline goes away by
 itself. The outline is on its row, or on its pill when the list is across the
 top. For a session of a project across the top, it is on the project's box;
 for a session of a project you have folded in the list on the left, it is
-on the project's row.
+on the project's heading.
 Long enough to see where you were sent, short enough not to become part of the
 furniture.
 

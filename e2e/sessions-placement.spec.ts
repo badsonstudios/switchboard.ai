@@ -79,26 +79,25 @@ test.describe('sessions list placement', () => {
     const entry = strip.locator('[data-strip-project]');
     await expect(entry).toHaveCount(1);
     await expect(entry.locator('[data-strip-project-name]')).toHaveText('shop');
-    // its PM; the session of the user's own beside it is a pill
-    await expect(entry.locator('[data-strip-project-count]')).toHaveText('1');
-    await expect(strip.locator('[data-strip-pill]')).toHaveCount(1);
+    // its PM, and the session of the user's own in it: no pill beside it
+    await expect(entry.locator('[data-strip-project-count]')).toHaveText('2');
+    await expect(strip.locator('[data-strip-pill]')).toHaveCount(0);
     // the PM of the first project is Ctrl+1, here as in the rail
-    await expect(entry.locator('[data-strip-project-range]')).toHaveText('1');
+    await expect(entry.locator('[data-strip-project-range]')).toHaveText('1–2');
     await expect(strip.locator('[data-strip-empty]')).toHaveCount(0);
 
     const list = window.locator('[data-strip-list]');
     await expect(list).toHaveCount(0);
     await entry.locator('[data-strip-project-open]').click();
     await expect(list).toBeVisible();
-    await expect(list.locator('.rail-row')).toHaveCount(1);
-    await expect(list.locator('[data-rail-title]')).toHaveText('PM: shop');
+    await expect(list.locator('[data-rail-title]')).toHaveText(['PM: shop', 'shop']);
     // not clipped by the strip's sideways scroll: it hangs BELOW the strip
     const stripBox = (await strip.boundingBox())!;
     const listBox = (await list.boundingBox())!;
     expect(listBox.y + listBox.height).toBeGreaterThan(stripBox.y + stripBox.height);
 
     // going to the session is what the list is for, and it gets out of the way
-    await list.locator('[data-rail-open]').click();
+    await list.locator('[data-rail-open]').first().click();
     await expect(list).toHaveCount(0);
   });
 

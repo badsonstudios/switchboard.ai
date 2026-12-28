@@ -15,7 +15,7 @@ import path from 'path';
 import { expectSaved, findFile, launchApp, launchSecondInstance, type LaunchedApp, poll, pollAsync, readWorkspaceFile, sessionStatuses, workspaceJsonPath, writeWorkspaceFile } from './fixtures/app';
 import { holdFile } from './fixtures/held-file';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openPm, palette, project, row, savedBeforeTheUpdate, tabsOn } from './fixtures/two-projects';
+import { addSession, makeRepo, openPm, palette, pmRow, project, row, savedBeforeTheUpdate, tabsOn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -171,15 +171,16 @@ test.describe('a data folder of version 0.8.167 (issue 2260)', () => {
     expect(fs.readFileSync(path.join(backup, 'workspace.json'), 'utf8')).toBe(body);
     expect(fs.existsSync(path.join(backup, 'HOW TO GO BACK.txt'))).toBe(true);
 
-    // ── the list: a PM for each project, and everyone else once, where they stood ──
+    // ── the list: a PM for each project, and everyone else once, under the project they
+    // are in: alpha's, then beta's with the pinned one first, then those in no project ──
     for (const [name, pm] of [['alpha', id('two')], ['gamma', id('solo')]])
-      await expect(project(w, name).locator('[data-project-header]')).toHaveAttribute('data-pm', pm);
-    await expect(project(w, 'beta').locator('[data-project-header]')).toHaveAttribute('data-pm', /.+/);
-    await expect(w.locator('nav .rail-row[data-pm="true"]')).toHaveCount(0);
+      await expect(pmRow(w, name).locator('[data-rail-open]')).toHaveAttribute('data-rail-open', pm);
+    await expect(pmRow(w, 'beta')).toBeVisible();
+    await expect(w.locator('nav .rail-row[data-pm="true"]')).toHaveCount(3);
     await expect(w.locator('nav')).not.toContainText(/Shop floor|Storefront/);
     const list = await titles(w);
     expect(list.filter((t) => ['one', 'three', 'four', 'loose', 'helper', 'still-busy'].includes(t))).toEqual(
-      ['four', 'one', 'three', 'loose', 'helper', 'still-busy']
+      ['one', 'four', 'three', 'loose', 'helper', 'still-busy']
     );
     await expect(row(w, 'one')).toBeVisible();
 

@@ -542,7 +542,7 @@ list. It changes the moment you pick, and the choice is kept when you restart.
   tint of its own.
 - **Tree lines**: no boxes. Thin lines join each session to what it is under, as in
   a file list, and a mark at the right edge shows which one needs you.
-- **Status column**: no boxes. All the AI icons stand in one straight column, and a
+- **Status column**: no boxes. All the AI icons but the PMs' stand in one straight column, and a
   flag at the left edge shows which session needs you. A turning icon means
   working, so the word is left out.
 

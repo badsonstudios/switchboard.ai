@@ -31,12 +31,13 @@ export const focused = (w: Page): Locator => rail(w).locator('[data-rail-open][a
 export const project = (w: Page, name: string): Locator =>
   w.locator('[data-project-card]').filter({ has: w.locator('[data-project-name]').getByText(name, { exact: true }) });
 
-/** A project's row is its PM (issue 2256): the conversation is a click on it, and what the PM's own menu had is in the project's. */
-export const openPm = (w: Page, name: string): Promise<void> => project(w, name).locator('[data-project-name]').click();
+/** The row of a project's PM, under the project's heading (issue 2354): the first, when it has several. */
+export const pmRow = (w: Page, name: string): Locator => project(w, name).locator('.rail-row[data-pm="true"]').first();
+export const openPm = (w: Page, name: string): Promise<void> => pmRow(w, name).locator('[data-rail-title]').click();
 export async function pmMenu(w: Page, name: string, item?: string): Promise<void> {
-  await project(w, name).locator('[data-project-header]').click({ button: 'right' });
-  await expect(w.locator('[data-group-menu-item="pm:rename"]')).toBeVisible();
-  if (item) await w.locator(`[data-group-menu-item="pm:${item}"]`).click();
+  await pmRow(w, name).click({ button: 'right' });
+  await expect(w.locator('[data-rail-menu-item="rename"]')).toBeVisible();
+  if (item) await w.locator(`[data-rail-menu-item="${item}"]`).click();
 }
 
 /**
@@ -45,11 +46,14 @@ export async function pmMenu(w: Page, name: string, item?: string): Promise<void
  */
 export const sessionRow = (w: Page, name: string): Locator =>
   w.locator('nav .rail-row').filter({ has: w.locator(`[data-rail-open][aria-label*="${name}"]`) });
-/** The same, and a project whose PM has that name: what a click on it opens it by. */
-export const opener = (w: Page, name: string): Locator => w.locator(`nav [data-rail-open][aria-label*="${name}"]`).first();
-/** The PM: the project's row, or a row of its own when it is no project's. */
-export const pmOpener = (w: Page): Locator =>
-  w.locator('nav [data-project-header][data-pm] [data-project-name], nav .rail-row[data-pm="true"] [data-rail-title]');
+/** What a click on it opens it by. */
+// (a project's own PM is called "PM: " and the project's name: not what a session of that name is asked for by)
+export const opener = (w: Page, name: string): Locator =>
+  w.locator(`nav [data-rail-open][aria-label*="${name}"]${name.startsWith('PM: ') ? '' : ':not([aria-label^="PM: "])'}`).first();
+/** A click on its name. Not on the middle of the row: "waiting for you" can stand there, and a click on that only takes it away. */
+export const openByName = (w: Page, name: string): Promise<void> => opener(w, name).locator('[data-rail-title]').click();
+/** The PM's row, whether it is a project's or not. */
+export const pmOpener = (w: Page): Locator => w.locator('nav .rail-row[data-pm="true"] [data-rail-title]');
 
 /** The window with every worktree of a project, from its ⋯ menu (issue 2257). Open after this, whatever it was. */
 export async function openWorktrees(w: Page, card: Locator = w.locator('[data-project-card]').first()): Promise<Locator> {

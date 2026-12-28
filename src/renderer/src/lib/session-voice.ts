@@ -34,6 +34,7 @@
 import i18next from 'i18next';
 import { sessionStore } from '../store/session-store';
 import { stepDown, stepUp } from './ladder';
+import { placeOf } from './list-order';
 import { announce } from './live-region';
 import type { Ladder } from './presentation';
 
@@ -176,8 +177,8 @@ export function sayWaitDismissed(cardId: string): void {
 export function sayReordered(cardId: string, moved: boolean): void {
   const title = titleOf(cardId);
   if (!title) return;
-  // the plain sessions: the ones that have a place the user gave them
-  const ids = sessionStore.getRailOrder().plainIds;
+  // the rows it can be moved among: a project's PMs, its own sessions, or the plain ones
+  const ids = placeOf(sessionStore.getRailOrder(), cardId)?.ids ?? [];
   const position = ids.indexOf(cardId) + 1;
   if (position === 0) return; // not one of them, or the order hasn't caught up; better silent than wrong
   announce(

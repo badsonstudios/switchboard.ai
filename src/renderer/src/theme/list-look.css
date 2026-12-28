@@ -4,7 +4,7 @@
  * NOTHING HERE TOUCHES THE BOXED LOOK. Every rule hangs off
  * `[data-plain-list]`, which the list wears only while one of these two is on.
  *
- * WHAT STAYS A BOX: the project's own card. Inside it, and in the plain
+ * WHAT STAYS A BOX: the project's own card, with its heading. Inside it, and in the plain
  * sessions below, nothing has a border, an outline, a stripe or a tint, except one band behind
  * the session that is open. What the boxes used to say is said by:
  *
@@ -18,10 +18,15 @@
  * HOW THE TREE IS DRAWN. Every row is as wide as the list, so the band behind
  * the open one runs from edge to edge, and is moved in by its own padding:
  *
- *   --base   where the first level stands: 0, and one less under a project's row
- *            in Status column (project-row.css)
- *   --lvl    how deep the session is under the one that started it
- *   --col    the two together, worked out again on every row
+ *   --lvl    how deep the session is under the one that started it: 0 for a PM,
+ *            for the user's own, and for a plain session (issue 2354)
+ *   --at     where what stands first in a row at that level begins
+ *   --pad    where the row's words begin: the same, or past Status column's arrow
+ *
+ * and the lines from that: `--turn`, how far in the line is that a row hangs on,
+ * `--turn-w`, how long its turn into the row is, `--down`, where the line starts
+ * that goes down to the rows under it, and `--fold`, where the arrow stands. In
+ * Tree lines the line comes down from the middle of the icon over it.
  *
  * A row's line comes from the row it is under: `::before` is the turn into the
  * row, `::after` the line going on down to the next one, which the last has not.
@@ -33,9 +38,9 @@
   --look-sel: color-mix(in srgb, var(--text) 15%, var(--rail-card));
   --look-hover: var(--rail-row-hover);
   /* where the tree starts, a step of it, and the middle of a row's first line */
-  --x0: 5px;
-  --step: 13px;
-  --mid: 11px;
+  --x0: 18px;
+  --step: 22px;
+  --mid: 12px;
   --rail-surface: var(--rail-canvas);
 }
 [data-plain-list='true'][data-list-look='column'] {
@@ -51,16 +56,15 @@
   color: var(--muted);
 }
 [data-plain-list] [data-project-body] {
-  padding: 4px 0 6px;
+  padding: 0;
 }
 [data-plain-list] [data-project-body] > * + * {
   margin-block-start: 0;
 }
 
 /* ── one row of the tree ─────────────────────────────────────────────────── */
-[data-plain-list] [data-rail-body] {
+[data-plain-list] :is([data-rail-body], [data-project-rows]) {
   --lvl: 0;
-  --base: 0;
   padding: 0;
 }
 [data-plain-list] [data-rail-children] {
@@ -68,7 +72,12 @@
   border: 0 !important;
 }
 [data-plain-list] :is(.rail-row, [data-tree-block], .worker-row) {
-  --col: calc(var(--base, 0) + var(--lvl, 0));
+  --at: calc(var(--x0) + var(--lvl, 0) * var(--step));
+  --pad: var(--at);
+  --turn: calc(var(--at) - var(--step) + 7px);
+  --turn-w: max(4px, calc(var(--step) - 11px));
+  --down: calc(var(--at) + 7px);
+  --fold: max(0px, calc(var(--at) - 16px));
   position: relative;
 }
 [data-plain-list] .rail-row {
@@ -76,9 +85,8 @@
   align-items: flex-start;
   flex-wrap: nowrap !important;
   border-radius: 0;
-  padding-block: 3px;
-  /* past the cell its arrow stands in, whether it has one or not */
-  padding-inline: calc(var(--x0) + (var(--col) + 1) * var(--step)) 7px;
+  padding-block: 4px;
+  padding-inline: var(--pad) 8px;
 }
 [data-plain-list] .rail-row:has(> [data-row-helpers]) {
   flex-wrap: wrap !important;
@@ -161,8 +169,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
+}
+/* the user's own sessions stand out against the ones a PM started */
+[data-plain-list] [data-under-pm] [data-rail-title] {
+  font-weight: 400;
 }
 [data-plain-list] .rail-row:is([data-selected='true'], [data-needs-you='true'], [data-finished='true']) [data-rail-title] {
   font-weight: 700;
@@ -214,10 +226,10 @@
 [data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) [data-rail-state] {
   color: color-mix(in srgb, var(--word) 65%, var(--text));
 }
-[data-plain-list] .rail-row[data-flash='true'] :is([data-rail-state], .pm-counts, .pm-counts *) {
+[data-plain-list] .rail-row[data-flash='true'] :is([data-rail-state], [data-pm-words], [data-pm-words] *) {
   color: var(--text) !important;
 }
-[data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) :is([data-rail-label], .pm-item-id, .pm-counts, .started-chip, .worker-rollup, .worktree-notes-badge) {
+[data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) :is([data-rail-label], .pm-item-id, [data-pm-branch], .started-chip, .worker-rollup, .worktree-notes-badge) {
   color: var(--text) !important;
 }
 [data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) .rail-x {
@@ -226,7 +238,7 @@
 [data-plain-list] .rail-row:is([data-selected='true'], [data-flash='true']) .away-glyph {
   stroke: var(--text);
 }
-[data-plain-list] .rail-row[data-selected='true'] .pm-counts > [data-tone],
+[data-plain-list] .rail-row[data-selected='true'] [data-pm-word],
 [data-plain-list] .rail-row[data-selected='true'] :is(.started-count, .worker-count) {
   color: color-mix(in srgb, var(--tone-ink, var(--text)) 55%, var(--text)) !important;
 }
@@ -250,28 +262,6 @@
   fill: none;
   stroke: var(--muted);
   stroke-width: 1.2;
-}
-
-/* a PM session */
-[data-plain-list] .rail-row[data-pm] [data-rail-title] {
-  font-size: 12.5px;
-  font-weight: 700;
-}
-[data-plain-list] .rail-row[data-pm] {
-  padding-block-end: 7px;
-}
-/* each on one line, if there is one long enough for it */
-[data-plain-list] .pm-counts > :is(.pm-tag, [data-tone]),
-[data-plain-list] .pm-counts [data-rail-state]:not([data-quiet]) {
-  display: inline-block;
-  max-inline-size: 100%;
-  white-space: normal;
-}
-[data-plain-list] .pm-counts > .pm-tag {
-  margin-inline-end: 6px;
-}
-[data-plain-list] [data-pm-summary] {
-  line-height: 14px;
 }
 
 /* the row's buttons: over the end of line 1 while the pointer or the keyboard
@@ -361,24 +351,21 @@
 }
 /* ── the lines ───────────────────────────────────────────────────────────── */
 /* what a line is drawn to: a row, or a row with the ones under it */
-[data-plain-list] :is([data-rail-children], [data-pinned-block]) > :is(.rail-row, [data-tree-block], .worker-row) {
-  --turn: calc(var(--x0) + (var(--col) - 1) * var(--step) + var(--step) / 2 - 1px);
-}
 [data-plain-list] :is([data-rail-children], [data-pinned-block]) > :is(.rail-row, [data-tree-block], .worker-row)::before {
   content: '';
   position: absolute;
   z-index: 1;
   inset-block-start: 0;
   inset-inline-start: var(--turn);
-  inline-size: calc(var(--step) * 1.5 - 1px);
+  inline-size: var(--turn-w);
   block-size: var(--mid);
   box-sizing: border-box;
   border-inline-start: 1px solid var(--line);
   border-block-end: 1px solid var(--line);
   pointer-events: none;
 }
-/* a row with an arrow: the line stops short of it */
-[data-plain-list='true'][data-plain-list='true'] [data-tree-block][data-tree-block]::before {
+/* Status column, a row with an arrow: the line stops short of it */
+[data-plain-list='true'][data-list-look='column'] [data-tree-block][data-tree-block]::before {
   inline-size: calc(var(--step) / 2);
 }
 [data-plain-list] :is([data-rail-children], [data-pinned-block]) > :is(.rail-row, [data-tree-block], .worker-row)::after {
@@ -397,8 +384,8 @@
   display: none;
 }
 /* a list with no heading over it: its first level hangs off nothing */
-[data-plain-list] [data-rail-body] > [data-pinned-block] > *::before,
-[data-plain-list] [data-rail-body] > [data-pinned-block] > *::after {
+[data-plain-list] :is([data-rail-body], [data-project-own]) > [data-pinned-block] > *::before,
+[data-plain-list] :is([data-rail-body], [data-project-own]) > [data-pinned-block] > *::after {
   display: none;
 }
 /* the arrow, in the cell its own rows' line comes down from */
@@ -406,8 +393,8 @@
   position: absolute;
   z-index: 1;
   inset-block-start: calc(var(--mid) - 8px);
-  inset-inline-start: calc(var(--x0) + var(--col) * var(--step) - 2px);
-  inline-size: 16px !important;
+  inset-inline-start: var(--fold);
+  inline-size: 14px !important;
   block-size: 16px;
   margin: 0;
   font-size: 8px !important;
@@ -415,8 +402,8 @@
 [data-plain-list] .rail-row > .pm-fold[aria-expanded='true'] ~ .rail-row-open::before {
   content: '';
   position: absolute;
-  inset-block: calc(var(--mid) + 6px) 0;
-  inset-inline-start: calc(var(--x0) + var(--col) * var(--step) + var(--step) / 2 - 1px);
+  inset-block: calc(var(--mid) + 9px) 0;
+  inset-inline-start: var(--down);
   border-inline-start: 1px solid var(--line);
   pointer-events: none;
 }
@@ -432,7 +419,7 @@
 }
 [data-plain-list] [data-worktree-job] {
   padding-block: 5px;
-  padding-inline: calc(var(--x0) + var(--step)) 7px;
+  padding-inline: var(--x0) 8px;
 }
 
 /* ── a worker: a subagent, lighter than a session ────────────────────────── */
@@ -441,8 +428,8 @@
   column-gap: 6px;
   inline-size: 100%;
   margin: 0;
-  padding-block: 3px;
-  padding-inline: calc(var(--x0) + (var(--col) + 1) * var(--step)) 7px;
+  padding-block: 4px;
+  padding-inline: var(--pad) 8px;
   border: 0;
   border-radius: 0;
 }
@@ -480,7 +467,7 @@
 [data-plain-list] [data-drop-line] {
   position: absolute;
   z-index: 4;
-  inset-inline: calc(var(--x0) + var(--col, 0) * var(--step)) 6px;
+  inset-inline: var(--at, 0px) 6px;
   block-size: 2px;
   background: var(--status-working-ink);
   pointer-events: none;
@@ -547,8 +534,12 @@
 }
 
 /* ── Status column ───────────────────────────────────────────────────────── */
-[data-list-look='column'][data-plain-list] .rail-row {
-  padding-inline-start: calc(var(--x0) + (var(--col) + var(--arrow, 0)) * var(--step) + var(--arrow, 0) * 3px);
+[data-list-look='column'][data-plain-list] :is(.rail-row, [data-tree-block], .worker-row) {
+  --pad: calc(var(--at) + var(--arrow, 0) * (var(--step) + 3px));
+  --turn: calc(var(--at) - var(--step) / 2 - 1px);
+  --turn-w: calc(var(--step) * 1.5 - 1px);
+  --down: calc(var(--at) + var(--step) / 2 - 1px);
+  --fold: calc(var(--at) - 2px);
 }
 /* room for an arrow where some row has one, so that names of one level line up */
 [data-list-look='column'][data-plain-list] :is([data-project-rows], [data-rail-body]):has([data-row-fold]) {
@@ -557,7 +548,7 @@
 [data-list-look='column'][data-plain-list] .rail-row > span:has(> .ai-badge),
 [data-list-look='column'][data-plain-list] .worker-glyph {
   position: absolute;
-  inset-block-start: 3px;
+  inset-block-start: 4px;
   inset-inline-start: var(--ico);
   margin: 0;
 }
@@ -577,14 +568,8 @@
 [data-list-look='column'][data-plain-list]:dir(rtl) .need-mark {
   transform: scaleX(-1);
 }
-/* the first level hangs off nothing */
-[data-list-look='column'][data-plain-list] :is([data-project-rows], [data-rail-body], [data-rail-body] > [data-pinned-block]) > ::before,
-[data-list-look='column'][data-plain-list] :is([data-project-rows], [data-rail-body], [data-rail-body] > [data-pinned-block]) > ::after {
-  display: none !important;
-}
 [data-list-look='column'][data-plain-list] .worker-row {
   grid-template-columns: minmax(0, 1fr) fit-content(60%);
-  padding-inline-start: calc(var(--x0) + (var(--col) + var(--arrow, 0)) * var(--step) + var(--arrow, 0) * 3px);
 }
 [data-list-look='column'][data-plain-list] .worker-activity {
   grid-column: 1 / 3;
@@ -615,6 +600,13 @@
 
 /* ── the list made narrow ────────────────────────────────────────────────── */
 @container rail-list (max-width: 240px) {
+  /* set here and not on the list, which is outside the box that is measured */
+  [data-list-look='tree'][data-plain-list] :is([data-rail-body], [data-project-rows]) {
+    --step: 17px;
+  }
+  [data-list-look='column'][data-plain-list] :is([data-rail-body], [data-project-rows]) {
+    --step: 8px;
+  }
   [data-plain-list] [data-row-line] {
     row-gap: 0 !important;
     line-height: 15px;
@@ -638,6 +630,10 @@
 }
 
 @container rail-list (max-width: 215px) {
+  [data-list-look='tree'][data-plain-list] :is([data-rail-body], [data-project-rows]) {
+    --x0: 16px;
+    --step: 14px;
+  }
   [data-list-look='tree'][data-plain-list] .rail-row > .need-mark {
     margin-inline-start: 3px;
   }
@@ -697,7 +693,10 @@
   background: color-mix(in srgb, var(--text) 28%, var(--rail-card)) !important;
 }
 [data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-pm], [data-finished='true']) [data-rail-title] {
-  font-weight: 500 !important;
+  font-weight: 600 !important;
+}
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-under-pm][data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-finished='true']) [data-rail-title] {
+  font-weight: 400 !important;
 }
 [data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']) .ai-badge .status-ring {
   display: block !important;
@@ -718,8 +717,13 @@
   --tone-ink: var(--status-crashed-ink);
 }
 /* Their layer over the row, and the approval's ring, are a row's `::after`,
- * which is the tree's line here: everything they set on it is set back. */
+ * which is the tree's line here: everything they set on it is set back. ITS PLACE
+ * AND SIZE TOO (issue 2330): three of them move the layer or stretch it, and the
+ * line that goes on to the next row was gone at every row that runs. */
 [data-plain-list='true'][data-plain-list='true'] .rail-row:is([data-session-status], [data-needs-approval])::after {
+  inset-block: 0;
+  inset-inline: var(--turn) auto;
+  inline-size: 0;
   block-size: auto;
   padding: 0;
   border-radius: 0;

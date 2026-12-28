@@ -61,7 +61,7 @@ async function begin(w: Page, title: string, words: string): Promise<Live> {
   return pm;
 }
 
-/** + PM in the project's ⋯ menu. */
+/** + PM… in the project's ⋯ menu. */
 async function addPm(w: Page, name: string, ask: { name: string; worktree?: string }): Promise<void> {
   await project(w, name).locator('[data-project-menu]').click();
   await w.locator('[data-group-menu-item="add-pm"]').click();
@@ -127,7 +127,7 @@ test.describe('several PMs in a project (issue 2352)', () => {
 
     // ── a second PM, in a worktree: each has a row, and neither has started ───
     await addPm(w, 'shop', { name: 'Billing', worktree: 'feat/office' });
-    await expect(project(w, 'shop').locator('[data-project-pms]')).toHaveAttribute('data-project-pms', '2', { timeout: 15_000 });
+    await expect(project(w, 'shop').locator('.rail-row[data-pm]')).toHaveCount(2, { timeout: 15_000 });
     await expect(row(w, 'PM: shop')).toBeVisible();
     await expect(row(w, 'Billing')).toBeVisible();
     expect((await cards(w)).map((c) => [c.title, c.liveId ?? 'none']).sort()).toEqual([
@@ -180,7 +180,7 @@ test.describe('several PMs in a project (issue 2352)', () => {
     await expectSaved(home, (ws) => JSON.stringify(ws).includes('"stage":"QA"'), 'the item at QA');
     await a!.close();
     w = await launch(home);
-    await expect(project(w, 'shop').locator('[data-project-pms]')).toHaveAttribute('data-project-pms', '2', { timeout: 25_000 });
+    await expect(project(w, 'shop').locator('.rail-row[data-pm]')).toHaveCount(2, { timeout: 25_000 });
     await expect(row(w, 'PM: shop')).toBeVisible();
     await expect(row(w, 'Billing')).toBeVisible();
     expect((await w.evaluate(() => window.switchboard.projects.list())).map((p) => p.pms)).toEqual([[shop.cardId, billing.cardId]]);
@@ -240,14 +240,14 @@ test.describe('several PMs in a project (issue 2352)', () => {
 
     // ── the session is made a PM: the same conversation, and a board ─────────
     await (await menuOf(w, 'wheel', 'pm-make')).click();
-    await expect(project(w, 'mill').locator('[data-project-header]')).toHaveAttribute('data-pm', wheel.cardId, { timeout: 15_000 });
+    await expect(project(w, 'mill').locator(`.rail-row[data-pm] [data-rail-open="${wheel.cardId}"]`)).toBeVisible({ timeout: 15_000 });
     expect((await live(w, 'wheel')).liveId).toBe(wheel.liveId);
     await openPm(w, 'mill');
     await expect(says(w, 'wheel')).toContainText('Oil the wheel');
     await startJob(a!, wheel, { words: 'Grease the axle' });
     await must('addItems', wheel.liveId, { items: [{ id: '5', title: 'The axle' }] });
     await pmMenu(w, 'mill');
-    await expect(w.locator('[data-group-menu-item="pm:pm-unmake"]')).toBeDisabled();
+    await expect(w.locator('[data-rail-menu-item="pm-unmake"]')).toBeDisabled();
     await w.keyboard.press('Escape');
     await must('endItem', wheel.liveId, { item: '5', ending: 'done' });
     await writeReport(a!, wheel);
@@ -263,7 +263,7 @@ test.describe('several PMs in a project (issue 2352)', () => {
 
     // ── a PM once more, after a relaunch too: its finished job is there ──────
     await (await menuOf(w, 'wheel', 'pm-make')).click();
-    await expect(project(w, 'mill').locator('[data-project-header]')).toHaveAttribute('data-pm', wheel.cardId, { timeout: 15_000 });
+    await expect(project(w, 'mill').locator(`.rail-row[data-pm] [data-rail-open="${wheel.cardId}"]`)).toBeVisible({ timeout: 15_000 });
     expect((await records(w)).map((r) => [r.cardId, r.past.map((j) => j.text)])).toEqual([[wheel.cardId, ['Grease the axle']]]);
     await openPm(w, 'mill');
     await expect(w.locator('[data-vtab="pm-board"]')).toBeVisible();
@@ -271,7 +271,7 @@ test.describe('several PMs in a project (issue 2352)', () => {
     await expectSaved(home, (ws) => ws.projects?.[0]?.pms?.[0] === wheel.cardId, 'the PM of the project');
     await a!.close();
     w = await launch(home);
-    await expect(project(w, 'mill').locator('[data-project-header]')).toHaveAttribute('data-pm', wheel.cardId, { timeout: 25_000 });
+    await expect(project(w, 'mill').locator(`.rail-row[data-pm] [data-rail-open="${wheel.cardId}"]`)).toBeVisible({ timeout: 25_000 });
     expect((await records(w)).map((r) => r.past.map((j) => j.text))).toEqual([['Grease the axle']]);
     expect(alerts).toEqual([]);
   });
@@ -291,7 +291,7 @@ test.describe('several PMs in a project (issue 2352)', () => {
     await expect.poll(async () => (await named(w, 'Casting'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     // closed, it is still one of the project's PMs
     await expect(row(w, 'Casting')).toBeVisible();
-    await expect(project(w, 'forge').locator('[data-project-pms]')).toHaveAttribute('data-project-pms', '2');
+    await expect(project(w, 'forge').locator('.rail-row[data-pm]')).toHaveCount(2);
 
     // ── asked, and called off: nothing went anywhere ─────────────────────────
     const picker = w.getByTestId('pm-picker');

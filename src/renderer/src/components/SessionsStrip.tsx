@@ -34,7 +34,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { RailProject, RailSession } from '../model/types';
-import { RailOrderResult } from '../lib/list-order';
+import type { RailOrderResult, RowPlace } from '../lib/list-order';
 import { sortPinnedFirst } from '../lib/pinning';
 import { planReorder } from '../lib/rail-order';
 import { getDraggedCard } from '../lib/drag-context';
@@ -130,8 +130,8 @@ export interface SessionsStripProps {
   /** list the sessions somewhere else — the strip's own door to the setting */
   onPlace: (placement: SessionsPlacement) => void;
   // ── dragging
-  /** the plain sessions' whole new order, after a drag */
-  onReorder: (orderedIds: string[]) => void;
+  /** the plain sessions in their new order, after a drag */
+  onReorder: (place: RowPlace, orderedIds: string[]) => void;
   /** the cards that are PM sessions, which stand first (issue 2144); absent = none */
   pms?: ReadonlySet<string>;
 }
@@ -573,7 +573,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // ── what a drag would do ───────────────────────────────────────────────────
   // a worker session under an older version's PM (issue 2144) is in `plain` and
   // is placed by the app: no pill to reorder
-  const plainIds = order.plainIds;
+  const plainPlace = order.places.find((p) => p.of === 'own' && p.project === undefined);
+  const plainIds = plainPlace?.ids ?? [];
   const rtlOf = (el: Element): boolean => directionOf(el) === 'rtl';
   const setDropAtIfNew = (id: string, edge: 'before' | 'after'): void =>
     setDropAt((was) => (was?.id === id && was.edge === edge ? was : { id, edge }));
@@ -626,10 +627,10 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         edgeAtX(ev.currentTarget.getBoundingClientRect(), ev.clientX, rtlOf(ev.currentTarget))
       );
       endDrag();
-      if (!next || !dragged) return;
+      if (!next || !dragged || !plainPlace) return;
       ev.preventDefault();
       ran('session', dragged);
-      props.onReorder(next);
+      props.onReorder(plainPlace, next);
     },
     onDragEnd: endDrag,
   });

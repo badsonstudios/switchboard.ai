@@ -285,7 +285,7 @@ describe('dragging a project card by its header (#1714)', () => {
     await act(async () => {
       rows[0].dispatchEvent(dragEvent('drop', types, data, -1));
     });
-    expect(reorder).toHaveBeenCalledWith(['s2', 's1']);
+    expect(reorder).toHaveBeenCalledWith(expect.objectContaining({ of: 'own' }), ['s2', 's1']);
     expect(moveProject).not.toHaveBeenCalled();
 
     // and a session passing over another project card draws no card line

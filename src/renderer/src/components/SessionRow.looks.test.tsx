@@ -31,7 +31,7 @@ const session = (status: RailSession['status'], over: Partial<RailSession> = {})
   ...over,
 });
 
-async function mountRow(look: ListLook, over: Partial<RowProps>, narrow = false): Promise<HTMLElement> {
+async function mountRow(look: ListLook, over: Partial<RowProps>): Promise<HTMLElement> {
   if (root) await act(async () => root!.unmount());
   document.body.innerHTML = '';
   const host = document.createElement('div');
@@ -39,7 +39,7 @@ async function mountRow(look: ListLook, over: Partial<RowProps>, narrow = false)
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <ListLookContext.Provider value={{ look, narrow }}>
+      <ListLookContext.Provider value={{ look }}>
         <SessionRow
           session={session('idle')}
           needsYou={false}

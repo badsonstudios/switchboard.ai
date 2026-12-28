@@ -1,26 +1,43 @@
-/* A project's row in the Sessions list, which is its PM's (issue 2256), what
- * folds out under it, and the heading over the plain sessions. For all three
- * looks: the two with no boxes (list-look.css) keep the project's card, and say
- * at the end of this file what they do with the rows in it. */
+/* A project in the Sessions list (issues 2256 and 2354): its heading, a PM's row
+ * under it, and the heading over the plain sessions. For all three looks. What
+ * the two with no boxes do with these is list-look.css, and the end of this file. */
 [data-project-header] {
   position: relative;
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-  align-items: center;
+  /* all on the line of the name, also when something stands under that */
+  align-items: start;
   column-gap: 7px;
-  row-gap: 2px;
-  padding: 7px 9px;
+  padding: 6px 8px 6px 9px;
   cursor: pointer;
+}
+[data-project-chevron] {
+  inline-size: 10px;
+  color: var(--text);
+  font-size: 8px;
+  line-height: 18px;
+  text-align: center;
+}
+[data-project-chevron][data-folded] {
+  transform: rotate(-90deg);
+}
+/* the name, and how it stands at the end of its line; under the name when the
+   two do not fit beside each other */
+[data-project-words] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 1px;
+  min-inline-size: 0;
 }
 [data-project-name-line] {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 6px;
   min-inline-size: 0;
-}
-[data-project-ai] {
-  display: grid;
-  flex-shrink: 0;
+  max-inline-size: 100%;
 }
 [data-project-name] {
   flex: 0 1 auto;
@@ -32,101 +49,209 @@
   background: none;
   color: var(--text);
   font: inherit;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 18px;
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
-[data-project-header]:is([data-selected='true'], [data-needs-you='true'], [data-finished='true']) [data-project-name] {
-  font-weight: 700;
-}
-[data-project-header][data-folded='true'] {
-  outline: 1px dashed var(--group-frame);
-  outline-offset: -1px;
-}
-/* under the colour dot */
-[data-project-showing] {
-  grid-column: 2;
-  grid-row: 2;
-  display: grid;
-  justify-items: center;
-}
 [data-project-line] {
-  grid-column: 3 / -1;
-  grid-row: 2;
   display: flex;
-  /* what does not fit goes onto a line of its own (issues 1982, 2188) */
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
   column-gap: 8px;
-  row-gap: 2px;
   min-inline-size: 0;
-  color: var(--muted);
+  color: var(--project-quiet);
   font-size: 10.5px;
+  line-height: 16px;
 }
-[data-project-line] [data-tone] {
-  color: var(--tone-ink);
+/* on the colour of the heading the muted ink alone is short of 4.5:1 */
+[data-project-header] {
+  --project-quiet: color-mix(in srgb, var(--muted) 60%, var(--text));
+}
+/* folded, nothing under it says who needs the user: then the words have their colours */
+[data-project-header]:has([aria-expanded='false']) [data-project-line] [data-tone] {
+  color: color-mix(in srgb, var(--tone-ink) 45%, var(--text));
   font-weight: 600;
 }
-[data-project-line] > [data-rail-state] {
-  /* in the plain looks a state takes its ink from here */
-  --word: var(--tone-ink);
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-ui);
-  font-size: inherit;
-  cursor: pointer;
+[data-project-header] > .rail-x,
+[data-project-header] .worktree-notes-badge {
+  color: var(--project-quiet);
 }
-[data-project-line] > [data-rail-state]:hover {
-  text-decoration: underline;
-}
-/* on the stronger wash of the open one the inks are short of 4.5:1 */
-[data-project-header][data-selected='true'] :is([data-project-line], .helpers-line, .worktree-notes-badge, .rail-x) {
-  color: var(--text);
-}
-[data-project-header][data-selected='true'] :is([data-project-line] [data-tone], .worker-count) {
-  color: color-mix(in srgb, var(--tone-ink, var(--worker-ink, var(--text))) 45%, var(--text));
-}
-[data-project-marks] {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-[data-project-helpers] {
-  grid-column: 3 / -1;
-  min-inline-size: 0;
-}
-:is([data-project-marks], [data-project-helpers]):empty {
-  display: none;
+.rail-x[data-project-add-pm] {
+  inline-size: auto;
+  padding-inline: 4px;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 @container rail-list (max-width: 215px) {
-  /* the name first: the ring says no more than the words under it */
-  [data-project-ai] {
-    display: none;
-  }
   [data-project-header] {
-    column-gap: 5px;
-    padding-inline: 6px;
+    column-gap: 3px;
+    padding-inline: 4px;
   }
 }
 
 /* ── under it ─────────────────────────────────────────────────────────────── */
-[data-rail-children][data-project-rows] {
-  margin-inline-start: 3px;
-  margin-block-end: 0;
-  border-inline-start: 2px solid color-mix(in srgb, var(--p) 50%, var(--rail-card));
+[data-project-rows] {
+  padding: 2px 4px;
+}
+/* each PM with its work, and then the user's own: a line between them */
+[data-project-rows] > * {
+  padding-block: 3px;
+}
+[data-project-rows] > * + * {
+  border-block-start: 1px solid var(--border);
+}
+
+/* a PM's row: one line, and the branch is the first to go. It wraps under the
+   name when it would have less than this, where nothing shows it. In the
+   narrowest lists how it stands goes under the name, as on a worker session's row */
+.rail-row[data-pm] > .pm-tag {
+  margin-inline-end: 1px;
+}
+.rail-row[data-pm][data-pm-not-started] > .pm-tag {
+  background: color-mix(in srgb, var(--pm-badge) 80%, var(--rail-card));
+}
+.rail-row[data-pm] [data-row-line] {
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+}
+.rail-row[data-pm] [data-row-name] {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0 7px;
+  block-size: 16px;
+  min-inline-size: 40px;
+  overflow: hidden;
+  line-height: 16px;
+}
+.rail-row[data-pm] [data-rail-title] {
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-row[data-pm][data-pm-not-started] [data-rail-title] {
+  color: var(--muted);
+}
+[data-pm-branch] {
+  flex: 1 1 44px;
+  max-inline-size: max-content;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-row[data-pm] [data-row-tail] {
+  flex: 0 0 auto;
+}
+.rail-row[data-pm] [data-pm-words] {
+  color: var(--muted);
+}
+/* its turn is over, which is quiet for a PM; what it asks has its colour, as on every row */
+[data-plain-list] .rail-row[data-pm][data-wait-state='waiting']:not([data-selected='true'], [data-flash='true']) [data-rail-state] {
+  color: var(--muted);
+}
+.rail-row[data-pm] :is([data-rail-state], [data-pm-words]) {
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+  font-size: 10px !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rail-row[data-pm] [data-pm-word][data-tone] {
+  color: var(--tone-ink);
+}
+.rail-row[data-pm] > .pm-fold {
+  align-self: center;
+  margin-block-start: 0;
+}
+@container rail-list (max-width: 240px) {
+  /* one thing of them, and the first is the one that matters most */
+  .rail-row[data-pm] [data-pm-word] ~ * {
+    display: none;
+  }
+  .rail-row[data-pm] {
+    align-items: flex-start !important;
+  }
+  .rail-row[data-pm] > :is(.pm-fold, .pm-tag, .ai-badge) {
+    align-self: flex-start !important;
+    margin-block-start: 0 !important;
+  }
+  .rail-row[data-pm] [data-row-line] {
+    flex-wrap: wrap !important;
+    row-gap: 0;
+  }
+  .rail-row[data-pm] [data-row-name] {
+    flex: 1 1 100% !important;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
+    align-items: flex-start !important;
+  }
+}
+/* ...and in the boxes the ✕ gives its room to the name: it comes up in the place of
+   the icon. A beat late, as in the other two looks (list-look.css) */
+[data-list-look='boxed'] .rail-row[data-pm] {
+  column-gap: 7px !important;
+}
+@container rail-list (max-width: 215px) {
+  /* "not started" under the name, in the widest letters */
+  [data-list-look='boxed'] .rail-row[data-pm] {
+    column-gap: 5px !important;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm] > .pm-tag {
+    margin-inline-end: 0;
+  }
+}
+@media (hover: hover) {
+  [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
+    position: relative;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x {
+    position: absolute;
+    inset-block-start: calc(50% - 9px);
+    inset-inline-end: -1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm]:hover > [data-row-actions] > .rail-x,
+  [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transition: pointer-events 0s linear 0.12s allow-discrete;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm]:hover > [data-row-actions] > .rail-x ~ *,
+  [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x:focus-visible ~ * {
+    opacity: 0;
+  }
+  @container rail-list (max-width: 240px) {
+    [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x {
+      inset-block-start: -1px;
+    }
+  }
 }
 /* the item it stands for has no session to have a ring */
 .item-glyph {
   flex-shrink: 0;
   box-sizing: border-box;
-  inline-size: 10px;
-  block-size: 10px;
-  margin-block: 3px;
-  margin-inline: 3px 9px;
-  border: 1.4px dashed var(--muted);
+  inline-size: 16px;
+  block-size: 16px;
+  margin-inline-end: 6px;
+  border: 1.5px dashed var(--muted);
   border-radius: 50%;
 }
 
@@ -169,29 +294,90 @@
 
 /* ── the looks with no boxes ──────────────────────────────────────────────── */
 [data-plain-list] [data-project-rows] {
-  /* the first level hangs off the project's own row */
-  --base: 0;
-  --lvl: 1;
+  padding: 2px 0;
 }
 [data-plain-list] [data-row-helpers] {
   display: flex;
   flex-basis: 100%;
   min-inline-size: 0;
-  padding-inline-start: 22px;
 }
 [data-plain-list] .helpers-line {
   line-height: 14px;
 }
-[data-list-look='column'][data-plain-list] [data-project-rows] {
-  /* a heading there, and not a level of the tree */
-  --base: -1;
+/* Tree lines: the helpers hang off the session, on a line of its own, and the
+   line goes on when there are rows below */
+[data-list-look='tree'][data-plain-list] [data-row-helpers] {
+  position: relative;
+  padding-block-start: 3px;
+  padding-inline-start: 22px;
 }
-[data-list-look='column'][data-plain-list] [data-row-helpers] {
-  padding-inline-start: 0;
+[data-list-look='tree'][data-plain-list] [data-row-helpers]::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline-start: 7px;
+  box-sizing: border-box;
+  inline-size: 11px;
+  block-size: 12px;
+  border-block-end: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
+}
+[data-list-look='tree'][data-plain-list] .rail-row:has(> [aria-expanded='true'], > [data-row-helpers] > [aria-expanded='true']) > [data-row-helpers]::after {
+  content: '';
+  position: absolute;
+  inset-block: -1px -4px;
+  inset-inline-start: 7px;
+  border-inline-start: 1px solid var(--line);
+}
+/* what folds is a button all the same: its arrow shows while the pointer or the
+   keyboard is there, and as long as something is folded away */
+[data-list-look='tree'][data-plain-list] [data-helpers-caret] {
+  order: 1;
+}
+@media (hover: hover) {
+  [data-list-look='tree'][data-plain-list] .rail-row:not(:hover, :has(:focus-visible)) :is([data-helpers-caret], .pm-fold[aria-expanded='true']) {
+    opacity: 0;
+  }
+}
+/* it stands on the row's own line there */
+[data-list-look='tree'][data-plain-list] .rail-row[data-under-pm] > .pm-fold {
+  background: var(--rail-card);
+}
+[data-list-look='tree'][data-plain-list] .rail-row[data-under-pm]:hover > .pm-fold {
+  background: var(--look-hover);
+}
+/* Status column: the badge stands in the column of the icons, and is wider */
+[data-list-look='column'][data-plain-list] .rail-row[data-pm] {
+  --fold: 40px;
+  padding-inline-start: max(var(--pad), 50px);
+}
+[data-list-look='column'][data-plain-list] .rail-row[data-pm] > .pm-tag {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 15px;
+}
+[data-list-look='column'][data-plain-list] .rail-row[data-pm][data-need] > .pm-tag {
+  inset-inline-start: 17px;
+}
+/* a PM's icon is at the end of its line, and nothing after it */
+[data-list-look][data-plain-list] .rail-row[data-pm] > span:has(> .ai-badge) {
+  position: static;
+  margin-inline: 7px 0;
+}
+[data-plain-list] .rail-row[data-pm] > .need-mark {
+  margin-block: -2px;
+}
+/* ...so the ✕ comes up in the place of that icon, and leaves the mark beside it alone */
+[data-list-look][data-plain-list] .rail-row[data-pm][data-need] > [data-row-actions] {
+  inset-inline-end: 0;
+  box-shadow: none;
+}
+[data-plain-list] .rail-row[data-pm] > .pm-tag {
+  margin-inline-end: 7px;
 }
 [data-list-look='column'][data-plain-list] .item-glyph {
   position: absolute;
-  inset-block-start: 3px;
+  inset-block-start: 4px;
   inset-inline-start: var(--ico);
 }
 /* the project's card has no column to put its mark in */
@@ -208,13 +394,4 @@
   padding: 5px 7px;
   font-size: 11px;
   color: var(--muted);
-}
-[data-project-no-pm] > button {
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--control-edge);
-  border-radius: 4px;
-  padding: 1px 6px;
-  cursor: pointer;
 }

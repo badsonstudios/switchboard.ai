@@ -81,7 +81,7 @@ test.describe('which project a new worktree is for (issue 2237)', () => {
     const two = await twoProjects();
     a = two.a;
     const w = a.window;
-    // its fold: a click on it that opens nothing (its name opens its PM, which the third test does)
+    // a click on its heading, which folds it and opens nothing
     const header = card(w, SECOND).locator('[data-project-toggle]');
     const tab = w.locator('.dv-tab', { hasText: FIRST }).first();
     const box = w.locator('.dv-content-container textarea').first();
@@ -213,7 +213,7 @@ test.describe('which project a new worktree is for (issue 2237)', () => {
             overflows: head.scrollWidth > head.clientWidth,
             name: box('[data-project-name]'),
             wants: label.scrollWidth,
-            plus: box('[data-project-new-worktree]'),
+            plus: box('[data-project-add-pm]'),
             menu: box('[data-project-menu]'),
           };
         });
@@ -252,7 +252,7 @@ test.describe('which project a new worktree is for (issue 2237)', () => {
               expect(b.left, `${at}: ${what} is in the header`).toBeGreaterThanOrEqual(m.head.left);
               expect(b.right, `${at}: ${what} is in the header`).toBeLessThanOrEqual(m.head.right);
             }
-            expect(m.plus.right, `${at}: + is left of ⋯`).toBeLessThanOrEqual(m.menu.left);
+            expect(m.plus.right, `${at}: + PM is left of ⋯`).toBeLessThanOrEqual(m.menu.left);
           }
           if (shots) {
             const b = (await nav.boundingBox())!;

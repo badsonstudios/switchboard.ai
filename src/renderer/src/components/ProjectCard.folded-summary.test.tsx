@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
-// A project's row (issue 2256): it is the row of the project's PM, it says how
-// the project stands, and it folds. What it counts is `projectStands`
+// A project's heading (issues 2256 and 2354): it says how the project stands,
+// all its PMs added up, and a click folds it. What it counts is `projectStands`
 // (pm-board.test.ts); here it is said, and kept in step with the board.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18nForTests } from '../i18n/test-i18n';
-import { ProjectCard, type ProjectCardProps, type ProjectPm } from './ProjectCard';
+import { ProjectCard, type ProjectCardProps, type ProjectHides } from './ProjectCard';
 import { ListLookContext, LIST_LOOKS, type ListLook } from '../lib/list-look';
+import { NO_APPROVAL } from '../lib/approval-watch';
 import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
-import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
 import { sessionStore } from '../store/session-store';
 import type { RailProject, RailSession } from '../model/types';
 import type { Job, JobItem } from '../../../shared/pm';
@@ -29,7 +29,7 @@ const project: RailProject = {
   primaryPath: MAIN.path,
   hiddenWorktrees: [],
   worktrees: [MAIN],
-  pm: 'pm',
+  pms: ['pm'],
 };
 const s = (id: string, status: string): RailSession =>
   ({ id, title: `Session ${id}`, folder: MAIN.path, repoKey: 'c:/shop/.git', status, liveId: `live-${id}` }) as RailSession;
@@ -59,25 +59,10 @@ const sessions = (...list: RailSession[]): void => act(() => sessionStore.setSes
 let root: Root;
 let host: HTMLElement;
 let props: ProjectCardProps;
-const pm = (status = 'idle', over: Partial<ProjectPm> = {}): ProjectPm => ({
-  session: s('pm', status),
-  needsYou: false,
-  finished: false,
-  selected: false,
-  pinned: false,
-  waiting: 0,
-  flash: false,
-  away: false,
-  helpers: { open: false, onToggle: vi.fn() },
-  onOpen: vi.fn(),
-  onRename: vi.fn(),
-  menuItems: () => [{ id: 'board', label: 'Show the board', can: true, run: () => {} }],
-  ...over,
-});
+const hides = (over: Partial<ProjectHides> = {}): ProjectHides => ({ approval: NO_APPROVAL, waiting: 0, flash: false, ...over });
 const draw = (over: Partial<ProjectCardProps> = {}, look: ListLook = 'boxed'): void => {
   props = {
     project,
-    pm: pm(),
     collapsed: false,
     onToggle: vi.fn(),
     palette: [],
@@ -88,7 +73,7 @@ const draw = (over: Partial<ProjectCardProps> = {}, look: ListLook = 'boxed'): v
   };
   act(() =>
     root.render(
-      <ListLookContext.Provider value={{ look, narrow: false }}>
+      <ListLookContext.Provider value={{ look }}>
         <ProjectCard {...props} />
       </ListLookContext.Provider>
     )
@@ -105,7 +90,6 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   resetPmRecordsForTest();
-  resetWorkersForTest();
   sessionStore.setProjects([project]);
   sessionStore.setSessions([]);
   host = document.body.appendChild(document.createElement('div'));
@@ -147,9 +131,9 @@ describe('how a project stands, on its row', () => {
   it('is the same folded and open, and with the PM at work and nothing else it says so', () => {
     hold();
     sessions(s('pm', 'working'));
-    draw({ pm: pm('working') });
+    draw();
     expect(said()).toBe('working');
-    draw({ pm: pm('working'), collapsed: true });
+    draw({ collapsed: true });
     expect(said()).toBe('working');
   });
 
@@ -174,104 +158,128 @@ describe('how a project stands, on its row', () => {
     expect($('[data-project-summary]')!.title).toBe('Session pm\n1 working · 0 done of 1\nGift cards in the shop\n\nSession pm2\n1 queued · 0 done of 1\nThe till');
   });
 
-  it('a project whose PM is not there yet has its row, with nothing to say', () => {
-    draw({ pm: undefined });
+  it('folded, it says that a PM out of sight has replied, which its row says while it is in sight', () => {
+    act(() => sessionStore.setProjects([{ ...project, pms: ['pm', 'pm2'] }]));
+    hold();
+    sessions(s('pm', 'done'), s('pm2', 'idle'), s('mine', 'done'));
+    draw();
     expect(said()).toBe('idle');
-    expect(name().hasAttribute('data-rail-open')).toBe(false);
-    // there is nothing to open: the row folds
-    click(name());
-    expect(props.onToggle).toHaveBeenCalledTimes(1);
+    draw({ collapsed: true });
+    expect(said()).toBe('idle · PM replied');
+    sessions(s('pm', 'done'), s('pm2', 'done'));
+    expect(said()).toBe('idle · 2 PMs replied');
+  });
+
+  it('a project whose PM is not there yet has its heading, with nothing to say', () => {
+    act(() => sessionStore.setProjects([{ ...project, pms: undefined }]));
+    draw({ project: { ...project, pms: undefined } });
+    expect(said()).toBe('idle');
   });
 });
 
-describe("the row is the PM's", () => {
-  it.each(LIST_LOOKS)('%s: a press on the row or on the name opens it, and the caret only folds', (look) => {
-    const one = pm();
-    draw({ pm: one }, look);
+describe('the row is a heading', () => {
+  it.each(LIST_LOOKS)('%s: a press anywhere on it folds it, once, and brings up nothing', (look) => {
+    const onShow = vi.fn();
+    draw({ onShow }, look);
     click($('[data-project-header]')!);
-    click(name());
-    expect(one.onOpen).toHaveBeenCalledTimes(2);
-    expect(props.onToggle).not.toHaveBeenCalled();
-    click($('[data-project-toggle]')!);
     expect(props.onToggle).toHaveBeenCalledTimes(1);
-    expect(one.onOpen).toHaveBeenCalledTimes(2);
+    click(name());
+    expect(props.onToggle).toHaveBeenCalledTimes(2);
+    click($('[data-project-chevron]')!);
+    expect(props.onToggle).toHaveBeenCalledTimes(3);
+    expect(onShow).not.toHaveBeenCalled();
+    expect($('[data-rail-open]')).toBeNull();
   });
 
-  it('is found by its session, and says its name, its state and how the project stands to a screen reader', () => {
+  it('is a heading to a screen reader, whose button says whether it is open and how the project stands', () => {
     hold(job([item('1', 'Working')]));
-    draw({ pm: pm('needs-permission', { needsYou: true, selected: true, pinned: true }) });
+    draw({ rows: <i data-under /> });
     const b = name();
-    expect(b.dataset.railOpen).toBe('pm');
-    expect(b.getAttribute('aria-current')).toBe('true');
-    expect(b.getAttribute('aria-label')).toMatch(/^Shop/);
-    expect(b.getAttribute('aria-label')).toMatch(/pinned/i);
-    expect(b.getAttribute('aria-label')).toMatch(/approv|permission/i);
-    expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe(said());
-    const head = $('[data-project-header]')!;
-    expect([head.dataset.needsYou, head.dataset.selected]).toEqual(['true', 'true']);
-    const toggle = $('[data-project-toggle]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).not.toBeNull();
+    expect(b.closest('[role="heading"]')!.getAttribute('aria-level')).toBe('3');
+    expect(b.textContent).toBe('Shop');
+    expect(b.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe('1 working');
+    expect(document.getElementById(b.getAttribute('aria-controls')!)!.querySelector('[data-under]')).not.toBeNull();
+    // the arrow is for the eye: the button has said it
+    expect($('[data-project-chevron]')!.getAttribute('aria-hidden')).toBe('true');
+    // ...and what is under it is named
+    expect($('[data-project-rows]')!.getAttribute('aria-label')).toBe('PMs and sessions in Shop');
   });
 
-  it("its menu has the project's entries and the PM's, each once and each doing its own", () => {
-    const run = vi.fn();
-    const one = pm('idle', {
-      menuItems: (rename) => [
-        { id: 'board', label: 'Show the board', can: true, run },
-        { id: 'rename', label: 'Rename the session', can: true, run: rename },
-      ],
-    });
-    draw({ pm: one, onSettings: vi.fn(), onNewWorktree: vi.fn(), onWorktrees: vi.fn(), onCleanupWorktrees: vi.fn() });
+  it('its menu has what is done to the project, each once, and "Show project" brings it up', () => {
+    draw({ onShow: vi.fn(), onAddPm: vi.fn(), onSettings: vi.fn(), onNewWorktree: vi.fn(), onWorktrees: vi.fn(), onCleanupWorktrees: vi.fn() });
     click($('[data-project-menu]')!);
     const items = [...document.querySelectorAll<HTMLElement>('[data-group-menu-item]')];
     expect(items.map((i) => i.dataset.groupMenuItem)).toEqual([
-      'new-worktree', 'settings', 'worktrees', 'cleanup-worktrees', 'rename', 'pm:board', 'pm:rename', 'remove',
+      'show', 'new-worktree', 'add-pm', 'settings', 'worktrees', 'cleanup-worktrees', 'rename', 'remove',
     ]);
-    click(items.find((i) => i.dataset.groupMenuItem === 'pm:board')!);
-    expect(run).toHaveBeenCalledTimes(1);
-    // the two names are two things: the project's, and its PM session's own
-    click($('[data-project-menu]')!);
-    click(document.querySelector('[data-group-menu-item="pm:rename"]')!);
-    const field = $<HTMLInputElement>('input[data-project-rename="pm"]')!;
-    expect(field.value).toBe('Session pm');
+    click(items[0]);
+    expect(props.onShow).toHaveBeenCalledTimes(1);
+    // the button for the menu is on the heading, and does not fold it
+    expect(props.onToggle).not.toHaveBeenCalled();
+  });
+
+  it('its menu gives the keyboard back to what opened it: by Escape, and before what was chosen is done', () => {
+    let from: Element | null = null;
+    draw({ onShow: () => void (from = document.activeElement), onAddPm: vi.fn() });
+    const escape = (): void => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    const inMenu = (): boolean => !!document.activeElement?.closest('[role="menu"]');
+    const dots = $('[data-project-menu]')!;
+    // the ⋯ button, and Shift+F10 on the name
+    for (const [el, open] of [
+      [dots, () => click(dots)],
+      [name(), () => act(() => void name().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))],
+    ] as const) {
+      el.focus();
+      open();
+      expect(inMenu()).toBe(true);
+      escape();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(el);
+    }
+    click(dots);
+    expect(inMenu()).toBe(true);
+    click(document.querySelector('[data-group-menu-item="show"]')!);
+    expect(from).toBe(dots);
+  });
+
+  it('+ PM is on the heading itself, and does only that', () => {
+    draw({ onAddPm: vi.fn() });
+    const add = $<HTMLButtonElement>('button[data-project-add-pm]')!;
+    expect([add.textContent, add.getAttribute('aria-label')]).toEqual(['+ PM', 'Add a PM to Shop']);
+    click(add);
+    expect(props.onAddPm).toHaveBeenCalledTimes(1);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    // nowhere to add one: no button
+    draw();
+    expect($('button[data-project-add-pm]')).toBeNull();
+  });
+
+  it('a double-click on its name renames the project', () => {
+    draw();
+    act(() => void name().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    const field = $<HTMLInputElement>('input[data-project-rename]')!;
+    expect(field.value).toBe('Shop');
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Boss');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Store');
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
     act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-    expect(one.onRename).toHaveBeenCalledWith('Boss');
-    expect(props.onRename).not.toHaveBeenCalled();
-    act(() => void name().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
-    expect($<HTMLInputElement>('input[data-project-rename="project"]')!.value).toBe('Shop');
-  });
-
-  it('a turn that is over, and a crash, are in words beside the counts; a finished one can be put away there', () => {
-    draw({ pm: pm('done', { finished: true }) });
-    const word = $('[data-project-line] > [data-rail-state="pm"]')!;
-    expect(word.textContent).toBe('PM replied');
-    expect(word.dataset.dismissWaiting).toBe('row');
-    draw({ pm: pm('crashed') });
-    expect($('[data-rail-state="pm"]')!.textContent).toBe('crashed');
-    draw({ pm: pm('idle') });
-    expect($('[data-rail-state="pm"]')).toBeNull();
-  });
-
-  it('counts its helpers on a line that opens them', () => {
-    act(() => setWorkers('pm', [{ id: 'h', description: 'Look', state: 'working', startedAt: 1 }]));
-    const one = pm();
-    draw({ pm: one, rows: <i data-under /> });
-    const line = $('[data-helpers-toggle="pm"]')!;
-    expect(line.textContent).toContain('1 helper');
-    expect(document.getElementById(line.getAttribute('aria-controls')!)!.querySelector('[data-under]')).not.toBeNull();
-    click(line);
-    expect(one.helpers.onToggle).toHaveBeenCalledTimes(1);
-    expect(one.onOpen).not.toHaveBeenCalled();
+    expect(props.onRename).toHaveBeenCalledWith('Store');
   });
 
   it('folded, nothing under it is there for the keyboard or a screen reader', () => {
     draw({ collapsed: true, rows: <button data-under /> });
     expect($('[data-under]')!.closest('[hidden]')).not.toBeNull();
-    expect($('[data-project-toggle]')!.getAttribute('aria-expanded')).toBe('false');
+    expect(name().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('folded, it carries the marks of the rows out of sight', () => {
+    draw({ collapsed: true, hides: hides({ need: 'crashed', waiting: 3, flash: true }) }, 'tree');
+    expect($('[data-need-mark]')!.dataset.needMark).toBe('crashed');
+    expect($('[data-rail-waiting]')!.textContent).toBe('3');
+    expect($('[data-project-header]')!.dataset.flash).toBe('true');
+    draw({}, 'tree');
+    expect($('[data-need-mark], [data-rail-waiting]')).toBeNull();
   });
 });

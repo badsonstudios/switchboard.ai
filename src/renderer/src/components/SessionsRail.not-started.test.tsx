@@ -234,7 +234,7 @@ describe('the actions a not-started row withdraws (#687)', () => {
     await fire('dragstart', rowOf('ghost'));
     await fire('dragover', to);
     await fire('drop', to);
-    expect(m.reorder).toHaveBeenCalledWith(['ghost', 'a']);
+    expect(m.reorder).toHaveBeenCalledWith(expect.objectContaining({ of: 'own' }), ['ghost', 'a']);
   });
 });
 

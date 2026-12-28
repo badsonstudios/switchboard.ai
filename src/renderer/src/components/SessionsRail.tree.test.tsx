@@ -74,6 +74,9 @@ interface Given {
 async function mount(g: Given): Promise<void> {
   const by = (o: Record<string, string> = {}): Map<string, string> => new Map(Object.entries(o));
   await act(async () => {
+    // the PM's row counts by the store's own list
+    sessionStore.setStarters(by(g.starters));
+    sessionStore.setPmCards(new Set(g.pms ?? []));
     sessionStore.setSessions(g.sessions);
     root.render(
       <SessionsRail
@@ -86,7 +89,7 @@ async function mount(g: Given): Promise<void> {
         starters={by(g.starters)}
         reviews={by(g.reviews)}
         pms={new Set(g.pms ?? [])}
-        onReorder={(ids) => void reorders.push(ids)}
+        onReorder={(_place, ids) => void reorders.push(ids)}
         onRename={noop}
         onFocus={noop}
         onDiff={noop}
@@ -126,6 +129,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   resetPmRecordsForTest();
   sessionStore.setSessions([]);
+  sessionStore.setStarters(new Map());
+  sessionStore.setPmCards(new Set());
   document.body.innerHTML = '';
 });
 
@@ -205,7 +210,7 @@ describe('folding a row', () => {
     // folded away in turn, the PM session's row says it
     await click(fold('pm'));
     expect($('[data-tree-needs]')).toBeNull();
-    expect($('[data-pm-hidden-needs]')?.dataset.pmHiddenNeeds ?? '').toBe('');
+    expect($('[data-pm-word="needs"]', row('pm'))!.textContent).toBe('2 need you');
   });
 
   it('a plain starter’s row says it too', async () => {

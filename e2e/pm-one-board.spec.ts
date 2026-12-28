@@ -277,7 +277,7 @@ test.describe('one board per project (issue 2255)', () => {
 
   // issue 2256: a click on the project's row starts no PM that was closed. This
   // one was not: it was open when the app quit, behind another session.
-  test('after a restart, a click on the project’s row brings back a PM that was open', async () => {
+  test('after a restart, a click on its row brings back a PM that was open', async () => {
     test.setTimeout(120_000);
     const { repo, dirs } = makeRepo('mill', ['wheel']);
     const first = (a = await launchApp({ env: ENV }));
@@ -319,7 +319,7 @@ test.describe('one board per project (issue 2255)', () => {
   // running, and its card put away: it has no card in the saved layout, so only
   // what is saved about the card can tell it from one the user closed
   for (const [how, rung] of [['Hide session (keeps it running)', 'hidden'], ['Collapse session', 'collapsed']] as const) {
-    test(`after a restart, a click on the project’s row brings back a PM whose card was ${rung}, and the board alone does not`, async () => {
+    test(`after a restart, a click on its row brings back a PM whose card was ${rung}, and the board alone does not`, async () => {
       test.setTimeout(150_000);
       const { repo, dirs } = makeRepo('mill', ['wheel']);
       const first = (a = await launchApp({ env: ENV }));
@@ -328,7 +328,7 @@ test.describe('one board per project (issue 2255)', () => {
       await addSession(first, dirs[0], true);
       await openPm(first.window, 'mill');
       await palette(first.window, how);
-      await expect(first.window.locator(`[data-project-header][data-pm="${pm.cardId}"][data-folded="true"]`)).toBeVisible({ timeout: 15_000 });
+      await expect(first.window.locator(`nav .rail-row[data-pm="true"][data-folded="true"]:has([data-rail-open="${pm.cardId}"])`)).toBeVisible({ timeout: 15_000 });
       expect((await card(first.window, 'PM: mill'))?.liveId).toBe(pm.liveId);
       await expectSaved(first.home, (ws) => (uiValue(ws, 'presentation') as Record<string, { ladder?: string }> | undefined)?.[pm.cardId]?.ladder === rung, `the card is ${rung}`);
       await first.close();

@@ -7680,8 +7680,8 @@ open was settled so:
   and whatever says it of one PM, read those (`usePmStands`, `useProjectStands`), so they
   can't disagree. The row says **paused** when nothing in the project goes on, and otherwise
   how many PMs are paused.
-- **The row and the foot of the list agree on sessions, and differ on one thing.** An item its PM
-  marks as needing the user, with no session that does, is on the row and on that PM's board, and
+- **The project's heading and the foot of the list agree on sessions, and differ on one thing.** An
+  item its PM marks as needing the user, with no session that does, is on the heading and on that PM's board, and
   not at the foot (as step 11 has it, part D). The foot is one number with the total and the boxes
   of the list across the top, the badge on the app's icon and the rows that are lit. All of
   those count sessions, so the item would have to be in every one of them.
@@ -7699,23 +7699,24 @@ From top to bottom:
 1. **Needs you**: one block for every project. Each line shows the project's
    colour, the project, and what is waiting. See part E.
 2. **The Operator**: one row. Clicking it opens the Operator's conversation.
-3. **Projects**: one row per project, and **that row is the project's PM**.
-   Clicking it opens the PM's conversation and its board. The row carries a
-   short summary ("1 needs you · 3 working", "calm", "idle").
-   *(2026-12-27: that is so while the project has one PM. With several, the row speaks for all
-   of them and a click shows the project's workspace, and each PM is a row of its own under it.)*
-   - The row folds. Unfolded, it lists that project's work still running, one
+3. **Projects**: one heading per project *(changed 2026-12-27, issue 2350: the row was the
+   project's one PM; nothing said so, issue 2331)*. A click folds it. It carries a
+   short summary of all its PMs ("1 needs you · 3 working", "calm", "idle"), **+ PM** and its menu.
+   - **Each PM has a row under it**: a PM badge, its name, its branch, how it stands in words, and
+     the AI's icon with its ring. Clicking it opens the PM's conversation and its board.
+   - Under each PM, one step in, is its work still running, one
      line each (item number, title, stage). Each line opens its worker session.
    - Finished work is not in the list. It lives on the board.
-4. **Plain sessions**, at the bottom.
+   - After the PMs stand **the user's own sessions in that project**.
+4. **Plain sessions**, at the bottom: only the ones in no project.
 
 **What leaves the list:** session groups and project groups, worktree boxes, the
 PRIMARY and FOUND tags, worktree ordering and dragging, and the ahead/behind
 numbers and PR label. An item shows its branch and PR state on its board row,
 and its worktree only in that item's details.
 
-**What stays:** the user can still move a project row up and down. The list is
-otherwise flat; nothing draws a product in it (part H).
+**What stays:** the user can still move a project row up and down, and since issue 2354 the PMs
+and their own sessions inside a project. Nothing draws a product in the list (part H).
 
 **The look.** Build on the look that is on main at the time, not on the
 prototype's boxes and colours. Version 0.8.166 (2026-12-25) shipped a plainer
@@ -7780,13 +7781,46 @@ sessions, and nothing else. What this left open was settled so:
   They are read, kept and written back as they were, for step 15 and for going back a version. New
   sessions get no `groupId`. Hiding still works on its old field.
 
-**As built (several PMs, issue 2352, 2026-12-27).** This is the plain form; how it should look is
-issue 2354.
+**As built (several PMs, issue 2352, 2026-12-27).** This was the plain form; the next one, issue
+2354, is how it looks.
 
 - **With one PM nothing changed.** With several, each has a row under the project with its own work
   under that, its own summary and its own fold, drawn as a session with sessions under it was.
 - **With none** the row says so and has **+ PM…**.
 - **Folded, the project speaks for all**: its summary counts the jobs of every PM once.
+
+**As built (step 3 of issue 2350, issue 2354, 2026-12-27).** This replaces what the steps above
+say about a project's row and about where the user's own sessions stand.
+
+- **The heading is nobody's session.** A click folds the project, on its name or beside it; **Show
+  project** in its menu brings up its workspace as it was left. It counts with `useProjectStands`,
+  as before. Folded, it also says what the rows out of sight would have: a mark for one that needs
+  the user, the clock of an approval, a PM that has replied, messages that wait. A new worktree is
+  in its menu and on Ctrl+Shift+N; **+ PM** has the place the ＋ had.
+- **A PM's row is one line, in the same order in all three looks**: badge, name, branch, state in
+  words, icon. The branch gives its place up first, then the name is cut; the hover and a screen
+  reader have both in full. Up to 240 px, where a name and a state do not fit beside each other,
+  the state stands under the name, as on a worker session's row. In Boxed the ✕ comes up in the
+  place of the icon, at every width: its room is the name's. The row shows counts only while the PM's work is folded away, because
+  else that work is right under it. The bar of its jobs is on the board, not in the list.
+- **The branch is what git last listed for the folder the PM works in**: `branchOfPm` answers it
+  (issue 2355, below).
+- **A session is under the project whose workspace it is in** (`getWorkspaces`): the same answer
+  decides which cards are on screen with it, so the list and the workspace can't disagree. One that
+  was started for another stands where that one does.
+- **A row moves within its place** (`RailOrderResult.places`): a project's PMs, the user's own
+  sessions in one project, the plain sessions. The PMs' order is the order of the project's `pms`.
+  The user's own sessions of every place are still in the one saved order (`plainOrder`): a move in one place lets
+  its rows change the positions they had between them, and leaves every other row where it was. So
+  an order from before this step is kept, and version 0.9.0 can read the file.
+- **Ctrl+1 to 9 count in the order drawn**, folded or not: each PM with its work, then the user's
+  own sessions, then the plain ones.
+- **The tree's line stays where it is beside a row that runs** (issue 2330). The line on to the next
+  row is the row's `::after`, which some working looks move and stretch for a layer of their own.
+  Its place and size are set back now, as its colour was. A test reads the line pixel by pixel past
+  working and asking rows, in every working look.
+- **The keyboard stays in the list**: after the project's menu, after a session or a PM is closed
+  from its row, and after a PM is added (`lib/list-keyboard`).
 
 **As built (issue 2355, 2026-12-27; design in issue 2350 part 4, settles issue 2328):** a PM
 works on the branch it is on. It goes before step 9 and step 12 where they say that items

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // A PM that is no project's PM (issue 2144): one an older version made. It
 // stands with the plain sessions, first, its worker sessions under it with the
-// item each is on, and a summary and a bar that stay when they are folded away
-// and move with the job. A project's own PM is the project's row:
-// SessionsRail.blocks.test.tsx.
+// item each is on. Folded, its row says what they come to, and moves with the job.
+// Its row is any PM's (issue 2354): SessionRow.looks.pieces.test.tsx. A project's
+// own PMs are under the project's heading: SessionsRail.blocks.test.tsx.
 //
 // Who stands where is `lib/groups`' and what is counted is `shared/pm-board`'s,
 // both tested there. This file owns what only a mounted list can answer.
@@ -53,6 +53,7 @@ const PM = at('pm', '/p');
 const W1 = at('w1', '/wt/1', 'working');
 const W2 = at('w2', '/wt/2', 'working');
 const ALL = [MINE, W1, PM, W2];
+const STARTERS = new Map([['w1', 'pm'], ['w2', 'pm'], ['w3', 'pm']]);
 
 const item = (id: string, stage: string, cardId?: string, over: Partial<JobItem> = {}): JobItem => ({
   id,
@@ -85,6 +86,7 @@ const TWO = [item('T-1', 'QA', 'w1'), item('T-2', 'Working', 'w2'), item('T-3', 
 
 async function mount(sessions = ALL, needing: string[] = []): Promise<void> {
   await act(async () => {
+    sessionStore.setStarters(STARTERS);
     sessionStore.setSessions(sessions);
     root.render(
       <SessionsRail
@@ -94,7 +96,7 @@ async function mount(sessions = ALL, needing: string[] = []): Promise<void> {
         selectedId={null}
         pinned={new Set<string>()}
         plainOrder={[]}
-        starters={new Map([['w1', 'pm'], ['w2', 'pm'], ['w3', 'pm']])}
+        starters={STARTERS}
         pms={new Set(['pm'])}
         onReorder={noop}
         onRename={noop}
@@ -114,8 +116,9 @@ const job = (items?: JobItem[], state?: 'running' | 'finished'): Promise<void> =
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, within: ParentNode = host): T | null => within.querySelector<T>(sel);
 const rows = (): string[] => [...host.querySelectorAll<HTMLElement>('[data-rail-title]')].map((e) => e.dataset.railTitle!);
 const row = (id: string): HTMLElement => $(`[data-rail-title="${id}"]`)!.closest<HTMLElement>('.rail-row')!;
-const words = (): string => $('.pm-counts')!.textContent;
-const bar = (): string[] => [...host.querySelectorAll<HTMLElement>('[data-pm-bar] > *')].map((e) => `${e.dataset.count} ${e.dataset.tone}`);
+/** what the row says at its end: what is folded away, or the PM's own state */
+const words = (): string => $('[data-pm-words], [data-rail-state="pm"]', row('pm'))!.textContent;
+const hover = (): string => row('pm').title;
 const fold = (): HTMLElement => $('[data-pm-fold]')!;
 
 beforeAll(async () => {
@@ -131,71 +134,56 @@ afterEach(async () => {
   await act(async () => root.unmount());
   resetPmRecordsForTest();
   sessionStore.setSessions([]);
+  sessionStore.setStarters(new Map());
   document.body.innerHTML = '';
 });
 
 describe('a PM session’s row', () => {
-  it('is first, tagged and tinted, with its worker sessions under it, and it is no project’s row', async () => {
+  it('is first and tagged, with its worker sessions under it, and it is in no project', async () => {
     await job(TWO);
     await mount();
     expect(rows()).toEqual(['pm', 'w1', 'w2', 'mine']);
     expect($('[data-pm-tag]', row('pm'))!.textContent).toBe('PM');
     expect(host.querySelectorAll('[data-pm-tag]')).toHaveLength(1);
-    expect(row('pm').style.background).toContain('--pm-tint');
     expect($('[data-project-card]')!.contains(row('pm'))).toBe(false);
-    expect($('[data-project-header]')!.dataset.pm).toBeUndefined();
   });
 
-  it('says how the job stands, in words and as a bar, and follows it', async () => {
+  it('says how the PM is itself; how its job stands is on hover, and follows it', async () => {
     await job(TWO);
     await mount();
-    expect(words()).toBe('1 working · 1 QA · 1 done of 3');
-    expect(bar()).toEqual(['1 done', '1 review', '1 working']);
+    expect(words()).toBe('calm');
+    expect(hover()).toContain('1 working · 1 QA · 1 done of 3');
     await job([item('T-1', 'PR', 'w1'), TWO[1], TWO[2]]);
-    expect(words()).toBe('1 working · 1 PR · 1 done of 3');
-    expect(bar()).toEqual(['1 done', '1 pr', '1 working']);
-  });
-
-  it('is described by the tag and that line to a screen reader', async () => {
-    await job(TWO);
-    await mount();
-    const ids = $('button[aria-describedby]', row('pm'))!.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => document.getElementById(id)!.textContent)).toEqual(['PM', words()]);
-  });
-
-  it('counts a worker session that is itself waiting on the user, without being told by the job', async () => {
-    await job(TWO);
-    await mount();
-    await mount(ALL.map((s) => (s.id === 'w1' ? { ...s, status: 'needs-input' as const } : s)), ['w1']);
-    expect(words()).toBe('1 working · 1 needs you · 1 done of 3');
-  });
-
-  it('before there is a job, before there are items, and once it is finished', async () => {
+    expect(hover()).toContain('1 working · 1 PR · 1 done of 3');
     await job();
+    expect(hover()).toBe('Card pm');
+  });
+
+  it('is described by the tag and how it stands to a screen reader', async () => {
+    await job(TWO);
     await mount();
-    expect(words()).toBe('No job yet');
-    expect($('[data-pm-bar]')).toBeNull();
-    await job([]);
-    expect(words()).toBe('No items yet');
-    await job([TWO[2]], 'finished');
-    expect(words()).toBe('Finished · 1 done of 1');
-    expect(bar()).toEqual(['1 done']);
+    const about = (): string[] =>
+      $('button[aria-describedby]', row('pm'))!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(about()).toEqual(['PM', '2 working']);
+    // a worker session that is itself waiting on the user is counted, without being told by the job
+    await mount(ALL.map((s) => (s.id === 'w1' ? { ...s, status: 'needs-input' as const } : s)), ['w1']);
+    expect(about()).toEqual(['PM', '1 needs you, 1 working']);
   });
 });
 
 describe('folding', () => {
-  it('puts the worker sessions away and leaves the summary and the bar; it is remembered', async () => {
+  it('puts the worker sessions away and says what they come to; it is remembered', async () => {
     await job(TWO);
     await mount();
     expect(fold().getAttribute('aria-expanded')).toBe('true');
     await act(async () => fold().click());
     expect(rows()).toEqual(['pm', 'mine']);
-    expect(words()).toBe('1 working · 1 QA · 1 done of 3');
-    expect(bar()).toHaveLength(3);
+    expect(words()).toBe('2 working');
     expect(uiGet<string[]>('railCollapsed', [])).toContain(pmFoldKey('pm'));
     // and it still moves while folded
-    await job([item('T-1', 'PR', 'w1'), TWO[1], TWO[2]]);
-    expect(words()).toContain('1 PR');
+    await job([item('T-1', 'Done', 'w1', { ending: { kind: 'done', at: AT } }), TWO[1], TWO[2]]);
+    expect(words()).toBe('1 working');
+    await job(TWO);
     await act(async () => root.unmount());
     root = createRoot(host);
     await mount();
@@ -209,12 +197,12 @@ describe('folding', () => {
     // w1's item has ended, so the job itself has nothing to ask
     await job([item('T-1', 'Done', 'w1', { ending: { kind: 'done', at: AT } }), TWO[1]]);
     await mount(asks, ['w1']);
-    expect($('[data-pm-hidden-needs]')).toBeNull(); // open: its own row says it
+    expect(words()).toBe('calm'); // open: its own row says it
     await act(async () => fold().click());
-    expect(words()).toBe('1 working · 1 done of 2 · 1 session needs you');
+    expect(words()).toBe('1 needs you · 1 working');
     // an item that needs you is counted already, and is not said twice
     await job(TWO);
-    expect(words()).toBe('1 working · 1 needs you · 1 done of 3');
+    expect(words()).toBe('1 needs you · 1 working');
   });
 
   it('the list’s own "Expand everything" opens it', async () => {

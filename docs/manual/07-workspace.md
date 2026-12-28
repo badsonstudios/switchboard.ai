@@ -10,8 +10,8 @@
 
 *Each row says what its session is doing.*
 
-Down the left edge: what waits for you, your projects with the work running in them, and
-under **Plain sessions** the sessions you started yourself.
+Down the left edge: what waits for you, your projects with their PMs, the work running for them
+and your own sessions, and under **Plain sessions** the sessions that are in no project.
 
 **What is in the list, and what a click does, is on a page of its own:
 [The Sessions list](34-sessions-list.md).** This section is about reading one row.
@@ -87,7 +87,7 @@ tab: see [Right-click a tab](#right-click-a-tab). (What a session does when it n
 any more; it is on the card's own **⋯** menu. See
 [When a session interrupts you](#when-a-session-interrupts-you).)
 
-A **pinned** session (📌) sorts to the top of your plain sessions, stays put at the top while the rest of the list scrolls underneath it,
+A **pinned** session (📌) sorts to the top of its part of the list, stays put at the top while the rest of that part scrolls underneath it,
 and is skipped by everything that acts on sessions in bulk. Its card stays on
 screen in every project. See
 [Pinning a session](02-sessions.md#pinning-a-session-you-always-want-to-find).
@@ -271,7 +271,7 @@ without going anywhere. A double-click does not rename a row here, as it does
 in the list on the left: the first click already goes to the session. Use
 **Rename…** on the right-click menu instead.
 
-After the projects come your **plain sessions**, each as a
+After the projects come your **plain sessions**, those in no project, each as a
 two-line pill: its name and a word for what it is doing, what it is working
 on underneath, the AI's icon in its status ring at the end (see
 [Which AI a session is on](02-sessions.md#which-ai-a-session-is-on)), and its colour as a bar down the
@@ -405,7 +405,7 @@ screen in every project, in a strip down the right side that the switch does not
 touch. Clicking a pinned session takes you to its card and never switches project.
 
 A small **window mark** in the Sessions list shows which project is on screen. It is on
-the project's own row, and on your plain sessions in that project. With the Home workspace on screen it is on each session
+the project's heading. With the Home workspace on screen it is on each session
 that is in no project. Without any projects there is no mark.
 
 ### Sessions in a project that is not on screen

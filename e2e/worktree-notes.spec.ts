@@ -137,7 +137,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
   };
 
   /**
-   * The project's own ＋ and ⋯ are always inside its row and can be pressed
+   * The project's own + PM and ⋯ are always inside its row and can be pressed
    * (issue 2183), down to the narrowest list, and with text 10% wider too, which
    * is more than Linux's fonts add. And the notes button takes nothing from
    * them: they are where they are without it.
@@ -174,7 +174,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
             };
           };
           const own = () => ({
-            plus: look(el.querySelector('[data-project-new-worktree]')!),
+            add: look(el.querySelector('[data-project-add-pm]')!),
             menu: look(el.querySelector('[data-project-menu]')!),
           });
           const shown = { notes: look(notes), own: own() };
@@ -185,10 +185,10 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
           return { ...shown, without };
         }, wider);
         const as = `${width}px${wider ? ', wider text' : ''}`;
-        expect(seen.own, `${as}: ＋ and ⋯ as they are without the notes`).toEqual(seen.without);
+        expect(seen.own, `${as}: + PM and ⋯ as they are without the notes`).toEqual(seen.without);
         expect(
-          [seen.own.plus.inReach, seen.own.menu.inReach, seen.notes.inReach],
-          `${as}: ＋, ⋯ and notes inside the row and on top`
+          [seen.own.add.inReach, seen.own.menu.inReach, seen.notes.inReach],
+          `${as}: + PM, ⋯ and notes inside the row and on top`
         ).toEqual([true, true, true]);
       }
     }
@@ -212,7 +212,7 @@ test.describe('the notes of a new worktree (issue 2175)', () => {
     expect(added.ok, added.reason).toBe(true);
 
     // the lines with a session on them: an item nobody is on yet is a line as well
-    const rows = card.locator('[data-project-rows] .rail-row:has([data-rail-open])');
+    const rows = card.locator('.rail-row[data-under-pm]:has([data-rail-open])');
     const one = await start(boss.liveId, { branch: 'feature/one', prompt: 'go', name: 'Ticket one', item: '1' });
     expect(one.ok, one.reason).toBe(true);
     await expect(rows).toHaveCount(1, { timeout: 30_000 });

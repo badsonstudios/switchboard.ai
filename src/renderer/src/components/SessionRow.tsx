@@ -18,6 +18,11 @@
 // only says where the pieces go. The boxed row's own styles are inline, as
 // they always were; the other two are `theme/list-look.css`. So a new state or
 // a new button is written here once and is in all three.
+//
+// A PM'S ROW is this row with its pieces in another order (issue 2354), the same
+// in all three looks and always one line: the PM badge where another row has the
+// AI's icon, the name, its branch while there is room, then how it stands in
+// words, and the icon with its ring at the far end.
 import { useNoteVars } from '../lib/note-colours';
 import React from 'react';
 import { ShowingMark } from './ShowingMark';
@@ -26,6 +31,7 @@ import type { TFunction } from 'i18next';
 import { RailSession } from '../model/types';
 import { MAX_RAIL_DEPTH, railDepthIndent } from '../lib/dispatch-lineage';
 import { useItemOfWorker } from '../lib/pm-records';
+import { usePmRowFacts, type PmRowFacts } from '../lib/pm-row-facts';
 import { useListLook } from '../lib/list-look';
 import { attentionPaint, presentStatus, waitPaint, type RailStatusName } from '../lib/rail-view';
 import { useBackgroundTasks } from '../lib/use-background';
@@ -43,7 +49,7 @@ import { useHasWorkers } from '../lib/session-workers';
 import { HelpersLine, WorkerRollup } from './WorkerRow';
 import { StartedChip, StartedRollup, startedChipClicked } from './StartedBy';
 import { openStarterOf } from '../lib/started-sessions';
-import { FOLD_ROOM, PmFold, PmSummary, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
+import { FOLD_ROOM, PmFold, PmTag, useItemWord, WorkerItem, type PmFoldProps } from './PmRow';
 import { DEFAULT_TASK_LABEL_SIZE, LABEL_LINES } from '../../../shared/task-label-size';
 
 /**
@@ -372,12 +378,9 @@ export function WaitingCount(props: { cardId: string; count: number }): React.JS
   );
 }
 
-export function SessionRow(props: {
+export interface SessionRowProps {
   session: RailSession;
-  /**
-   * This is a PM session (issue 2144): it wears the PM tag and a light tint,
-   * and says how its job stands instead of what it is about.
-   */
+  /** This is a PM session: its row is in the PM's own order (see the top of this file) */
   isPm?: boolean;
   /** the button that folds the sessions listed under it (issues 2144, 2183); absent when there are none, or nowhere to fold them */
   fold?: PmFoldProps;
@@ -464,9 +467,21 @@ export function SessionRow(props: {
   onDragOver?: React.DragEventHandler<HTMLDivElement>;
   onDrop?: React.DragEventHandler<HTMLDivElement>;
   onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
-}): React.JSX.Element {
+}
+
+export function SessionRow(props: SessionRowProps): React.JSX.Element {
+  return props.isPm ? <PmSessionRow {...props} /> : <Row {...props} />;
+}
+
+/** What only a PM's row asks for is asked here, so that no other row does. */
+function PmSessionRow(props: SessionRowProps): React.JSX.Element {
+  return <Row {...props} pm={usePmRowFacts(props.session, !!props.fold?.folded)} />;
+}
+
+function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   const { t } = useTranslation();
-  const { look, plain, narrow } = useListLook();
+  const { look, plain } = useListLook();
+  const { pm } = props;
   const { dragging, dragProps } = useDragFade(plain, props);
   // the status as it is SHOWN: a held question says "question", not
   // "approval", though main gives both the same status (#1351)
@@ -502,12 +517,12 @@ export function SessionRow(props: {
   const title = lineOf?.title.trim() || s.title;
   // a row under another keeps the arrow's place when it has none, so its name
   // starts further in than the name above it, which does have one (issue 2183)
-  const noArrow = !props.fold && (props.underPm !== undefined || props.treeDepth !== undefined);
+  const noArrow = !props.fold && (!!pm || props.underPm !== undefined || props.treeDepth !== undefined);
   // SELECTION OWNS THE FILL (#1405). A waiting row used to outrank selection
   // with a gold wash, so two waiting rows looked the same and the list could
   // not say which session was open. Waiting is said by the word (in its ink)
   // and the start bar (in its hue); the tint is the open session's alone.
-  const rowTint = selected ? tint(accent, 10) : props.isPm ? 'var(--pm-tint)' : 'transparent';
+  const rowTint = selected ? tint(accent, 10) : 'transparent';
   // the state's word, the same as every other surface's since #1752, and an
   // approval's time left beside it (#1202's clock, said on the row now)
   const word = t(p.shortKey);
@@ -537,7 +552,7 @@ export function SessionRow(props: {
   const need = plain ? mostUrgent([needKind(paint), props.hides?.need]) : undefined;
   // Status column does not write "working": the icon turns. The word is still
   // there for a screen reader, and in what the row says on hover.
-  const quietWord = look === 'column' && s.status === 'working' && !itemWord;
+  const quietWord = look === 'column' && s.status === 'working' && !itemWord && !pm;
   // ...and under a PM session the word is its item's stage, which can be called
   // anything, "Working" too. In the look that leaves "working" out, it says that
   // it is a stage.
@@ -588,9 +603,6 @@ export function SessionRow(props: {
     </span>
   );
   const item = props.underPm !== undefined && <WorkerItem pmCard={props.underPm} cardId={s.id} title={title} id={summaryId} />;
-  const pmTag = props.isPm ? <PmTag id={`${summaryId}-tag`} /> : null;
-  // beside the name; in a list too narrow for that, in front of the counts
-  const pmTagBelow = plain && narrow;
   const marks = (
     <>
       <ShowingMark cards={[s.id]} />
@@ -611,6 +623,25 @@ export function SessionRow(props: {
       {t('rail.closeSessionIcon')}
     </button>
   );
+  // folded, a PM says what all that is under it comes to; else only how it is itself
+  const pmWords = pm && pm.words.length > 0 && (
+    <span data-pm-words>
+      {pm.words.map((w, i) => (
+        <React.Fragment key={w.key}>
+          {i > 0 && <span className="pm-dot">{t('pmBoard.row.join')}</span>}
+          <span data-tone={w.tone} data-pm-word={w.key}>
+            {w.text}
+          </span>
+        </React.Fragment>
+      ))}
+      {pm.ownToo && (
+        <>
+          <span className="pm-dot">{t('pmBoard.row.join')}</span>
+          {stateEl}
+        </>
+      )}
+    </span>
+  );
   const waitingCount = <WaitingCount cardId={s.id} count={waiting} />;
   // The AI's icon in its status ring (#1293), where the status
   // glyph was. The state is still in the row button's own name and
@@ -620,6 +651,8 @@ export function SessionRow(props: {
   const remoteBadge = <RemoteControlBadge cardId={s.id} decorative />;
   const aiBadge = <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />;
   const hintLines = [
+    // what the row is called, which it may have cut (a PM's is further on, with its branch)
+    ...(pm ? [] : [title]),
     // the session's own name, where the row has its item's
     ...(lineOf ? [t('rail.lineSession', { session: s.title })] : []),
     ...(pulse.active ? [approvalHint(t, pulse)] : []),
@@ -628,6 +661,8 @@ export function SessionRow(props: {
     ...(plain && itemWord?.stage ? [t('rail.stage', { stage: itemWord.word })] : []),
     // the session's own state, where the row has no word for it
     ...(plain && (quietWord || itemWord) ? [word] : []),
+    // a PM's name and branch in full, which the row may have cut, and its work
+    ...(pm ? pm.hint : []),
   ];
   const hint = hintLines.length > 0 ? hintLines.join('\n') : undefined;
   // One hint at a time: with no boxes the last prompt's popup says these lines
@@ -637,7 +672,8 @@ export function SessionRow(props: {
   // would come to where it was, under a pointer that may click again. They stay
   // away until the pointer has left the row.
   const [held, setHeld] = React.useState(false);
-  const wordIsButton = plain && dismissable && !props.isPm;
+  // ...of a PM too, when its row says that word and not only what its work comes to
+  const wordIsButton = plain && dismissable && (!pm || pm.ownToo || pm.words.length === 0);
 
   return (
     <div
@@ -667,6 +703,7 @@ export function SessionRow(props: {
       // to be able to read, and styling may want it later.
       data-pinned={isPinned}
       data-pm={props.isPm ? 'true' : undefined}
+      data-pm-not-started={pm && s.status === 'not-started' ? 'true' : undefined}
       data-under-pm={props.underPm}
       data-item-line={lineOf?.id}
       // the looks with no boxes (list-look.css)
@@ -726,7 +763,7 @@ export function SessionRow(props: {
         // (#951). Logical rather than `padding: '8px 8px 8px 13px'` because the
         // rail is mirrored in RTL and a nested row has to indent toward the
         // reading direction, not always to the right.
-        paddingBlock: props.underPm === undefined ? 8 : 4,
+        paddingBlock: pm ? 6 : props.underPm === undefined ? 8 : 4,
         paddingInlineEnd: 8,
         paddingInlineStart: 13 + indent + (noArrow ? FOLD_ROOM : 0),
         borderRadius: 7,
@@ -760,7 +797,7 @@ export function SessionRow(props: {
       />}
       {look === 'column' && need && <NeedMark kind={need} />}
       {props.fold && <PmFold {...props.fold} name={s.title} />}
-      {plain && aiBadge}
+      {pm ? <PmTag id={`${summaryId}-tag`} /> : plain && aiBadge}
       {props.editing ? (
         <RenameField
           draft={props.draft}
@@ -798,7 +835,7 @@ export function SessionRow(props: {
             aria-current={selected ? 'true' : undefined}
             // the label replaces what is inside, and how the job stands, or
             // which item it is on and where that is, are inside
-            aria-describedby={props.isPm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${lineOf ? '' : `${summaryId} `}${summaryId}-state` : undefined}
+            aria-describedby={pm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${lineOf ? '' : `${summaryId} `}${summaryId}-state` : undefined}
             onClick={(e) => {
               // the row div below already focuses on click; without this the
               // mouse would run it twice
@@ -857,7 +894,6 @@ export function SessionRow(props: {
                 row button's accessible name, where nothing is lost to a
                 screen reader. */}
             <div data-row-line style={{ display: 'flex', alignItems: 'baseline', gap: 6, inlineSize: '100%' }}>
-              {look === 'column' && !pmTagBelow && pmTag}
               {!plain && item}
               {props.ordinal !== undefined && (
                 // Decoration, like every other mark on the row: the chord is a
@@ -881,10 +917,12 @@ export function SessionRow(props: {
                   {props.ordinal}
                 </span>
               )}
-              {plain ? (
+              {plain || pm ? (
                 <span data-row-name>
                   {item}
                   <span data-rail-title={s.id}>{title}</span>
+                  {/* it gives its place up first (project-row.css) */}
+                  {pm?.branch && <span data-pm-branch>{pm.branch}</span>}
                 </span>
               ) : (
               <span
@@ -913,7 +951,6 @@ export function SessionRow(props: {
               )}
               {/* where the buttons end when the next word is one itself (list-look.css) */}
               {wordIsButton && <i aria-hidden data-word-edge />}
-              {look !== 'column' && !pmTagBelow && pmTag}
               {plain ? (
                 <span data-row-tail>
                   {marks}
@@ -921,10 +958,10 @@ export function SessionRow(props: {
                   {remoteBadge}
                   {props.folded && <AwayGlyph />}
                   {waitingCount}
-                  {!props.isPm && stateEl}
+                  {pmWords || stateEl}
                 </span>
               ) : (
-                stateEl
+                (pmWords || stateEl)
               )}
             </div>
             {/* LINES 2…N — the task label, in its own space.
@@ -934,13 +971,11 @@ export function SessionRow(props: {
                 ONE line open when there is no label yet: §5.11 asks that the
                 row not reflow when one lands, and a label arrives late or
                 never. */}
-            {props.isPm && (
-              <PmSummary
-                cardId={s.id}
-                id={summaryId}
-                hiddenNeeding={props.hides?.needing}
-                {...(plain ? { before: stateEl, beforeQuiet: quietWord, ...(pmTagBelow ? { tag: pmTag } : {}) } : {})}
-              />
+            {/* for a screen reader, which hears it after the name */}
+            {pm && (
+              <span id={summaryId} hidden>
+                {pm.spoken}
+              </span>
             )}
             {/* a worker session's row is one line: its item says what it is about */}
             {/* ...and with no boxes a row with nothing to say is one line: no dash */}
@@ -966,7 +1001,7 @@ export function SessionRow(props: {
             </span>
             )}
             {/* what a fold hides, for a session with no summary to say it in (issue 2183) */}
-            {!props.isPm && (props.hides?.needing.length ?? 0) > 0 && (
+            {!pm && (props.hides?.needing.length ?? 0) > 0 && (
               <span
                 data-tree-needs={props.hides!.needing.length}
                 style={{ fontFamily: 'var(--font-ui)', fontSize: 10, fontWeight: 600, color: 'var(--status-needs-input-ink)' }}
@@ -977,7 +1012,7 @@ export function SessionRow(props: {
             {/* the helpers this session started (#1776): nothing for none */}
             {!props.helpers && <WorkerRollup cardId={s.id} />}
             {/* the real sessions this one started (#1800), and who started it */}
-            {!props.isPm && (
+            {!pm && (
               <StartedRollup
                 cardId={s.id}
                 idle={s.status === 'done' || s.status === 'idle'}
@@ -985,16 +1020,16 @@ export function SessionRow(props: {
                 onlyReported={plain && props.fold !== undefined && !props.fold.folded}
               />
             )}
-            {props.underPm === undefined && <StartedChip cardId={s.id} onlyReport={underStarter} />}
+            {props.underPm === undefined && !pm && <StartedChip cardId={s.id} onlyReport={underStarter} />}
           </button>
           {!plain && marks}
           <div
             data-row-actions
             style={plain ? undefined : {
               display: 'flex',
-              // a worker session's row is one line, its buttons too
-              flexDirection: props.underPm === undefined ? 'column' : 'row',
-              alignItems: props.underPm === undefined ? 'flex-end' : 'center',
+              // a worker session's row is one line, and a PM's: their buttons too
+              flexDirection: props.underPm === undefined && !pm ? 'column' : 'row',
+              alignItems: props.underPm === undefined && !pm ? 'flex-end' : 'center',
               gap: 4,
               flexShrink: 0,
               alignSelf: 'stretch',
@@ -1010,6 +1045,7 @@ export function SessionRow(props: {
             )}
           </div>
           {look === 'tree' && need && <NeedMark kind={need} />}
+          {plain && pm && aiBadge}
           {look === 'column' && selected && <span aria-hidden data-row-notch />}
           {helped && props.helpers && (
             <span data-row-helpers style={plain ? undefined : { flexBasis: '100%', display: 'flex', paddingInlineStart: props.fold ? FOLD_ROOM : 0 }}>

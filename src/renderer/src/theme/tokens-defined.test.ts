@@ -130,8 +130,8 @@ describe('every var(--token) the renderer reads is defined (issue 1761)', () => 
     const read = (...p: string[]): string => fs.readFileSync(path.join(RENDERER, 'src', ...p), 'utf8').replace(/\r\n/g, '\n');
     // the words carry a tone, the row paints a tone's words in its ink, and that
     // tone's ink is the waiting one
-    expect(read('components', 'ProjectSummary.tsx')).toMatch(/key: 'needs', tone: 'needs'/);
-    expect(read('theme', 'project-row.css')).toMatch(/\[data-project-line\] \[data-tone\] \{\n {2}color: var\(--tone-ink\);/);
+    expect(read('lib', 'pm-view.ts')).toMatch(/key: 'needs' as const, tone: 'needs' as const/);
+    expect(read('theme', 'project-row.css')).toMatch(/\[data-project-line\] \[data-tone\] \{\n {2}color: color-mix\(in srgb, var\(--tone-ink\) 45%, var\(--text\)\);/);
     expect(read('theme', 'pm-board.css')).toMatch(/\[data-tone='needs'\] \{[^}]*--tone-ink: var\(--status-needs-input-ink\);/);
   });
 

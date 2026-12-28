@@ -103,12 +103,12 @@ next prompt is tinted in that state's colour (orange, yellow, or a softer
 gold) on its tab, its row and its pill, with the word beside its name, so you
 can spot it without reading.
 
-**When you open a repo as a project** (**+ project**), it gets a row of its own above your
-sessions. That row is the project's **PM**: click it and tell it what you want done, such as
+**When you open a repo as a project** (**+ project**), it gets a heading of its own in the list.
+Under it is the project's **PM**: click it and tell it what you want done, such as
 "tickets 12 to 14". It starts a session for each piece of work, and those are listed under the
-project while they run, each with its stage. The sessions you start yourself stay together at
-the bottom, under **Plain sessions**. See [The Sessions list](34-sessions-list.md) and
-[the project's PM](26-projects.md#the-projects-pm).
+PM while they run, each with its stage. The sessions you start yourself in the project come after
+that. Those in no project are at the bottom, under **Plain sessions**. See
+[The Sessions list](34-sessions-list.md) and [the project's PM](26-projects.md#the-projects-pm).
 
 The **Events** panel on the right lists whatever is waiting on you across all
 your sessions. When it says *"Nothing needs you right now"*, nothing does.

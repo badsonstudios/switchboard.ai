@@ -188,15 +188,19 @@ const pmsIn = (projectId: string): readonly string[] => {
   return project ? pmsOf(project) : [];
 };
 
-/** Is its own session at work, by the word its row shows? */
-function isBusy(cardId: string): boolean {
-  const status = sessionStore.getState().sessions.find((s) => s.id === cardId)?.status;
-  const shown = shownStatus(
-    status,
+/** This session's status as its row shows it, now. */
+export function shownStatusOf(cardId: string): ReturnType<typeof shownStatus> {
+  return shownStatus(
+    sessionStore.getState().sessions.find((s) => s.id === cardId)?.status,
     sessionStore.hasHeldQuestion(cardId),
     sessionStore.isWaitDismissed(cardId),
     sessionStore.backgroundTasksFor(cardId).length > 0
   );
+}
+
+/** Is its own session at work, by the word its row shows? */
+function isBusy(cardId: string): boolean {
+  const shown = shownStatusOf(cardId);
   return shown === 'working' || shown === 'starting' || shown === 'background';
 }
 

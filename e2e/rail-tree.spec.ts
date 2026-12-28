@@ -108,9 +108,8 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
 
   /** the rows on screen, top to bottom, each with how deep it is drawn */
   const rows = (w: Page): Promise<string[]> =>
-    // a project's row is its PM's
-    w.locator('nav :is(.rail-row, [data-project-header])').evaluateAll((els) =>
-      els.map((e) => `${e.getAttribute('data-rail-depth') ?? '0'} ${e.querySelector('[data-rail-title], [data-project-name]')?.textContent?.trim() ?? ''}`)
+    w.locator('nav .rail-row').evaluateAll((els) =>
+      els.map((e) => `${e.getAttribute('data-rail-depth') ?? '0'} ${e.querySelector('[data-rail-title]')?.textContent?.trim() ?? ''}`)
     );
   const row = (w: Page, title: string): Locator =>
     w.locator('nav .rail-row').filter({ has: w.locator('[data-rail-title]').getByText(title, { exact: true }) });
@@ -157,7 +156,7 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     const TREE = ['0 tree-pm', '1 One', '2 W-1 review', '1 Two', '2 W-2 review'];
     await expect.poll(() => rows(w), { timeout: 15_000 }).toEqual(TREE);
     // two rows straight under it, and the line still counts items
-    await expect(w.locator('nav [data-project-rows] > [data-tree-block]')).toHaveCount(2);
+    await expect(w.locator('nav [data-pm-workers] > [data-tree-block]')).toHaveCount(2);
     await expect(counts).toHaveText('2 working');
     // drawn indented: a review starts 12px further in than the item it is under
     const x = async (t: string): Promise<number> => (await row(w, t).locator('[data-rail-title]').boundingBox())!.x;
@@ -211,10 +210,11 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
     writeWorkspaceFile(home, ws);
     a = await launchApp({ home, env: ENV });
     const w2 = a.window;
-    const TREE = ['0 tree-plain', '0 tree-plain', '1 T-1', '2 T-1 same', '2 T-1 other', '1 T-2'];
+    const TREE = ['0 PM: tree-plain', '0 tree-plain', '1 T-1', '2 T-1 same', '2 T-1 other', '1 T-2'];
     await expect.poll(() => rows(w2), { timeout: 40_000 }).toEqual(TREE);
-    // the first is the project; none of these is its PM's work
-    await expect(w2.locator('nav [data-project-card] .rail-row')).toHaveCount(0);
+    // the first is the project's PM; none of these is its work, and all of them are in its project
+    await expect(w2.locator('nav [data-pm-block] .rail-row')).toHaveCount(1);
+    await expect(w2.locator('nav [data-project-own] .rail-row')).toHaveCount(5);
     // 12px a level
     const x = async (t: string): Promise<number> => (await row(w2, t).locator('[data-rail-title]').boundingBox())!.x;
     expect((await x('T-1 same')) - (await x('T-1'))).toBeCloseTo(12, 0);
@@ -227,6 +227,6 @@ test.describe('the Sessions list is a tree (issue 2183)', () => {
 
     // ── T-1 closes: what was under it goes up to the session above it ──
     await closeRow(w2, 'T-1');
-    await expect.poll(() => rows(w2)).toEqual(['0 tree-plain', '0 tree-plain', '1 T-1 same', '1 T-1 other', '1 T-2']);
+    await expect.poll(() => rows(w2)).toEqual(['0 PM: tree-plain', '0 tree-plain', '1 T-1 same', '1 T-1 other', '1 T-2']);
   });
 });

@@ -168,12 +168,26 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   branch it started and where its pull request goes. If the branch is switched, renamed or
   deleted under the PM, it is told, and nothing starts from a branch that is not there or goes
   to main in its place. (Issue 2355)
+- **Put a project's PMs in the order you want**, and your own sessions in it: drag them, or press
+  `Ctrl+Alt+↑` and `Ctrl+Alt+↓`. (Issue 2354)
 
 ### Changed
 
+- **A project is a heading in the Sessions list, and each PM has a row of its own under it.** A
+  PM's row has a **PM** badge, its name, the branch it is on, how it stands in words, and its AI's
+  icon. Its running work is under it. A click on the project now folds it; **Show project** is in
+  its menu, and so is **New worktree…**, where the ＋ was. (Issue 2354)
+- **Your own sessions in a project stand under that project**, after its PMs. **Plain sessions**
+  has only the sessions that are in no project. The order you put them in is kept. (Issue 2354)
 - **Hand to the PM…** asks which PM when the project has several. (Issue 2352)
-- **A project's row adds up all its PMs.** Point at it for the numbers of each PM by name. If
+- **A project's heading adds up all its PMs.** Point at it for the numbers of each PM by name. If
   some are paused and others are not, it says how many. (Issue 2353)
+
+### Fixed
+
+- **The lines in the Tree lines look no longer break** beside a session that is working or asks you
+  something. (Issue 2330)
+- **You can see which row is the PM.** (Issue 2331)
 
 ## 0.9.0 — 2026-12-27
 
