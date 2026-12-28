@@ -492,7 +492,9 @@ indented under it. Overall control is the Operator's job, later.
 | 4 | #2355 | A PM works on the branch it is on (settles #2328) | 1 |
 | 5 | #2356 | The upgrade keeps every PM, and gives 0.9.0 its merged PMs back | all |
 
-No release between step 1 and step 5.
+**All five merged on 2026-12-27 and 28**, each on green CI after a separate
+review, and released together as **0.9.1**. What the workers decided where the
+tickets were silent is in `PROGRESS.md`.
 
 ## Order
 
