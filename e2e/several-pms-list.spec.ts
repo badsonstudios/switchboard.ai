@@ -129,7 +129,7 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
             says(`its state is not under its name: ${JSON.stringify([word, parts[1], icon])}`);
           for (const [i, r] of parts.entries()) {
             if (r.width < 4) says(`piece ${i} is not drawn`);
-            if (i > 0 && r.left < parts[i - 1].right - 0.5) says(`piece ${i} is ${Math.ceil(parts[i - 1].right - r.left)} px over the one before it`);
+            if (i > 0 && r.left < parts[i - 1].right + 4) says(`piece ${i} is ${Math.floor(r.left - parts[i - 1].right)} px from the one before it`);
             // all of it in the one line
             const mid = (parts[0].top + parts[0].bottom) / 2;
             if (r.top > mid || r.bottom < mid) says(`piece ${i} is not on its line`);

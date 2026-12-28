@@ -344,11 +344,9 @@
 [data-list-look='column'][data-plain-list] .rail-row[data-pm][data-need] > .pm-tag {
   inset-inline-start: 17px;
 }
-[data-list-look='column'][data-plain-list] .rail-row[data-pm] > span:has(> .ai-badge) {
-  position: static;
-}
 /* a PM's icon is at the end of its line, and nothing after it */
-[data-plain-list] .rail-row[data-pm] > span:has(> .ai-badge) {
+[data-list-look][data-plain-list] .rail-row[data-pm] > span:has(> .ai-badge) {
+  position: static;
   margin-inline: 7px 0;
 }
 [data-plain-list] .rail-row[data-pm] > .need-mark {

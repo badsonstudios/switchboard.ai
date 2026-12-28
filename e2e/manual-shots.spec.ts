@@ -1526,13 +1526,13 @@ test.describe('manual screenshots (#1082)', () => {
       await shot(w, name, [], c);
     };
     const elsewhere = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR !== undefined;
+    // as tall as the whole list is in its narrowest, boxed form
+    await placeWindow(a, onTestDisplay(a, { x: 20, y: 0, ...WINDOW, height: 1200 }));
     for (const look of ['boxed', 'tree', 'column']) {
       await pick(look);
       await take(`list-look-${look}`);
     }
     if (!elsewhere) return;
-    // as tall as the whole list is in its narrowest, boxed form
-    await placeWindow(a, onTestDisplay(a, { x: 20, y: 0, ...WINDOW, height: 1200 }));
     const widen = async (to: number): Promise<void> => {
       const nav = (await list.boundingBox())!;
       const h = (await w.getByTitle('Drag to resize the rail').boundingBox())!;

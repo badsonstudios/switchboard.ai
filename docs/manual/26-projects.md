@@ -4,7 +4,7 @@
 
 > Status: draft
 
-A **project** is a git repository you open once. It gets a row in the
+A **project** is a git repository you open once. It gets a heading in the
 [Sessions list](34-sessions-list.md), and a [PM](#the-projects-pm): a session you can hand
 whole jobs to. [You can add more PMs](#more-than-one-pm). The project also has the repo's **worktrees**: each one a branch checked out
 in its own folder, so that two sessions never have to share one folder. They have a page of
