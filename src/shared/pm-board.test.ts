@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, JobItem } from './pm';
-import { boardColumns, boardRows, countedJobs, countsOf, isItemOpen, jobControls, jobCounts, jobStands, needsYouOf, pmState, projectStands, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
+import { boardColumns, boardRows, countedJobs, countsOf, isItemOpen, jobControls, jobCounts, jobStands, needsYouOf, pmStands, pmState, projectControls, projectStands, stageTone, stageWord, workOfSession, type WaitingOf } from './pm-board';
 
 const AT = '2026-12-22T10:00:00.000Z';
 const CODE = ['Queued', 'Working', 'QA', 'PR', 'Done'];
@@ -224,8 +224,11 @@ describe('several jobs (issue 2254)', () => {
   });
 });
 
-describe("a project's row (issue 2256)", () => {
+describe("a PM's own counts (issue 2256)", () => {
   const asks: WaitingOf = (id) => (id === 'w1' ? 'question' : undefined);
+  /** of one PM */
+  const standsOf = (r: Parameters<typeof countedJobs>[0], waiting: WaitingOf, needy: string[], busy: boolean) =>
+    pmStands({ record: r, needy, busy }, waiting);
   const record = (...jobs: Job[]) => ({ cardId: 'pm', past: [], job: jobs[0], also: jobs.slice(1) });
   const items = [
     item('1', 'Working', { sessions: [work('w1'), work('r1', 'review')] }),
@@ -237,7 +240,7 @@ describe("a project's row (issue 2256)", () => {
 
   it('counts what the board counts, in every one of its jobs', () => {
     const jobs = [job(items), { ...job([item('6', 'Draft')], ['Queued', 'Draft', 'Done']), id: 'k' }];
-    const s = projectStands([record(...jobs)], asks, ['w1'], false);
+    const s = standsOf(record(...jobs), asks, ['w1'], false);
     expect(s).toEqual({ needs: 2, working: 2, paused: false });
     const parts = countsOf(jobs, asks).parts;
     expect(parts.filter((p) => p.tone === 'needs').reduce((n, p) => n + p.count, 0)).toBe(s.needs);
@@ -245,22 +248,22 @@ describe("a project's row (issue 2256)", () => {
 
   it('counts every session that needs the user once, as the list and Needs you do, and an item the PM says it of', () => {
     // w1 and its reviewer both wait: two lines of Needs you, and two in the list's own total
-    expect(projectStands([record(job(items))], asks, ['w1', 'r1', 'pm', 'mine'], false).needs).toBe(5);
-    expect(projectStands([], asks, ['mine'], false)).toEqual({ needs: 1, working: 0, paused: false });
+    expect(standsOf(record(job(items)), asks, ['w1', 'r1', 'pm', 'mine'], false).needs).toBe(5);
+    expect(standsOf(undefined, asks, ['mine'], false)).toEqual({ needs: 1, working: 0, paused: false });
     // the PM says it, and the session on it waits too: that is one thing
-    expect(projectStands([record(job([items[2]]))], nobody, ['w3'], false).needs).toBe(1);
+    expect(standsOf(record(job([items[2]])), nobody, ['w3'], false).needs).toBe(1);
   });
 
   it('an item whose session needs the user without asking anything, a crash for one, is not said to be worked on', () => {
     // main's own word for it is no wait, so `waiting` knows nothing of it
-    expect(projectStands([record(job(items.slice(0, 2)))], nobody, ['w2'], false)).toEqual({ needs: 1, working: 1, paused: false });
+    expect(standsOf(record(job(items.slice(0, 2))), nobody, ['w2'], false)).toEqual({ needs: 1, working: 1, paused: false });
     // one of an item that has ended: there is no item to count, and the session is counted
     const over = item('7', 'Done', { sessions: [work('w7')], ending: { kind: 'done', at: AT } });
-    expect(projectStands([record(job([over]))], nobody, ['w7'], false)).toEqual({ needs: 1, working: 0, paused: false });
+    expect(standsOf(record(job([over])), nobody, ['w7'], false)).toEqual({ needs: 1, working: 0, paused: false });
   });
 
   it('with nothing to count it is one word', () => {
-    const word = (r: ReturnType<typeof record> | undefined, busy = false) => projectStands(r ? [r] : [], nobody, [], busy).word;
+    const word = (r: ReturnType<typeof record> | undefined, busy = false) => standsOf(r, nobody, [], busy).word;
     expect(word(undefined)).toBe('idle');
     expect(word(undefined, true)).toBe('working');
     expect(word(record(job([items[4]])))).toBe('idle');
@@ -270,9 +273,9 @@ describe("a project's row (issue 2256)", () => {
 
   it('says when the work is paused', () => {
     const paused = { ...job([items[3]]), state: 'paused' as const };
-    expect(projectStands([record(paused)], nobody, [], false)).toEqual({ needs: 0, working: 0, paused: true });
+    expect(standsOf(record(paused), nobody, [], false)).toEqual({ needs: 0, working: 0, paused: true });
     // one of two that still runs: not paused
-    expect(projectStands([record(paused, { ...job([]), id: 'k' })], nobody, [], false).paused).toBe(false);
+    expect(standsOf(record(paused, { ...job([]), id: 'k' }), nobody, [], false).paused).toBe(false);
   });
 
   it('the buttons are those of the work as it is now', () => {
@@ -290,5 +293,50 @@ describe("a project's row (issue 2256)", () => {
     expect(over()).toBe(false);
     expect(over({ step: 'finish' } as JobItem['after'])).toBe(true);
     expect(over({ step: 'stuck' } as JobItem['after'])).toBe(true);
+  });
+});
+
+describe('several PMs in a project (issue 2353)', () => {
+  const rec = (cardId: string, items: JobItem[], over: Partial<Job> = {}) => ({ cardId, past: [], job: { ...job(items), id: cardId, ...over } });
+  const paused = (all?: true): Partial<Job> => ({ state: 'paused', paused: { why: 'user', at: AT, ...(all ? { all } : {}) } });
+  const a = { record: rec('a', [item('1', 'Working', { sessions: [work('w1')] }), item('2', 'QA', { sessions: [work('w2')] })]), needy: ['w1'], busy: false };
+  // the same item id on another board is another item
+  const b = { record: rec('b', [item('1', 'Working'), item('3', 'PR', { needsYou: { reason: 'Merge it?', at: AT } })]), needy: ['b'], busy: true };
+  const none = { record: undefined, needy: [], busy: false };
+
+  it('the project is its PMs added up, and the user’s own sessions', () => {
+    const sum = projectStands([a, b, none], nobody, ['mine']);
+    const each = [a, b, none].map((pm) => pmStands(pm, nobody));
+    expect(each.map((s) => [s.needs, s.working])).toEqual([[1, 1], [2, 1], [0, 0]]);
+    expect(sum).toEqual({ needs: 4, working: 2, paused: false, pausedPms: 0 });
+    expect(projectStands([a], nobody)).toEqual({ ...pmStands(a, nobody), pausedPms: 0 });
+  });
+
+  it('is paused when nothing goes on in it, and else says how many PMs are', () => {
+    const [held, idle] = [{ ...none, record: rec('h', [item('9', 'Queued')], paused()) }, none];
+    expect(projectStands([held, idle], nobody)).toEqual({ needs: 0, working: 0, paused: true, pausedPms: 0 });
+    expect(projectStands([held, held, a], nobody)).toMatchObject({ paused: false, pausedPms: 2 });
+  });
+
+  it('with nothing to count it is one word, whichever PM it is of', () => {
+    const queued = { ...none, record: rec('q', [item('1', 'Queued')]) };
+    expect(projectStands([], nobody)).toEqual({ needs: 0, working: 0, paused: false, pausedPms: 0, word: 'idle' });
+    expect(projectStands([none, queued], nobody).word).toBe('calm');
+    expect(projectStands([{ ...none, busy: true }, queued], nobody).word).toBe('working');
+  });
+
+  it('the menu offers all PMs what would change something, and one PM nothing', () => {
+    const run = rec('a', [item('1', 'Working')]);
+    const byAll = rec('b', [item('1', 'Working')], paused(true));
+    const alone = rec('c', [item('1', 'Working')], paused());
+    const week = rec('d', [item('1', 'Working')], { state: 'paused', paused: { why: 'week', at: AT } });
+    expect(projectControls([run])).toEqual({ can: [], alone: 0 });
+    expect(projectControls([undefined, undefined])).toEqual({ can: [], alone: 0 });
+    expect(projectControls([run, undefined])).toEqual({ can: ['pause', 'stop'], alone: 0 });
+    expect(projectControls([run, byAll])).toEqual({ can: ['pause', 'resume', 'stop'], alone: 0 });
+    expect(projectControls([alone, week])).toEqual({ can: ['resume', 'stop'], alone: 1 });
+    expect(projectControls([alone, alone])).toEqual({ can: ['stop'], alone: 2 });
+    const over = { ...paused(true), paused: { why: 'stop' as const, at: AT, all: true as const } };
+    expect(projectControls([rec('a', [], over), rec('b', [], over)])).toEqual({ can: ['resume'], alone: 0 });
   });
 });

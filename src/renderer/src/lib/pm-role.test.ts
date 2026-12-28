@@ -10,7 +10,8 @@ import { sessionStore } from '../store/session-store';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { setPmKeeper } from './hand-to-pm';
-import { PM_REFUSALS, pmMenuItems, pmRefusalWords, pmRoleMenuItems } from './pm-role';
+import { PM_REFUSALS, controlProject, pmMenuItems, pmRefusalWords, pmRoleMenuItems, projectWorkItems } from './pm-role';
+import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { resetStartedForTest, setStartedBy } from './started-sessions';
 
 const alerts = vi.hoisted(() => [] as unknown[][]);
@@ -215,6 +216,75 @@ describe('the PM item on a session menu', () => {
     expect(tab.some((i) => i.id === 'pm-resume')).toBe(true);
     list.find((i) => i.id === 'pm-resume')!.run();
     expect(calls).toEqual(['back', 'resume']);
+  });
+});
+
+describe('all PMs of a project at once (issue 2353)', () => {
+  const controlAll = vi.fn<(project: string, what: string) => Promise<unknown>>();
+  const project = (pms: string[]): void =>
+    sessionStore.setProjects([{ id: 'p', name: 'Shop', color: GROUP_PALETTE[0], commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], worktrees: [], pms }]);
+  const holdOn = (cardId: string, over: Partial<Job>): void =>
+    setPmRecord({ cardId, record: { cardId, past: [], job: { ...job('running', cardId), ...over } } });
+  const menu = () => projectWorkItems('p', t).map((i) => `${i.id}${i.can ? '' : ' (dimmed)'}`);
+  const AT = '2026-12-22T10:00:00Z';
+
+  beforeEach(() => {
+    controlAll.mockReset();
+    (window as unknown as { switchboard: unknown }).switchboard = { pm: { control, controlProject: controlAll } };
+    sessionStore.setSessions([
+      { id: 'a', title: 'PM: Shop', status: 'idle' },
+      { id: 'b', title: 'PM: Till', status: 'idle' },
+    ]);
+  });
+  afterEach(() => {
+    sessionStore.setProjects([]);
+    sessionStore.setSessions([]);
+  });
+
+  it('is offered with more than one PM only, and only what would change something', () => {
+    holdOn('a', {});
+    project(['a']);
+    expect(menu()).toEqual([]);
+    project(['a', 'b']);
+    expect(menu()).toEqual(['all-pause', 'all-stop']);
+    holdOn('b', { state: 'paused', paused: { why: 'user', at: AT } });
+    expect(menu()).toEqual(['all-pause', 'all-resume (dimmed)', 'all-stop']);
+    expect(projectWorkItems('p', t)[1].title).toContain('by itself');
+    holdOn('a', { state: 'paused', paused: { why: 'user', at: AT, all: true } });
+    expect(menu()).toEqual(['all-resume', 'all-stop']);
+    // on another AI it is no PM, so there is one left
+    sessionStore.setSessions([{ id: 'a', title: 'PM: Shop', status: 'idle' }, { id: 'b', title: 'x', status: 'idle', providerId: 'codex-acp' }]);
+    expect(menu()).toEqual([]);
+  });
+
+  it('what is about one of several says which: its board, and what came of a button', async () => {
+    holdOn('a', {});
+    const board = (): string => pmMenuItems(S, t)[0].label;
+    project(['a']);
+    expect(board()).toBe('Show the board');
+    control.mockResolvedValue(undefined);
+    const pause = async (): Promise<string> => {
+      pmMenuItems(S, t).find((i) => i.id === 'pm-pause')!.run();
+      await new Promise((r) => setTimeout(r, 0));
+      return String(alerts.pop()?.[0]);
+    };
+    expect(await pause()).toMatch(/^Switchboard did not answer/);
+    project(['a', 'b']);
+    expect(board()).toBe('Show the board of PM: Shop');
+    expect(await pause()).toMatch(/^PM: Shop: Switchboard did not answer/);
+  });
+
+  it('asks main once for the project, and a PM that could not go on is named', async () => {
+    const answer = { ok: true, done: ['a'], left: [], refused: [{ cardId: 'b', reason: 'folder-gone', message: 'x' }], asked: 0 };
+    controlAll.mockResolvedValueOnce(answer);
+    await controlProject('p', 'resume');
+    expect(controlAll.mock.calls).toEqual([['p', 'resume']]);
+    expect(String(alerts[0][0])).toMatch(/^PM: Till: The work is still paused/);
+    controlAll.mockResolvedValueOnce(undefined);
+    await controlProject('p', 'pause');
+    controlAll.mockRejectedValueOnce(new Error('x'));
+    await controlProject('p', 'pause');
+    expect(alerts.slice(1).map((a) => String(a[0]).slice(0, 26))).toEqual(['Switchboard did not answer', 'Switchboard did not answer']);
   });
 });
 

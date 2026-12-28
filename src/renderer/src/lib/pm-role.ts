@@ -1,8 +1,8 @@
 // The PM's own item in the session menu, and main's refusals in the window's
 // words (issue 2143, part B).
 //
-// The board, which is the project's and is there whether or not the PM runs
-// (issue 2255): opened here, a PM that is closed stays closed. And the board's
+// The board, which is the PM's own and is there whether or not it runs (issues
+// 2255 and 2353): opened here, a PM that is closed stays closed. And the board's
 // own buttons for the work, those that it has now (issues 2172 and 2256): Pause
 // and Stop, or Resume while it is paused. A job is given in the chat.
 //
@@ -10,7 +10,7 @@
 // Remove this PM for one nobody has written to. Main decides each; what is offered
 // here is only what it could do.
 import i18next from 'i18next';
-import { openJobs, type JobControl, type PmAnswer, type PmRefusal } from '../../../shared/pm';
+import { openJobs, type JobControl, type PmAnswer, type PmRefusal, type ProjectControlled } from '../../../shared/pm';
 import { jobControls } from '../../../shared/pm-board';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { answered } from '../../../shared/ipc/refusal';
@@ -19,7 +19,8 @@ import { announce } from './live-region';
 import { isPmCard, keepPmClosed } from './hand-to-pm';
 import { nativeAlert } from './native-dialog';
 import { sessionStore } from '../store/session-store';
-import { pmRecordFor } from './pm-records';
+import { pmRecordFor, projectControlsNow } from './pm-records';
+import { pmsBeside } from '../../../shared/project-pms';
 import { openSessionLink } from './session-link';
 import { startedByFor } from './started-sessions';
 
@@ -27,18 +28,73 @@ type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 const DONE: Record<JobControl, string> = { pause: 'pm.paused', resume: 'pm.resumed', stop: 'pm.stopped' };
 
+/** This PM's name, when its project has others: then what is said of one has to say which (issue 2353). */
+function oneOfSeveral(cardId: string): string | undefined {
+  const { projects, sessions } = sessionStore.getState();
+  return pmsBeside(projects, cardId).length > 0 ? sessions.find((s) => s.id === cardId)?.title : undefined;
+}
+
 /** One of the board's buttons (`pm:control`); for a Resume main opens the PM when it is closed. `view`: the window the menu was in. */
 async function control(cardId: string, what: JobControl, view?: Window): Promise<void> {
   const t: Translate = (key, vars) => String(i18next.t(key, vars));
   const none = what === 'resume' ? 'pm.resumeNoAnswer' : 'pmBoard.control.noAnswer';
+  const name = oneOfSeveral(cardId);
+  const of = (words: string): string => (name === undefined ? words : t('pm.of', { name, words }));
   try {
     const a = answered(await window.switchboard?.pm?.control?.(cardId, what));
-    if (a?.ok) announce(what === 'stop' && a.asked !== undefined ? t('pmBoard.control.asked', { n: a.asked }) : t(DONE[what]));
-    else if (!a) nativeAlert(t(none), view);
-    else nativeAlert(a.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, a), view);
+    if (a?.ok) announce(of(what === 'stop' && a.asked !== undefined ? t('pmBoard.control.asked', { n: a.asked }) : t(DONE[what])));
+    else if (!a) nativeAlert(of(t(none)), view);
+    else nativeAlert(of(a.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, a)), view);
   } catch {
-    nativeAlert(t(none), view);
+    nativeAlert(of(t(none)), view);
   }
+}
+
+const ALL_DONE: Record<JobControl, string> = { pause: 'pm.all.paused', resume: 'pm.all.resumed', stop: 'pm.all.stopped' };
+
+/** One of the three for every PM of a project (`pm:controlProject`), and what came of it, PM by PM where that differs. */
+export async function controlProject(projectId: string, what: JobControl, view?: Window): Promise<void> {
+  const t: Translate = (key, vars) => String(i18next.t(key, vars));
+  const name = (cardId: string): string => sessionStore.getState().sessions.find((s) => s.id === cardId)?.title ?? t('pm.all.unnamed');
+  try {
+    const a = answered(await window.switchboard?.pm?.controlProject?.(projectId, what));
+    if (!a) return nativeAlert(t('pm.all.noAnswer'), view);
+    if (!a.ok) return nativeAlert(pmRefusalWords(t, a), view);
+    announce(projectControlWords(t, what, a, name));
+    if (a.refused.length > 0) {
+      nativeAlert(a.refused.map((r) => t('pm.of', { name: name(r.cardId), words: pmRefusalWords(t, r) })).join('\n\n'), view);
+    }
+  } catch {
+    nativeAlert(t('pm.all.noAnswer'), view);
+  }
+}
+
+/** "2 PMs go on. PM: Shop 2 stays paused, because you paused it by itself." */
+function projectControlWords(t: Translate, what: JobControl, a: ProjectControlled, name: (cardId: string) => string): string {
+  return [
+    t(ALL_DONE[what], { n: a.done.length }),
+    ...(what === 'stop' ? [t('pmBoard.control.asked', { n: a.asked })] : []),
+    ...a.left.map((cardId) => t('pm.all.left', { name: name(cardId) })),
+  ].join(' ');
+}
+
+/**
+ * Pause all, Resume all and Stop all, for the project's menu (issue 2353): only
+ * with more than one PM, and only what would change something. Resume all is
+ * there, dimmed and with the reason, when the user paused each one by itself.
+ */
+export function projectWorkItems(projectId: string, t: Translate, view?: Window): RailGroupMenuItem[] {
+  const { can, alone } = projectControlsNow(projectId);
+  const item = (what: JobControl, may: boolean): RailGroupMenuItem => ({
+    id: `all-${what}`,
+    label: t(`pm.all.menu.${what}`),
+    can: may,
+    title: what === 'resume' && alone > 0 ? t(may ? 'pm.all.menu.resumeLeavesHint' : 'pm.all.menu.resumeNoneHint', { n: alone }) : t(`pm.all.menu.${what}Hint`),
+    run: () => void controlProject(projectId, what, view),
+  });
+  return (['pause', 'resume', 'stop'] as const).flatMap((what) =>
+    can.includes(what) ? [item(what, true)] : what === 'resume' && alone > 0 ? [item(what, false)] : []
+  );
 }
 
 /** Bring up this PM's card on its board, and start nothing for it. */
@@ -54,7 +110,8 @@ export function pmMenuItems(s: { id: string; providerId?: string }, t: Translate
   if (s.providerId !== CLAUDE_PROVIDER_ID) return [];
   const record = pmRecordFor(s.id);
   if (!record) return [];
-  const board = { id: 'board', label: t('pm.menu.board'), can: true, title: t('pm.menu.boardHint'), run: () => showBoard(s.id) };
+  const name = oneOfSeveral(s.id);
+  const board = { id: 'board', label: name === undefined ? t('pm.menu.board') : t('pm.menu.boardOf', { name }), can: true, title: t('pm.menu.boardHint'), run: () => showBoard(s.id) };
   return [
     board,
     ...jobControls(record).map((what) => ({

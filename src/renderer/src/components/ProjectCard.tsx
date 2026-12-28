@@ -45,6 +45,7 @@ import { AwayGlyph, RowMarks, useSpokenRow, WaitingCount } from './SessionRow';
 import { RemoteControlBadge } from './RemoteControl';
 import { HelpersLine } from './WorkerRow';
 import { ProjectSummary } from './ProjectSummary';
+import { projectWorkItems } from '../lib/pm-role';
 import { worktreeName } from './WorktreeRow';
 
 /** What the row says and does as its PM's row. */
@@ -75,7 +76,6 @@ export interface ProjectPm {
 /** The row of a project with several PMs. What is folded away under it is said on it, as on a PM's own row. */
 export interface ProjectAmong {
   pms: readonly string[];
-  busy: boolean;
   waiting: number;
   flash: boolean;
   hides?: { approval: ApprovalWatch; need?: NeedKind };
@@ -144,11 +144,6 @@ const STEP_SHARE: Partial<Record<WorktreeJob['phase'], number>> = {
 };
 
 const SURFACE = 'var(--rail-card)';
-const NO_PMS: readonly string[] = [];
-
-/** A PM that is at work itself, whatever its items do. */
-export const isBusy = (status: string | undefined): boolean =>
-  status === 'working' || status === 'starting' || status === 'background';
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -253,8 +248,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       id: `pm:${item.id}`,
       ...(i === 0 ? { heading: t('projects.pmMenu') } : {}),
     }));
+    // what goes for all its PMs at once, when it has several (issue 2353)
+    const all = projectWorkItems(project.id, t, bodyRef.current?.ownerDocument.defaultView ?? undefined);
     return [
       ...first,
+      ...all.map((item, i) => (i === 0 ? { ...item, heading: t('projects.allPmsMenu') } : item)),
       ...pmOwn,
       ...(props.moveItems ?? []).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
       { id: 'remove', label: t('projects.remove'), can: true, divider: true, run: props.onRemove },
@@ -466,8 +464,6 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           )}
           <ProjectSummary
             projectId={project.id}
-            pms={pm ? [pm.session.id] : (among?.pms ?? NO_PMS)}
-            busy={pm ? isBusy(status) : (among?.busy ?? false)}
             id={summaryId}
           />
           {among && among.waiting > 0 && (

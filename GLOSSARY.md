@@ -13,7 +13,7 @@ The one session that sits above every **project**. The user tells it what they w
 _Avoid_: CTO, orchestrator, manager, dispatcher
 
 **PM**:
-The one standing manager of a **project**, as in "the ClaudeMon PM". It takes a **job**, splits it into **items**, and hands them out to **worker sessions**, which it then manages. Every project has exactly one, from the moment the project is added.
+A standing manager in a **project**, as in "the ClaudeMon PM". It takes a **job**, splits it into **items**, and hands them out to **worker sessions**, which it then manages. It has a **board** of its own. A project gets one when it is added, and the user can add more, make a **plain session** a PM, make a PM a plain session, or have none.
 _Avoid_: PM session, PM role, orchestrator, manager session, project manager session
 
 **Worker session**:
@@ -62,7 +62,7 @@ Switchboard's own account of a **job**: its **items**, their **stages** and what
 _Avoid_: progress file, PROGRESS.md
 
 **Board**:
-The view of a **project**'s work: one row or card per **item**, showing its **stage**, its **worker session** and what it is working on. There is one per project and it never ends; every **job** adds its items to it. It can be drawn as a list or as columns, one per **stage**.
+The view of a **PM**'s work: one row or card per **item**, showing its **stage**, its **worker session** and what it is working on. Each PM has its own and it never ends; every **job** of that PM adds its items to it. It can be drawn as a list or as columns, one per **stage**.
 _Avoid_: dashboard, kanban, mission control, shared board
 
 **Jobs**:
@@ -104,7 +104,7 @@ The **stage template** every new **project** starts on.
 ### Where work happens
 
 **Project**:
-A git repository opened once in Switchboard. It has one **PM**, and its **worktrees** belong to it.
+A git repository opened once in Switchboard. It has any number of **PMs**, and its **worktrees** belong to it.
 
 **Worktree**:
 A separate checkout of a **project**'s repository on its own branch, so several sessions can change the code at once without colliding.
@@ -141,8 +141,8 @@ The app, the manual and the code still use these until the simpler session model
 | Old word | What it becomes |
 |---|---|
 | PM session | **PM** |
-| PM role | Nothing. Every **project** has one **PM**, so there is no switch |
-| + PM, Make this a PM session… | Nothing. To pass a conversation on, a **plain session** has Hand to the PM… |
+| PM role, Turn off the PM role | Nothing. A session is a **PM** or it is not: **Make this a PM**, **Make this a plain session** |
+| Make this a PM session… | **Make this a PM**. To pass a conversation on, a **plain session** has Hand to the PM… |
 | Past jobs | Finished jobs |
 | Choices for this job only | Nothing. A one-off is said to the **PM** in words; lasting choices are in **project rules** |
 | Ordinary session | **Plain session** |

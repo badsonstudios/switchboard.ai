@@ -146,6 +146,7 @@ describe('how a project stands, on its row', () => {
 
   it('is the same folded and open, and with the PM at work and nothing else it says so', () => {
     hold();
+    sessions(s('pm', 'working'));
     draw({ pm: pm('working') });
     expect(said()).toBe('working');
     draw({ pm: pm('working'), collapsed: true });
@@ -156,6 +157,21 @@ describe('how a project stands, on its row', () => {
     hold(job([item('1', 'Working')], { state: 'paused' }));
     draw();
     expect(said()).toContain('paused');
+  });
+
+  it('adds up all its PMs, and says of a pause how many it is of (issue 2353)', () => {
+    act(() => sessionStore.setProjects([{ ...project, pms: ['pm', 'pm2'] }]));
+    hold(job([item('1', 'Working')]));
+    act(() => setPmRecord({ cardId: 'pm2', record: { cardId: 'pm2', past: [], job: job([item('7', 'Review'), item('8', 'Working')], { id: 'k', text: 'The till' }) } }));
+    draw();
+    expect(said()).toBe('3 working');
+    sessions(s('pm', 'idle'), s('pm2', 'needs-input'), s('w7', 'needs-permission'));
+    expect(said()).toBe('2 need you · 2 working');
+    act(() => setPmRecord({ cardId: 'pm2', record: { cardId: 'pm2', past: [], job: job([item('8', 'Queued', { sessions: [] })], { id: 'k', text: 'The till', state: 'paused' }) } }));
+    sessions(s('pm', 'idle'), s('pm2', 'idle'));
+    expect(said()).toBe('1 PM paused · 1 working');
+    // the hover says whose is whose
+    expect($('[data-project-summary]')!.title).toBe('Session pm\n1 working · 0 done of 1\nGift cards in the shop\n\nSession pm2\n1 queued · 0 done of 1\nThe till');
   });
 
   it('a project whose PM is not there yet has its row, with nothing to say', () => {

@@ -49,6 +49,8 @@ export interface JobEndsDeps {
   inTurn(cardId: string): boolean;
   /** worker sessions the user closed that this PM session has not been told of (issue 2223) */
   closed?(cardId: string): { names: string[]; said(): void } | undefined;
+  /** what this PM signs a report with: its name, when its project has other PMs */
+  signs?(cardId: string): string | undefined;
   stamp(): string;
   log: Logger;
   recoverMs?: number;
@@ -303,7 +305,7 @@ export class JobEnds {
 
   /** What asks for the report on this job. */
   asks(cardId: string, job: Job): string {
-    return reportAsk(jobName(job), openJobs(this.deps.book.record(cardId)).some((j) => j.id !== job.id));
+    return reportAsk(jobName(job), openJobs(this.deps.book.record(cardId)).some((j) => j.id !== job.id), this.deps.signs?.(cardId));
   }
 
   // ── small things ──────────────────────────────────────────────────────────

@@ -513,13 +513,33 @@
     "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}."
   },
   "pm": {
+    "of": "{name}: {words}",
+    "all": {
+      "menu": {
+        "pause": "Pause all",
+        "pauseHint": "Every PM of this project starts nothing new. Worker sessions that are running carry on.",
+        "resume": "Resume all",
+        "resumeHint": "The paused work of every PM of this project goes on. A PM that is closed is opened.",
+        "resumeLeavesHint": "The work that Pause all, Stop all or the weekly limit held goes on. {n, plural, one {The PM you paused by itself stays} other {The # PMs you paused by themselves stay}} paused.",
+        "resumeNoneHint": "You paused {n, plural, one {this PM by itself. Resume it from its} other {these PMs one by one. Resume each from its}} own menu or board.",
+        "stop": "Stop all",
+        "stopHint": "Every PM of this project starts nothing new, and the running worker sessions are asked to save their work, stop and report. No session is ended or closed."
+      },
+      "paused": "{n, plural, =0 {No PM had work to pause.} one {The work of # PM is paused. It starts nothing new.} other {The work of # PMs is paused. They start nothing new.}}",
+      "stopped": "{n, plural, =0 {No PM had work to stop.} one {The work of # PM is stopped. It starts nothing new.} other {The work of # PMs is stopped. They start nothing new.}}",
+      "resumed": "{n, plural, =0 {No PM went on.} one {The work of # PM goes on.} other {The work of # PMs goes on.}}",
+      "left": "{name} stays paused, because you paused it by itself.",
+      "unnamed": "A PM",
+      "noAnswer": "Switchboard did not answer. Look at the boards of the PMs before you try again."
+    },
     "paused": "The work is paused. Nothing new is started.",
     "stopped": "The work is stopped. Nothing new is started.",
     "resumed": "The work goes on.",
     "resumeNoAnswer": "Switchboard did not answer, so the work may still be paused. Try again.",
     "menu": {
       "board": "Show the board",
-      "boardHint": "The board of this PM. A PM that is not running stays that way.",
+      "boardOf": "Show the board of {name}",
+      "boardHint": "The board of this PM, with its own jobs. A PM that is not running stays that way.",
       "pause": "Pause the work",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "stop": "Stop the work",
@@ -649,7 +669,7 @@
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, leave this unticked. Switchboard does not remove the command’s worktrees when an item ends.",
       "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item needs you and nothing is closed.",
       "wrapUpCommand": "When every item of a job has ended, the PM runs this once, before it writes its report.",
-      "playbook": "This project’s PM reads this after the playbook.",
+      "playbook": "The PMs of this project read this after the playbook.",
       "workerBrief": "Every worker session in this project reads this, with a start command too."
     },
     "templateDefault": "Default template: {name}",
@@ -698,6 +718,7 @@
       "needs": "{n, plural, one {# needs you} other {# need you}}",
       "working": "{n} working",
       "paused": "paused",
+      "pausedPms": "{n, plural, one {# PM paused} other {# PMs paused}}",
       "busy": "working",
       "replied": "PM replied",
       "calm": "calm",
@@ -705,6 +726,7 @@
     },
     "work": "Running in {name}",
     "pmMenu": "PM",
+    "allPmsMenu": "All PMs",
     "addPm": "+ PM…",
     "addPmHint": "Another PM for this project, with a board and worker sessions of its own",
     "noPm": "This project has no PM.",
@@ -3678,7 +3700,7 @@
     },
     "atOnce": {
       "title": "Worker sessions at once",
-      "blurb": "How many worker sessions one project may have running at the same time, for all its jobs together. A project uses this number until you set another one on its board."
+      "blurb": "How many worker sessions one PM may have running at the same time, for all its jobs together. A PM uses this number until you set another one on its board."
     },
     "model": "Model",
     "modelOf": "Model: {name}",
@@ -3690,7 +3712,7 @@
     "noEfforts": "This model has no effort levels.",
     "models": {
       "pm": "The PM’s model and effort",
-      "pmBlurb": "What a project’s PM starts on. One that has already started keeps the model it has. You change that under its own message box.",
+      "pmBlurb": "What a PM starts on. One that has already started keeps the model it has. You change that under its own message box.",
       "worker": "Worker session model and effort",
       "workerBlurb": "What a worker session runs on, unless the PM picks the light option for its item.",
       "light": "Light option for easy items",
@@ -3800,7 +3822,7 @@
     "text": {
       "unread": "The two files could not be read. The log has the reason.",
       "playbook": "Playbook",
-      "playbookBlurb": "What every project’s PM is told: how to split a job into items, what to run side by side, how to check and finish an item. A PM that has already started keeps the text it was given, until you ask it to read its playbook again.",
+      "playbookBlurb": "What every PM is told: how to split a job into items, what to run side by side, how to check and finish an item. A PM that has already started keeps the text it was given, until you ask it to read its playbook again.",
       "workerBrief": "Worker brief",
       "workerBriefBlurb": "What every worker session is told: how to work on its item, what never to do, and how to report back.",
       "state": {
@@ -4430,7 +4452,7 @@
     },
     "row": {
       "tag": "PM",
-      "tagHint": "This is the project's PM: it runs jobs by handing their items to worker sessions",
+      "tagHint": "This is a PM of the project: it runs jobs by handing their items to worker sessions",
       "fold": "Worker sessions of {name}",
       "join": " · ",
       "noJob": "No job yet",
@@ -4475,7 +4497,7 @@
     "template": "Template",
     "atOnce": {
       "label": "At once",
-      "hint": "Worker sessions running now, and how many this project may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
+      "hint": "Worker sessions running now, and how many this PM may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
       "running": "{n} of",
       "input": "Worker sessions at once"
     },
@@ -4499,7 +4521,7 @@
       "reached": "limit reached"
     },
     "control": {
-      "label": "The work in this project",
+      "label": "The work of this PM",
       "pause": "Pause",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "resume": "Resume",
