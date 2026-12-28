@@ -28,7 +28,7 @@ There is no list when there was nothing to change.
 
 | You had | Now |
 |---|---|
-| One PM session in a project | It is the project's PM, with its conversation and its jobs. Its row is the project's row |
+| One PM session in a project | It is the project's PM, with its conversation and its jobs. Its row is under the project's heading |
 | A project without one | It has a PM that starts when you first write to it |
 | Several PM sessions in one project | The one you used last is the PM. The others are plain sessions, with their conversations. Their jobs are on the project's board, with their worker sessions |
 | A PM session in a repository that was no project | The repository is a project now, and the session is its PM |
@@ -37,7 +37,7 @@ There is no list when there was nothing to change.
 | A session that another session had started | A plain session, with its conversation. It does not report to the other one any more |
 | The worker sessions of a PM, and sessions you dispatched | As before |
 | Any other session | A plain session, with its name, its colour and its place in the order |
-| Groups of sessions | Gone. The sessions are under **Plain sessions**, in the order they had |
+| Groups of sessions | Gone. The sessions are under their project, or under **Plain sessions** when they are in none, in the order they had |
 | Groups of projects | Gone from the list. Their names and projects are written in a file, `products.md`, and the list says where it is |
 | Pinned sessions | Still pinned, and on screen in every project |
 

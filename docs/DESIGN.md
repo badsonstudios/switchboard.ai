@@ -7643,21 +7643,24 @@ From top to bottom:
 1. **Needs you**: one block for every project. Each line shows the project's
    colour, the project, and what is waiting. See part E.
 2. **The Operator**: one row. Clicking it opens the Operator's conversation.
-3. **Projects**: one row per project, and **that row is the project's PM**.
-   Clicking it opens the PM's conversation and its board. The row carries a
-   short summary ("1 needs you · 3 working", "calm", "idle").
-   - The row folds. Unfolded, it lists that project's work still running, one
+3. **Projects**: one heading per project *(changed 2026-12-27, issue 2350: the row was the
+   project's one PM; nothing said so, issue 2331)*. A click folds it. It carries a
+   short summary of all its PMs ("1 needs you · 3 working", "calm", "idle"), **+ PM** and its menu.
+   - **Each PM has a row under it**: a PM badge, its name, its branch, how it stands in words, and
+     the AI's icon with its ring. Clicking it opens the PM's conversation and its board.
+   - Under each PM, one step in, is its work still running, one
      line each (item number, title, stage). Each line opens its worker session.
    - Finished work is not in the list. It lives on the board.
-4. **Plain sessions**, at the bottom.
+   - After the PMs stand **the user's own sessions in that project**.
+4. **Plain sessions**, at the bottom: only the ones in no project.
 
 **What leaves the list:** session groups and project groups, worktree boxes, the
 PRIMARY and FOUND tags, worktree ordering and dragging, and the ahead/behind
 numbers and PR label. An item shows its branch and PR state on its board row,
 and its worktree only in that item's details.
 
-**What stays:** the user can still move a project row up and down. The list is
-otherwise flat; nothing draws a product in it (part H).
+**What stays:** the user can still move a project row up and down, and since issue 2354 the PMs
+and their own sessions inside a project. Nothing draws a product in the list (part H).
 
 **The look.** Build on the look that is on main at the time, not on the
 prototype's boxes and colours. Version 0.8.166 (2026-12-25) shipped a plainer
@@ -7721,6 +7724,34 @@ sessions, and nothing else. What this left open was settled so:
   `groupId`, the old order, the folds, the two group styles, the order and the hiding of worktrees.
   They are read, kept and written back as they were, for step 15 and for going back a version. New
   sessions get no `groupId`. Hiding still works on its old field.
+
+**As built (step 3 of issue 2350, issue 2354, 2026-12-27).** This replaces what the steps above
+say about a project's row and about where the user's own sessions stand.
+
+- **The heading is nobody's session.** A click folds the project, on its name or beside it; **Show
+  project** in its menu brings up its workspace as it was left. It counts with `useProjectStands`,
+  as before. Folded, it also says what the rows out of sight would have: a mark for one that needs
+  the user, the clock of an approval, a PM that has replied, messages that wait. A new worktree is
+  in its menu and on Ctrl+Shift+N; **+ PM** has the place the ＋ had.
+- **A PM's row is one line, in the same order in all three looks**: badge, name, branch, state in
+  words, icon. The branch gives its place up first, then the name is cut; the hover and a screen
+  reader have both in full. The row shows counts only while the PM's work is folded away, because
+  else that work is right under it. The bar of its jobs is on the board, not in the list.
+- **The branch is what git last listed for the folder the PM works in** (`lib/pm-branch-name`). It
+  is one function, for step 4 to answer another way.
+- **A session is under the project whose workspace it is in** (`getWorkspaces`): the same answer
+  decides which cards are on screen with it, so the list and the workspace can't disagree. One that
+  was started for another stands where that one does.
+- **A row moves within its place** (`RailOrderResult.places`): a project's PMs, the user's own
+  sessions in one project, the plain sessions. The PMs' order is the order of the project's `pms`.
+  The user's own sessions of every place are still in the one saved order (`plainOrder`): a move in one place lets
+  its rows change the positions they had between them, and leaves every other row where it was. So
+  an order from before this step is kept, and version 0.9.0 can read the file.
+- **Ctrl+1 to 9 count in the order drawn**, folded or not: each PM with its work, then the user's
+  own sessions, then the plain ones.
+- **The tree's line is over the rows, not under them** (issue 2330): a working or asking row has a
+  background of its own in some working looks, and that covered the line. A test reads the line
+  pixel by pixel past such rows, in every working look.
 
 Rejected: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).

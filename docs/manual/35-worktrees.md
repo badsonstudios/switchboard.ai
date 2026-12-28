@@ -52,7 +52,7 @@ The numbers are refreshed whenever you switch back to the app.
 
 ## Making a new worktree
 
-1. Click the **＋** in the project's header, or press `Ctrl+Shift+N` (also in the
+1. Choose **New worktree…** in the project's **⋯** menu, or press `Ctrl+Shift+N` (also in the
    command palette, as **New worktree…**). The shortcut uses the project you last
    clicked in the Sessions list (the project itself, or a session of
    it), or that of the session you last worked in, whichever was later. You worked in a

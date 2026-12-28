@@ -5,9 +5,10 @@
 > Status: draft
 
 The column on the left shows everything that is going on: what waits for you, each of your
-projects with the work running in it, and the sessions you started yourself.
+projects with its PMs, their running work and your own sessions, and the sessions that are in
+no project.
 
-![The Sessions list: what needs you, a project with its running work, and the plain sessions](img/list-look-boxed.png)
+![The Sessions list: what needs you, a project with its PMs, their running work and your own sessions, and the plain sessions](img/list-look-boxed.png)
 
 ## From top to bottom
 
@@ -17,44 +18,67 @@ projects with the work running in it, and the sessions you started yourself.
    **Awaiting PRs** has the open pull requests. With nothing waiting, neither is there.
    Click the **Awaiting PRs** heading to fold that block to one line, and again to open it: see
    [Folding Awaiting PRs](#folding-awaiting-prs).
-2. **Projects**: one row for each [project](26-projects.md) you opened, with its running work
-   under it.
-3. **Plain sessions**: every session you started yourself, whichever folder it is in. Without
-   any projects this heading is not there, and the list is just your sessions.
+2. **Projects**: a heading for each [project](26-projects.md) you opened. Under it are its
+   [PMs](26-projects.md#the-projects-pm), each with its running work, and then
+   [your own sessions](#your-own-sessions-in-a-project) in that project.
+3. **Plain sessions**: the sessions you started yourself that are in no project. Without any
+   projects this heading is not there, and the list is just your sessions.
 
-## A project's row
+## A project's heading
 
-A project's row **is its [PM](26-projects.md#the-projects-pm)**, the session you hand whole
-jobs to. **Click it** to open the PM's conversation, with its board on the **Board** tab. A
-click never starts a PM that you closed: it is shown closed, with a **Resume** button, also
-after a restart. One that has not started waits for your first message. A PM that was running
-when you closed Switchboard comes back like your other sessions: by itself, or when you click
-it. That goes for one whose card you had hidden or collapsed too.
+**Click it** to fold the project to that one line, and again to open it. It opens no session.
+To see the project's sessions as you left them, click one of them, or choose **Show project** in
+its menu.
 
-Beside the project's name are the icon of its AI, a **＋** for a new worktree, and **⋯** (or a
-right-click) for everything else: the project's settings, the PM's own entries such as **Show
-the board**, **Pause the work** and **Close session**, moving it up and down, and its
-[worktrees](35-worktrees.md#where-you-see-them).
+- **+ PM** adds [another PM](26-projects.md#the-projects-pm) to the project.
+- **⋯** (or a right-click) has everything else: **Show project**, a new worktree, the project's
+  settings, its [worktrees](35-worktrees.md#where-you-see-them), renaming, moving it up and
+  down, and with several PMs **Pause all**, **Stop all** and **Resume all**.
+- **The coloured dot** changes the project's colour. **Double-click the name** to rename it.
 
-Under the name, a few words say how it stands:
+At the end of the heading, a few words say how the project stands, with all its PMs added up:
 
 | You see | It means |
 |---|---|
 | **1 needs you** | One thing in this project needs you: a session that waits for an answer, crashed, goes round in circles or has a review for you, or an item the PM says you have to look at. Your own sessions in its folders count too |
 | **3 working** | Three items are being worked on or checked, and none of those needs you |
 | **paused** | The work is paused or stopped. Nothing new is started |
-| **PM replied** | The PM finished what it was doing and waits for you to read it. Click the words to take them away |
-| **working** | Only the PM itself is busy |
+| **1 PM paused** | One of its PMs is paused, and others are not |
+| **PM replied** | The project is folded, and a PM in it finished what it was doing and waits for you to read it |
+| **working** | Only a PM itself is busy |
 | **calm** | There is work, and right now nobody is working on it |
 | **idle** | There is no work |
 
-The words are the same when the project is folded, so nothing under it can need you without
-the row saying so. Point at them to read the jobs behind them.
+A folded project says the same, so nothing in it can need you without the heading saying so.
+Point at the words to read the jobs behind them, for each PM by its name.
 
-## The work under a project
+## A PM's row
 
-Click the small arrow at the start of the row to see what is running, and again to fold it
-away. Each line is one item of a job: its number, its title and its stage.
+Each PM has a row of its own, with a small **PM** badge in front. **Click it** to open the PM's
+conversation, with its board on the **Board** tab.
+
+From left to right the row has the badge, the PM's name, the branch it is on, how it stands in
+words, and the icon of its AI, with a ring that turns while the PM is busy.
+
+- **In a narrow list the branch gives way first**, then the end of the name. Point at the row
+  to read both in full, with the PM's jobs.
+- **not started**: nobody has written to this PM yet. It waits for your first message, and a
+  click does not start it.
+- **paused**: this PM starts nothing new. The other PMs go on.
+- **Fold a PM's work** with the small arrow in front. Its row then says what is under it, such as
+  **1 needs you · 3 working**.
+- **Right-click the row** for the PM's own menu: **Show the board**, **Pause the work**, **Close
+  session** and more.
+
+A click never starts a PM that you closed: it is shown closed, with a **Resume** button, also
+after a restart. A PM that was running when you closed Switchboard comes back like your other
+sessions: by itself, or when you click it. That goes for one whose card you had hidden or
+collapsed too.
+
+## The work under a PM
+
+Under each PM, one step in, is what is running for it. Each line is one item of a job: its
+number, its title and its stage.
 
 - **Click a line** to open the session that works on it.
 - **An item that has no session yet**, or whose session was closed after it reported, is there
@@ -70,8 +94,16 @@ away. Each line is one item of a job: its number, its title and its stage.
 The branch, the pull request and the worktree of an item are on the
 [board](26-projects.md#its-branch-its-pull-request-and-its-worktree), not in the list. Only while a
 worktree is being made, or when making one went wrong, does the project have a line for it. When it
-was made with something left out, there is a small **notes** button on the project's row: see
+was made with something left out, there is a small **notes** button on the project's heading: see
 [Notes on a new worktree](35-worktrees.md#notes-on-a-new-worktree).
+
+## Your own sessions in a project
+
+A session you start yourself in one of a project's folders stands under that project, after its
+PMs. No PM manages it: it works as any session does, and it is not on a board.
+
+Take the project out of the list, and its own sessions are with the **Plain sessions** at the
+bottom. Open it again, and they are back under it.
 
 ## A session that was started for another
 
@@ -111,27 +143,30 @@ Click it again to see them.
 
 ## Putting things in order
 
-- **A project:** drag its row up or down, or choose **Move project up** or **Move project
+- **A project:** drag its heading up or down, or choose **Move project up** or **Move project
   down** in its **⋯** menu.
-- **A plain session:** drag it, or press `Ctrl+Alt+↑` and `Ctrl+Alt+↓` while you are in it. See
+- **A PM, or a session of your own:** drag its row, or press `Ctrl+Alt+↑` and `Ctrl+Alt+↓` while
+  you are in it. A PM moves among the PMs of its project and takes its work along. Your own
+  sessions move among those of the same project, and plain sessions among the plain ones. See
   [Putting sessions in the order you want](02-sessions.md#putting-sessions-in-the-order-you-want).
 
-The lines under a project keep the order of its board. Your order, and what you folded, are
-still there after a restart.
+A line shows where the row will land. No line means that it can't go there. The lines under a PM
+keep the order of its board. Your order, and what you folded, are still there after a restart.
 
 ## What is on screen now
 
-A small window mark shows what the main window is showing: it is on the row of the project, and
-on your plain sessions in that project's folders. See
+A small window mark shows what the main window is showing: it is on the heading of the project,
+or on your plain sessions when the sessions in no project are on screen. See
 [A workspace for each project](07-workspace.md#a-workspace-for-each-project).
 
 ## With the keyboard
 
 - `Ctrl+1` to `Ctrl+9` go to the first nine sessions of what is on screen, from top to bottom.
-  In a project that is its PM first, then its work, then your plain sessions. Pinned sessions
-  come before all of them. A folded project's sessions count too, so the numbers don't change
-  when you fold something.
-- `Tab` goes through the rows, their arrows and their menus. `Enter` opens a row or folds it.
+  In a project that is its first PM, that PM's work, the next PM with its work, and then your
+  own sessions. Pinned sessions come before all of them. What you folded counts too, so the
+  numbers don't change when you fold something.
+- `Tab` goes through the rows, their arrows and their menus. `Enter` on a project folds it or
+  opens it, and `Enter` on a PM or a session goes to it.
 - A screen reader hears the list as a tree: how a project stands, and what is under what.
 
 ## Three looks
@@ -145,16 +180,20 @@ You can also have your sessions
 
 ## If something goes wrong
 
-- **A session of a project is not under the project.** You started it yourself, so it is with
-  the **plain sessions**, further down. Only the PM's work is under a project.
-- **An item is gone.** It is done, or it was ended another way. Open the project's board to see
+- **A session is not under its project.** Its folder is in another repository, or in none.
+  Right-click it and choose **Copy folder path** to see which folder it is in.
+- **A click on a project only folds it.** That is how it works since version 0.9.1. Click one of
+  its PMs or sessions, or choose **Show project** in its **⋯** menu.
+- **I can't see a PM's branch.** The list is too narrow for it, or the PM is on no branch. Point
+  at the row: the branch is there when it has one.
+- **An item is gone.** It is done, or it was ended another way. Open the PM's board to see
   how it ended.
 - **I can't find a project's worktrees.** Choose **Manage worktrees…** in the project's **⋯** menu, or
   press **Details** on an item's row of the board. See [Worktrees](35-worktrees.md).
 - **My groups are gone.** Up to version 0.8.167 the list also had groups of sessions, which you made
-  or which made themselves, and groups of projects. Your sessions are all still there, under
-  **Plain sessions**, in the order they had, and those in a project's folder first. The groups are in the copy that the update
-  made: see [What changed in 0.9.0](36-what-changed.md).
+  or which made themselves, and groups of projects. Your sessions are all still there, in the
+  order they had: under their project, or under **Plain sessions** when they are in none. The
+  groups are in the copy that the update made: see [What changed in 0.9.0](36-what-changed.md).
 - **A PM has a row of its own, outside every project.** You took its project out of the list, or
   the update to 0.9.0 found no repository for it. It still works, with its board and its worker sessions. Open its folder as
   a project to put it back in its place.

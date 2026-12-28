@@ -786,7 +786,7 @@
       "found": "{count, plural, one {Found # worktree} other {Found # worktrees}}",
       "worktreeRow": "{branch} · {path}",
       "name": "Name",
-      "later": "Make a new worktree later with the project's ＋ or Ctrl+Shift+N.",
+      "later": "Make a new worktree later with New worktree… in the project's ⋯ menu, or Ctrl+Shift+N.",
       "cancel": "Cancel",
       "open": "Open project",
       "show": "Show project"

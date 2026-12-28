@@ -19,27 +19,27 @@ their own: [Worktrees](35-worktrees.md).
    `git worktree add` are listed too.
 4. Change the name if you like, then click **Open project**.
 
-Opening a project starts no session. The project's row in the list is its
+Opening a project starts no session. Under its heading in the list is its
 [PM](#the-projects-pm), and that starts when you first write to it. Sessions you already had
-open in that repo keep running. They stay with your
-[plain sessions](34-sessions-list.md#from-top-to-bottom), at the bottom of the list.
+open in that repo keep running, and stand under the project from then on, after the PM.
 
 ## The project in the Sessions list
 
-The project's row says how it stands, such as **1 needs you · 3 working**. Click it for its
-PM and its board. Click the small arrow in front to see the work that is running, one line for
-each item. All of that is on a page of its own: [The Sessions list](34-sessions-list.md).
+The project is a heading that says how it stands, such as **1 needs you · 3 working**. Click it
+to fold the project away, and again to open it. Under it are its PMs, each with its running work,
+and then your own sessions in the project. All of that is on a page of its own:
+[The Sessions list](34-sessions-list.md).
 
 Click the coloured dot to change the project's colour. Double-click the name to rename the
-project. **＋** makes a [new worktree](35-worktrees.md#making-a-new-worktree), and **⋯** opens
-the project's menu. **⋯ ▸ Manage worktrees…** shows [all its worktrees](35-worktrees.md#where-you-see-them).
+project. **⋯** opens the project's menu, with a [new worktree](35-worktrees.md#making-a-new-worktree)
+and **Manage worktrees…** for [all its worktrees](35-worktrees.md#where-you-see-them).
 
 ## Putting projects in order
 
 Projects are above your plain sessions in the Sessions list. A new
 project goes at the bottom of them. To change the order, either:
 
-- **Drag a project by its row** (its name) and let go above or below another
+- **Drag a project by its heading** (its name) and let go above or below another
   project. A line shows where it will land before you let go.
 - Use the project's **⋯** ▸ **Move project up** or **Move project down**. They are
   dimmed at the top and at the bottom, because there is nowhere to go. After a move
@@ -47,6 +47,8 @@ project goes at the bottom of them. To change the order, either:
 
 The order is kept when you restart. Removing a project leaves the others where
 they were. Projects only move among projects, never between your plain sessions.
+A project's PMs, and your own sessions in it, have
+[an order of their own](34-sessions-list.md#putting-things-in-order).
 
 ## The project's PM
 
@@ -57,8 +59,8 @@ board that shows where everything stands.
 
 ![The board of a PM, as a list](img/pm-board-list.png)
 
-The PM is there from the moment you open the project: **the project's row in the Sessions
-list is its PM**. Its card is called **PM:** and the project's name. It has not started then,
+The PM is there from the moment you open the project: it has a row under the project's heading
+in the Sessions list, with a **PM** badge. Its card is called **PM:** and the project's name. It has not started then,
 and **uses none of your plan until you write to it**. Looking at its card does not start it.
 You can't make a second one, and no other session can become one.
 
@@ -87,7 +89,7 @@ Two more pages go with this one, and you need neither to begin:
 
 ### Give it a job
 
-1. Click the project in the Sessions list. The card of its PM opens with a message box.
+1. Click the PM's row under the project in the Sessions list. Its card opens with a message box.
 2. Say what you want done, in your own words. All of these work:
    - "The next 10 tickets"
    - "Tickets 12, 13 and 14. Leave the payment code alone."
@@ -192,7 +194,7 @@ the talk and reads its board again before it goes on: no job is lost.
 ### Closing the PM
 
 You can close its card like any other. That stops its session and puts the card away. The
-PM, its conversation and its board stay in the project. Click the project to see it, closed,
+PM, its conversation and its board stay in the project. Click its row to see it, closed,
 and press **Resume** to go on. While it is
 closed it starts nothing new, and its worker sessions go on by themselves. To look at the
 board without starting the PM, see [The board](#the-board).
@@ -342,16 +344,15 @@ Done, so trust **Now** over the stage when the two don't fit.
 
 #### In the Sessions list
 
-With one PM, the project's row is that PM, so `Ctrl+1` goes to it unless you have
-pinned sessions, which count first. The row says how the work stands, all jobs together:
+Each PM has a row under the project's heading. `Ctrl+1` goes to the first one, unless you have
+pinned sessions, which count first.
+
+The project's heading says how the work stands, all jobs of all its PMs together:
 **1 needs you · 3 working**. A session that crashed counts as one that needs you there. Point at
-those words for the rest of the numbers.
+those words for the rest of the numbers, with several PMs for each of them by name. If some of
+them are paused and others are not, the heading says so: **1 PM paused · 3 working**.
 
-With several PMs, the project's row adds all of them up, and the numbers you see when you
-point at it are for each PM by name. If some of them are paused and others are not, the row
-says so: **1 PM paused · 3 working**.
-
-Unfold the row with the small arrow in front, and the items that are still going are under it,
+The items that are still going are under their PM,
 one line each: number, title and stage. Click a line to open the worker session. An item
 with no session yet, or whose session was closed after it reported, is listed as well; clicking
 it shows the board. **An item that has ended leaves the list** and stays on the board.
@@ -362,7 +363,8 @@ them are being reviewed.
 
 ![A project and its running work in the Sessions list](img/pm-row-open.png)
 
-Folded, the project is one row, and still says how it stands.
+Folded, the project is one line, and still says how it stands. You can also fold one PM's work,
+with the small arrow in front of its row: the row then says how that PM's work stands.
 
 ![The same project, folded](img/pm-row-folded.png)
 
@@ -373,7 +375,7 @@ You can read it, type to it and stop it. The differences are few:
 
 - **Only a PM starts them**, and only in its own project. If you ask an ordinary session, or
   a worker session, to start one, it tells you that and names the project's PM. You can still
-  start a session yourself, with **＋** or with
+  start a session yourself, with **+ session** or with
   [Dispatch](20-dispatch.md) from a session's menu.
 - **It does not open on your screen.** It gets its line and starts to work, and what you are
   looking at stays in front. **Click its row** to open it, with everything it did so far.
@@ -489,8 +491,8 @@ it is for an answer or for which tool, as before.
 ### Pause, Resume and Stop
 
 The buttons are at the top of the board, and they count for that PM: every job on its board.
-They are also in the PM's menu: right-click its row in the Sessions list (with one PM, that is
-the project's row) and choose **Pause the work**, **Stop the work** or **Resume the work**.
+They are also in the PM's menu: right-click its row in the Sessions list
+and choose **Pause the work**, **Stop the work** or **Resume the work**.
 **Resume the work** works when the PM is closed too, and opens
 it. If it can't be opened, for example because its folder is gone, the work stays paused and
 Switchboard says why.
@@ -511,7 +513,7 @@ is left. It still answers you while the job is stopped.
 #### All the PMs of a project
 
 Pausing one PM leaves the others at work. To hold all of them at once, open the menu of the
-project (**⋯** on its row) and choose **Pause all** or **Stop all**, and later **Resume all**.
+project (**⋯** on its heading) and choose **Pause all** or **Stop all**, and later **Resume all**.
 They are there when the project has more than one PM, and only while they would do something.
 
 **Resume all does not start a PM you had paused by itself.** It says which one stays paused,
@@ -641,7 +643,7 @@ If there is news, the PM gets one message with all of it, and then carries on.
 Some jobs wait:
 
 - **Paused work** stays paused, of the PMs you paused and no others. Right-click the PM's row
-  in the Sessions list (with one PM, that is the project's row) and choose
+  in the Sessions list and choose
   **Resume the work**. You don't have to open the PM first. Work that paused for the
   weekly limit goes on by itself after the reset.
 - **A job with no worker session open** waits until you open the PM. So does a final
@@ -731,8 +733,8 @@ Good to know:
 ## Taking a project out of the list
 
 **⋯** ▸ **Remove project from the list** only
-takes the row away. No session stops and nothing on disk changes. Your own sessions stay
-with the plain sessions, and a PM that has worked gets a row of its own there.
+takes the heading away. No session stops and nothing on disk changes. Your own sessions in it move
+to the plain sessions, and a PM that has worked gets a row of its own there.
 
 ## Good to know
 
@@ -751,8 +753,8 @@ with the plain sessions, and a PM that has worked gets a row of its own there.
   worktrees, and so do its other sessions if you say yes. If nothing shows that
   it is the same repository, you are asked first. See
   [Moving a session to its new folder](11-troubleshooting.md#moving-a-session-to-its-new-folder).
-- **A session isn't under the project** — you started it yourself. Your own sessions are with
-  the plain sessions, whatever folder they are in; only the PM's work is under a project.
+- **A session isn't under the project** — its folder is in another repository, or in none. See
+  [The Sessions list](34-sessions-list.md#if-something-goes-wrong).
 
 ---
 
