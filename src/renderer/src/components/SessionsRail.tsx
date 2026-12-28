@@ -85,6 +85,7 @@ import {
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { ProjectCard, type ProjectCardProps } from './ProjectCard';
 import { placeClicked, type Clicked } from '../lib/clicked-place';
+import { hasNoPm } from '../../../shared/project-pms';
 import type { ProjectPullRequests } from '../../../shared/projects';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { DropLine, SessionRow } from './SessionRow';
@@ -220,6 +221,10 @@ export function SessionsRail(props: {
     rename: (id: string, name: string) => void;
     recolor: (id: string, color: string) => void;
     remove: (id: string) => void;
+    /** show a project as it was left: its row, when that is no PM's (issue 2352) */
+    show?: (id: string) => void;
+    /** + PM… on a project (issue 2352) */
+    addPm?: (id: string) => void;
     /**
      * Reorder the project cards (#1714): `id` just before `beforeId`, or last
      * on `null`. Absent offers neither the drag nor Move up / Move down.
@@ -649,6 +654,7 @@ export function SessionsRail(props: {
   );
   const { listed } = order;
   // ── the tree (issue 2183): which rows are under which, and what is folded ──
+  // only a project's one PM: that one has no row of its own, so its fold is the project's
   const projectOfPm = new Map(order.projects.flatMap((p) => (p.pm ? [[p.pm.id, p.id] as const] : [])));
   const foldKeyOf = (cardId: string): string => {
     const project = projectOfPm.get(cardId);
@@ -1477,7 +1483,19 @@ export function SessionsRail(props: {
             const key = projectFoldKey(op.id);
             const folded = collapsed.has(key);
             const pm = op.pm;
-            const under = op.members.slice(1);
+            // what is out of sight while it is folded, and is said on its row
+            const under = pm ? op.members.slice(1) : op.members;
+            const none = hasNoPm(project);
+            const foldedAway = folded
+              ? {
+                  hides: {
+                    approval: approvalOf(waitingOnApproval(under, props.needing)),
+                    need: needOf(under),
+                  },
+                }
+              : {};
+            const count = (of: readonly RailSession[]): number => of.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0);
+            const lit = (of: readonly RailSession[]): boolean => !!props.urgency && of.some((m) => isLit(props.urgency!, m.id, now));
             /** a fold inside the card, reached from its row: the card opens with it */
             const toggleInside = (k: string): void => {
               if (!folded) return toggleCollapsed(k);
@@ -1497,17 +1515,10 @@ export function SessionsRail(props: {
                         finished: props.finished?.has(pm.id) ?? false,
                         selected: pm.id === props.selectedId,
                         pinned: props.pinned.has(pm.id),
-                        waiting: [pm, ...(folded ? under : [])].reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
-                        flash: props.urgency ? [pm, ...(folded ? under : [])].some((m) => isLit(props.urgency!, m.id, now)) : false,
+                        waiting: count([pm, ...(folded ? under : [])]),
+                        flash: lit([pm, ...(folded ? under : [])]),
                         away: props.folded?.has(pm.id) ?? false,
-                        ...(folded
-                          ? {
-                              hides: {
-                                approval: approvalOf(waitingOnApproval(under, props.needing)),
-                                need: needOf(under),
-                              },
-                            }
-                          : {}),
+                        ...foldedAway,
                         helpers: { open: helped && !folded, onToggle: () => toggleInside(helpersKey(pm.id)) },
                         onOpen: () => props.onFocus(pm.id),
                         onRename: (title: string) => props.onRename(pm.id, title),
@@ -1515,9 +1526,23 @@ export function SessionsRail(props: {
                         menuItems: (rename: () => void) => itemsOf(pm, () => undefined, rename),
                       },
                     }
-                  : {})}
+                  : op.pms.length > 0
+                    ? {
+                        among: {
+                          pms: op.pms.map((m) => m.id),
+                          waiting: folded ? count(under) : 0,
+                          flash: folded && lit(under),
+                          ...foldedAway,
+                        },
+                      }
+                    : {})}
+                noPm={none}
+                {...(actions.addPm ? { onAddPm: () => actions.addPm?.(op.id) } : {})}
+                {...(actions.show ? { onShow: () => actions.show?.(op.id) } : {})}
                 rows={
-                  pm && !folded && (hasUnder(pm.id) || helped) ? (
+                  !pm && !folded && op.pms.length > 0 ? (
+                    op.pms.map((m) => treeRow(m))
+                  ) : pm && !folded && (hasUnder(pm.id) || helped) ? (
                     <>
                       {helped && <HelperRows cardId={pm.id} sessionTitle={project.name} onOpen={openWorker} />}
                       {rowsUnder(pm)}

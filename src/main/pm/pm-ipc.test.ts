@@ -30,11 +30,18 @@ function harness(dir = tempDir('sb-pm-')) {
     control: vi.fn(() => ({ ok: true })),
     controlProject: vi.fn(() => Promise.resolve({ ok: true, done: [], left: [], refused: [], asked: 0 })),
   };
+  const pms = {
+    add: vi.fn(() => Promise.resolve({ ok: true as const, cardId: 'c' })),
+    make: vi.fn(() => Promise.resolve({ ok: true as const })),
+    unmake: vi.fn(() => ({ ok: true as const })),
+    remove: vi.fn(() => ({ ok: true as const })),
+  };
   const openFile = vi.fn((_file: string, where: string) => where === 'folder');
   const resolve = vi.fn((ref: string) => ({ ok: false as const, reason: 'not-found' as const, message: ref }));
   registerPmIpc({
     broker: { handle: (c: string, fn: (...a: unknown[]) => unknown) => handlers.set(c, fn) } as unknown as IpcBroker,
     pm: pm as unknown as PmSessions,
+    pms,
     texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
     rules: new PmRulesFiles(() => [{ id: 'p', name: 'Repo', primaryPath: path.join(dir, 'repo') }], log),
     handOver: { queries: { resolve, sessionContext: resolve }, readable: () => true, aiName: () => undefined },
@@ -44,7 +51,7 @@ function harness(dir = tempDir('sb-pm-')) {
     log,
   });
   const call = <T>(channel: string, ...args: unknown[]): T => handlers.get(channel)!({}, ...args) as T;
-  return { dir, store, handlers, pushed, pm, call, openFile, resolve };
+  return { dir, store, handlers, pushed, pm, pms, call, openFile, resolve };
 }
 
 /** One value per setting that is not its default. */
@@ -63,6 +70,16 @@ const OTHER: PmSettings = {
   whenDone: 'keep',
   whenFailed: 'close-keep',
 };
+
+it('what the user asks for about a project’s PMs goes to where they are kept, as it came (issue 2352)', async () => {
+  const h = harness();
+  expect(await h.call('pm:add', 'p', { name: 'Docs' })).toEqual({ ok: true, cardId: 'c' });
+  expect(h.pms.add).toHaveBeenCalledWith('p', { name: 'Docs' });
+  await h.call('pm:make', 'a');
+  h.call('pm:unmake', 'b');
+  h.call('pm:remove', 7);
+  expect([h.pms.make, h.pms.unmake, h.pms.remove].map((f) => f.mock.calls)).toEqual([[['a']], [['b']], [[7]]]);
+});
 
 describe('a conversation for the PM (issue 2259)', () => {
   it('answers a refusal for a session that is gone, for no session at all, and for a reader that breaks', () => {

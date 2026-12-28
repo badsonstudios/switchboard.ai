@@ -489,6 +489,8 @@ export interface ItemSession {
   youAt?: string;
   /** where it was started: a fresh one carries on there, with what is there */
   folder?: string;
+  /** the branch switchboard built a worktree for: another PM of the project keeps off it (issue 2352) */
+  branch?: string;
   /**
    * Switchboard built the worktree at `folder` for this start. Only such a
    * worktree is ever removed with nobody watching: any other is somebody's own.
@@ -1032,6 +1034,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const sessions: ItemSession[] = [];
   for (const s of Array.isArray(r.sessions) ? (r.sessions as unknown[]) : []) {
     const e = recordOf(s);
+    const branch = typeof e?.branch === 'string' ? lineOf(e.branch, 300) : '';
     if (!e || typeof e.cardId !== 'string' || e.cardId === '' || e.cardId.length > 200 || !isTime(e.at)) continue;
     sessions.push({
       cardId: e.cardId,
@@ -1040,6 +1043,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
       ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
       ...(folderOf(e.folder) ? { folder: folderOf(e.folder), ...(e.built === true ? { built: true as const } : {}) } : {}),
+      ...(branch ? { branch } : {}),
       ...(e.ownTree === true && !folderOf(e.folder) ? { ownTree: true as const } : {}),
       ...(e.wrapUp === true ? { wrapUp: true as const } : {}),
       ...(e.asking === true ? { asking: true as const } : {}),

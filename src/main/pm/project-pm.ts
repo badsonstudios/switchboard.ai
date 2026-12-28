@@ -279,7 +279,7 @@ export class ProjectPms {
     const card = store.listSessions().find((s) => s.id === cardId);
     if (card?.pm !== true) return card ? NO_PM : GONE;
     const open = openJobs(this.recordOf(cardId)).length;
-    if (open > 0) return no('job-open', 'This PM has a job open. Wait until it has finished, or stop it on the board, and try again.');
+    if (open > 0) return no('job-open', 'This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.');
     if (this.deps.isStarting(cardId)) return no('starting', 'This PM is being started with a message.');
     // it is no session yet, so there is nothing to keep of it
     if (this.deps.isIdle(cardId)) return no('not-started', 'Nobody has written to this PM yet. Remove it instead.');
