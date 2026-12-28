@@ -7735,7 +7735,9 @@ say about a project's row and about where the user's own sessions stand.
   in its menu and on Ctrl+Shift+N; **+ PM** has the place the ＋ had.
 - **A PM's row is one line, in the same order in all three looks**: badge, name, branch, state in
   words, icon. The branch gives its place up first, then the name is cut; the hover and a screen
-  reader have both in full. The row shows counts only while the PM's work is folded away, because
+  reader have both in full. Up to 240 px, where a name and a state do not fit beside each other,
+  the state stands under the name, as on a worker session's row, and in Boxed the ✕ comes up over
+  the icon. The row shows counts only while the PM's work is folded away, because
   else that work is right under it. The bar of its jobs is on the board, not in the list.
 - **The branch is what git last listed for the folder the PM works in** (`lib/pm-branch-name`). It
   is one function, for step 4 to answer another way.

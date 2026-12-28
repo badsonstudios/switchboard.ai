@@ -60,8 +60,9 @@ conversation, with its board on the **Board** tab.
 From left to right the row has the badge, the PM's name, the branch it is on, how it stands in
 words, and the icon of its AI, with a ring that turns while the PM is busy.
 
-- **In a narrow list the branch gives way first**, then the end of the name. Point at the row
-  to read both in full, with the PM's jobs.
+- **In a narrow list the branch gives way first**, then the end of the name. In the narrowest
+  lists the words stand under the name. Point at the row to read name and branch in full, with
+  the PM's jobs.
 - **not started**: nobody has written to this PM yet. It waits for your first message, and a
   click does not start it.
 - **paused**: this PM starts nothing new. The other PMs go on.

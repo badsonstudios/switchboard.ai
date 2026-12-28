@@ -1482,6 +1482,20 @@ test.describe('manual screenshots (#1082)', () => {
     const own = await live('release-notes');
     // (only a PM starts sessions now: this stands for one that an earlier version started)
     await call('as before', { folder: notes, prompt: 'Check the links', name: 'Check the links' }, own.liveId);
+    const list = w.locator('nav');
+    // one that is in no project
+    const outside = path.join(parent, 'ideas');
+    fs.mkdirSync(outside);
+    await a.app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, outside);
+    await w.getByRole('button', { name: '+ session' }).click();
+    await live('ideas');
+    // and a second PM, that nobody has written to (issue 2354)
+    await list.locator('[data-project-add-pm]').click();
+    await w.locator('[data-new-pm-name]').fill('PM: the web shop on phones');
+    await w.keyboard.press('Enter');
+    await expect(list.locator('.rail-row[data-pm]')).toHaveCount(2, { timeout: 15_000 });
 
     const send = async (title: string, text: string): Promise<void> => {
       const { liveId } = await live(title);
@@ -1494,7 +1508,6 @@ test.describe('manual screenshots (#1082)', () => {
     await send('stock', '!permstream npm run stock');
     await send('search-speed', '!askstream');
 
-    const list = w.locator('nav');
     await list.locator('.rail-row [data-rail-title]').getByText('Gift cards in the cart', { exact: true }).click();
     await expect(list.locator('[data-session-status="needs-permission"]')).toHaveCount(1, { timeout: 20_000 });
     await expect(list.locator('[data-session-status="needs-input"]')).toHaveCount(1, { timeout: 20_000 });
