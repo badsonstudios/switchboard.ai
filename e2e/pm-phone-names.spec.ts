@@ -89,7 +89,7 @@ test.describe('names in the phone’s list (issue 2251)', () => {
     expect(project?.name).toBe('ClaudeMon');
 
     // ── the project's PM, started by its first message ──
-    const pmCard = project!.pm!;
+    const pmCard = project!.pms![0];
     const pmLive = await w.evaluate(
       async ([cardId, folder]) => {
         const said = await window.switchboard.pm.firstMessage(cardId, 'Fix the footer');

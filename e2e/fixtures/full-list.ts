@@ -86,14 +86,14 @@ export async function savedFullList(): Promise<FullList> {
   for (const name of PROJECTS) await openProject(first, repos[name]);
   await pollAsync(async () => {
     const list = await first.window.evaluate(() => window.switchboard.projects.list());
-    return list.length === PROJECTS.length && list.every((p) => p.pm) ? true : null;
+    return list.length === PROJECTS.length && list.every((p) => p.pms?.length === 1) ? true : null;
   }, 'four projects, each with its PM');
   await expectSaved(first.home, (ws) => (ws.projects ?? []).length === PROJECTS.length && (ws.sessions ?? []).length === PROJECTS.length + 1, 'the projects and their PMs');
   await first.close();
 
   interface File {
     sessions: Array<Record<string, unknown> & { id: string; identity: { title: string; folder: string } }>;
-    projects: Array<{ id: string; name: string; pm: string }>;
+    projects: Array<{ id: string; name: string; pms: string[] }>;
     pmRecords?: Array<Record<string, unknown> & { cardId: string }>;
     layout?: unknown;
     workspaces?: unknown;
@@ -101,7 +101,7 @@ export async function savedFullList(): Promise<FullList> {
   }
   const ws = readWorkspaceFile(first.home) as unknown as File;
   const like = ws.sessions.find((s) => s.identity.title === 'notes')!;
-  const pm = ws.projects.find((p) => p.name === STORE)!.pm;
+  const pm = ws.projects.find((p) => p.name === STORE)!.pms[0];
   const ids = new Map<string, string>();
   const add = (title: string, folder: string, startedBy?: string): void => {
     const id = randomUUID();
@@ -166,7 +166,7 @@ export async function savedFullList(): Promise<FullList> {
   // asks comes to the front, over the row that a spec has just clicked.
   ws.ui = { ...ws.ui, dispatchLineage: lineage, presentation: {}, focusedCardId: undefined, focusPolicy: { global: 'urgent' } };
   writeWorkspaceFile(first.home, ws as never);
-  for (const p of ws.projects) ids.set(`PM: ${p.name}`, p.pm);
+  for (const p of ws.projects) ids.set(`PM: ${p.name}`, p.pms[0]);
   return { home: first.home, id: (title) => ids.get(title)! };
 }
 

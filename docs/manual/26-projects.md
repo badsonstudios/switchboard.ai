@@ -6,7 +6,7 @@
 
 A **project** is a git repository you open once. It gets a row in the
 [Sessions list](34-sessions-list.md), and a [PM](#the-projects-pm): a session you can hand
-whole jobs to. The project also has the repo's **worktrees**: each one a branch checked out
+whole jobs to. [You can add more PMs](#more-than-one-pm). The project also has the repo's **worktrees**: each one a branch checked out
 in its own folder, so that two sessions never have to share one folder. They have a page of
 their own: [Worktrees](35-worktrees.md).
 
@@ -26,7 +26,8 @@ open in that repo keep running, and stand under the project from then on, after 
 ## The project in the Sessions list
 
 The project is a heading that says how it stands, such as **1 needs you · 3 working**. Click it
-to fold the project away, and again to open it. Under it are its PMs, each with its running work,
+to fold the project away, and again to open it. Under it are its PMs (it can have
+[several](#more-than-one-pm)), each with its running work,
 and then your own sessions in the project. All of that is on a page of its own:
 [The Sessions list](34-sessions-list.md).
 
@@ -52,7 +53,7 @@ A project's PMs, and your own sessions in it, have
 
 ## The project's PM
 
-Every project has one **PM**. It is a Claude session that runs whole jobs for you. You
+A new project comes with a **PM**. It is a Claude session that runs whole jobs for you. You
 write to it what you want done, such as "tickets 12 to 20". It splits the job into
 pieces, gives each piece to a session of its own, checks what comes back, and keeps a
 board that shows where everything stands.
@@ -62,7 +63,9 @@ board that shows where everything stands.
 The PM is there from the moment you open the project: it has a row under the project's heading
 in the Sessions list, with a **PM** badge. Its card is called **PM:** and the project's name. It has not started then,
 and **uses none of your plan until you write to it**. Looking at its card does not start it.
-You can't make a second one, and no other session can become one.
+
+You can [add more PMs](#more-than-one-pm), turn a session of your own into one, or have none.
+What this page says of "the PM" goes for each of them.
 
 You don't have to use it. Your own sessions in the project work as they always did.
 
@@ -124,7 +127,7 @@ If it takes one for the other, say so. It can put that right.
 
 You don't have to wait. A second job goes on the board beside the first, with a number of
 its own, and the PM works on both. The number of worker sessions at once is for the
-PM, so two jobs share it. Their items are on the same board, each with a label that says
+PM, so its two jobs share it. Their items are on the same board, each with a label that says
 which job it is from.
 
 ### Something for one job only
@@ -191,6 +194,49 @@ The PM is one session that goes on and on, so it remembers what you told it earl
 any session. The board is the record of the work. If you type `/clear` to it, it forgets
 the talk and reads its board again before it goes on: no job is lost.
 
+### More than one PM
+
+One PM can run several jobs beside each other, so you may never need a second one. Add one when
+you want two conversations, each with its own work: one for the tickets and one for a big change,
+say. Each PM has **a conversation of its own, a board of its own and worker sessions of its own**.
+
+**To add one:** click **+ PM** beside the project's name in the Sessions list.
+
+1. Give it a name. One is filled in for you.
+2. Choose where it works: in the main folder, or in one of the project's other
+   [worktrees](35-worktrees.md). Its worker sessions get folders of their own, wherever it is.
+3. Click **Add PM**. Like the first one, it does not start until you write to it.
+
+Each PM has **a row under the project's heading**, with its own work under that. The heading counts
+them all together. Drag a PM's row to
+[change their order](34-sessions-list.md#putting-things-in-order).
+
+**To make a session of yours a PM:** right-click it in the Sessions list and choose **Make this a
+PM**. It keeps its conversation, gets a board, and can start worker sessions from then on. It has
+to be in the project's folder or one of its worktrees, and it has to run on Claude.
+
+**To make a PM a plain session again:** right-click it and choose **Make this a plain session**. It
+keeps its conversation. Its board is put away, and is there again if you make it a PM once more.
+While it has a job open you can't choose this: let the job finish, or tell the PM to cancel what is
+left of it.
+
+**To take away a PM you never wrote to**, choose **Remove this PM**. **A project can have no PM at
+all.** It then says so under its heading, and **+ PM** adds one again. Switchboard never makes one
+by itself where you took them away.
+
+**What to know when there are several:**
+
+- **They don't talk to each other**, and none sees the board of another.
+- **A piece of work is for one of them.** If a PM starts an item whose ticket, branch or worktree
+  another PM of the project has at work, Switchboard does not start it. The PM is told which PM has
+  it, asks you what to do, and marks its own item as needing you.
+- Two PMs can call different work by the same short number. The PM that is stopped by that adds
+  its item again under another one.
+- **At once** counts for each PM by itself. Two PMs with 5 each can have 10 worker sessions
+  open, and use your plan as fast as 10 sessions do.
+- The project's [rules and settings](#project-settings) count for all of them.
+- **[Hand to the PM…](20-dispatch.md#handing-work-to-the-projects-pm)** asks which one.
+
 ### Closing the PM
 
 You can close its card like any other. That stops its session and puts the card away. The
@@ -199,22 +245,25 @@ and press **Resume** to go on. While it is
 closed it starts nothing new, and its worker sessions go on by themselves. To look at the
 board without starting the PM, see [The board](#the-board).
 
-**When a project has no card open**, the PM's card is shown there, alone. So a project you
+**When a project has no card open**, the PM's card is shown there, alone; with several PMs it is
+the first one. So a project you
 open for the first time starts with its PM, and one where you closed the last card comes
 back to it. If you close the PM's card as well, the project stays empty until you come back
-to it. With [Queue](07-workspace.md) as the layout an empty project stays empty.
+to it. With [Queue](07-workspace.md) as the layout an empty project stays empty, and so does one
+that has no PM.
 
-If you remove the project from the list, a PM you never wrote to goes with it. One that has
+If you remove the project from the list, the PMs you never wrote to go with it. One that has
 worked stays in the list as a session, with its board.
 
 ### If you used Switchboard before 0.9.0
 
 You could make as many PM sessions as you liked then, and any session could start others. The
 update made one PM for each project, and plain sessions of the rest: see
-[What changed in 0.9.0](36-what-changed.md).
+[What changed in 0.9.0](36-what-changed.md). You can make such a plain session
+[a PM again](#more-than-one-pm).
 
 A PM session whose folder could not be read at that moment is left as it was, with its board. Open its
-folder as a project, and it is that project's PM.
+folder as a project, and it is a PM of that project.
 
 The setting **Let sessions start other sessions** is gone, whatever you had chosen.
 
@@ -232,7 +281,8 @@ own PM and nothing of the others.
   Looking starts nothing.
 - **You closed it:** right-click the project in the Sessions list and choose **Show the board**.
   The PM stays closed, also when you close and open Switchboard. (A plain click on the project
-  shows the closed card, and starts nothing either.)
+  shows the closed card, and starts nothing either.) With [several PMs](#more-than-one-pm), right-click
+  the row of the PM.
 - **It stopped or could not start:** click it, then click **Board**.
 
 While the PM is not running, a line at the top of the board says so. **Start the PM** on it
@@ -240,12 +290,11 @@ starts the PM again. If it has not started yet, the button takes you to its mess
 
 ![The board of a PM that is not running](img/pm-board-not-running.png)
 
-At the top is what counts for every job of this PM:
+At the top is what counts for all the jobs on it:
 
 - **At once**: how many worker sessions have not reported yet, and how many may be
   open like that. One that waits for your answer counts. Type another number to
-  change it for this PM. Nothing is stopped if you lower it. Two PMs with 5 each can have 10
-  worker sessions between them.
+  change it for this PM. Nothing is stopped if you lower it.
 - **Week**: how much of your plan's weekly limit is used, once Claude has said.
 - **Pause**, **Stop** and **Resume**.
 
@@ -374,7 +423,7 @@ A worker session is a session like any other, with its own row, worktree and con
 You can read it, type to it and stop it. The differences are few:
 
 - **Only a PM starts them**, and only in its own project. If you ask an ordinary session, or
-  a worker session, to start one, it tells you that and names the project's PM. You can still
+  a worker session, to start one, it tells you that and names the project's PMs. You can still
   start a session yourself, with **+ session** or with
   [Dispatch](20-dispatch.md) from a session's menu.
 - **It does not open on your screen.** It gets its line and starts to work, and what you are
@@ -665,7 +714,9 @@ open Switchboard again, or tell the PM what to do with the item.
   take it. The card says why. Send it again when that is put right.
 - **An item stays at the same stage.** Read **Now**, or click the item and look. Its
   worker session may not have said that it moved on.
-- **The Board tab is missing.** Either this is not the PM, or it is not running.
+- **The PM says that another PM has the ticket.** Then two PMs of the project were given the same
+  work. Decide which of them goes on with it, and tell the other one to cancel its item.
+- **The Board tab is missing.** Either this is not a PM, or it is not running.
   Click the project in the Sessions list, and press **Resume** if the PM is closed.
 - **The PM did not do as it was told.** What it should do is in two texts that you
   can read and change. See
@@ -734,7 +785,7 @@ Good to know:
 
 **⋯** ▸ **Remove project from the list** only
 takes the heading away. No session stops and nothing on disk changes. Your own sessions in it move
-to the plain sessions, and a PM that has worked gets a row of its own there.
+to the plain sessions, and each PM that has worked gets a row of its own there.
 
 ## Good to know
 

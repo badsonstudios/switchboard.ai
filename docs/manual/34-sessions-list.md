@@ -30,7 +30,8 @@ no project.
 To see the project's sessions as you left them, click one of them, or choose **Show project** in
 its menu.
 
-- **+ PM** adds [another PM](26-projects.md#the-projects-pm) to the project.
+- **+ PM** adds [another PM](26-projects.md#more-than-one-pm) to the project. A project with no PM
+  says so under its heading.
 - **⋯** (or a right-click) has everything else: **Show project**, a new worktree, the project's
   settings, its [worktrees](35-worktrees.md#where-you-see-them), renaming, moving it up and
   down, and with several PMs **Pause all**, **Stop all** and **Resume all**.
