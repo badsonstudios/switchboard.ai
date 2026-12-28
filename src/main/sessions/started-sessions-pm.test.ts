@@ -9,6 +9,8 @@ import { pmDefaults, type PmRecord } from '../../shared/pm';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import type { WorktreeJob } from '../../shared/projects';
 import { withPmStarts } from '../pm/card-starts';
+import type { ResumeSessions } from '../pm/job-resume';
+import type { NamedProject } from '../pm/phone-name';
 import { PmSessions } from '../pm/pm-sessions';
 import type { Logger } from '../log/logger';
 
@@ -36,6 +38,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     starts: undefined as unknown as StartedSessions,
     pm: undefined as unknown as PmSessions,
     rules: null as ProjectRules | null,
+    projects: [] as NamedProject[],
   };
   const running = (cardId: string): string | null =>
     [...w.cards].find(([live, c]) => c === cardId && !w.exited.has(live))?.[0] ?? null;
@@ -55,10 +58,12 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     text: () => 'THE BRIEF',
     hasCi: () => Promise.resolve(true),
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
-    projects: () => [],
+    projects: () => w.projects,
     rules: () => w.rules && { rules: w.rules },
     isFolder: () => true,
     treeMadeAt: () => 0,
+    // only what is under way is written down here; nothing is picked up again
+    resume: {} as ResumeSessions,
     stateOf: () => 'working',
     inTurn: () => false,
     tell: () => true,
@@ -133,6 +138,70 @@ function open(w: World, name: string): void {
   w.cards.set(`s-${name}`, `c-${name}`);
   w.starts.began(w.pushed.at(-1)!.startId, `c-${name}`, `s-${name}`, true);
 }
+
+describe('two PMs of one project (issue 2352)', () => {
+  /** A second PM beside the first, with the tickets of its own. */
+  async function both(): Promise<World> {
+    const w = await withJob();
+    w.cards.set('s-two', 'two');
+    w.roles.add('two');
+    w.projects = [{ id: 'p', name: 'Repo', primaryPath: '/repo', pms: ['pm', 'two'] }];
+    const r = await w.pm.startJob('s-two', { words: 'More' });
+    if (!r.ok) throw new Error(r.reason);
+    w.pm.addItems('s-two', { items: ['1', '7', '8'].map((id) => ({ id, title: `Two ${id}` })) });
+    return w;
+  }
+  const from = (w: World, who: string, args: object) => w.starts.start(who, { prompt: 'Do it', ...args });
+
+  it('each has its own work and its own number at once', async () => {
+    const w = await both();
+    w.pm.setAtOnce('pm', 1);
+    expect((await from(w, 's-pm', { item: '2', branch: 'b2' })).ok).toBe(true);
+    expect(reason(await from(w, 's-pm', { item: '3', branch: 'b3' }))).toContain('you may have 1 at once');
+    expect((await from(w, 's-two', { item: '7', branch: 'b7' })).ok).toBe(true);
+    expect((await from(w, 's-two', { item: '8', branch: 'b8' })).ok).toBe(true);
+  });
+
+  it('a ticket, a branch or a worktree the other has at work is refused, with that PM’s name, and nothing is built', async () => {
+    const w = await both();
+    expect((await from(w, 's-pm', { item: '1', branch: 'b1' })).ok).toBe(true);
+    expect((await from(w, 's-pm', { item: '2', folder: '/wt' })).ok).toBe(true);
+    const cards = w.pushed.length;
+    expect(reason(await from(w, 's-two', { item: '1', branch: 'other' }))).toContain('the PM "pm" of this project is at work on that ticket already');
+    expect(reason(await from(w, 's-two', { item: '7', branch: 'b1' }))).toContain('has the branch "b1" at work');
+    expect(reason(await from(w, 's-two', { item: '7', folder: '/wt' }))).toContain('has that worktree at work');
+    expect(w.pushed).toHaveLength(cards);
+    // the branch is known after the session runs too, when nothing is being built any more
+    open(w, 'a');
+    expect((await from(w, 's-two', { item: '7', branch: 'b7' })).ok).toBe(true);
+  });
+
+  it('two that ask for one ticket in the same breath: one gets it', async () => {
+    const w = await both();
+    const [a, b] = await Promise.all([from(w, 's-pm', { item: '1', branch: 'x' }), from(w, 's-two', { item: '1', branch: 'y' })]);
+    expect([a.ok, b.ok]).toEqual([true, false]);
+    expect(reason(b)).toContain('at work on that ticket already');
+  });
+
+  it('a start that came to nothing leaves the ticket free', async () => {
+    const w = await both();
+    expect((await from(w, 's-pm', { item: '1', folder: '/nowhere' })).ok).toBe(false);
+    expect((await from(w, 's-two', { item: '1', branch: 'y' })).ok).toBe(true);
+  });
+
+  it('the main folder is nobody’s: both may read in it', async () => {
+    const w = await both();
+    expect((await from(w, 's-pm', { item: '2', folder: '/repo' })).ok).toBe(true);
+    expect((await from(w, 's-two', { item: '7', folder: '/repo' })).ok).toBe(true);
+  });
+
+  it('PMs of two projects do not hold each other up', async () => {
+    const w = await both();
+    w.projects = [{ id: 'p', name: 'Repo', primaryPath: '/repo', pms: ['pm'] }, { id: 'q', name: 'Q', primaryPath: '/q', pms: ['two'] }];
+    expect((await from(w, 's-pm', { item: '1', branch: 'b1' })).ok).toBe(true);
+    expect((await from(w, 's-two', { item: '1', branch: 'b1' })).ok).toBe(true);
+  });
+});
 
 describe('who may start one (issue 2258)', () => {
   it('a PM, and nobody else: not a plain session, not a worker session, not a PM whose role was taken away', async () => {

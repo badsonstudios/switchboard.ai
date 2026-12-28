@@ -132,7 +132,7 @@ describe('the role', () => {
     const w = world();
     w.rules = { ...NO_RULES, playbook: 'OUR PLAYS' };
     const said = w.pm.standingFor('pm')!;
-    expect(said).toContain('the PM of the project "Repo"');
+    expect(said).toContain('a PM of the project "Repo"');
     expect(said.indexOf('THE PLAYBOOK')).toBeLessThan(said.indexOf('OUR PLAYS'));
     w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
     expect(w.pm.standingFor('plain')).toBeUndefined();
@@ -221,11 +221,11 @@ describe('the role', () => {
   it('a tool that is refused says in the log which of its two checks failed, and whose session it was (issue 2302)', async () => {
     const warn = vi.fn();
     const w = world({ log: { ...log, warn } as unknown as Logger });
-    expect(reason(await begin(w, JOB, 's-gone'))).toContain("not its project's PM");
+    expect(reason(await begin(w, JOB, 's-gone'))).toContain('this session is not a PM');
     expect(warn).toHaveBeenLastCalledWith('pm: start_job was refused, because no card has that session', { sessionId: 's-gone' });
     w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
     w.live.set('s-plain', 'plain');
-    expect(reason(await begin(w, JOB, 's-plain'))).toContain("not its project's PM");
+    expect(reason(await begin(w, JOB, 's-plain'))).toContain('this session is not a PM');
     expect(warn).toHaveBeenLastCalledWith('pm: start_job was refused, because the card of that session is not a PM', { sessionId: 's-plain', cardId: 'plain' });
     expect(warn).toHaveBeenCalledTimes(2);
     expect((await begin(w)).ok).toBe(true);
@@ -402,9 +402,9 @@ describe('a job is a message (issue 2254)', () => {
       [() => {}, { words: 'x'.repeat(20_001) }, 'too long'],
       [() => {}, { words: `a${String.fromCharCode(27)}[2J` }, 'control characters'],
       [() => {}, { ...JOB, instruction: 7 }, 'one line'],
-      [(w) => w.live.clear(), JOB, 'not its project'],
-      [(w) => w.roles.clear(), JOB, 'not its project'],
-      [(w) => (w.cards.get('pm')!.providerId = 'x'), JOB, 'not its project'],
+      [(w) => w.live.clear(), JOB, 'this session is not a PM'],
+      [(w) => w.roles.clear(), JOB, 'this session is not a PM'],
+      [(w) => (w.cards.get('pm')!.providerId = 'x'), JOB, 'this session is not a PM'],
     ];
     for (const [arrange, args, want] of cases) {
       const w = world();
@@ -542,7 +542,7 @@ describe('what a PM session may start', () => {
     const w = await running({}, 2);
     expect(w.pm.admit('pm', { item: '12' }, 1, none)).toMatchObject({ ok: true, value: { atOnce: 2, item: { id: '12', purpose: 'work' } } });
     expect(reason(w.pm.admit('pm', { item: '12' }, 2, none))).toBe(
-      'you have 2 worker sessions running, and this project may have 2 at once, for all its jobs together. Wait until one ' +
+      'you have 2 worker sessions running, and you may have 2 at once, for all your jobs together. Wait until one ' +
         'has reported, then start this one. The user can change the number'
     );
     expect(w.pm.setAtOnce('pm', 3)).toEqual({ ok: true });
@@ -685,9 +685,9 @@ describe('the tools', () => {
     w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
     w.live.set('s-plain', 'plain');
     for (const tool of ['addItems', 'updateItem', 'endItem', 'readJob'] as const) {
-      expect(reason(w.pm[tool]('s-plain', {}))).toContain('not its project’s PM'.replace('’', "'"));
-      expect(reason(w.pm[tool]('s-w1', {}))).toContain('not its project’s PM'.replace('’', "'"));
-      expect(reason(w.pm[tool]('nobody', {}))).toContain('not its project’s PM'.replace('’', "'"));
+      expect(reason(w.pm[tool]('s-plain', {}))).toContain('this session is not a PM');
+      expect(reason(w.pm[tool]('s-w1', {}))).toContain('this session is not a PM');
+      expect(reason(w.pm[tool]('nobody', {}))).toContain('this session is not a PM');
     }
     expect(reason(w.pm.setItemStage('s-pm', { stage: 'QA' }))).toContain('update_item');
     expect(reason(w.pm.setItemStage('s-plain', { stage: 'QA' }))).toContain('not started by a PM');

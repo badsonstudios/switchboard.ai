@@ -791,6 +791,9 @@ export class StartedSessions {
       ai: CLAUDE_PROVIDER_ID,
     };
     this.pending.set(startId, held);
+    // said at once, and again with its folder: another PM of the project that asks
+    // for the same ticket or branch in the same breath has to see it (issue 2352)
+    this.underWay(held, hasBranch ? { branch: (args.branch as string).trim() } : {});
     let placed: QueryResult<StartReceipt>;
     try {
       placed = await this.place(held, caller, args, hasFolder, named);

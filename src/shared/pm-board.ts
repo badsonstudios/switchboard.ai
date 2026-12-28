@@ -179,7 +179,7 @@ export interface ProjectStands {
   working: number;
   /** nothing new is started, until the user says so or the week is over */
   paused: boolean;
-  /** only when nothing is counted: the PM itself is busy; there is work and none of it moves; there is none */
+  /** only when nothing is counted: a PM itself is busy; there is work and none of it moves; there is none */
   word?: 'working' | 'calm' | 'idle';
 }
 
@@ -201,29 +201,30 @@ export const needingOf =
  * count them, so two on one item are two.
  */
 export function projectStands(
-  record: PmRecord | undefined,
+  /** of each of its PMs */
+  records: readonly PmRecord[],
   waiting: WaitingOf,
   needy: readonly string[],
   pmBusy: boolean
 ): ProjectStands {
-  const jobs = currentJobs(record);
+  const jobs = records.flatMap((r) => currentJobs(r));
   const asks = needingOf(waiting, needy);
   const parts = jobs.length > 0 ? countsOf(jobs, asks).parts : [];
   const items = jobs.flatMap((j) => j.items);
   const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => needy.includes(s.cardId)));
   const needs = needy.length + said.length;
   const working = parts.reduce((n, p) => n + (p.stage !== undefined && !isQueued(p.stage) ? p.count : 0), 0);
-  const open = openJobs(record);
+  const open = records.flatMap((r) => openJobs(r));
   const paused = open.length > 0 && open.every((j) => j.state === 'paused');
   if (needs + working > 0 || paused) return { needs, working, paused };
   return { needs, working, paused, word: pmBusy ? 'working' : items.some(isItemOpen) ? 'calm' : 'idle' };
 }
 
-/** What the user can do with the project's work now: the board's buttons, and the PM's menu. */
+/** What the user can do with this PM's work now: the board's buttons, and the PM's menu. */
 export function jobControls(record: PmRecord | undefined): JobControl[] {
   const open = openJobs(record);
   if (open.length === 0) return [];
-  // the pause is the project's: its jobs are paused together
+  // the pause is the PM's: its jobs are paused together
   if (!open.every((j) => j.state === 'paused')) return ['pause', 'stop'];
   return open.every((j) => j.paused?.why === 'stop') ? ['resume'] : ['resume', 'stop'];
 }

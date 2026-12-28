@@ -519,17 +519,47 @@
     "resumeNoAnswer": "Switchboard did not answer, so the work may still be paused. Try again.",
     "menu": {
       "board": "Show the board",
-      "boardHint": "The board of this project. A PM that is not running stays that way.",
+      "boardHint": "The board of this PM. A PM that is not running stays that way.",
       "pause": "Pause the work",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "stop": "Stop the work",
       "stopHint": "Start nothing new, and ask the running worker sessions to save their work, stop and report. No session is ended or closed.",
       "resume": "Resume the work",
-      "resumeHint": "The paused work of this project goes on. If the PM is closed, it is opened."
+      "resumeHint": "The paused work of this PM goes on. If the PM is closed, it is opened.",
+      "make": "Make this a PM",
+      "makeHint": "This session becomes a PM of its project: it keeps its conversation, gets a board, and can start worker sessions.",
+      "unmake": "Make this a plain session",
+      "unmakeHint": "It keeps its conversation. Its board is put away, and is there again if you make it a PM again.",
+      "unmakeJobOpen": "This PM has a job open. It stays a PM until that has finished.",
+      "remove": "Remove this PM",
+      "removeHint": "Nobody has written to it yet, so nothing is lost."
+    },
+    "role": {
+      "made": "{name} is a PM now.",
+      "unmade": "{name} is a plain session now.",
+      "removed": "{name} is removed.",
+      "added": "{name} is added. It starts with your first message.",
+      "noAnswer": "Switchboard did not answer, so nothing was changed. Try again."
+    },
+    "add": {
+      "title": "New PM in {project}",
+      "blurb": "A PM has a board of its own and starts worker sessions for the work you give it. It does not start, and uses none of your plan, until you write to it.",
+      "name": "Name",
+      "folder": "Works in",
+      "main": "The main folder",
+      "note": "The worker sessions of a PM get folders of their own, wherever the PM is.",
+      "cancel": "Cancel",
+      "add": "Add PM",
+      "adding": "Adding…"
+    },
+    "pick": {
+      "title": "Hand to which PM?",
+      "blurb": "This project has several PMs. The briefing goes into the message box of the one you pick, and nothing is sent.",
+      "cancel": "Cancel"
     },
     "hand": {
       "menu": "Hand to the PM…",
-      "menuHint": "Puts what this session is about into the message box of the project’s PM: the goal, what you decided, the files touched. Nothing is sent until you send it there.",
+      "menuHint": "Puts what this session is about into the message box of a PM of this project: the goal, what you decided, the files touched. Nothing is sent until you send it there.",
       "notRunning": "This session is not running, so its conversation cannot be read. Start it again first.",
       "done": "The briefing is in the PM’s message box. Nothing was sent.",
       "unsent": "There is an unsent message in this PM’s message box. Open the session again to read it and send it.",
@@ -540,13 +570,13 @@
         "unreadable": "Switchboard could not read this session’s conversation, so nothing was put in the PM’s message box.",
         "gone": "This session is not running any more, so its conversation could not be read. Start it again and try once more.",
         "otherAi": "Switchboard cannot read the conversations of {ai}, so nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
-        "noPm": "This session is not in a project any more, so there is no PM to hand it to.",
+        "noPm": "That PM is not there any more, or this session is not in its project any more. Nothing was handed over.",
         "full": "The message box of the PM already holds a long message, and the briefing does not fit behind it. Send that message or make it shorter, then try again.",
         "noAnswer": "Switchboard did not answer, so nothing was put in the PM’s message box. Try again."
       }
     },
     "first": {
-      "title": "This project’s PM has not started",
+      "title": "This PM has not started",
       "body": "Tell it what to work on. It splits the work into items and runs them side by side in worker sessions. Your first message starts it, and until then it uses none of your plan.",
       "placeholder": "A list of tickets, “the next 10 tickets”, or a goal in your own words",
       "send": "Send",
@@ -573,7 +603,7 @@
       "alreadyAPm": "This session is a PM already.",
       "otherAi": "Only a session that runs on Claude can be a PM.",
       "notYours": "This session was started by another one, which waits for what it finds, so it cannot be a PM.",
-      "jobOpen": "This PM has a job open. Wait until it has finished, or stop it on the board, and try again.",
+      "jobOpen": "This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.",
       "notStarted": "Nobody has written to this PM yet. Remove it instead."
     }
   },
@@ -675,6 +705,10 @@
     },
     "work": "Running in {name}",
     "pmMenu": "PM",
+    "addPm": "+ PM…",
+    "addPmHint": "Another PM for this project, with a board and worker sessions of its own",
+    "noPm": "This project has no PM.",
+    "showHint": "{name}\nClick to show this project. Double-click to rename",
     "renamePm": "Rename the PM's session",
     "worktreeSessions": "{count, plural, one {Works here: {name}} other {Work here: {name} and others ({count})}}",
     "primary": "The main folder",

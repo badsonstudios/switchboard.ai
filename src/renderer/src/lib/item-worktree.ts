@@ -8,6 +8,7 @@
 // Pure but for the hooks at the end.
 import * as React from 'react';
 import type { JobItem } from '../../../shared/pm';
+import { projectOfPm } from '../../../shared/project-pms';
 import { isPullRequestUrl, pathKey, worktreeFor, type ProjectPullRequests, type PullRequestInfo, type WorktreeInfo } from '../../../shared/projects';
 import type { RailProject, RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
@@ -107,7 +108,7 @@ export function useBoardProject(pmCardId: string, recorded: string | undefined):
   return React.useSyncExternalStore(subscribe, () => {
     const { projects } = sessionStore.getState();
     const id = sessionStore.workspaceOf(pmCardId) ?? recorded;
-    return projects.find((p) => p.pm === pmCardId) ?? projects.find((p) => p.id === id);
+    return projectOfPm(projects, pmCardId) ?? projects.find((p) => p.id === id);
   });
 }
 
