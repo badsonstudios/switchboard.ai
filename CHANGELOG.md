@@ -140,6 +140,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.9.1 — unreleased
 
+### Changed
+
+- **Every PM you had is a PM.** Coming from 0.8.167, each PM session stays a PM of its project
+  with its own board, jobs, finished jobs and worker sessions. Coming from 0.9.0, which had made one PM out of
+  several, the others are PMs again, and their jobs are back on their own boards as they stand now. Switchboard
+  first makes a copy of what it had saved, and a list at the top of the window says what changed. See
+  "What the update changed" in the user manual. (Issue 2356)
+
 ## 0.9.0 — 2026-12-27
 
 ### Added
