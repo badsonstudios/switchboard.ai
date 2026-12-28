@@ -159,6 +159,12 @@ describe('a job that goes back', () => {
     expect(d.counts).toMatchObject({ jobsBack: 1, jobsPastBack: 3 });
   });
 
+  it('...and is on its board, but counted with the finished ones, while its report is still to come', () => {
+    const d = from090((now) => void Object.assign(jobIn(now, 'j-build'), ended(jobIn(now, 'j-build')), { finishedAt: at(55), report: 'owed' }));
+    expect(currentJobs(d.board('build'))).toMatchObject([{ id: 'j-build', state: 'finished', report: 'owed' }]);
+    expect(d.counts).toMatchObject({ jobsBack: 1, jobsPastBack: 3 });
+  });
+
   it('...with the ids its items had: a finished job has them to itself', () => {
     const d = from090((now) => {
       const r = kept(now);

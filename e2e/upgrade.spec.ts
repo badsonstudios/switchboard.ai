@@ -250,12 +250,13 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     expect(await drafts(w)).toContain('still-busy');
 
     // ── nobody was started or written to FOR it. What runs is what has a place on screen, as
-    // at every start (its own pace, so it is asked here, after a look at each). The only two that
-    // ever had a turn are PMs with a job under way, which any restart gives what they had not heard
+    // at every start (its own pace, so it is asked here, after a look at each). The only three that
+    // ever had a turn are PMs with a job under way, which any restart gives what they had not heard:
+    // "one" hears that its worker session cannot come back, as its conversation is an invented one
     await expect.poll(async () => [...(await sessionStatuses(a!)).keys()].sort(), { timeout: 25_000 }).toEqual(['four', 'loose', 'one', 'solo', 'three', 'two']);
     await expect
       .poll(async () => [...(await sessionStatuses(a!))].map(([name, status]) => `${name}: ${status}`).sort(), { timeout: 25_000 })
-      .toEqual(['four: idle', 'loose: idle', 'one: idle', 'solo: done', 'three: idle', 'two: done']);
+      .toEqual(['four: idle', 'loose: idle', 'one: done', 'solo: done', 'three: idle', 'two: done']);
     await expect(w.getByRole('region', { name: /^Conversation/ }).getByText('Written by the update to Switchboard')).toHaveCount(0);
 
     // ── the file: nobody lost and nobody twice; the groups are in products.md ──

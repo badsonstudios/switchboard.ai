@@ -520,6 +520,10 @@ describe('from 0.9.0, with the copy it made', () => {
     ['has a version and nothing else', () => ({ version: 4 })],
     ['has sessions nobody can read', (old: Record<string, unknown>) => ({ ...old, sessions: 'x' })],
     ['has jobs nobody can read', (old: Record<string, unknown>) => ({ ...old, pmRecords: [{ odd: 1 }] })],
+    [
+      'has one job less than 0.9.0 moved',
+      (old: Record<string, unknown>) => ({ ...old, pmRecords: (old.pmRecords as { cardId: string }[]).map((r) => (r.cardId === 'build' ? { ...r, job: undefined } : r)) }),
+    ],
     ['has fewer PMs than 0.9.0 stepped back', (old: Record<string, unknown>) => ({ ...old, sessions: (old.sessions as { id: string }[]).filter((s) => s.id !== 'build') })],
   ])('the copy can be read and %s: it is not believed, and the one beside it is asked', async (_, spoil) => {
     const hollow = JSON.stringify(spoil(JSON.parse(invented('0.8.167').toString('utf8')) as Record<string, unknown>));
