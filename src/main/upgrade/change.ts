@@ -59,7 +59,7 @@ function withoutOldLists(ui: Ui): Ui {
   delete next.projectGroupStyle;
   if (Array.isArray(next.railCollapsed)) {
     next.railCollapsed = next.railCollapsed.filter(
-      (k): k is string => typeof k === 'string' && (/^project:[^:]+$/.test(k) || k.startsWith('helpers-open:'))
+      (k): k is string => typeof k === 'string' && (/^(project|pm):[^:]+$/.test(k) || k.startsWith('helpers-open:'))
     );
   }
   return next;

@@ -3,7 +3,7 @@
 import type { TFunction } from 'i18next';
 import type { WeekUsed } from '../../../shared/plan-limit';
 import { roundOf, type JobItem } from '../../../shared/pm';
-import { stageWord, type BoardRow, type CountPart, type JobCounts, type Tone } from '../../../shared/pm-board';
+import { stageWord, type BoardRow, type CountPart, type JobCounts, type PmStands, type ProjectStands, type Tone } from '../../../shared/pm-board';
 import { resetWhen } from './plan-limit-view';
 
 /** "3 working", "1 QA", "1 needs you", "2 done". */
@@ -17,6 +17,24 @@ export function summaryWords(t: TFunction, c: JobCounts): { tone: Tone; text: st
   return [
     ...c.parts.map((p) => ({ tone: p.tone, text: countWords(t, p) })),
     { tone: 'done' as const, text: t('pmBoard.count.doneOf', { n: c.done, total: c.total }) },
+  ];
+}
+
+export interface StandsWord {
+  key: 'needs' | 'paused' | 'pausedPms' | 'working' | 'busy' | 'calm' | 'idle';
+  tone?: Tone;
+  text: string;
+}
+
+/** "1 needs you · 3 working": how a PM stands, or a project (issues 2256 and 2353). */
+export function standsWords(t: TFunction, s: PmStands & Partial<Pick<ProjectStands, 'pausedPms'>>): StandsWord[] {
+  const word: 'busy' | 'calm' | 'idle' | undefined = s.word === 'working' ? 'busy' : s.word;
+  return [
+    ...(s.needs > 0 ? [{ key: 'needs' as const, tone: 'needs' as const, text: t('projects.stands.needs', { n: s.needs }) }] : []),
+    ...(s.paused ? [{ key: 'paused' as const, text: t('projects.stands.paused') }] : []),
+    ...(s.pausedPms ? [{ key: 'pausedPms' as const, text: t('projects.stands.pausedPms', { n: s.pausedPms }) }] : []),
+    ...(s.working > 0 ? [{ key: 'working' as const, tone: 'working' as const, text: t('projects.stands.working', { n: s.working }) }] : []),
+    ...(word ? [{ key: word, ...(word === 'busy' ? { tone: 'working' as const } : {}), text: t(`projects.stands.${word}`) }] : []),
   ];
 }
 

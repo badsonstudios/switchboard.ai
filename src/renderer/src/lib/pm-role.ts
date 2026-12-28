@@ -50,23 +50,34 @@ async function control(cardId: string, what: JobControl, view?: Window): Promise
   }
 }
 
+/** How long Resume all is silent before it says that closed PMs are being opened. */
+const OPENING_MS = 1_000;
 const ALL_DONE: Record<JobControl, string> = { pause: 'pm.all.paused', resume: 'pm.all.resumed', stop: 'pm.all.stopped' };
 
 /** One of the three for every PM of a project (`pm:controlProject`), and what came of it, PM by PM where that differs. */
 export async function controlProject(projectId: string, what: JobControl, view?: Window): Promise<void> {
   const t: Translate = (key, vars) => String(i18next.t(key, vars));
   const name = (cardId: string): string => sessionStore.getState().sessions.find((s) => s.id === cardId)?.title ?? t('pm.all.unnamed');
+  // the answer is there when the last closed PM is open; the others go on at once
+  const slow = what === 'resume' ? setTimeout(() => announce(t('pm.all.opening')), OPENING_MS) : undefined;
+  let a: PmAnswer<ProjectControlled> | null | undefined;
   try {
-    const a = answered(await window.switchboard?.pm?.controlProject?.(projectId, what));
-    if (!a) return nativeAlert(t('pm.all.noAnswer'), view);
-    if (!a.ok) return nativeAlert(pmRefusalWords(t, a), view);
-    announce(projectControlWords(t, what, a, name));
-    if (a.refused.length > 0) {
-      nativeAlert(a.refused.map((r) => t('pm.of', { name: name(r.cardId), words: pmRefusalWords(t, r) })).join('\n\n'), view);
-    }
-  } catch {
-    nativeAlert(t('pm.all.noAnswer'), view);
+    a = answered(await window.switchboard?.pm?.controlProject?.(projectId, what));
+  } catch (err) {
+    console.error(`[pm] ${what} for a project was not answered`, err);
+  } finally {
+    clearTimeout(slow);
   }
+  if (!a) return nativeAlert(t('pm.all.noAnswer'), view);
+  if (!a.ok) return nativeAlert(pmRefusalWords(t, a), view);
+  const words = projectControlWords(t, what, a, name);
+  announce(words);
+  // one the user counted on and that stays paused is said on screen too
+  const shown = [
+    ...(a.left.length > 0 ? [words] : []),
+    ...a.refused.map((r) => t('pm.of', { name: name(r.cardId), words: pmRefusalWords(t, r) })),
+  ];
+  if (shown.length > 0) nativeAlert(shown.join('\n\n'), view);
 }
 
 /** "2 PMs go on. PM: Shop 2 stays paused, because you paused it by itself." */

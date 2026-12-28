@@ -20,7 +20,7 @@ page at a time.
 | Page | What it covers |
 |---|---|
 | [Sessions](02-sessions.md) | Creating, naming, resuming, opening a conversation you had before, what each status word means and dismissing 'waiting', the three looks of the list, suspending, closing sessions, and how sessions read each other's work and send each other messages |
-| [The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their running work, and your plain sessions. What a project's row says and what a click on it does, sessions under other sessions, helpers, moving a project, the keys |
+| [The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their PMs, running work and your own sessions, and your plain sessions. What a project's heading and a PM's row say and what a click on them does, sessions under other sessions, helpers, moving a project, the keys |
 | [The session view](03-session-view.md) | Reading the conversation, folded steps, pictures and mock-ups in replies, Prompt History, sticky notes and waiting notes, the prompt box, detail levels, cost and the context meter |
 | [Approvals & autonomy](04-approvals-and-autonomy.md) | Allowing/denying tool use, answering Claude's questions, the four autonomy modes |
 | [Slash commands](05-slash-commands.md) | `/clear`, `/compact`, autocomplete, the Clear and Compact buttons, the ⋯ menu |

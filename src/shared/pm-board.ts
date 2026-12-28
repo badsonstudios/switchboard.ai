@@ -220,13 +220,17 @@ interface Tally extends Pick<PmStands, 'needs' | 'working' | 'paused'> {
   open: boolean;
 }
 
-/** The stages are COUNTED BY `countsOf`, as the board and the Jobs strip are. */
-function tallyOf({ record, needy }: PmFacts, waiting: WaitingOf): Tally {
+/**
+ * The stages are COUNTED BY `countsOf`, as the board and the Jobs strip are.
+ * `counted`: every session that is counted by itself, whichever PM it is under,
+ * so an item it is on is not counted once more.
+ */
+function tallyOf({ record, needy }: PmFacts, waiting: WaitingOf, counted: readonly string[] = needy): Tally {
   const jobs = currentJobs(record);
-  const asks = needingOf(waiting, needy);
+  const asks = needingOf(waiting, counted);
   const parts = jobs.length > 0 ? countsOf(jobs, asks).parts : [];
   const items = jobs.flatMap((j) => j.items);
-  const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => needy.includes(s.cardId)));
+  const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => counted.includes(s.cardId)));
   const needs = needy.length + said.length;
   const working = parts.reduce((n, p) => n + (p.stage !== undefined && !isQueued(p.stage) ? p.count : 0), 0);
   const open = openJobs(record);
@@ -245,7 +249,8 @@ export function pmStands(pm: PmFacts, waiting: WaitingOf): PmStands {
 
 /** Every PM of a project added up. `ownNeedy`: the user's own sessions in it that need them. */
 export function projectStands(pms: readonly PmFacts[], waiting: WaitingOf, ownNeedy: readonly string[] = []): ProjectStands {
-  const all = pms.map((pm) => tallyOf(pm, waiting));
+  const counted = [...ownNeedy, ...pms.flatMap((pm) => pm.needy)];
+  const all = pms.map((pm) => tallyOf(pm, waiting, counted));
   const needs = all.reduce((n, x) => n + x.needs, ownNeedy.length);
   const working = all.reduce((n, x) => n + x.working, 0);
   const held = all.filter((x) => x.paused).length;

@@ -21,7 +21,7 @@ A session a **PM** started to work on one **item**. Always say "worker session" 
 _Avoid_: worker (alone), started session, child session
 
 **Plain session**:
-A session the user started themselves that no **PM** manages. Also the heading of that part of the Sessions list.
+A session the user started themselves that no **PM** manages. In a project it stands under the project, after its PMs. Also the heading of the part of the Sessions list with those that are in no project.
 _Avoid_: ordinary session, hand-made session
 
 **Helper**:

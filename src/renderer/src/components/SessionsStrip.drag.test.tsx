@@ -141,7 +141,7 @@ afterEach(async () => {
 describe('dragging a pill sideways', () => {
   it('shows a line on the side it would land, and hands back the whole new order', async () => {
     const orders: string[][] = [];
-    const host = await mount({ onReorder: (ids) => orders.push(ids) });
+    const host = await mount({ onReorder: (_place, ids) => orders.push(ids) });
     const dt = transfer(DND_TYPE, 'p1');
     await fire(pill(host, 'p1'), 'dragstart', dt);
 
@@ -170,7 +170,7 @@ describe('dragging a pill sideways', () => {
     // p1 is pinned, so it is first. Dropping p4 before it cannot put p4 ahead of
     // a pin: the furthest it goes is straight after it.
     const orders: string[][] = [];
-    const host = await mount({ onReorder: (ids) => orders.push(ids) }, SESSIONS, ['p1']);
+    const host = await mount({ onReorder: (_place, ids) => orders.push(ids) }, SESSIONS, ['p1']);
     const dt = transfer(DND_TYPE, 'p4');
     await fire(pill(host, 'p4'), 'dragstart', dt);
     await fire(boxed(pill(host, 'p1')), 'dragover', dt, LEFT);
@@ -206,7 +206,7 @@ describe('dragging a pill sideways', () => {
 describe('what a pill cannot be dropped on', () => {
   it('a project takes nothing: who is in it is what its PM started', async () => {
     const orders: unknown[] = [];
-    const host = await mount({ onReorder: (ids) => orders.push(ids) });
+    const host = await mount({ onReorder: (_place, ids) => orders.push(ids) });
     expect(project(host).draggable).toBe(false);
     const dt = transfer(DND_TYPE, 'p2');
     await fire(pill(host, 'p2'), 'dragstart', dt);
@@ -226,7 +226,7 @@ describe('a drag that ends where the strip cannot see it', () => {
     // `dragend` goes to the element the drag started on, which no longer exists,
     // so the pill's own handler never runs. The window hears it wherever it is.
     const orders: unknown[] = [];
-    const over: Partial<StripProps> = { onReorder: (ids) => orders.push(ids) };
+    const over: Partial<StripProps> = { onReorder: (_place, ids) => orders.push(ids) };
     const host = await mount(over);
     await fire(pill(host, 'p2'), 'dragstart', transfer(DND_TYPE, 'p2'));
     await mount(over, SESSIONS.filter((x) => x.id !== 'p2'));
@@ -247,7 +247,7 @@ describe('a drag that ends where the strip cannot see it', () => {
     // the belt to the braces above: the ref is believed only for a drag that
     // carries the strip's own type
     const orders: unknown[] = [];
-    const host = await mount({ onReorder: (ids) => orders.push(ids) });
+    const host = await mount({ onReorder: (_place, ids) => orders.push(ids) });
     await fire(pill(host, 'p1'), 'dragstart', transfer(DND_TYPE, 'p1')); // …and never ended
 
     setDraggedCard('p4');

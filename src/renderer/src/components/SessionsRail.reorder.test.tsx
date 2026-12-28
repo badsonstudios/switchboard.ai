@@ -19,6 +19,8 @@ declare global {
 }
 
 const noop = (): void => {};
+/** the place all of these are in: the plain sessions, so of no project (issue 2354) */
+const PLAIN = { of: 'own', ids: ['a', 'b', 'c'] };
 
 let host: HTMLDivElement;
 let root: Root;
@@ -152,7 +154,7 @@ describe('reordering the plain sessions by dragging (#559)', () => {
       sessions: [session('a'), session('b'), session('c')],
     });
     await drag('c', 'a', 'top');
-    expect(m.reorder).toHaveBeenCalledWith(['c', 'a', 'b']);
+    expect(m.reorder).toHaveBeenCalledWith(PLAIN, ['c', 'a', 'b']);
   });
 
   it('a drop on the BOTTOM half lands it below', async () => {
@@ -160,7 +162,7 @@ describe('reordering the plain sessions by dragging (#559)', () => {
       sessions: [session('a'), session('b'), session('c')],
     });
     await drag('a', 'b', 'bottom');
-    expect(m.reorder).toHaveBeenCalledWith(['b', 'a', 'c']);
+    expect(m.reorder).toHaveBeenCalledWith(PLAIN, ['b', 'a', 'c']);
   });
 
   it('draws the insertion line on the row and side the drop will use', async () => {
@@ -201,7 +203,7 @@ describe('reordering the plain sessions by dragging (#559)', () => {
   it('a session an older version had in a group moves among the others like any of them (issue 2257)', async () => {
     const m = await mount({ sessions: [session('a', 'g1'), session('b'), session('c', 'g2')] });
     await drag('c', 'a', 'top');
-    expect(m.reorder).toHaveBeenCalledWith(['c', 'a', 'b']);
+    expect(m.reorder).toHaveBeenCalledWith(PLAIN, ['c', 'a', 'b']);
   });
 
   describe('and §5.8\u2019s pin, which wins', () => {
@@ -213,7 +215,7 @@ describe('reordering the plain sessions by dragging (#559)', () => {
       expect(painted()).toEqual(['a', 'b', 'c']);
       // dropped above the pinned row, `c` gets as far as the pin allows
       await drag('c', 'a', 'top');
-      expect(m.reorder).toHaveBeenCalledWith(['a', 'c', 'b']);
+      expect(m.reorder).toHaveBeenCalledWith(PLAIN, ['a', 'c', 'b']);
     });
 
     it('offers nothing at all when the pin leaves the row where it already is', async () => {

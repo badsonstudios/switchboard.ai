@@ -106,7 +106,7 @@ test.describe('PM sessions (issue 2143)', () => {
     await expect(dlg.locator('[data-open-project-status]')).toHaveAttribute('data-open-project-status', 'repo', { timeout: 15_000 });
     await dlg.locator('[data-open-project-ok]').click();
     await expect(dlg).toBeHidden();
-    await expect(w.locator('[data-project-header][data-pm]')).toHaveCount(1, { timeout: 25_000 });
+    await expect(w.locator('[data-project-rows] .rail-row[data-pm="true"]')).toHaveCount(1, { timeout: 25_000 });
     const named = await start(plain.liveId, ask);
     expect(named.ok).toBe(false);
     expect(named.reason).toContain('This project\'s PM is "PM: who-repo". Do the work here, or tell the user');

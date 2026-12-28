@@ -255,7 +255,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(row(w, 'renamed')).toBeVisible();
 
       // ── a real drag: the line says where, and that is where it lands ────────
-      expect(await titles(w)).toEqual(['looks', one, 'renamed']);
+      expect(await titles(w)).toEqual(['PM: looks', 'looks', one, 'renamed']);
       await row(w, 'renamed').scrollIntoViewIfNeeded();
       const from = (await row(w, 'renamed').boundingBox())!;
       await w.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -270,7 +270,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       expect(drawn.height).toBe(2);
       expect(Math.abs(drawn.y - to.y)).toBeLessThan(3);
       await w.mouse.up();
-      await expect.poll(() => titles(w)).toEqual(['looks', 'renamed', one]);
+      await expect.poll(() => titles(w)).toEqual(['PM: looks', 'looks', 'renamed', one]);
       await expect(w.locator('nav [data-drop-line]')).toHaveCount(0);
 
       // ── the row's buttons are out of sight, and there for pointer and key ───
@@ -650,7 +650,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(notes).toBeVisible({ timeout: 30_000 });
       // nothing else in the list speaks of the worktree
       await expect(card.locator('[data-worktree]')).toHaveCount(0);
-      const buttons = ['[data-project-new-worktree]', '[data-project-menu]'];
+      const buttons = ['[data-project-add-pm]', '[data-project-menu]'];
       for (const wide of WIDTHS) {
         const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {

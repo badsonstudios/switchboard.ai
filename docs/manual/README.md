@@ -70,7 +70,7 @@ anywhere else.
 | [30 — Keeping the computer awake](30-keep-awake.md) | The cup in the status bar, and the setting that turns it off | draft |
 | [32 — PM session settings](32-pm-session-settings.md) | Every setting on the PM sessions tab, stage templates and the default one, the playbook and the worker brief | current |
 | [33 — Project rules](33-project-rules.md) | What a project chooses for itself, a start command with a worked example, finish and wrap-up commands, the line for your own skills, the rules file | current |
-| [34 — The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their running work, and your plain sessions. What a project's row says and what a click on it does, sessions under other sessions, helpers, moving a project, the keys | draft |
+| [34 — The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their PMs, running work and your own sessions, and your plain sessions. What a project's heading and a PM's row say and what a click on them does, sessions under other sessions, helpers, moving a project, the keys | draft |
 | [35 — Worktrees](35-worktrees.md) | Where a project's worktrees are and who works in each, making one, what a new one gets, finishing one, two sessions that want the same port, hiding one | draft |
 | [36 — What the update changed](36-what-changed.md) | Coming from 0.8.167 or from 0.9.0: what became of your PMs, their jobs and everything else, what to do when you were in the middle of something, how to go back | current |
 

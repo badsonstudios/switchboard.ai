@@ -16,7 +16,8 @@ import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
 import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
 import { applyRemoteControl, resetRemoteControlForTests } from '../lib/remote-control';
 import { sessionStore } from '../store/session-store';
-import type { RailSession } from '../model/types';
+import type { RailProject, RailSession } from '../model/types';
+import { pathKey } from '../../../shared/projects';
 import type { JobItem } from '../../../shared/pm';
 import type { SessionWorker } from '../../../shared/session-workers';
 
@@ -29,25 +30,24 @@ const noop = (): void => {};
 type RowProps = React.ComponentProps<typeof SessionRow>;
 let root: Root | null = null;
 
-async function mount(look: ListLook, what: React.JSX.Element, narrow = false): Promise<HTMLElement> {
+async function mount(look: ListLook, what: React.JSX.Element): Promise<HTMLElement> {
   if (root) await act(async () => root!.unmount());
   document.body.innerHTML = '';
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  await act(async () => root!.render(<ListLookContext.Provider value={{ look, narrow }}>{what}</ListLookContext.Provider>));
+  await act(async () => root!.render(<ListLookContext.Provider value={{ look }}>{what}</ListLookContext.Provider>));
   return host;
 }
 const session = (status: string, over: Partial<RailSession> = {}): RailSession =>
   ({ id: 'c1', title: 'gift-cards', status, liveId: 'live-1', ...over }) as RailSession;
-async function row(look: ListLook, over: Partial<RowProps>, narrow = false): Promise<HTMLElement> {
+async function row(look: ListLook, over: Partial<RowProps>): Promise<HTMLElement> {
   const host = await mount(
     look,
     <SessionRow
       session={session('idle')} needsYou={false} selected={false} pinned={false} waiting={0}
       editing={false} draft="" onDraftChange={noop} onFocus={noop} onClose={noop} onRename={noop} onStartRename={noop} onEndRename={noop}
       {...over}
-    />,
-    narrow
+    />
   );
   return host.querySelector<HTMLElement>('.rail-row')!;
 }
@@ -62,14 +62,14 @@ const item = (stage: string, over: Partial<JobItem> = {}): JobItem => ({
   sessions: [{ cardId: 'c1', name: 'gift-cards', at: AT, purpose: 'work' }],
   ...over,
 });
-const job = (items: JobItem[]): void =>
+const job = (items: JobItem[], state: 'running' | 'paused' = 'running'): void =>
   setPmRecord({
     cardId: 'pm',
     record: {
       cardId: 'pm',
       past: [],
       job: {
-        id: 'j', text: 'The job', folder: '/p', atOnce: 5, overrides: {}, state: 'running', startedAt: AT, items,
+        id: 'j', text: 'The job', folder: '/p', atOnce: 5, overrides: {}, state, startedAt: AT, items,
         template: { id: 'code', name: 'Code', stages: ['Queued', 'Working', 'QA', 'PR', 'Done'] },
       },
     },
@@ -85,6 +85,7 @@ beforeEach(() => {
   resetWorkersForTest();
   resetRemoteControlForTests();
   sessionStore.setSessions([]);
+  sessionStore.setProjects([]);
 });
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
@@ -93,30 +94,76 @@ afterEach(async () => {
 
 const PLAIN = ['tree', 'column'] as const;
 
-describe.each(PLAIN)('a PM session in the %s look', (look) => {
-  const pm = (status: string, narrow = false): Promise<HTMLElement> =>
-    row(look, { isPm: true, session: session(status, { id: 'pm', title: 'shop' }) }, narrow);
+describe.each(LIST_LOOKS)('a PM session in the %s look (issue 2354)', (look) => {
+  const project: RailProject = {
+    id: 'p', name: 'Shop', color: 'red', commonDir: '/p/.git', primaryPath: '/p', hiddenWorktrees: [], pms: ['pm'],
+    worktrees: [{ path: '/p', branch: 'develop', primary: true, head: 'a', detached: false }],
+  };
+  const pm = async (status: string, over: Partial<RailSession> = {}, props: Partial<RowProps> = {}): Promise<HTMLElement> => {
+    const s = session(status, { id: 'pm', title: 'Builds', folder: '/p', repoKey: pathKey('/p/.git'), conversation: { id: 'c' }, ...over });
+    sessionStore.setProjects([project]);
+    sessionStore.setSessions([s]);
+    return row(look, { isPm: true, session: s, ...props });
+  };
+  const fold = (folded: boolean): Partial<RowProps> => ({ fold: { of: 'pm', folded, controls: 'x', onToggle: noop } });
 
-  it('says its own state in front of the counts, and not beside its name', async () => {
+  it('from the left: the PM badge, its name, its branch, its state in words, and the AI’s icon', async () => {
     job([item('QA')]);
     const r = await pm('done');
-    expect(text(r, '.pm-counts [data-rail-state="pm"]')).toBe('waiting for you');
-    expect(text(r, '.pm-counts')).toMatch(/^waiting for you · 1 QA/);
-    expect(q(r, '[data-row-line] [data-rail-state]')).toBeNull();
+    const at = ['[data-pm-tag]', '[data-rail-title]', '[data-pm-branch]', '[data-rail-state="pm"]', '.ai-badge'].map((sel) => q(r, sel)!);
+    expect(at.slice(0, 4).map((e) => e.textContent)).toEqual(['PM', 'Builds', 'develop', 'waiting for you']);
+    for (let i = 1; i < at.length; i++) {
+      expect(at[i - 1].compareDocumentPosition(at[i]) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
+    }
+    // one line, and no second answer to how the job stands
+    expect(q(r, '[data-pm-summary], [data-pm-bar], [data-rail-label]')).toBeNull();
   });
 
-  it('says it before there is a job too', async () => {
-    expect(text(await pm('suspended'), '.pm-counts')).toContain('suspended');
+  it('says its state in every one of them, working too', async () => {
+    const said: Record<string, string | undefined> = {};
+    for (const status of ['working', 'idle', 'done', 'suspended', 'crashed']) said[status] = text(await pm(status), '[data-rail-state="pm"]');
+    expect(said).toEqual({ working: 'working', idle: 'calm', done: 'waiting for you', suspended: 'suspended', crashed: 'crashed' });
+    expect(q(await pm('working'), '[data-rail-state="pm"]')!.dataset.quiet).toBeUndefined();
   });
 
-  it('has its PM tag beside the name, and in front of the counts when the list is narrow', async () => {
+  it('nobody has written to it yet: "not started", and it is marked so', async () => {
+    const fresh = await pm('not-started', { conversation: undefined });
+    expect(text(fresh, '[data-rail-state="pm"]')).toBe('not started');
+    expect(fresh.dataset.pmNotStarted).toBe('true');
+    expect((await pm('suspended')).dataset.pmNotStarted).toBeUndefined();
+  });
+
+  it('"waiting for you" can be clicked away, so the buttons that come up stay off it', async () => {
+    const r = await pm('done');
+    expect(!!q(r, '[data-word-edge]')).toBe(look !== 'boxed');
     job([item('QA')]);
-    const wide = await pm('done');
-    expect(q(wide, '[data-row-line] [data-pm-tag]')).not.toBeNull();
-    expect(q(wide, '.pm-counts [data-pm-tag]')).toBeNull();
-    const narrow = await pm('done', true);
-    expect(q(narrow, '[data-row-line] [data-pm-tag]')).toBeNull();
-    expect(q(narrow, '.pm-counts [data-pm-tag]')).not.toBeNull();
+    expect(q(await pm('done', {}, fold(true)), '[data-word-edge]')).toBeNull();
+  });
+
+  it('folded, it says what its work comes to; a pause is said open and folded', async () => {
+    job([item('QA'), item('Working', { id: 'T-2', sessions: [] })]);
+    expect(q(await pm('idle', {}, fold(false)), '[data-pm-words]')).toBeNull();
+    expect(text(await pm('idle', {}, fold(true)), '[data-pm-words]')).toBe('2 working');
+    job([item('Queued', { sessions: [] })], 'paused');
+    for (const folded of [false, true]) expect(text(await pm('idle', {}, fold(folded)), '[data-pm-words]')).toBe('paused · calm');
+  });
+
+  it('has all of it on hover and for a screen reader, cut or not', async () => {
+    job([item('QA')]);
+    const r = await pm('working');
+    const hint = r.dataset.lastPromptHint ?? r.title;
+    expect(hint.split('\n')).toEqual(['Builds', 'Branch: develop', '1 QA · 0 done of 1', 'The job']);
+    const b = q(r, '[data-rail-open]')!;
+    expect(b.getAttribute('aria-label')).toMatch(/^Builds.*working/i);
+    const about = b.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(about).toEqual(['PM', 'Branch: develop, 1 working']);
+  });
+
+  it('on no branch, there is none', async () => {
+    sessionStore.setProjects([]);
+    const s = session('idle', { id: 'pm' });
+    sessionStore.setSessions([s]);
+    expect(q(await row(look, { isPm: true, session: s }), '[data-pm-branch]')).toBeNull();
   });
 });
 

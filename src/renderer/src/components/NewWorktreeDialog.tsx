@@ -1,6 +1,6 @@
 // "New worktree" (E42 step 2, #1506; mockup screen C in `mockups/projects.html`).
 //
-// The project's ＋ and Ctrl+Shift+N. One dialog: what the work is for, its
+// New worktree… in a project's menu and Ctrl+Shift+N. One dialog: what the work is for, its
 // branch (a new one from a base, or one that already exists), and whether to
 // run the project's setup. "Create & start" closes it at once; main builds the
 // worktree in the background, the card shows each step, and the session starts

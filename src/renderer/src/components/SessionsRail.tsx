@@ -53,7 +53,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { RailProject, RailSession } from '../model/types';
-import { railOrder, type ItemLine as WorkOfItem } from '../lib/list-order';
+import { placeOf, railOrder, type ItemLine as WorkOfItem, type RowPlace } from '../lib/list-order';
 import type { WorkByPm } from '../lib/session-tree';
 import { jumpToAgentSoon } from '../lib/prompt-port';
 import { setStarterOpener } from '../lib/started-sessions';
@@ -83,7 +83,7 @@ import {
   type ProjectMove,
 } from '../lib/project-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
-import { ProjectCard, type ProjectCardProps } from './ProjectCard';
+import { ProjectCard, type ProjectCardProps, type ProjectHides } from './ProjectCard';
 import { placeClicked, type Clicked } from '../lib/clicked-place';
 import { hasNoPm } from '../../../shared/project-pms';
 import type { ProjectPullRequests } from '../../../shared/projects';
@@ -141,9 +141,6 @@ const menuItemStyle: React.CSSProperties = {
 /* The rail's live region is invisible rather than absent (#253). The
    declarations moved to `./sr-only` when P2-E14-01 became the third copy, which
    is what #367 said would happen. */
-
-/** From this width of the list on, a PM's tag fits beside its name (issue 2193). */
-const PM_BESIDE_NAME = 270;
 
 export function SessionsRail(props: {
   sessions: readonly RailSession[];
@@ -221,7 +218,7 @@ export function SessionsRail(props: {
     rename: (id: string, name: string) => void;
     recolor: (id: string, color: string) => void;
     remove: (id: string) => void;
-    /** show a project as it was left: its row, when that is no PM's (issue 2352) */
+    /** Show project: its workspace, as it was left (issue 2352) */
     show?: (id: string) => void;
     /** + PM… on a project (issue 2352) */
     addPm?: (id: string) => void;
@@ -284,9 +281,9 @@ export function SessionsRail(props: {
    */
   starters?: ReadonlyMap<string, string>;
   /**
-   * The cards that are PMs (issue 2144): the store's mirror. A project's row is
-   * its own PM; another one (an older version's) stands first in its place, with
-   * its work under it. Absent: there are none but the projects'.
+   * The cards that are PMs (issue 2144): the store's mirror. A project's stand
+   * under its heading; one of no project stands first in its place. Either way its
+   * work is under it. Absent: there are none but the projects'.
    */
   pms?: ReadonlySet<string>;
   /** review session -> the worker session it reviews (issue 2183): the store's mirror. Absent: none. */
@@ -295,8 +292,10 @@ export function SessionsRail(props: {
   work?: WorkByPm;
   /** the sessions of ended items that are listed all the same: `stayingOf` */
   staying?: ReadonlySet<string>;
-  /** the plain sessions' whole new order, after a drag */
-  onReorder: (orderedIds: string[]) => void;
+  /** which project each session is in, for the ones that are in one: `getWorkspaces`. Absent: in none. */
+  inProject?: ReadonlyMap<string, string>;
+  /** the whole new order of the rows in one place, after a drag */
+  onReorder: (place: RowPlace, orderedIds: string[]) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [editing, setEditing] = React.useState<string | null>(null);
@@ -396,8 +395,7 @@ export function SessionsRail(props: {
   const navRef = React.useRef<HTMLElement | null>(null);
   // the left column's width, shared with whatever else can fill it (E43)
   const column = useColumnWidth(navRef);
-  const narrow = column.width < PM_BESIDE_NAME;
-  const lookHere = React.useMemo(() => ({ look: listLook, narrow }), [listLook, narrow]);
+  const lookHere = React.useMemo(() => ({ look: listLook }), [listLook]);
   // The scroll container itself (#295) — the one box `keepClearOfPins` may move.
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   // A drag held near its top or bottom edge scrolls it (issue 1727): one
@@ -444,7 +442,7 @@ export function SessionsRail(props: {
     const target = e.target as HTMLElement;
     if (!scroll || typeof target.closest !== 'function') return;
     const block = target
-      .closest('[data-rail-body]')
+      .closest('[data-rail-body], [data-project-own]')
       ?.querySelector<HTMLElement>('[data-pinned-block]');
     if (block?.contains(target)) return;
     // The block's OVERHANG below the top of the scrollport, not the block's own
@@ -650,16 +648,13 @@ export function SessionsRail(props: {
     props.pms,
     props.reviews,
     props.work,
-    props.staying
+    props.staying,
+    props.inProject
   );
   const { listed } = order;
   // ── the tree (issue 2183): which rows are under which, and what is folded ──
-  // only a project's one PM: that one has no row of its own, so its fold is the project's
-  const projectOfPm = new Map(order.projects.flatMap((p) => (p.pm ? [[p.pm.id, p.id] as const] : [])));
-  const foldKeyOf = (cardId: string): string => {
-    const project = projectOfPm.get(cardId);
-    return project !== undefined ? projectFoldKey(project) : props.pms?.has(cardId) ? pmFoldKey(cardId) : treeFoldKey(cardId);
-  };
+  const isPm = (cardId: string): boolean => !!props.pms?.has(cardId) || order.bodyOf.has(cardId);
+  const foldKeyOf = (cardId: string): string => (isPm(cardId) ? pmFoldKey(cardId) : treeFoldKey(cardId));
   /** is there anything under this row: a session, or an item with none */
   const hasUnder = (cardId: string): boolean =>
     order.childrenOf.has(cardId) || (order.bodyOf.get(cardId)?.lines.length ?? 0) > 0;
@@ -802,13 +797,22 @@ export function SessionsRail(props: {
    * insertion line being drawn, so the rail never offers a gesture it is about
    * to ignore.
    *
-   * Only among the plain sessions: a row under a project is placed by the app,
-   * so it neither moves nor is a place to land beside.
+   * Only among its own kind in its own place (issue 2354): a project's PMs, the
+   * user's own sessions in it, the plain sessions. A row under a PM is placed by
+   * the app, so it does not move, and to the PM being dragged it is part of the PM
+   * it is under: after it is after all of that one's work.
    */
-  const planRowDrop = (rowId: string, edge: 'before' | 'after'): ReturnType<typeof planDrop> => {
+  const planRowDrop = (rowId: string, edge: 'before' | 'after'): (NonNullable<ReturnType<typeof planDrop>> & { place: RowPlace }) | null => {
     const dragged = dragCard.current ?? getDraggedCard();
-    if (!dragged || !order.plainIds.includes(dragged)) return null;
-    return planDrop(order.plainIds, dragged, { rowId, edge }, props.pinned, order.nesting.links, props.pms, order.nesting.carried);
+    const place = dragged ? placeOf(order, dragged) : undefined;
+    if (!dragged || !place) return null;
+    const pm = place.of === 'pms' ? order.underPm.get(rowId)?.pm : undefined;
+    const spot: DropSpot = pm !== undefined ? { rowId: pm, edge: 'after' } : { rowId, edge };
+    const plan =
+      place.of === 'pms'
+        ? planDrop(place.ids, dragged, spot, props.pinned)
+        : planDrop(place.ids, dragged, spot, props.pinned, order.nesting.links, props.pms, order.nesting.carried);
+    return plan && { ...plan, place };
   };
 
   /** which half of the row the pointer is in — above the middle means "land
@@ -817,6 +821,34 @@ export function SessionsRail(props: {
     const box = el.getBoundingClientRect();
     return clientY < box.top + box.height / 2 ? 'before' : 'after';
   };
+
+  /** what a row offers a drag that is over it, and does with one let go there */
+  const dropOn = (rowId: string, edge: (e: React.DragEvent<HTMLDivElement>) => 'before' | 'after' | null) => ({
+    onDragOver: (e: React.DragEvent<HTMLDivElement>): void => {
+      const at = edge(e);
+      const plan = at && planRowDrop(rowId, at);
+      // no reorder to offer: left to the list, which takes the line away
+      if (!plan) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropAt(plan.line);
+    },
+    onDrop: (e: React.DragEvent<HTMLDivElement>): void => {
+      const at = edge(e);
+      const plan = at && planRowDrop(rowId, at);
+      setDropAt(null);
+      dragCard.current = null;
+      if (!plan) return;
+      e.preventDefault();
+      e.stopPropagation();
+      props.onReorder(plan.place, plan.ids);
+    },
+  });
+  /**
+   * Is it drawn as a block, a row and a list under it? A PM always is, work or
+   * not: there is a line between two of them.
+   */
+  const isBlock = (id: string): boolean => hasUnder(id) || !foldedIn(helpersKey(id), collapsed) || isPm(id);
 
   const now = Date.now();
   const sessionRow = (
@@ -833,7 +865,7 @@ export function SessionsRail(props: {
     <SessionRow
       key={s.id}
       session={s}
-      isPm={props.pms?.has(s.id)}
+      isPm={isPm(s.id)}
       {...(pm.fold ? { fold: pm.fold } : {})}
       {...(pm.hides
         ? {
@@ -862,8 +894,8 @@ export function SessionsRail(props: {
       editing={editing === s.id}
       draft={draft}
       onDraftChange={setDraft}
-      // after a row with others under it is after all of them: their block's line
-      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && hasUnder(s.id)) ? dropAt.edge : undefined}
+      // after a row with a list under it is after all of that: the block's line
+      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && isBlock(s.id)) ? dropAt.edge : undefined}
       onFocus={() => props.onFocus(s.id)}
       onClose={() => props.onClose(s.id)}
       onRename={(name) => props.onRename(s.id, name)}
@@ -880,23 +912,7 @@ export function SessionsRail(props: {
         // card is in flight has to have been told.
         dragCard.current = s.id;
       }}
-      onDragOver={(e) => {
-        const plan = planRowDrop(s.id, edgeAt(e.currentTarget, e.clientY));
-        // no reorder to offer: left to the list, which takes the line away
-        if (!plan) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setDropAt(plan.line);
-      }}
-      onDrop={(e) => {
-        const plan = planRowDrop(s.id, edgeAt(e.currentTarget, e.clientY));
-        setDropAt(null);
-        dragCard.current = null;
-        if (!plan) return;
-        e.preventDefault();
-        e.stopPropagation();
-        props.onReorder(plan.ids);
-      }}
+      {...dropOn(s.id, (e) => edgeAt(e.currentTarget, e.clientY))}
       onContextMenu={(e) => {
         // The RENAME BOX is inside this row, and a text box owes its user the
         // edit menu before it owes anyone a session menu (#526). Chromium
@@ -971,16 +987,18 @@ export function SessionsRail(props: {
    * A sticky box cannot leave its containing block. With NO projects the plain
    * list IS the whole scroll content, so a pinned session is visible at every
    * scroll position, full stop. Under projects the guarantee starts where the
-   * plain sessions do.
+   * plain sessions do; and for the user's own sessions in a project, which are
+   * drawn the same way (issue 2354), it is the project's own part of the list.
    */
-  const plainRows = (
+  const ownRows = (
+    drawn: readonly RailSession[],
     /** the opaque surface the block paints, so rows slide UNDER it, not through */
     surface: string
   ): React.JSX.Element[] => {
     // A row brings the sessions under it along (issues 2144, 2183), as one
     // block: they are not members of their own, so the pinned prefix is read
     // without them.
-    const own = order.plain.filter((m) => !order.parentOf.has(m.id));
+    const own = drawn.filter((m) => !order.parentOf.has(m.id));
     const cut = own.findIndex((m) => !props.pinned.has(m.id));
     const pins = cut === -1 ? own : own.slice(0, cut);
     const rest = cut === -1 ? [] : own.slice(cut);
@@ -1012,7 +1030,7 @@ export function SessionsRail(props: {
    * joins them; each has a fold of its own.
    */
   const treeRow = (m: RailSession, line = false): React.JSX.Element => {
-    const isPm = !!props.pms?.has(m.id);
+    const pmRow = isPm(m.id);
     const under = hasUnder(m.id);
     const folded = under && collapsed.has(foldKeyOf(m.id));
     const helped = !foldedIn(helpersKey(m.id), collapsed);
@@ -1021,17 +1039,19 @@ export function SessionsRail(props: {
       line,
       helpers: { open: helped, controls: listId, onToggle: () => toggleCollapsed(helpersKey(m.id)) },
       ...(under
-        ? { fold: { of: isPm ? 'pm' : 'session', folded, controls: listId, onToggle: () => toggleCollapsed(foldKeyOf(m.id)) } }
+        ? { fold: { of: pmRow ? 'pm' : 'session', folded, controls: listId, onToggle: () => toggleCollapsed(foldKeyOf(m.id)) } }
         : {}),
       ...(folded ? { hides: allUnder(m.id) } : {}),
     });
-    if (!under && !helped) return el;
+    if (!isBlock(m.id)) return el;
     const lineAfter = dropAt?.rowId === m.id && dropAt.edge === 'after';
     return (
       <div
         key={m.id}
         data-tree-block={m.id}
-        data-pm-block={isPm ? m.id : undefined}
+        data-pm-block={pmRow ? m.id : undefined}
+        // an item with nobody on it, and a helper, take no drop themselves: past them is past this PM
+        {...(pmRow ? dropOn(m.id, (e) => ((e.target as Element).closest('[data-last-prompt-for]') ? null : 'after')) : {})}
         // how far in its line is, in the looks with no boxes (list-look.css)
         style={{
           ...(plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : {}),
@@ -1052,7 +1072,7 @@ export function SessionsRail(props: {
           // how far in they are drawn is the stylesheet's, and it stops
           // moving right after a few levels (pm-board.css)
           data-tree-level={(order.depthOf.get(m.id) ?? 0) + 1}
-          data-pm-workers={isPm ? m.id : undefined}
+          data-pm-workers={pmRow ? m.id : undefined}
           style={plain ? ({ '--lvl': Math.min((order.depthOf.get(m.id) ?? 0) + 1, MAX_RAIL_DEPTH) } as React.CSSProperties) : undefined}
         >
           {helped && <HelperRows cardId={m.id} sessionTitle={m.title} onOpen={openWorker} />}
@@ -1097,7 +1117,7 @@ export function SessionsRail(props: {
   const projectKeys = drawnProjects.map((op) => projectFoldKey(op.id));
   // ...and every session with sessions under it to fold away (issues 2144, 2183)
   const treeKeys = [...new Set([...order.childrenOf.keys(), ...order.bodyOf.keys()])]
-    .filter((id) => !projectOfPm.has(id) && hasUnder(id))
+    .filter(hasUnder)
     .map(foldKeyOf);
   const everyKey = [...projectKeys, ...treeKeys];
   const projectsFolded = projectKeys.filter((k) => collapsed.has(k)).length;
@@ -1482,70 +1502,33 @@ export function SessionsRail(props: {
             const project = props.projects!.find((p) => p.id === op.id)!;
             const key = projectFoldKey(op.id);
             const folded = collapsed.has(key);
-            const pm = op.pm;
-            // what is out of sight while it is folded, and is said on its row
-            const under = pm ? op.members.slice(1) : op.members;
             const none = hasNoPm(project);
-            const foldedAway = folded
+            // what is out of sight while it is folded, and is said on its heading
+            const hides: ProjectHides | undefined = folded
               ? {
-                  hides: {
-                    approval: approvalOf(waitingOnApproval(under, props.needing)),
-                    need: needOf(under),
-                  },
+                  approval: approvalOf(waitingOnApproval(op.members, props.needing)),
+                  need: needOf(op.members),
+                  waiting: op.members.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
+                  flash: !!props.urgency && op.members.some((m) => isLit(props.urgency!, m.id, now)),
                 }
-              : {};
-            const count = (of: readonly RailSession[]): number => of.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0);
-            const lit = (of: readonly RailSession[]): boolean => !!props.urgency && of.some((m) => isLit(props.urgency!, m.id, now));
-            /** a fold inside the card, reached from its row: the card opens with it */
-            const toggleInside = (k: string): void => {
-              if (!folded) return toggleCollapsed(k);
-              toggleCollapsed(key);
-              foldMany([k], false);
-            };
-            const helped = !!pm && !foldedIn(helpersKey(pm.id), collapsed);
+              : undefined;
             return (
               <ProjectCard
                 key={key}
                 project={project}
-                {...(pm
-                  ? {
-                      pm: {
-                        session: pm,
-                        needsYou: props.needing.has(pm.id),
-                        finished: props.finished?.has(pm.id) ?? false,
-                        selected: pm.id === props.selectedId,
-                        pinned: props.pinned.has(pm.id),
-                        waiting: count([pm, ...(folded ? under : [])]),
-                        flash: lit([pm, ...(folded ? under : [])]),
-                        away: props.folded?.has(pm.id) ?? false,
-                        ...foldedAway,
-                        helpers: { open: helped && !folded, onToggle: () => toggleInside(helpersKey(pm.id)) },
-                        onOpen: () => props.onFocus(pm.id),
-                        onRename: (title: string) => props.onRename(pm.id, title),
-                        // the menu closes itself, and the row it was opened on stays where it is
-                        menuItems: (rename: () => void) => itemsOf(pm, () => undefined, rename),
-                      },
-                    }
-                  : op.pms.length > 0
-                    ? {
-                        among: {
-                          pms: op.pms.map((m) => m.id),
-                          waiting: folded ? count(under) : 0,
-                          flash: folded && lit(under),
-                          ...foldedAway,
-                        },
-                      }
-                    : {})}
+                {...(hides ? { hides } : {})}
                 noPm={none}
                 {...(actions.addPm ? { onAddPm: () => actions.addPm?.(op.id) } : {})}
                 {...(actions.show ? { onShow: () => actions.show?.(op.id) } : {})}
                 rows={
-                  !pm && !folded && op.pms.length > 0 ? (
-                    op.pms.map((m) => treeRow(m))
-                  ) : pm && !folded && (hasUnder(pm.id) || helped) ? (
+                  !folded && op.members.length > 0 ? (
                     <>
-                      {helped && <HelperRows cardId={pm.id} sessionTitle={project.name} onOpen={openWorker} />}
-                      {rowsUnder(pm)}
+                      {op.pms.map((m) => treeRow(m))}
+                      {op.own.length > 0 && (
+                        <div role="group" aria-label={t('projects.ownSessions', { name: project.name })} data-project-own>
+                          {ownRows(op.own, 'var(--rail-card)')}
+                        </div>
+                      )}
                     </>
                   ) : undefined
                 }
@@ -1583,7 +1566,7 @@ export function SessionsRail(props: {
               padding: 5,
             }}
           >
-            {plainRows(plain ? 'var(--rail-canvas)' : 'var(--rail-card)')}
+            {ownRows(order.plain, plain ? 'var(--rail-canvas)' : 'var(--rail-card)')}
           </div>
         )}
         {props.sessions.length === 0 && order.projects.length === 0 && (

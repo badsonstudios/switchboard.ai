@@ -93,8 +93,8 @@ after the screen has changed. Then the outline goes away by itself. See
 | `Ctrl+PageUp` | Previous session, in the same order |
 
 The numbers follow the **Sessions list, top to bottom** (left to right if your
-sessions are listed across the top): in a project its PM first, then its work (with several PMs, each PM
-followed by its own work), then your own sessions there. Items that have no session yet are not counted. **Only the sessions of the
+sessions are listed across the top): in a project its first PM and that PM's work, then the next
+PM, then your own sessions there. Items that have no session yet are not counted. **Only the sessions of the
 [project on screen](07-workspace.md#a-workspace-for-each-project) count**, so these
 shortcuts never take you to another project.
 **[Pinned sessions](02-sessions.md#pinning-a-session-you-always-want-to-find) are
@@ -125,8 +125,8 @@ back to the first.
 | `Ctrl+Shift+↑` | Show more of the focused session — one rung up |
 | `Ctrl+Shift+M` | Maximize the focused session, or put the layout back |
 | `Ctrl+Alt+P` | Pin or unpin the focused session |
-| `Ctrl+Alt+↑` | Move the focused session up in the list (a plain session) |
-| `Ctrl+Alt+↓` | Move the focused session down in the list (a plain session) |
+| `Ctrl+Alt+↑` | Move the focused session up in the list (a PM, or a session of your own) |
+| `Ctrl+Alt+↓` | Move the focused session down in the list (a PM, or a session of your own) |
 | `Ctrl+Shift+L` | Switch the whole workspace to the next layout: Grid → Focus → Queue |
 | `Ctrl+Shift+P` | Open the command palette |
 | `Ctrl+,` | Open Settings — theme, language, quiet hours, phone push |
@@ -176,8 +176,8 @@ minimized behind your back, and it is skipped by **Close all sessions** — see
 It does not force the session to stay expanded; you can still collapse, tab or
 hide it yourself.
 
-`Ctrl+Alt+↑` and `Ctrl+Alt+↓` move the plain session you're in up and down the
-Sessions list — the keyboard version of dragging the row.
+`Ctrl+Alt+↑` and `Ctrl+Alt+↓` move the PM or the session of your own you're in up and down in
+its part of the Sessions list — the keyboard version of dragging the row.
 The order is saved with your workspace, and since the list is what `Ctrl+1`…
 `Ctrl+9` counts against, arranging it is how you choose which session is
 `Ctrl+1`. A pinned session still sits above the rest, so the
@@ -401,11 +401,13 @@ clicking would do.
 
 | What you're on | What the keys do |
 |---|---|
-| The arrow in front of a project | `Enter` shows or hides the work running in it |
-| A project's name | `Enter` opens its PM, with its board. With several PMs, or none, it shows the project |
+| A project's name | `Enter` folds the project to that one line, or opens it again |
+| **+ PM** beside it | `Enter` adds another PM to the project |
+| The arrow in front of a PM | `Enter` shows or hides the work running for it |
+| A PM's name | `Enter` opens the PM, with its board |
 | The words under a session, such as **3 helpers** | `Enter` shows or hides a line for each helper |
-| A line of a project's work | `Enter` opens the worker session, or the board when it has none |
-| The colored dot beside it | `Enter` changes the project's color, one step per press |
+| A line of a PM's work | `Enter` opens the worker session, or the board when it has none |
+| The colored dot in front of a project | `Enter` changes the project's color, one step per press |
 | A session's name | `Enter` brings that session up in the grid |
 | The **✕** at the end of a row | `Enter` ends the session (it asks first) |
 | **+ project** at the top | `Enter` opens the window for opening a project |

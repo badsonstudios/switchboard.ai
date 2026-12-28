@@ -152,13 +152,12 @@ test.describe('the PM board (issue 2144)', () => {
     const { w, env, pm } = await running();
     const home = a!.home;
 
-    // ── the row: first, its worker sessions under it, the job in one line ────
-    const summary = w.locator('nav .pm-counts');
-    await expect(summary).toHaveText('2 working · 1 needs you · 1 cancelled · 0 done of 4', { timeout: 15_000 });
+    // ── the row: first, its worker sessions under it, the job on hover ───────
+    const pmRow = (page: Page): Locator => page.locator('nav .rail-row[data-pm="true"]');
+    await expect(pmRow(w)).toHaveAttribute('title', /2 working · 1 needs you · 1 cancelled · 0 done of 4/, { timeout: 15_000 });
     await expect.poll(() => railTitles(w)).toEqual(['board-repo', 'First ticket', 'Second ticket', 'Third ticket']);
-    await expect(w.locator('nav [data-pm-bar] > *')).toHaveCount(3);
     await tool('setItemStage', (await cardOf('W-two')).liveId, { stage: 'QA' });
-    await expect(summary).toHaveText('1 working · 1 QA · 1 needs you · 1 cancelled · 0 done of 4');
+    await expect(pmRow(w)).toHaveAttribute('title', /1 working · 1 QA · 1 needs you · 1 cancelled · 0 done of 4/);
     await expect(sessionRow(w, 'W-two').locator('[data-rail-state]')).toHaveText('QA');
 
     // ── the list ─────────────────────────────────────────────────────────────
@@ -178,7 +177,7 @@ test.describe('the PM board (issue 2144)', () => {
     await streamPrompter(a!)('W-two', '!ask');
     await expect(now(w, '#2')).toHaveAttribute('data-pm-now', 'question', { timeout: 15_000 });
     expect((await ids()).slice(0, 2).sort()).toEqual(['#2', '#3']);
-    await expect(summary).toContainText('2 need you');
+    await expect(pmRow(w)).toHaveAttribute('title', /2 need you/);
 
     // ── a click opens the worker session; an item nobody has says so ─────────
     await w.locator('[data-pm-open="#3"]').click();
@@ -187,12 +186,14 @@ test.describe('the PM board (issue 2144)', () => {
     await expect(sessionRow(w, 'W-one').locator('[aria-current="true"]')).toHaveCount(1);
     await expect(w.getByPlaceholder(/^Message W-one/)).toBeVisible();
 
-    // ── folded: the sessions go, the line and the bar stay and still move ────
+    // ── folded: the sessions go, and its row says what they come to ──────────
     await w.locator('nav [data-pm-fold]').click();
     await expect.poll(() => railTitles(w)).toEqual(['board-repo']);
+    // the one it said so of, and the one that asks
+    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('2 need you · 1 working');
     await tool('endItem', pm.liveId, { item: '#3', ending: 'done' });
-    await expect(summary).toContainText('1 done of 4');
-    await expect(w.locator('nav [data-pm-bar]')).toBeVisible();
+    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('1 needs you · 1 working');
+    await expect(pmRow(w)).toHaveAttribute('title', /1 done of 4/);
 
     // ── the columns, of this job's own stages ────────────────────────────────
     await openBoard(w);
@@ -207,7 +208,7 @@ test.describe('the PM board (issue 2144)', () => {
     // ── a relaunch: the pick and the fold are this PM session's, and are kept
     a = await launchApp({ home, env });
     const w2 = a.window;
-    await expect(w2.locator('nav .pm-counts')).toContainText('1 done of 4', { timeout: 25_000 });
+    await expect(pmRow(w2)).toHaveAttribute('title', /1 done of 4/, { timeout: 25_000 });
     await expect.poll(() => railTitles(w2)).toEqual(['board-repo']);
     await cardOf('board-repo');
     await openBoard(w2);

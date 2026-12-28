@@ -685,7 +685,7 @@ export type UnreadCommands = Partial<Record<'start' | 'finish' | 'wrapUp', strin
 export interface Job {
   id: string;
   /**
-   * Its number on the project's board, counted up and never used twice (issue
+   * Its number on the PM's board, counted up and never used twice (issue
    * 2254): what the PM calls it by, since several can be open. Absent on a job
    * from before that, until a second one opens beside it.
    */

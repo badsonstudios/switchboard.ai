@@ -16,7 +16,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openPm, openProject, pmMenu, project, row, screen, tabsOn } from './fixtures/two-projects';
+import { addSession, makeRepo, openPm, openProject, pmMenu, pmRow, project, row, screen, tabsOn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -57,8 +57,9 @@ test.describe('a project’s PM (issue 2254)', () => {
 
     // ── in the list, under its project, and nothing runs ─────────────────────
     const { cardId } = (await named(w, 'PM: shop'))!;
-    await expect(project(w, 'shop').locator('[data-project-header]')).toHaveAttribute('data-pm', cardId);
-    await expect(project(w, 'shop').locator('.rail-row')).toHaveCount(0);
+    await expect(pmRow(w, 'shop').locator('[data-rail-open]')).toHaveAttribute('data-rail-open', cardId);
+    await expect(pmRow(w, 'shop').locator('[data-rail-state]')).toHaveText('not started');
+    await expect(project(w, 'shop').locator('.rail-row')).toHaveCount(1);
     await expect(project(w, 'shop').locator('[data-project-summary]')).toHaveText('idle');
     expect(await named(w, 'PM: shop')).toMatchObject({ notStarted: true });
 
@@ -66,8 +67,8 @@ test.describe('a project’s PM (issue 2254)', () => {
     await expect(w.locator('[data-rail-add-buttons]')).not.toContainText('PM');
     await pmMenu(w, 'shop');
     // of the PM's own there is one: nobody has written to it, so it can be taken away (issue 2352)
-    const ofThePm = w.locator('[data-group-menu-item*="pm-"]');
-    await expect.poll(() => ofThePm.evaluateAll((els) => els.map((e) => e.getAttribute('data-group-menu-item')))).toEqual(['pm:pm-remove']);
+    const ofThePm = w.locator('[data-rail-menu-item*="pm-"]');
+    await expect.poll(() => ofThePm.evaluateAll((els) => els.map((e) => e.getAttribute('data-rail-menu-item')))).toEqual(['pm-remove']);
     await w.keyboard.press('Escape');
 
     // ── looking at its card starts none ──────────────────────────────────────
@@ -80,7 +81,7 @@ test.describe('a project’s PM (issue 2254)', () => {
 
     // ── typed, and gone away from: the words stay ────────────────────────────
     await first(w).locator('textarea').fill('Do tickets 12 and 13');
-    await w.locator('nav .rail-row').locator('[data-rail-title]').click();
+    await w.locator('nav .rail-row:not([data-pm])').locator('[data-rail-title]').click();
     await expect(first(w)).toBeHidden();
     await openPm(w, 'shop');
     await expect(first(w).locator('textarea')).toHaveValue('Do tickets 12 and 13', { timeout: 15_000 });
@@ -117,7 +118,7 @@ test.describe('a project’s PM (issue 2254)', () => {
     await start.close();
     a = await launchApp({ home: start.home, env: ENV });
     const again = a.window;
-    await expect(project(again, 'shop').locator('[data-project-header]')).toHaveAttribute('data-pm', pm.cardId, { timeout: 25_000 });
+    await expect(pmRow(again, 'shop').locator('[data-rail-open]')).toHaveAttribute('data-rail-open', pm.cardId, { timeout: 25_000 });
     expect((await cards(again)).filter((c) => c.title === 'PM: shop').map((c) => c.cardId)).toEqual([pm.cardId]);
     expect((await records(again)).map((r) => [r.job?.text, r.also?.map((j) => j.text)])).toEqual([
       ['Do tickets 12 and 13', ['And the import tickets']],

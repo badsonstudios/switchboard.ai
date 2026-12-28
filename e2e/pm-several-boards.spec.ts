@@ -103,7 +103,7 @@ test.describe('a board, Pause and Stop for each PM (issue 2353)', () => {
 
     // with one PM there is nothing "all" could mean
     await project(w, 'shop').locator('[data-project-menu]').click();
-    await expect(w.locator('[data-group-menu-item="pm:board"]')).toHaveText('Show the board');
+    await expect(w.locator('[data-group-menu-item="add-pm"]')).toBeVisible();
     await expect(w.locator('[data-group-menu-item^="all-"]')).toHaveCount(0);
     await w.locator('[data-group-menu-item="add-pm"]').click();
     await w.locator('[data-new-pm-name]').fill('PM: till');
@@ -171,7 +171,13 @@ test.describe('a board, Pause and Stop for each PM (issue 2353)', () => {
     await expect(project(w, 'shop').locator('[data-project-summary]')).toContainText('1 PM paused');
 
     // ── all of them at once: what the user had paused by itself stays so ─────
+    // said in a box on screen, and to a screen reader
     const said = w.getByRole('status');
+    const boxes: string[] = [];
+    w.on('dialog', (d) => {
+      boxes.push(d.message());
+      void d.accept();
+    });
     await all(w, 'pause');
     await expect.poll(() => held(w, [one, two])).toEqual(['user', 'user']);
     await expect(project(w, 'shop').locator('[data-project-summary]')).toContainText('paused');
@@ -181,6 +187,7 @@ test.describe('a board, Pause and Stop for each PM (issue 2353)', () => {
     await w.locator('[data-group-menu-item="all-resume"]').click();
     await expect.poll(() => held(w, [one, two])).toEqual(['user', '-']);
     await expect(said.filter({ hasText: 'PM: shop stays paused, because you paused it by itself.' })).toHaveCount(1);
+    expect(boxes).toEqual(['The work of 1 PM goes on. PM: shop stays paused, because you paused it by itself.']);
     // the PM that goes on is told, and the other hears nothing
     const heard = (title: string): Locator => w.getByRole('region', { name: `Conversation — ${title}` }).getByText('the user has resumed your work on this project');
     await row(w, 'PM: till').locator('[data-rail-title]').click();

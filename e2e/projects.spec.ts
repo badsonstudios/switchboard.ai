@@ -76,14 +76,14 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-open-project-ok]').click();
     await expect(dlg).toBeHidden();
 
-    // ── 2. The project, and the seeded session, which is the user's own, among the
-    //       plain sessions; its worktrees are in a window of their own ──
+    // ── 2. The project with its PM, and the seeded session, which is the user's own
+    //       in it, after that (issue 2354); its worktrees are in a window of their own ──
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
     await expect(card.locator('[data-project-name]')).toHaveText('proj-repo');
-    await expect(w.locator('[data-plain-heading]')).toContainText('1');
-    await expect(row(card, 'proj-repo')).toHaveCount(0);
-    await expect(row(w, 'proj-repo')).toBeVisible();
+    await expect(w.locator('[data-plain-heading]')).toHaveCount(0);
+    await expect(card.locator('[data-rail-title]')).toHaveText(['PM: proj-repo', 'proj-repo']);
+    await expect(row(w, 'proj-repo')).toHaveCount(1);
     await expect(w.locator('nav [data-worktree]')).toHaveCount(0);
     const list = await openWorktrees(w);
     await expect(list.locator('[data-worktree]')).toHaveCount(2);
@@ -105,7 +105,7 @@ test.describe('projects (#1637)', () => {
       await name.locator('[data-name-session-ok]').click();
     }
     await worksOn(w, 'feat/e2e', 1);
-    await expect(w.locator('nav .rail-row')).toHaveCount(2);
+    await expect(w.locator('nav .rail-row:not([data-pm])')).toHaveCount(2);
 
     // ── 4. Remove the project: the card goes, the sessions stay ──
     await card.locator('[data-project-menu]').click();
@@ -116,7 +116,7 @@ test.describe('projects (#1637)', () => {
   });
 
   // ── step 2 (#1506): make a worktree from the project, and the busy-folder prompt ──
-  test('project settings, then ＋ builds a worktree outside the repo and starts its session', async () => {
+  test('project settings, then New worktree… builds a worktree outside the repo and starts its session', async () => {
     test.setTimeout(180_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'mk-repo');
@@ -165,8 +165,9 @@ test.describe('projects (#1637)', () => {
     await settings.locator('[data-project-settings-save]').click();
     await expect(settings).toBeHidden({ timeout: 10_000 });
 
-    // ── 2. ＋ on the project: the dialog closes at once, the build shows, the session starts ──
-    await card.locator('[data-project-new-worktree]').click();
+    // ── 2. New worktree… in its menu: the dialog closes at once, the build shows, the session starts ──
+    await card.locator('[data-project-menu]').click();
+    await w.locator('[data-group-menu-item="new-worktree"]').click();
     const dlg = w.getByTestId('new-worktree-dialog');
     await expect(dlg).toBeVisible();
     await dlg.locator('[data-new-worktree-purpose]').fill('e2e work');
@@ -368,7 +369,9 @@ test.describe('projects (#1637)', () => {
       w.locator('nav .rail-row').evaluateAll((els) =>
         els.map((e) => `${e.getAttribute('data-rail-depth') ?? '0'} ${e.querySelector('[data-rail-title]')?.textContent ?? ''}`)
       );
-    await expect.poll(rows).toEqual(['0 sbw-zboss', '0 sbw-plain']);
+    // both in the project, after its PM: no PM manages them
+    const PM = '0 PM: sbw-repo';
+    await expect.poll(rows).toEqual([PM, '0 sbw-zboss', '0 sbw-plain']);
 
     const bossId = await pollAsync(async () => {
       const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
@@ -391,9 +394,10 @@ test.describe('projects (#1637)', () => {
       await expect(row(w, `T-${n}`)).toBeVisible({ timeout: 30_000 });
     }
     const THREE = workers.map((n) => `1 T-${n}`);
-    await expect.poll(rows).toEqual(['0 sbw-zboss', ...THREE, '0 sbw-plain']);
-    // none of them is the project's: what it runs is its PM's work
-    await expect(card.locator('.rail-row')).toHaveCount(0);
+    await expect.poll(rows).toEqual([PM, '0 sbw-zboss', ...THREE, '0 sbw-plain']);
+    // none of them is the PM's: they are among the user's own in the project
+    await expect(card.locator('[data-pm-block] .rail-row')).toHaveCount(1);
+    await expect(card.locator('[data-project-own] .rail-row')).toHaveCount(5);
     // indented
     const x = async (title: string): Promise<number> => (await row(w, title).locator('[data-rail-title]').boundingBox())!.x;
     expect(await x('T-a1')).toBeGreaterThan((await x('sbw-plain')) + 6);
@@ -402,7 +406,7 @@ test.describe('projects (#1637)', () => {
     await row(w, 'sbw-zboss').click();
     await expect(row(w, 'sbw-zboss')).toHaveAttribute('data-selected', 'true');
     await w.keyboard.press(`${MOD}+Alt+ArrowDown`);
-    await expect.poll(rows).toEqual(['0 sbw-plain', '0 sbw-zboss', ...THREE]);
+    await expect.poll(rows).toEqual([PM, '0 sbw-plain', '0 sbw-zboss', ...THREE]);
 
     // ── each worktree says who is in it, in git's own order ──
     const list = await openWorktrees(w);
@@ -418,7 +422,7 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-close-session-confirm]').click();
     await expect(dlg).toBeHidden();
     await expect(row(w, 'sbw-zboss')).toHaveCount(0, { timeout: 15_000 });
-    await expect.poll(async () => (await rows()).sort()).toEqual(['0 T-a1', '0 T-a2', '0 T-a3', '0 sbw-plain']);
+    await expect.poll(async () => (await rows()).sort()).toEqual([PM, '0 T-a1', '0 T-a2', '0 T-a3', '0 sbw-plain']);
     await worksOn(w, 'u/zboss', 0);
   });
 
@@ -578,19 +582,20 @@ test.describe('projects (#1637)', () => {
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'true', { timeout: 15_000 });
     await expect(row(w, 'fold-repo')).toBeVisible();
 
-    // ── the list's ⋯: everything, then nothing. A plain session has no fold ──
+    // ── the list's ⋯: everything, then nothing. The user's own session in it goes along ──
     const list = w.getByTestId('rail-list-menu');
     await w.locator('[data-rail-list-menu]').click();
     await expect(list.getByRole('menuitem')).toHaveText(['Collapse all projects', 'Collapse everything', 'Expand everything']);
     await list.getByRole('menuitem', { name: 'Collapse everything' }).click();
     await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'folded');
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'false');
-    await expect(row(w, 'fold-repo')).toBeVisible();
+    await expect(row(w, 'fold-repo')).toBeHidden();
     // folded, the project's row says how it stands, as it does open
     await expect(card(w).locator('[data-project-summary]')).toHaveText('idle');
     await w.locator('[data-rail-list-menu]').click();
     await list.getByRole('menuitem', { name: 'Expand everything' }).click();
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(w, 'fold-repo')).toBeVisible();
 
     // ── by its own line, and it is still folded after a relaunch ──
     await toggle(w).click();

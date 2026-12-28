@@ -181,7 +181,9 @@ describe('the first order of the plain sessions, at boot (issue 2257)', () => {
       expect(uiAll()).toHaveProperty('plainOrder', ['b', 'z', 'c']);
       sessionStore.setProjects([project(['/one'])]);
       expect(await seedPlainOrder(null, notAsked)).toBe(true);
-      expect(shown()).toEqual(['b', 'z', 'c']);
+      expect(uiAll()).toHaveProperty('plainOrder', ['b', 'z', 'c']);
+      // the project's two in that order (the old one had c first), then the one in none
+      expect(shown()).toEqual(['b', 'c', 'z']);
     });
   });
 });

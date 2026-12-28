@@ -64,9 +64,9 @@ describe('the on-screen marker', () => {
     expect(marks()).toEqual(['loose', 'sent']);
   });
 
-  it("is on the showing project's row and on its plain sessions, and moves with a switch", () => {
+  it("is on the showing project's heading and not on the user's own sessions under it, and moves with a switch", () => {
     act(() => sessionStore.setShowing('p'));
-    expect(marks()).toEqual(['p', 'folded group', 'in']);
+    expect(marks()).toEqual(['p', 'folded group']);
     act(() => sessionStore.setShowing('q'));
     expect(marks()).toEqual(['q', 'folded group']);
   });

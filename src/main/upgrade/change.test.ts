@@ -344,7 +344,7 @@ describe('groups', () => {
     expect(d.next.groups).toEqual([]);
     expect(d.session('a').groupId).toBeUndefined();
     expect(d.next.orderFrom).toEqual({ groups: ['g', 'empty'], groupOf: { a: 'g' }, starters: {}, pms: [], projects: [], cards: ['a', 'b'] });
-    expect(d.next.ui).toEqual({ railOrder: { g: ['a'], ungrouped: ['b'] }, railCollapsed: ['project:shop', 'helpers-open:a'] });
+    expect(d.next.ui).toEqual({ railOrder: { g: ['a'], ungrouped: ['b'] }, railCollapsed: ['pm:a', 'project:shop', 'helpers-open:a'] });
     expect(d.counts).toEqual({ groups: 1, groupsEmpty: 1 });
   });
 

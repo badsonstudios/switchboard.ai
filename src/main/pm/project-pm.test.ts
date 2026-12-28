@@ -431,3 +431,31 @@ describe('Remove this PM (issue 2352)', () => {
     expect(why(w.pms.remove('old'))).toBe('read-only');
   });
 });
+
+describe('the PMs in another order (issue 2354)', () => {
+  it('is written as the user left it, and once', () => {
+    const w = world([project('a', { pms: ['x', 'y', 'z'] }), project('b', { pms: ['other'] })]);
+    expect(w.pms.arrange('a', ['z', 'x', 'y'])).toBe(true);
+    expect(pmsOf(w)).toEqual(['z', 'x', 'y']);
+    expect(pmsOf(w, 'b')).toEqual(['other']);
+    expect(w.pms.arrange('a', ['z', 'x', 'y'])).toBe(false);
+    expect(pmsOf(w)).toEqual(['z', 'x', 'y']);
+  });
+
+  it('moves places only: nobody joins, nobody is lost, and nobody is there twice', () => {
+    const w = world([project('a', { pms: ['x', 'y', 'z'] })]);
+    // the window did not know of y: it keeps its place
+    expect(w.pms.arrange('a', ['z', 'stranger', 'z', 'x'])).toBe(true);
+    expect(pmsOf(w)).toEqual(['z', 'y', 'x']);
+    expect(w.pms.arrange('a', ['stranger'])).toBe(false);
+    expect(w.pms.arrange('nowhere', ['z'])).toBe(false);
+    expect(pmsOf(w)).toEqual(['z', 'y', 'x']);
+  });
+
+  it('is not written in a workspace that is only read', () => {
+    const w = world([project('a', { pms: ['x', 'y'] })]);
+    w.readOnly = true;
+    expect(w.pms.arrange('a', ['y', 'x'])).toBe(false);
+    expect(pmsOf(w)).toEqual(['x', 'y']);
+  });
+});

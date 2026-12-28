@@ -1,7 +1,6 @@
-// What a PM session's row in the Sessions list says beyond an ordinary one
-// (issue 2144): the PM tag, how its job stands, a bar of its items by stage,
-// and the fold for the worker sessions listed under it. And, on a worker
-// session's row, the item it is on.
+// The pieces of a PM session's row in the Sessions list (issue 2144): the PM tag
+// and the fold for the worker sessions listed under it. On a worker session's
+// row, the item it is on. And, where a PM is picked, how its job stands.
 //
 // Everything inside the row's own button is a span: a button inside a button
 // is not a thing. The fold is the one button, and it stands outside it.
@@ -11,7 +10,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { openJobs } from '../../../shared/pm';
-import { boardRow, countedJobs, countsOf, needsYouOf, pmState, stageWord, workOfSession, type CountPart, type Tone } from '../../../shared/pm-board';
+import { boardRow, countedJobs, countsOf, pmState, stageWord, workOfSession, type CountPart, type Tone } from '../../../shared/pm-board';
 import { useItemOfWorker, usePmRecord, useWaiting } from '../lib/pm-records';
 import { chipWord, summaryWords } from '../lib/pm-view';
 import '../theme/pm-board.css';
@@ -79,37 +78,14 @@ export function StageBar(props: { parts: readonly CountPart[]; total: number }):
 }
 
 /**
- * "3 working · 1 QA · 1 needs you · 2 done of 8", and the bar under it.
- *
- * `hiddenNeeding`: the worker sessions folded away that need the user. Most are
- * the "needs you" already counted. One that is not (its item has ended, or was
- * an earlier job's) gets a word of its own, or nothing on screen would say
- * where the "needs you" in the project's header is.
+ * "3 working · 1 QA · 1 needs you · 2 done of 8", and the bar under it: a PM in
+ * the question which of them something is for (`PmPicker`).
  */
-export function PmSummary(props: {
-  cardId: string;
-  id?: string;
-  hiddenNeeding?: readonly string[];
-  /** the PM's own state word, first on this line in the looks with no boxes (issue 2198) */
-  before?: React.ReactNode;
-  /** that word is there for a screen reader only: nothing joins it to the rest */
-  beforeQuiet?: boolean;
-  /** ...and its PM tag, where the list is too narrow for it beside the name */
-  tag?: React.ReactNode;
-}): React.JSX.Element | null {
+export function PmSummary(props: { cardId: string }): React.JSX.Element | null {
   const { t } = useTranslation();
   const record = usePmRecord(props.cardId);
   const waiting = useWaiting();
-  if (!record) {
-    return props.before ? (
-      <span className="pm-summary">
-        <span className="pm-counts">
-          {props.tag}
-          {props.before}
-        </span>
-      </span>
-    ) : null;
-  }
+  if (!record) return null;
   const state = pmState(record);
   const jobs = countedJobs(record);
   const open = openJobs(record);
@@ -122,18 +98,10 @@ export function PmSummary(props: {
         : open.length > 1
           ? t('pmBoard.row.jobs', { n: open.length })
           : undefined;
-  const lifted = new Set(
-    jobs.flatMap((j) => j.items.flatMap((i) => (needsYouOf(i, waiting) ? i.sessions.map((s) => s.cardId) : [])))
-  );
-  const more = (props.hiddenNeeding ?? []).filter((c) => !lifted.has(c)).length;
   const plain = !counts ? t('pmBoard.row.noJob') : counts.total === 0 ? t('pmBoard.row.noItems') : undefined;
   return (
-    <span id={props.id} className="pm-summary" data-pm-summary={props.cardId} data-pm-state={state} title={jobs.map((j) => j.text).join('\n\n') || undefined}>
+    <span className="pm-summary" data-pm-summary={props.cardId} data-pm-state={state} title={jobs.map((j) => j.text).join('\n\n') || undefined}>
       <span className="pm-counts">
-        {props.tag}
-        {/* the row's name says this already: not twice to a screen reader */}
-        {props.before && <span aria-hidden>{props.before}</span>}
-        {props.before && !props.beforeQuiet && <span className="pm-dot">{t('pmBoard.row.join')}</span>}
         {lead && <b>{lead}</b>}
         {plain !== undefined || !counts
           ? plain
@@ -143,14 +111,6 @@ export function PmSummary(props: {
                 <span data-tone={w.tone}>{w.text}</span>
               </React.Fragment>
             ))}
-        {more > 0 && (
-          <>
-            <span className="pm-dot">{t('pmBoard.row.join')}</span>
-            <span data-tone="needs" data-pm-hidden-needs={more}>
-              {t('pmBoard.row.hiddenNeeds', { n: more })}
-            </span>
-          </>
-        )}
       </span>
       {counts && counts.total > 0 && <StageBar parts={counts.bar} total={counts.total} />}
     </span>

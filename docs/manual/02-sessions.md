@@ -200,10 +200,10 @@ way to switch one on — both were removed, and Direct is simply how sessions ru
 
 ### Plain sessions
 
-A session you start yourself is a **plain session**. All of them are at the bottom of the
-[Sessions list](34-sessions-list.md), under **Plain sessions**, whichever folder they are in,
-also a project's. Worker sessions, which a project's [PM](26-projects.md#the-projects-pm)
-starts for its jobs, are under their project instead.
+A session you start yourself is a **plain session**: no PM manages it. In the
+[Sessions list](34-sessions-list.md) it stands under its [project](26-projects.md), after the
+PMs. One that is in no project is at the bottom, under **Plain sessions**. Worker sessions,
+which a [PM](26-projects.md#the-projects-pm) starts for its jobs, are under that PM instead.
 
 ## Naming and labelling
 
@@ -611,7 +611,7 @@ a file list. A row is one or two lines high, so more of the list fits.
 
 ![The same list in the Tree lines look](img/list-look-tree.png)
 
-**Status column** has no boxes either. All the AI icons stand in one straight column,
+**Status column** has no boxes either. All the AI icons but the PMs' stand in one straight column,
 however deep a session is, so you can run your eye down it. The tree is drawn in the
 names.
 
@@ -619,6 +619,8 @@ names.
 
 How to read the two looks with no boxes:
 
+- **A PM.** A small **PM** badge stands in front of its name, where other rows have the AI's
+  icon. The icon is at the far end of the row, in Boxed too.
 - **It needs you.** The name is in bold, what it asks is in words and in colour on a
   line of its own, and there is a solid mark: at the right edge in Tree lines, a flag
   at the left edge in Status column. **!** is an approval, **?** a question, **×** a
@@ -626,9 +628,9 @@ How to read the two looks with no boxes:
   of an approval fades in and out, because an approval runs out. A folded project
   has the mark of the most urgent session in it.
 - **It is working.** The ring round the AI's icon turns. In Status column the word
-  "working" is left out; rest the pointer on the row and it is said above the last
-  prompt, and a screen reader says it.
-- **A line of a project's work.** Its word is the stage the item is at, which is not
+  "working" is left out, except on a PM's row; rest the pointer on the row and it is said
+  above the last prompt, and a screen reader says it.
+- **A line of a PM's work.** Its word is the stage the item is at, which is not
   what the session is doing: an item can be at the stage "Working" while its session
   waits for you. So Status column writes **stage: working**. In both looks, rest the
   pointer on the row to see what the session itself is doing, and the whole name of
@@ -944,8 +946,10 @@ list is a way of choosing which session is `Ctrl+1`.
 
 A few things worth knowing:
 
-- **This is for your plain sessions.** The work under a project keeps the order of its
-  [board](26-projects.md#the-board), and a session can't be dragged into a project or out of one.
+- **This is for your own sessions and for the PMs.** The PMs of a project move among each other,
+  your own sessions in a project among each other, and the sessions in no project among each
+  other. The work under a PM keeps the order of its [board](26-projects.md#the-board). A session
+  can't be dragged into a project or out of one: its folder says which project it is in.
 - **A new session goes to the bottom.** Nothing you
   already put in order moves out of the way for it.
 - **Pinned sessions still come first.** This is the one rule your arrangement
@@ -1019,15 +1023,17 @@ A pinned session:
   [a setting for that](10-settings.md#where-pinned-cards-sit).
 - **never switches project when you click it.** It is already on screen, so you
   just go to it.
-- **sorts to the top** of your plain sessions, so it's always in the same place. It
+- **sorts to the top** of its part of the list (your sessions in its project, or your plain
+  sessions), so it's always in the same place. It
   never reorders the sessions around it — including an order you arranged
   yourself, which it sits on top of rather than scrambling.
 - **comes first for `Ctrl+1`…`Ctrl+9`**: the pinned sessions
   are counted first, then those of the project on screen. With one session pinned,
   it is `Ctrl+1` in every project.
 - **doesn't scroll away.** Once you have more sessions than fit, the list
-  scrolls — and a pinned session stays parked at the top of it while the others
-  slide underneath. Pin two and they park as a pair, in the order they're in.
+  scrolls — and a pinned session stays parked at the top of it while the others in
+  its part of the list slide underneath. Pin two and they park as a pair, in the order
+  they're in.
 - **survives Close all sessions.** See below.
 
 [Grid, Focus and Queue](07-workspace.md#arranging-the-whole-workspace) leave pinned cards alone.

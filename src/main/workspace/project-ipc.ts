@@ -75,6 +75,7 @@ export interface ProjectIpcExtras {
     ensure(projectId: string): Promise<string | undefined>;
     renamed(before: ProjectRecord, after: ProjectRecord): void;
     removed(project: ProjectRecord): void;
+    arrange(projectId: string, ids: readonly string[]): boolean;
   };
   /** step 3 (#1638): finishing a worktree */
   finisher?: WorktreeFinisher;
@@ -277,6 +278,13 @@ export function registerProjectIpc(
       return null;
     }
     return store.listProjects().map((p) => p.id);
+  });
+
+  /** Put a project's PMs in another order (issue 2354). True when it was written. */
+  broker.handle('projects:orderPms', (_e, id: unknown, pms: unknown) => {
+    if (typeof id !== 'string' || !Array.isArray(pms) || !pms.every((x): x is string => typeof x === 'string'))
+      return refuse('projects:orderPms', 'a project id and a list of card ids', false);
+    return extras?.pms?.arrange(id, pms) ?? false;
   });
 
   broker.handle('projects:remove', (_e, id: unknown) => {

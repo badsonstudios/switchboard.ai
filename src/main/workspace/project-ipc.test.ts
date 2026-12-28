@@ -321,6 +321,7 @@ describe("a project's PM", () => {
       },
       renamed: (before, after) => void said.push(['renamed', before.name, after.name]),
       removed: (p) => void said.push(['removed', p.id, p.pm]),
+      arrange: (projectId, ids) => (said.push(['arrange', projectId, ids]), true),
     };
     const broker = { handle: (c: string, fn: Handler) => handlers.set(c, fn) } as unknown as IpcBroker;
     registerProjectIpc(store, git, broker, log, { pms } as ProjectIpcExtras);
@@ -348,5 +349,12 @@ describe("a project's PM", () => {
     h.said.length = 0;
     await h.call('projects:remove', p.id);
     expect(h.said).toEqual([['removed', p.id, 'card-pm']]);
+  });
+
+  it('takes a new order of the PMs, and nothing that is not one (issue 2354)', () => {
+    const h = withPms();
+    expect(h.call('projects:orderPms', 'p', ['b', 'a'])).toBe(true);
+    for (const bad of [['p'], ['p', 'a'], ['p', ['a', 7]], [3, ['a']]]) expect(h.call('projects:orderPms', ...bad)).toBe(false);
+    expect(h.said).toEqual([['arrange', 'p', ['b', 'a']]]);
   });
 });
