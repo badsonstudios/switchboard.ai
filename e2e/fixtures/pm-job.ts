@@ -16,7 +16,7 @@ export interface JobAsk {
   instruction?: string;
   /** the stage template every job is on that has no other; it is a setting */
   templateId?: string;
-  /** worker sessions at once, for the whole project */
+  /** worker sessions at once, for this PM */
   atOnce?: number;
   /** the words are typed to the PM first, as they are in life */
   typed?: boolean;

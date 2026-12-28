@@ -3700,7 +3700,7 @@
     },
     "atOnce": {
       "title": "Worker sessions at once",
-      "blurb": "How many worker sessions one project may have running at the same time, for all its jobs together. A project uses this number until you set another one on its board."
+      "blurb": "How many worker sessions one PM may have running at the same time, for all its jobs together. A PM uses this number until you set another one on its board."
     },
     "model": "Model",
     "modelOf": "Model: {name}",
