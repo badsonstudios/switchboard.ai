@@ -87,7 +87,7 @@ function world() {
     root: () => path.join(base, 'made'),
     emit: (job) => s.starts.jobChanged(job),
     log,
-  } as ConstructorParameters<typeof WorktreeJobs>[0]);
+  });
   s.pm = new PmSessions({
     store: {
       card: (id) =>
@@ -191,7 +191,7 @@ describe('worker sessions start from the branch of their PM', () => {
   it('two PMs on two branches and one in the main folder: each from its own', async () => {
     expect((await start('rel')).ok).toBe(true);
     expect((await start('dev')).ok).toBe(true);
-    expect(await start('main')).toEqual({ ok: true, value: expect.not.objectContaining({ from: expect.anything() }) });
+    expect(await start('main')).toEqual({ ok: true, value: expect.not.objectContaining({ from: expect.anything() as unknown }) as unknown });
     const [rel, dev, main] = [await made('w1', 'feature/rel-1'), await made('w2', 'feature/dev-1'), await made('w3', 'feature/main-1')];
     expect(rel.tip).toBe(git(repo, 'rev-parse', 'release'));
     expect(dev.tip).toBe(git(repo, 'rev-parse', 'develop'));
@@ -303,7 +303,7 @@ describe('the branch is switched, renamed or deleted under the PM', () => {
     // the refusal is not what makes it know: a second try is refused as well
     expect((await start('rel')).ok).toBe(false);
     const said = w.pm.readJob('s-rel', {});
-    expect(said).toMatchObject({ ok: true, value: { text: expect.stringContaining('You work on a branch of your own: "hotfix"') } });
+    expect(said).toMatchObject({ ok: true, value: { text: expect.stringContaining('You work on a branch of your own: "hotfix"') as unknown } });
     expect(await start('rel')).toMatchObject({ ok: true, value: { from: { own: 'hotfix', base: 'hotfix' } } });
     expect(git((await made('w1', 'feature/rel-1')).folder, 'merge-base', '--is-ancestor', 'hotfix', 'HEAD')).toBe('');
   }, 60_000);
@@ -346,7 +346,7 @@ describe('what the PM is told', () => {
     expect(said).toContain("The project's rules and what the user says go first");
     expect(said.indexOf('release')).toBeLessThan(said.indexOf('THE PLAYBOOK'));
     expect(w.pm.standingFor('main')).not.toContain('## The branch you work on');
-    expect(w.pm.readJob('s-main', {})).toMatchObject({ value: { text: expect.not.stringContaining('branch of your own') } });
+    expect(w.pm.readJob('s-main', {})).toMatchObject({ value: { text: expect.not.stringContaining('branch of your own') as unknown } });
     expect(w.pm.context('main')).toBeUndefined();
   });
 

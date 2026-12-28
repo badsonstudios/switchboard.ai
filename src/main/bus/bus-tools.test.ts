@@ -1140,6 +1140,16 @@ describe('renderBlackboard (#796)', () => {
 });
 
 describe('renderStart and renderReport (#1800)', () => {
+  it('for a PM on a branch of its own it says where the work starts and what is missing there (issue 2355)', () => {
+    const at = { state: 'building', name: 'T-12', folder: '/wt/t-12', branch: 'feature/t-12', running: 1 };
+    expect(renderStart(at)).not.toContain('Its work starts from');
+    const sent = renderStart({ ...at, from: { base: 'origin/docs', own: 'docs' } });
+    expect(sent).toContain('Its work starts from origin/docs. It belongs on your branch, "docs".');
+    expect(sent).not.toContain('NOTE');
+    expect(renderStart({ ...at, from: { base: 'origin/docs', own: 'docs', unpushed: 2 } })).toContain('2 commits on "docs" are not pushed');
+    expect(renderStart({ ...at, from: { base: 'docs', own: 'docs', notOnOrigin: true } })).toContain('origin has no branch "docs" yet. Push it');
+  });
+
   it('STARTED: names the session, says it has its task, and how to wait', () => {
     const out = renderStart({
       state: 'started',

@@ -28,10 +28,9 @@ export class PmBranches {
   constructor(private readonly deps: PmBranchDeps) {}
 
   place(cardId: string): PmPlace {
-    const { checkout } = this.deps;
-    if (!checkout) return { at: 'main', branch: undefined };
+    if (!this.deps.checkout) return { at: 'main', branch: undefined };
     const folder = this.deps.folder(cardId);
-    return pmPlaceOf(folder ? checkout(folder) : undefined, this.deps.project(cardId));
+    return pmPlaceOf(folder ? this.deps.checkout(folder) : undefined, this.deps.project(cardId));
   }
 
   /** It is on another branch than the one it was told of. A folder that cannot be read says nothing. */
@@ -42,8 +41,9 @@ export class PmBranches {
   /** It has just been told where it works. */
   told(cardId: string, place = this.place(cardId)): void {
     if (!this.moved(cardId, place)) return;
-    const { branch: _was, ...r } = this.deps.record(cardId);
     const now = ownBranchOf(place);
+    const r = { ...this.deps.record(cardId) };
+    delete r.branch;
     this.deps.setRecord({ ...r, ...(now ? { branch: now } : {}) });
   }
 

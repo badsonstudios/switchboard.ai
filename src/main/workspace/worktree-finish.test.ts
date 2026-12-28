@@ -53,8 +53,9 @@ const gh: GhRunner = async (args, _cwd, opts) => {
   return ghAnswer(args);
 };
 
-function finisher(): WorktreeFinisher {
+function finisher(ownBase?: (folder: string) => string | undefined): WorktreeFinisher {
   return new WorktreeFinisher({
+    ...(ownBase ? { ownBase } : {}),
     git: gitSvc,
     gh,
     log,
@@ -287,6 +288,27 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
       git(other, 'push', '-q', 'origin', 'develop');
       expect(await finisher().update('p1', wt)).toEqual({ kind: 'merged', base: 'origin/develop', commits: 1 });
       expect(fs.readFileSync(path.join(wt, 'n.txt'), 'utf8')).toBe('narrow');
+    });
+
+    it('an item of a PM on develop: its numbers, Update and its pull request follow develop, and no other worktree’s do (issue 2355)', async () => {
+      const wt = addWorktree('feat/of-the-pm', 'origin/develop');
+      const other = addWorktree('feat/mine');
+      git(repo, 'checkout', '-q', 'develop');
+      commit(repo, 'd.txt', 'dev', 'develop: d.txt');
+      git(repo, 'push', '-q', 'origin', 'develop');
+      git(repo, 'checkout', '-q', 'main');
+      const f = finisher((folder) => (pathKey(folder) === pathKey(wt) ? 'origin/develop' : undefined));
+      const stats = await f.stats('p1');
+      expect(stats?.base).toBe('origin/main');
+      expect(stats?.worktrees.find((w) => pathKey(w.path) === pathKey(wt))?.behind).toBe(1);
+      expect(stats?.worktrees.find((w) => pathKey(w.path) === pathKey(other))?.behind).toBe(0);
+      expect((await f.prContext('p1', wt))?.base).toBe('develop');
+      expect((await f.prContext('p1', other))?.base).toBe('main');
+      expect(await f.update('p1', wt)).toEqual({ kind: 'merged', base: 'origin/develop', commits: 1 });
+      ghAnswer = (args) =>
+        args[1] === 'create' ? { ok: true, out: 'https://github.com/o/r/pull/9', err: '' } : { ok: true, out: '[]', err: '' };
+      await f.openPr({ projectId: 'p1', path: wt, title: 'For develop', body: '', draft: false });
+      expect(ghCalls.find((c) => c.args[1] === 'create')?.args).toContain('--base=develop');
     });
 
     it('prTarget strips the base’s own remote, the longest one first', () => {

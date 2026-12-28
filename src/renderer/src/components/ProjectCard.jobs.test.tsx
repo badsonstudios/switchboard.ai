@@ -120,6 +120,24 @@ describe('ProjectCard: a worktree being built', () => {
     expect(document.querySelector('[data-worktree-job-discard]')).not.toBeNull();
   });
 
+  it('one that is made for a PM speaks of the PM (issue 2355)', async () => {
+    const made = (over: Partial<WorktreeJob>): WorktreeJob => ({
+      id: 'j1', projectId: 'p1', branch: 'docs', path: '/wt/docs', title: 'Docs', phase: 'ready', warnings: [], for: 'pm', ...over,
+    });
+    const calls: string[] = [];
+    await mount(calls, { jobs: [made({})] });
+    expect(document.querySelector('[data-worktree-job-words]')?.textContent).toBe('Adding the PM…');
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = '';
+    await mount(calls, { jobs: [made({ phase: 'setup-failed', detail: 'npm said no' })] });
+    expect(document.querySelector('[data-worktree-job-dismiss]')?.textContent).toBe('Keep, no PM');
+    const anyway = document.querySelector<HTMLButtonElement>('[data-worktree-job-start]')!;
+    expect(anyway.textContent).toBe('Add the PM anyway');
+    await act(async () => anyway.click());
+    expect(calls).toEqual(['start:j1']);
+  });
+
   it('the project’s own menu has one entry for its settings and its rules (issue 2248)', async () => {
     const calls: string[] = [];
     await mount(calls);

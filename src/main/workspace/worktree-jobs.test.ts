@@ -520,6 +520,17 @@ describe('WorktreeJobs', { timeout: 30_000 }, () => {
     expect(git(done.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('old-work');
   });
 
+  it('made for a PM (issue 2355): says so to the window, and its name is kept as no purpose', async () => {
+    git(repo, 'branch', 'docs');
+    const jobs = makeJobs();
+    const j = await jobs.start({ projectId: 'p1', branch: 'docs', newBranch: false, title: 'PM: Shop 2', runSetup: false, for: 'pm' });
+    const done = await settle(jobs, j!.id);
+    expect(done).toMatchObject({ phase: 'ready', for: 'pm', title: 'PM: Shop 2' });
+    expect(records[0].made).toHaveLength(1);
+    expect(records[0].purposes).toBeUndefined();
+    expect(jobs.claim(done.id)).toMatchObject({ for: 'pm', key: done.key });
+  });
+
   it("reports git's own words when it refuses, and leaves nothing behind", async () => {
     git(repo, 'branch', 'taken');
     const jobs = makeJobs();

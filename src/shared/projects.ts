@@ -503,6 +503,8 @@ export interface NewWorktreeRequest {
   title?: string;
   /** run the project's setup command (copy and share always run) */
   runSetup: boolean;
+  /** + PM asked for it (issue 2355): a PM called `title` is added in it, not started, instead of a session */
+  for?: 'pm';
   /**
    * Set only by main, for a worktree another session asked for (#1800): the
    * start main is holding for the session this worktree gets. The window's
@@ -562,6 +564,8 @@ export interface WorktreeJob {
   warnings: WorktreeWarning[];
   /** another session asked for this worktree (#1800): passed on to the card that starts in it */
   startId?: string;
+  /** it is for a new PM (issue 2355), called `title`: added when this is ready, and not started */
+  for?: 'pm';
 }
 
 export type WorktreeWarningCode =

@@ -179,7 +179,12 @@
       "keep": "Keep, no session",
       "dismiss": "Dismiss",
       "discard": "Discard worktree",
-      "refused": "Couldn't start making that worktree. The log says why."
+      "refused": "Couldn't start making that worktree. The log says why.",
+      "pm": {
+        "ready": "Adding the PM…",
+        "startAnyway": "Add the PM anyway",
+        "keep": "Keep, no PM"
+      }
     },
     "finish": {
       "menu": {
@@ -547,9 +552,20 @@
       "name": "Name",
       "folder": "Works in",
       "main": "The main folder",
-      "note": "The worker sessions of a PM get folders of their own, wherever the PM is.",
+      "newTree": "A new worktree for a branch…",
+      "note": "The worker sessions of a PM get folders of their own, wherever the PM is. In a worktree, their work starts from its branch and goes back into it.",
+      "branch": "Branch",
+      "from": "Starts from",
+      "tree": {
+        "fresh": "Makes a new branch {branch} from {base}, in a folder of its own.",
+        "local": "Checks out your branch {branch} in a folder of its own.",
+        "remote": "Fetches {ref}, and checks it out as {branch} in a folder of its own.",
+        "setup": "This project's setup runs in it: {command}",
+        "taken": "{branch} is checked out in another folder already. Pick that worktree above, or another branch."
+      },
       "cancel": "Cancel",
       "add": "Add PM",
+      "make": "Make it and add PM",
       "adding": "Adding…"
     },
     "pick": {
