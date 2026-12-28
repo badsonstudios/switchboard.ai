@@ -7425,6 +7425,8 @@ know of each other's boards, so Switchboard looks for them:
   given one, and has not ended.
 - **What makes two tickets the same** is their address when both items have one, and else their
   id. An id alone can be a coincidence, so that refusal also says how to add the item under another.
+- **A branch is known however the session began**: the one switchboard built the worktree for, or the
+  one that was in the worktree it was started in. For a session from before this, only its folder is.
 - **The project's main folder is nobody's.** Two PMs may both have an item there, as two items of
   one PM could.
 - **Nobody is asked by Switchboard.** The PM is told to leave the item, to mark it as needing the
@@ -7644,7 +7646,7 @@ field. What this left open was settled so:
   mean, `main/pm/project-pm.ts` the rules. No list at all is a record from before, and an EMPTY list
   is the user's doing: Switchboard makes a PM for a project once, when it is added, and never again.
 - **An older record is read, not rewritten.** One that names one PM (`pm`) is a list of one, and every
-  session in the project that has the mark is added to it. The one-time update of old files is issue 2356's.
+  session in the project that has the mark is added to it. The one it names counts wherever its folder is by now. The one-time update of old files is issue 2356's.
 - **Added** in the main folder or in one of the project's worktrees. Making a worktree for it on the
   way is left out: **＋** does that. Which AI a new PM runs on is issue 2345's.
 - **Made a PM**: the session keeps its conversation, which began without the playbook. So Switchboard puts
@@ -7652,7 +7654,8 @@ field. What this left open was settled so:
   project and on Claude, the only AI the PM's tools reach.
 - **Made a plain session**: it keeps its conversation and is told, the same way, that it is no PM any
   more. Its record stays with a mark (`plain`), so its finished jobs are back when it is made a PM again. A
-  PM with a job open is refused, because its worker sessions would report to nobody.
+  PM with a job open is refused, because its worker sessions would report to nobody, and so is one while the
+  project's finish or wrap-up command runs in its name. A report it still owes is asked for when it is a PM again.
 - **Removed** can be only a PM nobody ever wrote to. Closing one that has started keeps it, as before.
 - **The empty project** shows the first PM of the list, and with none it stays empty.
 

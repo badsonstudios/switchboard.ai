@@ -174,7 +174,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Your own sessions in a project stand under that project**, after its PMs. **Plain sessions**
   has only the sessions that are in no project. The order you put them in is kept. (Issue 2354)
 - **Hand to the PM…** asks which PM when the project has several. (Issue 2352)
-- **A project's row adds up all its PMs.** Point at it for the numbers of each PM by name. If
+- **A project's heading adds up all its PMs.** Point at it for the numbers of each PM by name. If
   some are paused and others are not, it says how many. (Issue 2353)
 
 ### Fixed

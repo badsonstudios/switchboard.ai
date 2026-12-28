@@ -26,7 +26,7 @@ type Raw = Record<string, unknown>;
 interface OldFile extends Raw {
   version: number;
   sessions: (Raw & { id: string; identity: { title: string; folder: string } })[];
-  projects: (Raw & { id: string; name: string; pm?: string; primaryPath: string })[];
+  projects: (Raw & { id: string; name: string; pm?: string; pms?: string[]; primaryPath: string })[];
   pmRecords: (Raw & { cardId: string })[];
   ui: Raw;
 }
@@ -78,7 +78,10 @@ async function leftBy167(): Promise<{ home: string; id: (title: string) => strin
   const ws = JSON.parse(file) as OldFile;
   // what this version made for the projects when they were opened
   ws.sessions = ws.sessions.filter((s) => s.pm !== true);
-  for (const p of ws.projects) delete p.pm;
+  for (const p of ws.projects) {
+    delete p.pm;
+    delete p.pms;
+  }
   for (const key of ['plainOrder', 'pinsOnScreen']) delete ws.ui[key];
   delete ws.orderFrom;
   ws.version = 4;

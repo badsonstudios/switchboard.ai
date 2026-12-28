@@ -6,6 +6,7 @@
 // AT WORK is an item that has not ended and has, or had, a session: until it has
 // ended, what was done for it is still on its way somewhere.
 import { commandIdOf, openJobs, type JobItem, type PmRecord } from '../../shared/pm';
+import { pathKey } from '../../shared/projects';
 
 /** What a start asks for. */
 export interface Claim {
@@ -39,7 +40,11 @@ function sameTicket(a: Claim['item'], b: Claim['item']): 'link' | 'id' | undefin
   return ticketOf(a) !== '' && ticketOf(a) === ticketOf(b) ? 'id' : undefined;
 }
 
-/** Why this item is not started, or undefined. `key`: one spelling for a folder. */
+/**
+ * Why this item is not started, or undefined. `key`: one spelling for a folder.
+ * Two branches are compared like two paths: to git a branch is a file, so on
+ * Windows and macOS `Fix/A` is `fix/a`.
+ */
 export function clashWith(others: readonly OtherPm[], claim: Claim, key: (folder: string) => string): string | undefined {
   const { item, branch } = claim;
   const folder = claim.folder === undefined ? undefined : key(claim.folder);
@@ -62,7 +67,7 @@ export function clashWith(others: readonly OtherPm[], claim: Claim, key: (folder
         );
       }
       const places = [...(theirs.starting ? [theirs.starting] : []), ...theirs.sessions];
-      if (branch !== undefined && places.some((p) => p.branch === branch)) {
+      if (branch !== undefined && places.some((p) => p.branch !== undefined && pathKey(p.branch) === pathKey(branch))) {
         return `${who} has the branch "${branch}" at work, for ${its}. Take another branch if yours is other work. ${leave}`;
       }
       if (folder !== undefined && !mine && places.some((p) => p.folder !== undefined && key(p.folder) === folder)) {

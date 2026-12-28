@@ -124,6 +124,8 @@ export interface SessionsStripProps {
   onTogglePin: (cardId: string) => void;
   /** bring every one of these cards back into the workspace */
   onOpenAll: (cardIds: readonly string[]) => void;
+  /** + PM… for a project (issue 2352); absent = not offered */
+  onAddPm?: (projectId: string) => void;
   /** list the sessions somewhere else — the strip's own door to the setting */
   onPlace: (placement: SessionsPlacement) => void;
   // ── dragging
@@ -771,6 +773,9 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
               props.onOpenAll(away);
             },
           },
+          ...(props.onAddPm
+            ? [{ id: 'add-pm', label: t('projects.addPm'), title: t('projects.addPmHint'), can: true, run: () => props.onAddPm?.(e.id) }]
+            : []),
         ],
       };
     }

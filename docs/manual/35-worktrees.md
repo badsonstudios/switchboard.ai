@@ -96,8 +96,8 @@ something goes wrong, its line says what, and nothing else is affected:
 
 A line that begins **Not copied**, **Not shared** or **Couldn't fetch** is a
 note: the worktree was made, and one step was skipped. Once its session has
-started, the note is behind a small **notes** button on the project's row, also when the
-project is folded. It says which branches it is about.
+started, the note is behind a small **notes** button on the project's heading, also when
+the project is folded. It says which branches it is about.
 
 Point at the button to read the notes. Or click it, or reach it with `Tab` and
 press `Enter`: they open with a **Dismiss** button. `Escape` closes them and
