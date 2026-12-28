@@ -65,16 +65,16 @@ test.describe('a workspace for each project (issue 2252)', () => {
     // nobody was closed, and the old file is kept
     // (each of the two projects has its PM besides, which has not started)
     await expect(w.locator('nav .rail-row:not([data-pm])')).toHaveCount(5);
-    await expect(w.locator('nav [data-project-header][data-pm]')).toHaveCount(2);
+    await expect(w.locator('nav [data-project-card] .rail-row[data-pm="true"]')).toHaveCount(2);
     expect(fs.readFileSync(beforePath(old.home), 'utf8')).toBe(old.file);
-    // the marker: on beta and its plain sessions, and nowhere else
-    await expect.poll(() => marked(w)).toEqual(['beta', 'four', 'three']);
+    // the marker: on beta, which its sessions stand under, and nowhere else
+    await expect.poll(() => marked(w)).toEqual(['beta']);
 
     // ── a row in the list goes to its project's workspace ──
     await row(w, 'two').click();
     await expect.poll(() => tabsOn(w)).toEqual(['one*', 'two*']);
     await expect(focused(w)).toHaveText(/two/);
-    await expect.poll(() => marked(w)).toEqual(['alpha', 'one', 'two']);
+    await expect.poll(() => marked(w)).toEqual(['alpha']);
     await row(w, 'loose').click();
     await expect.poll(() => tabsOn(w)).toEqual(['loose*']);
     await expect.poll(() => marked(w)).toEqual(['loose']);

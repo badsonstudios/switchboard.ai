@@ -138,7 +138,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     // ── a PM is handed work, it hands none on; a worker session dispatches ───
     expect(await offered(w)).toEqual({ hand: false, dispatch: false, palette: false });
     await pmMenu(w, 'shop');
-    await expect(w.locator('[data-group-menu-item$="pm-hand"]')).toHaveCount(0);
+    await expect(w.locator('[data-rail-menu-item="pm-hand"]')).toHaveCount(0);
     await w.keyboard.press('Escape');
     const started = await a!.app.evaluate(
       async (_e, [caller, folder]) => {

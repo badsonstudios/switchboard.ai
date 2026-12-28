@@ -74,7 +74,7 @@ export async function savedSeveralPms(opts: { review?: boolean } = {}): Promise<
   const add = (title: string, folder: string, from: Record<string, unknown> = like, more: Record<string, unknown> = {}): string => {
     const id = randomUUID();
     ids.set(title, id);
-    ws.sessions.push({ ...structuredClone(from), id, identity: { ...like.identity, title, folder }, layoutSlot: ws.sessions.length, nativeSessionId: undefined, ...more } as never);
+    ws.sessions.push({ ...structuredClone(from), id, identity: { ...like.identity, title, folder }, layoutSlot: ws.sessions.length, nativeSessionId: undefined, ...more });
     return id;
   };
   ws.sessions = ws.sessions.filter((s) => s !== like);

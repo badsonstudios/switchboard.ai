@@ -190,26 +190,26 @@ test.describe('the Sessions list: the drop line and the headings (issue 2188)', 
     }
   });
 
-  test('what a project’s row says of its PM’s helpers stays inside its card, at any width', async () => {
+  test('what a PM’s row says of its helpers stays inside its project’s card, at any width', async () => {
     test.setTimeout(150_000);
     const { repo, at } = makeRepo('counts', { alpha: 'feat/alpha', beta: 'feat/beta' });
     a = await launchApp({ seedFolder: repo, env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_E2E_PM: '1' } });
     const w = a.window;
     await expect(row(w, 'counts')).toBeVisible({ timeout: 25_000 });
-    // the project's PM, and so its row, once the folder is a project
+    // the project's PM, once the folder is a project
     await makePm(a, (await liveOf(a, 'counts')).cardId);
     await openProject(a, repo);
     await streamPrompter(a)('counts', `!workers 120 ${at('alpha')} ${at('beta')} -`);
-    const header = w.locator('[data-project-header]');
-    await expect(header.locator('[data-worker-count="working"]')).toHaveText('3 working', { timeout: 20_000 });
+    const pm = w.locator('[data-project-card] .rail-row[data-pm="true"]');
+    await expect(pm.locator('[data-worker-count="working"]')).toHaveText('3 working', { timeout: 20_000 });
     // ...and as it says it once some have ended: every word it has, in one line
-    await header.locator('[data-helpers-toggle]').evaluate((el) => {
+    await pm.locator('[data-helpers-toggle]').evaluate((el) => {
       const one = el.querySelector('[data-worker-count]')!;
       for (const word of ['2 done', '1 failed']) (el.appendChild(one.cloneNode(true)) as HTMLElement).textContent = word;
     });
     const out = (): Promise<string[]> =>
-      header.evaluate((el) => {
-        const edge = el.getBoundingClientRect();
+      pm.evaluate((el) => {
+        const edge = el.closest('[data-project-card]')!.getBoundingClientRect();
         const found: string[] = [];
         for (const part of el.querySelectorAll<HTMLElement>('*')) {
           const range = document.createRange();

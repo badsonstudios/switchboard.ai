@@ -650,7 +650,7 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       await expect(notes).toBeVisible({ timeout: 30_000 });
       // nothing else in the list speaks of the worktree
       await expect(card.locator('[data-worktree]')).toHaveCount(0);
-      const buttons = ['[data-project-new-worktree]', '[data-project-menu]'];
+      const buttons = ['[data-project-add-pm]', '[data-project-menu]'];
       for (const wide of WIDTHS) {
         const style = wide ? await w.addStyleTag({ content: wider(wide) }) : null;
         for (const px of [286, 240, 200]) {

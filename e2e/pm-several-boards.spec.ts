@@ -103,7 +103,7 @@ test.describe('a board, Pause and Stop for each PM (issue 2353)', () => {
 
     // with one PM there is nothing "all" could mean
     await project(w, 'shop').locator('[data-project-menu]').click();
-    await expect(w.locator('[data-group-menu-item="pm:board"]')).toHaveText('Show the board');
+    await expect(w.locator('[data-group-menu-item="add-pm"]')).toBeVisible();
     await expect(w.locator('[data-group-menu-item^="all-"]')).toHaveCount(0);
     await w.locator('[data-group-menu-item="add-pm"]').click();
     await w.locator('[data-new-pm-name]').fill('PM: till');

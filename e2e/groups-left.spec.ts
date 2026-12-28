@@ -110,12 +110,12 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
 
     a = await launchApp({ home });
     const w = a.window;
-    const titles = (page: Page): Promise<string[]> => page.locator('nav .rail-row [data-rail-title]').allTextContents();
+    const titles = (page: Page): Promise<string[]> => page.locator('nav .rail-row:not([data-pm]) [data-rail-title]').allTextContents();
     // the project's: the worktree the user had put first, then the main folder's in its own
     // order; the first group's in its own; the second's, though it was folded; the rest in theirs
     const first = [inSide, inB, inA, four, one, three, five, two];
     await expect.poll(() => titles(w), { timeout: 25_000 }).toEqual(first);
-    // on record as it is drawn (with the PM's card in it, which has the project's row)
+    // on record as it is drawn
     const onRecord = (x: unknown): string[] =>
       ((x as OldFile).ui.plainOrder as string[] | undefined ?? []).filter((c) => ws.sessions.some((s) => s.id === c && s.pm !== true));
     await expectSaved(home, (x) => JSON.stringify(onRecord(x)) === JSON.stringify(first.map(id)), 'the first order');
@@ -166,7 +166,8 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     await project(w, 'shop').locator('[data-project-toggle]').click();
     await row(w, one).click();
     await w.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+ArrowUp`);
-    const mine = [inSide, inB, inA, one, four, three, 'renamed', two];
+    // (the project is folded, and its own three with it)
+    const mine = [one, four, three, 'renamed', two];
     await expect.poll(() => titles(w)).toEqual(mine);
     const saved = (): OldFile => readWorkspaceFile(home) as unknown as OldFile;
     await expectSaved(
@@ -186,6 +187,8 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     // ── and the order is the user's from here on ─────────────────────────────
     a = await launchApp({ home });
     await expect.poll(() => titles(a!.window), { timeout: 25_000 }).toEqual(mine);
+    await project(a.window, 'shop').locator('[data-project-toggle]').click();
+    await expect.poll(() => titles(a!.window)).toEqual([inSide, inB, inA, ...mine]);
     await a.close();
     a = undefined;
     expect(worktreesOf(saved())).toEqual(before);

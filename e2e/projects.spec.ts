@@ -76,14 +76,14 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-open-project-ok]').click();
     await expect(dlg).toBeHidden();
 
-    // ── 2. The project, and the seeded session, which is the user's own, among the
-    //       plain sessions; its worktrees are in a window of their own ──
+    // ── 2. The project with its PM, and the seeded session, which is the user's own
+    //       in it, after that (issue 2354); its worktrees are in a window of their own ──
     const card = w.locator('[data-project-card]');
     await expect(card).toBeVisible({ timeout: 15_000 });
     await expect(card.locator('[data-project-name]')).toHaveText('proj-repo');
-    await expect(w.locator('[data-plain-heading]')).toContainText('1');
-    await expect(row(card, 'proj-repo')).toHaveCount(0);
-    await expect(row(w, 'proj-repo')).toBeVisible();
+    await expect(w.locator('[data-plain-heading]')).toHaveCount(0);
+    await expect(card.locator('[data-rail-title]')).toHaveText(['PM: proj-repo', 'proj-repo']);
+    await expect(row(w, 'proj-repo')).toHaveCount(1);
     await expect(w.locator('nav [data-worktree]')).toHaveCount(0);
     const list = await openWorktrees(w);
     await expect(list.locator('[data-worktree]')).toHaveCount(2);
@@ -105,7 +105,7 @@ test.describe('projects (#1637)', () => {
       await name.locator('[data-name-session-ok]').click();
     }
     await worksOn(w, 'feat/e2e', 1);
-    await expect(w.locator('nav .rail-row')).toHaveCount(2);
+    await expect(w.locator('nav .rail-row:not([data-pm])')).toHaveCount(2);
 
     // ── 4. Remove the project: the card goes, the sessions stay ──
     await card.locator('[data-project-menu]').click();
@@ -116,7 +116,7 @@ test.describe('projects (#1637)', () => {
   });
 
   // ── step 2 (#1506): make a worktree from the project, and the busy-folder prompt ──
-  test('project settings, then ＋ builds a worktree outside the repo and starts its session', async () => {
+  test('project settings, then New worktree… builds a worktree outside the repo and starts its session', async () => {
     test.setTimeout(180_000);
     const base = tempProjectFolder();
     const repo = path.join(base, 'mk-repo');
@@ -165,8 +165,9 @@ test.describe('projects (#1637)', () => {
     await settings.locator('[data-project-settings-save]').click();
     await expect(settings).toBeHidden({ timeout: 10_000 });
 
-    // ── 2. ＋ on the project: the dialog closes at once, the build shows, the session starts ──
-    await card.locator('[data-project-new-worktree]').click();
+    // ── 2. New worktree… in its menu: the dialog closes at once, the build shows, the session starts ──
+    await card.locator('[data-project-menu]').click();
+    await w.locator('[data-group-menu-item="new-worktree"]').click();
     const dlg = w.getByTestId('new-worktree-dialog');
     await expect(dlg).toBeVisible();
     await dlg.locator('[data-new-worktree-purpose]').fill('e2e work');
