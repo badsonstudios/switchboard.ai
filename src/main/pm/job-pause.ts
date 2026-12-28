@@ -57,7 +57,7 @@ const WEEK_CHECK_MS = 10 * 60_000;
 const no = (reason: PmRefusal, message: string): { ok: false; reason: PmRefusal; message: string } => ({ ok: false, reason, message });
 
 const WRAP_UP =
-  '[switchboard: the user has stopped the work on this project. Bring what you are doing to a safe point and save it (in a repository: ' +
+  '[switchboard: the user has stopped the work you are part of. Bring what you are doing to a safe point and save it (in a repository: ' +
   "commit it to this item's own branch; if it has none yet, commit nothing and say which files you changed). Start nothing " +
   'new. Then call report_to_pm once, with what is done and what is left: ' +
   'outcome "done" only if the item really is finished, "blocked" if it is not.]';
@@ -147,7 +147,7 @@ export class JobPauses {
     const asked = running.filter((s) => this.askToWrapUp(cardId, at, s.cardId)).length;
     this.deps.tell(
       cardId,
-      `[switchboard: the user has stopped the work on this project, all of its open jobs. Nothing new is started. ${
+      `[switchboard: the user has stopped your work on this project, all of your open jobs. Nothing new is started. ${
         asked === 0
           ? 'No worker session is running.'
           : `The ${asked} worker session${asked === 1 ? '' : 's'} still running ${asked === 1 ? 'was' : 'were'} asked to save ` +
@@ -246,8 +246,8 @@ export class JobPauses {
         ? ''
         : `${stopping.map((s) => `"${s.name}"`).join(', ')} had been asked to save the work, stop and report, and still will: ` +
           'when that report is in, send the session a message to go on with its item. ';
-    if (pickUp) this.deps.pickUp?.(cardId, `the user has resumed the work on this project. ${still}`.trimEnd());
-    else this.deps.tell(cardId, `[switchboard: the user has resumed the work on this project. ${still}${GO_ON}`);
+    if (pickUp) this.deps.pickUp?.(cardId, `the user has resumed your work on this project. ${still}`.trimEnd());
+    else this.deps.tell(cardId, `[switchboard: the user has resumed your work on this project. ${still}${GO_ON}`);
   }
 
   // ── the week ──────────────────────────────────────────────────────────────

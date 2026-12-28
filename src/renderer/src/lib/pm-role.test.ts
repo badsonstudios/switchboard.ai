@@ -177,6 +177,23 @@ describe('all PMs of a project at once (issue 2353)', () => {
     expect(menu()).toEqual([]);
   });
 
+  it('what is about one of several says which: its board, and what came of a button', async () => {
+    holdOn('a', {});
+    const board = (): string => pmMenuItems(S, t)[0].label;
+    project(['a']);
+    expect(board()).toBe('Show the board');
+    control.mockResolvedValue(undefined);
+    const pause = async (): Promise<string> => {
+      pmMenuItems(S, t).find((i) => i.id === 'pm-pause')!.run();
+      await new Promise((r) => setTimeout(r, 0));
+      return String(alerts.pop()?.[0]);
+    };
+    expect(await pause()).toMatch(/^Switchboard did not answer/);
+    project(['a', 'b']);
+    expect(board()).toBe('Show the board of PM: Shop');
+    expect(await pause()).toMatch(/^PM: Shop: Switchboard did not answer/);
+  });
+
   it('asks main once for the project, and a PM that could not go on is named', async () => {
     const answer = { ok: true, done: ['a'], left: [], refused: [{ cardId: 'b', reason: 'folder-gone', message: 'x' }], asked: 0 };
     controlAll.mockResolvedValueOnce(answer);

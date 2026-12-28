@@ -765,7 +765,7 @@ export interface PmRecord {
   job?: Job;
   also?: Job[];
   past: Job[];
-  /** worker sessions at once in this project, set on its board; absent = as Settings says */
+  /** worker sessions this PM may have at once, set on its board; absent = as Settings says */
   atOnce?: number;
   /** its conversation began with a PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
   standing?: true;

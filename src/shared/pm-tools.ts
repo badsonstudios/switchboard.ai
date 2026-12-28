@@ -89,12 +89,14 @@ export const JOB_FOLLOW_ARG = 'follow_settings';
 /**
  * What the PM is told once a job has finished, in `end_item`'s answer or by a
  * prompt (issue 2147). A report is about ONE job: `others` are open beside it.
+ * `from`: this PM's name, when the project has several (issue 2353).
  */
-export function reportAsk(name: string, others: boolean): string {
+export function reportAsk(name: string, others: boolean, from?: string): string {
   return (
     `Every item of ${name} has ended, so that job is finished. Write its final report for the user now, as your playbook ` +
     'says: what now works, in plain English, with the most important thing in the first line; then a numbered list of what ' +
     'to try and what they should see; then what failed or was cancelled and what waits for them. ' +
+    (from ? `This project has several PMs, so say in it that it is from you, "${from}". ` : '') +
     (others
       ? 'Say which job it is about, and say nothing of the others: they get their own. Then go on with those.'
       : 'Then stop and wait. Your session stays open. More work from the user is a new job (start_job).')

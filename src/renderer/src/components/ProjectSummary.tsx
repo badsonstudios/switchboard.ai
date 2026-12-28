@@ -1,7 +1,8 @@
 // How a project stands, on its row in the Sessions list (issue 2256): "1 needs
 // you · 3 working", "calm", "idle". With several PMs it is all of them added up
-// (issue 2353): `useProjectStands` is the one that counts; this only says it. It says the same folded and open, so folding a project hides no
-// session that needs the user, in whichever look.
+// (issue 2353): `useProjectStands` is the one that counts; this only says it. It
+// says the same folded and open, so folding a project hides no session that needs
+// the user, in whichever look.
 //
 // It reads its own slice, so an item that moves redraws these words and not the
 // list around them.

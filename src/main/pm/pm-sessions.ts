@@ -365,6 +365,7 @@ export class PmSessions {
       tell: (cardId, text, onSent, onLost) => this.deps.tell(cardId, text, onSent, onLost),
       inTurn: (cardId) => this.deps.inTurn(cardId),
       closed: (cardId) => this.deps.resume?.closedForReport(cardId),
+      signs: (cardId) => this.oneOfSeveral(cardId),
       stamp: () => this.stamp(),
       log,
       ...(deps.recoverMs !== undefined ? { recoverMs: deps.recoverMs } : {}),
@@ -472,6 +473,12 @@ export class PmSessions {
 
   private projectName(folder: string, job: Job | undefined): string {
     return projectNameFor(this.deps.projects(), job?.folder ?? folder, job?.project);
+  }
+
+  /** What this PM is called, when its project has others: its reports then say whose they are (issue 2353). */
+  private oneOfSeveral(cardId: string): string | undefined {
+    const project = projectOfPm(this.deps.projects(), cardId);
+    return project && pmsOf(project).length > 1 ? this.deps.store.card(cardId)?.name : undefined;
   }
 
   /** Every PM session's record, for a window that has just opened. */
@@ -703,7 +710,7 @@ export class PmSessions {
     }
     const beside = boardJob(r);
     let job: Job = { ...newJob(made), no: nextJobNo(r) };
-    // the pause is the project's, and so is the user's word to go on past the week
+    // the pause is the PM's, and so is the user's word to go on past the week
     if (beside?.paused) job = pauseJob(job, beside.paused);
     if (beside?.weekOk) job.weekOk = beside.weekOk;
     this.save(withJobs(r, [...currentJobs(r), job]), job);
@@ -987,7 +994,7 @@ export class PmSessions {
     if (typeof cardId !== 'string' || atOnce === undefined) return no('bad-request', 'That request could not be read.');
     if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM.');
     const r = this.recordOf(cardId);
-    // the project's number, for every job of it, and for the next ones too
+    // the PM's own number (issue 2353), for every job of it, and for the next ones too
     if (projectAtOnce(r, this.deps.store.settings()) !== atOnce || r.atOnce === undefined) this.save({ ...r, atOnce });
     return { ok: true };
   }
@@ -1101,8 +1108,8 @@ export class PmSessions {
     const atOnce = projectAtOnce(r, settings);
     if (running >= atOnce) {
       return refuse(
-        `you have ${running} worker session${running === 1 ? '' : 's'} running, and this project may have ${atOnce} at ` +
-          'once, for all its jobs together. Wait until one has reported, then start this one. The user can change the number'
+        `you have ${running} worker session${running === 1 ? '' : 's'} running, and you may have ${atOnce} at ` +
+          'once, for all your jobs together. Wait until one has reported, then start this one. The user can change the number'
       );
     }
     const p = effectivePolicy(settings, job);
@@ -1286,7 +1293,7 @@ export class PmSessions {
     return sessionIn(this.jobOfSession(cardId)?.job, cardId)?.failed === 'died';
   }
 
-  /** Why this PM gives out no work now: the project's work is held up. Undefined when it may. */
+  /** Why this PM gives out no work now: its work is held up. Undefined when it may. */
   onHold(cardId: string): string | undefined {
     // asked here too, for the reason `admit` gives
     this.pauses.week(cardId);

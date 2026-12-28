@@ -132,7 +132,7 @@ describe('the words', () => {
 
   it('a paused job: it takes this in and starts nothing', () => {
     const j = pauseJob(commanded(), { why: 'user', at: AT });
-    expect(editWords(settings, j, after(j, { startCommand: '/other' }))).toContain('start nothing yet: the user has PAUSED the work on this project');
+    expect(editWords(settings, j, after(j, { startCommand: '/other' }))).toContain('start nothing yet: the user has PAUSED your work on this project');
   });
 });
 
