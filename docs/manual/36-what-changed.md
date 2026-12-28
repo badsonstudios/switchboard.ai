@@ -47,6 +47,16 @@ There is no list when there was nothing to change.
 The next job of a project goes through the stages of its last one. You can choose others in
 **Project settings… ▸ Project rules**.
 
+## If a PM of yours works in a worktree
+
+This is new for both versions. A PM whose folder is a worktree starts its new work from **that
+worktree's branch**, and the pull requests go to that branch, also in a job that is under way. Before,
+they went by the project's main branch. Work that had already begun goes on as it was, and nothing
+changes for a PM in the project's main folder.
+
+The branch stands beside the PM's name in the list. If you want its work to go to the main branch
+all the same, tell the PM so, or write it in **Project settings… ▸ Project rules**.
+
 ## If you had 0.9.0
 
 That version gave every project one PM. When a project had several PM sessions, it kept one,
