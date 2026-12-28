@@ -137,7 +137,7 @@ function open(w: World, name: string): void {
 describe('who may start one (issue 2258)', () => {
   it('a PM, and nobody else: not a plain session, not a worker session, not a PM whose role was taken away', async () => {
     const w = await withJob();
-    const refused = "only a project's PM starts worker sessions";
+    const refused = "only a PM starts worker sessions";
     expect(reason(await w.starts.start('s-plain', { folder: '/wt', prompt: 'x' }))).toContain(refused);
     // in words, not with what is wrong with its arguments: it could not mend those
     for (const args of [{ item: '1' }, { purpose: 'review' }]) {
@@ -399,7 +399,7 @@ it('a PM feature that breaks leaves a start behind, once it is known that this i
   expect(held(w)?.prompt).toContain('report_to_pm');
   // who is a PM cannot be read: refused in words, nothing thrown (issue 2258)
   isPm = bad;
-  expect(reason(await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' }))).toContain("only a project's PM");
+  expect(reason(await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' }))).toContain("only a PM");
 });
 
 describe('a start command (issue 2145)', () => {

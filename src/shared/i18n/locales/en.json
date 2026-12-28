@@ -565,7 +565,16 @@
       "notOpened": "The work is still paused, because the PM could not be opened. Click it to see why, then resume the work.",
       "pausedAgain": "The work is still paused. It was paused again before the PM was open.",
       "noAnswer": "Switchboard did not answer, so nothing was started. Try again.",
-      "jobFinished": "This job has finished."
+      "jobFinished": "This job has finished.",
+      "readOnly": "The saved file is from a newer version of Switchboard, so nothing can be changed in it.",
+      "noSession": "That session is not there any more.",
+      "noProject": "This session is in no project, so there is nothing it could be the PM of. Open its repository as a project first.",
+      "noWorktree": "That folder is not a worktree of this project any more. Pick another one.",
+      "alreadyAPm": "This session is a PM already.",
+      "otherAi": "Only a session that runs on Claude can be a PM.",
+      "notYours": "This session was started by another one, which waits for what it finds, so it cannot be a PM.",
+      "jobOpen": "This PM has a job open. Wait until it has finished, or stop it on the board, and try again.",
+      "notStarted": "Nobody has written to this PM yet. Remove it instead."
     }
   },
   "pmJob": {

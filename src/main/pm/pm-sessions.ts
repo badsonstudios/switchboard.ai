@@ -78,6 +78,7 @@ import {
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { commandName, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
+import { pmsOf, projectOfPm } from '../../shared/project-pms';
 import { pathKey } from '../../shared/projects';
 import type { AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
@@ -124,6 +125,7 @@ import {
 } from './job-record';
 import {
   EMPTY_BOARD,
+  PLAIN_NOW,
   commandInstructions,
   describeBoard,
   jobName,
@@ -304,6 +306,8 @@ export class PmSessions {
   private readonly pending = new Map<string, PendingFirst>();
   /** conversations from before the standing PM that have not read the board yet: each prompt tells them (`context`) */
   private readonly caughtUp = new Set<string>();
+  /** sessions that were a PM and have heard that they are none any more */
+  private readonly toldPlain = new Set<string>();
   private readonly book: JobBook;
   private readonly ends: JobEnds;
   private readonly closer: ItemCloser;
@@ -430,9 +434,10 @@ export class PmSessions {
   phoneName(cardId: string): string | undefined {
     try {
       if (this.isPm(cardId)) {
-        const r = this.recordOf(cardId);
-        const folder = this.deps.store.card(cardId)?.folder ?? '';
-        return pmPhoneName(this.projectName(folder, allJobs(r).at(-1)));
+        const card = this.deps.store.card(cardId);
+        const own = projectOfPm(this.deps.projects(), cardId);
+        if (own) return pmPhoneName(own.name, pmsOf(own).length > 1 ? card?.name : undefined);
+        return pmPhoneName(this.projectName(card?.folder ?? '', allJobs(this.recordOf(cardId)).at(-1)));
       }
       const job = this.jobOfSession(cardId)?.job;
       const item = itemOfSession(job, cardId);
@@ -487,11 +492,17 @@ export class PmSessions {
 
   /**
    * What goes along with the user's next message to a PM, unseen by them. The CLI
-   * keeps the system prompt a conversation began with, so one from before there
-   * was a standing PM hears of the change this way, until it has read the playbook.
+   * keeps the system prompt a conversation began with, so one that began before it
+   * was a PM hears of the change this way, until it has read the playbook. One the
+   * user made a plain session hears that once.
    */
   context(cardId: string): string | undefined {
     try {
+      if (this.recordOf(cardId).plain && !this.deps.store.pmCards().includes(cardId)) {
+        if (this.toldPlain.has(cardId)) return undefined;
+        this.toldPlain.add(cardId);
+        return PLAIN_NOW;
+      }
       if (!this.isPm(cardId) || this.caughtUp.has(cardId) || this.recordOf(cardId).standing) return undefined;
       return pmCatchUp(this.project(cardId).name);
     } catch (err) {
@@ -502,21 +513,46 @@ export class PmSessions {
 
   /**
    * The user has cleared this conversation, and with it what the PM read about
-   * how work reaches it. One from before the standing PM is told again.
+   * how work reaches it. One that began as something else is told again.
    */
   cleared(cardId: string): void {
     this.caughtUp.delete(cardId);
+    this.toldPlain.delete(cardId);
+  }
+
+  /**
+   * The user made this session a PM, or a plain session again (`ProjectPms`, which
+   * has written it down). Its board stays as it is; only what its conversation
+   * still has to be told changes.
+   */
+  roleMoved(cardId: string, on: boolean): void {
+    this.quietly('a role that moved', () => {
+      this.cleared(cardId);
+      const { standing, plain, ...r } = this.recordOf(cardId);
+      // a card that is gone has nobody to tell, and one with no conversation knows nothing yet
+      const tell = !on && this.deps.store.card(cardId)?.begun === true;
+      if (standing || plain || tell) this.deps.store.setRecord({ ...r, ...(tell ? { plain: true } : {}) });
+    });
+    this.push(cardId);
   }
 
   /** A PM's session has begun. `resumed`: in the conversation it had, which knows only what it was told then. */
   private hasStanding(cardId: string, resumed: boolean): void {
-    if (resumed || !this.isPm(cardId)) return;
-    const r = this.recordOf(cardId);
+    if (resumed) return;
+    const { plain, ...r } = this.recordOf(cardId);
+    if (!this.isPm(cardId)) {
+      // a new conversation, which was never told it is a PM
+      if (plain) this.deps.store.setRecord(r);
+      return;
+    }
     if (!r.standing) this.deps.store.setRecord({ ...r, standing: true });
   }
 
   /** The project as its PM is told of it. */
   private project(cardId: string): { name: string; playbook: string } {
+    const own = projectOfPm(this.deps.projects(), cardId);
+    if (own) return { name: own.name, playbook: this.playbook(own.id) };
+    // a PM of no project in the list: by its last job, or by its folder
     const folder = this.deps.store.card(cardId)?.folder ?? '';
     const known = allJobs(this.recordOf(cardId)).at(-1)?.project;
     const held = projectFor(this.deps.projects(), folder, known);
@@ -537,6 +573,12 @@ export class PmSessions {
   }
 
   // ── its first start ───────────────────────────────────────────────────────
+
+  /** Its first message is on its way in. */
+  isStarting(cardId: string): boolean {
+    this.sweep();
+    return [...this.pending.values()].some((p) => p.cardId === cardId);
+  }
 
   /**
    * Has this PM never been written to? Then it has no process, and nothing starts
@@ -573,7 +615,7 @@ export class PmSessions {
     if (!this.isIdle(cardId)) return no('already-started', 'This PM has started already. Type in its own message box.');
     this.sweep();
     // one conversation has one first message, whatever the window sends
-    if ([...this.pending.values()].some((p) => p.cardId === cardId)) return no('starting', 'This PM is being started with another message.');
+    if (this.isStarting(cardId)) return no('starting', 'This PM is being started with another message.');
     const { model, effort } = this.deps.store.settings().pm;
     const startId = crypto.randomUUID();
     this.pending.set(startId, {

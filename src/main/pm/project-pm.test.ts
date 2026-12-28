@@ -1,5 +1,6 @@
-// Every project's one PM (issue 2254): which session it is, for a project that is
-// added and for one that is there from before, with the store as plain objects.
+// Which PMs a project has (issue 2352): for one that is added, for one that is
+// there from before, and after everything the user can ask for, with the store as
+// plain objects.
 import { describe, expect, it } from 'vitest';
 import type { Job, PmRecord } from '../../shared/pm';
 import type { ProjectRecord } from '../../shared/projects';
@@ -46,6 +47,9 @@ function world(projects: ProjectRecord[], sessions: PersistedSession[] = [], rec
     git: new Map<string, string>(),
     asked: [] as string[],
     idle: new Set<string>(),
+    trees: ['/a'] as string[] | null,
+    starting: new Set<string>(),
+    dispatched: new Set<string>(),
     readOnly: false,
     changes: 0,
     roles: [] as Array<[string, boolean]>,
@@ -70,20 +74,25 @@ function world(projects: ProjectRecord[], sessions: PersistedSession[] = [], rec
       w.asked.push(folder);
       return Promise.resolve(w.git.get(folder) ?? null);
     },
+    worktrees: () => Promise.resolve(w.trees),
     isIdle: (id) => w.idle.has(id),
+    isStarting: (id) => w.starting.has(id),
+    dispatched: (id) => w.dispatched.has(id),
     changed: () => void w.changes++,
     role: (id, on) => void w.roles.push([id, on]),
     log,
   });
   return w;
 }
-const pmOf = (w: ReturnType<typeof world>, id = 'a') => w.projects.find((p) => p.id === id)?.pm;
+const pmsOf = (w: ReturnType<typeof world>, id = 'a') => w.projects.find((p) => p.id === id)?.pms;
+const isPm = (w: ReturnType<typeof world>, id: string) => w.sessions.find((s) => s.id === id)?.pm === true;
+const why = (r: { ok: boolean }): string | undefined => (r as { reason?: string }).reason;
 
 describe('a project with no PM', () => {
   it('gets one: a card in its main folder, with the role and nothing else', async () => {
     const w = world([project('a')]);
     const id = await w.pms.ensure('a');
-    expect(pmOf(w)).toBe(id);
+    expect(pmsOf(w)).toEqual([id]);
     expect(w.sessions).toEqual([
       { id, identity: { title: 'PM: A', folder: '/a', providerId: 'claude-code' }, layoutSlot: 0, suspendedAt: '', pm: true },
     ]);
@@ -133,12 +142,14 @@ describe('a project that had PM sessions in version 0.8.167', () => {
     ['the one with a job open', [{ cardId: 'one', job: job('2026-12-01', 'paused'), past: [] }, { cardId: 'two', past: [job('2026-12-20')] }], 'one'],
     ['else the one whose last job is the newest', [{ cardId: 'one', past: [job('2026-12-20')] }, { cardId: 'three', past: [job('2026-12-01')] }], 'one'],
     ['else the one made last', [], 'three'],
-  ])('of several it is %s, and the others stay', async (_what, records, want) => {
+  ])('of several %s stands first, and the others are its PMs too, with their boards', async (_what, records, want) => {
     const w = world([project('a')], old, records);
     const [was, had] = [structuredClone(w.sessions), structuredClone([...w.records])];
     expect(await w.pms.ensure('a')).toBe(want);
     expect(w.sessions).toEqual(was);
     expect([...w.records]).toEqual(had);
+    expect(pmsOf(w)?.[0]).toBe(want);
+    expect([...pmsOf(w)!].sort()).toEqual(['one', 'three', 'two']);
   });
 
   it('one in another project, in no project, on another AI, or with no role is not it', async () => {
@@ -154,7 +165,22 @@ describe('a project that had PM sessions in version 0.8.167', () => {
     const made = await w.pms.ensure('a');
     expect(['b1', 'loose', 'other-ai', 'plain']).not.toContain(made);
     expect(w.sessions).toHaveLength(5);
+    // the one on another AI is listed with it: it has the role, and is a PM again on Claude
+    expect(pmsOf(w)).toEqual([made, 'other-ai']);
     expect(await w.pms.ensure('b')).toBe('b1');
+  });
+
+  it('one that another project lists already stays with that one', async () => {
+    const w = world([project('a', { pms: ['x'] }), project('b')], [session('x', '/b')]);
+    expect(await w.pms.ensure('b')).not.toBe('x');
+    expect(pmsOf(w)).toEqual(['x']);
+  });
+
+  it('a project from 0.9.0 keeps its PM first, gets the others beside it, and its old field stays as it was', async () => {
+    const w = world([project('a', { pm: 'one' })], old, [{ cardId: 'two', job: job('2026-12-20', 'running'), past: [] }]);
+    expect(await w.pms.ensure('a')).toBe('one');
+    expect(pmsOf(w)).toEqual(['one', 'two', 'three']);
+    expect(w.projects[0].pm).toBe('one');
   });
 
   it('one in a worktree is, and git is asked only about a folder the app does not know', async () => {
@@ -168,11 +194,23 @@ describe('a project that had PM sessions in version 0.8.167', () => {
 });
 
 describe('what happens to the project later', () => {
-  it('a PM that is there keeps its place; one that went missing is found or made again', async () => {
-    const w = world([project('a', { pm: 'one' })], [session('one', '/a'), session('two', '/a')], [{ cardId: 'two', job: job('2026-12-20', 'running'), past: [] }]);
-    expect(await w.pms.ensure('a')).toBe('one');
+  it('a list with a PM that is gone loses that one, and none is made in its place', async () => {
+    const w = world([project('a', { pms: ['one', 'two'] })], [session('one', '/a'), session('two', '/a')]);
     w.sessions = w.sessions.filter((s) => s.id !== 'one');
     expect(await w.pms.ensure('a')).toBe('two');
+    expect(pmsOf(w)).toEqual(['two']);
+    w.sessions = [];
+    expect(await w.pms.ensure('a')).toBeUndefined();
+    expect(pmsOf(w)).toEqual([]);
+  });
+
+  it('a project whose PMs the user closed or changed gets none behind their back, at any launch', async () => {
+    const w = world([project('a', { pms: [] })], [session('plain', '/a', { pm: undefined })]);
+    await w.pms.ensureAll();
+    await w.pms.ensureAll();
+    expect(pmsOf(w)).toEqual([]);
+    expect(w.sessions).toHaveLength(1);
+    expect(w.changes).toBe(0);
   });
 
   it('a new name goes to a PM that is called after it, and not to one the user named', async () => {
@@ -199,5 +237,158 @@ describe('what happens to the project later', () => {
     w.pms.removed(w.projects[0]);
     expect(w.sessions).toEqual([]);
     expect(w.roles).toEqual([[id, true], [id, false]]);
+  });
+});
+
+describe('+ PM (issue 2352)', () => {
+  it('adds one that has not started, after the others, in the main folder or in a worktree as git spells it', async () => {
+    const w = world([project('a')]);
+    const first = await w.pms.ensure('a');
+    w.trees = ['/a', '/wt/docs'];
+    const two = await w.pms.add('a', { name: '  Docs  ' });
+    const three = await w.pms.add('a', { name: 'Site', folder: '/wt/docs/' });
+    if (!two.ok || !three.ok) throw new Error('refused');
+    expect(pmsOf(w)).toEqual([first, two.cardId, three.cardId]);
+    expect(w.sessions.slice(1).map((s) => [s.identity.title, s.identity.folder, s.pm, s.suspendedAt])).toEqual([
+      ['Docs', '/a', true, ''],
+      ['Site', '/wt/docs', true, ''],
+    ]);
+    expect(w.pms.namesIn('a')).toEqual(['PM: A', 'Docs', 'Site']);
+    expect(w.pms.beside(two.cardId)).toEqual([first, three.cardId]);
+  });
+
+  it('with no name it takes the first one that is free', async () => {
+    const w = world([project('a')]);
+    await w.pms.ensure('a');
+    await w.pms.add('a', { name: '' });
+    expect(w.pms.namesIn('a')).toEqual(['PM: A', 'PM: A 2']);
+  });
+
+  it('is how a project whose list is empty gets one again', async () => {
+    const w = world([project('a', { pms: [] })]);
+    const r = await w.pms.add('a', { name: 'New' });
+    expect(pmsOf(w)).toEqual([(r as { cardId: string }).cardId]);
+  });
+
+  it('a project that is only now getting its first PM ends up with both', async () => {
+    const w = world([project('a')], [session('far', '/far')]);
+    const [first, added] = await Promise.all([w.pms.ensure('a'), w.pms.add('a', { name: 'Two' })]);
+    expect(pmsOf(w)).toEqual([first, (added as { cardId: string }).cardId]);
+  });
+
+  it('refuses what it cannot do, and makes nothing', async () => {
+    const w = world([project('a', { pms: [] })]);
+    expect(why(await w.pms.add('a', null))).toBe('bad-request');
+    expect(why(await w.pms.add('a', { name: 'x'.repeat(61) }))).toBe('bad-request');
+    expect(why(await w.pms.add('gone', { name: 'x' }))).toBe('no-project');
+    expect(why(await w.pms.add('a', { name: 'x', folder: '/elsewhere' }))).toBe('no-worktree');
+    w.trees = null;
+    expect(why(await w.pms.add('a', { name: 'x', folder: '/wt' }))).toBe('no-worktree');
+    w.readOnly = true;
+    expect(why(await w.pms.add('a', { name: 'x' }))).toBe('read-only');
+    expect(w.sessions).toEqual([]);
+    expect(pmsOf(w)).toEqual([]);
+  });
+});
+
+describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
+  const talk = () => session('talk', '/a', { pm: undefined, identity: { title: 'Talk', folder: '/a', providerId: 'claude-code' } });
+
+  it('there and back: the session, its conversation and its board are the same, and it is a PM of the project', async () => {
+    const w = world([project('a', { pms: ['one'] })], [session('one', '/a'), talk()], [{ cardId: 'talk', past: [job('2026-12-20')] }]);
+    const [was, board] = [structuredClone(w.sessions[1]), structuredClone(w.records.get('talk'))];
+    expect(await w.pms.make('talk')).toEqual({ ok: true });
+    expect(pmsOf(w)).toEqual(['one', 'talk']);
+    expect(w.sessions.find((s) => s.id === 'talk')).toEqual({ ...was, pm: true });
+    expect(w.pms.unmake('talk')).toEqual({ ok: true });
+    expect(pmsOf(w)).toEqual(['one']);
+    expect(isPm(w, 'talk')).toBe(false);
+    expect(w.sessions.find((s) => s.id === 'talk')?.identity).toEqual(was.identity);
+    expect(w.records.get('talk')).toEqual(board);
+    expect(w.roles).toEqual([['talk', true], ['talk', false]]);
+  });
+
+  it('the last one can go: the project has none then, and stays so', async () => {
+    const w = world([project('a', { pms: ['one'] })], [session('one', '/a')]);
+    expect(w.pms.unmake('one').ok).toBe(true);
+    await w.pms.ensureAll();
+    expect(pmsOf(w)).toEqual([]);
+  });
+
+  it('one in a worktree git alone knows is made a PM of its project', async () => {
+    const w = world([project('a', { pms: [] })], [{ ...talk(), identity: { title: 'Talk', folder: '/far', providerId: 'claude-code' } }]);
+    w.git.set('/far', '/a/.git');
+    expect((await w.pms.make('talk')).ok).toBe(true);
+    expect(pmsOf(w)).toEqual(['talk']);
+  });
+
+  it('a session that cannot be one is refused, with the reason, and stays as it was', async () => {
+    const w = world(
+      [project('a', { pms: ['one'] })],
+      [
+        session('one', '/a'),
+        session('loose', '/nowhere', { pm: undefined }),
+        session('codex', '/a', { pm: undefined, identity: { title: 'x', folder: '/a', providerId: 'codex' } }),
+        session('worker', '/a', { pm: undefined, startedBy: { cardId: 'one', name: 'PM: A', at: 'then' } }),
+        session('sent', '/a', { pm: undefined }),
+      ]
+    );
+    w.dispatched.add('sent');
+    const before = structuredClone(w.sessions);
+    const said = await Promise.all([7, 'gone', 'one', 'loose', 'codex', 'worker', 'sent'].map((id) => w.pms.make(id)));
+    expect(said.map(why)).toEqual(['bad-request', 'no-session', 'already-a-pm', 'no-project', 'other-ai', 'not-yours', 'not-yours']);
+    w.readOnly = true;
+    expect(why(await w.pms.make('loose'))).toBe('read-only');
+    expect(w.sessions).toEqual(before);
+    expect(pmsOf(w)).toEqual(['one']);
+  });
+
+  it('one that closed while git was asked is not made a PM', async () => {
+    const w = world([project('a', { pms: [] })], [{ ...talk(), identity: { title: 'Talk', folder: '/far', providerId: 'claude-code' } }]);
+    w.git.set('/far', '/a/.git');
+    const asked = w.pms.make('talk');
+    w.sessions = [];
+    expect(why(await asked)).toBe('no-session');
+    expect(pmsOf(w)).toEqual([]);
+  });
+
+  it.each(['running', 'paused'] as const)('a PM with a job that is %s is not unmade', (state) => {
+    const w = world([project('a', { pms: ['one'] })], [session('one', '/a')], [{ cardId: 'one', job: job('2026-12-20', state), past: [] }]);
+    expect(why(w.pms.unmake('one'))).toBe('job-open');
+    expect(isPm(w, 'one')).toBe(true);
+    expect(pmsOf(w)).toEqual(['one']);
+  });
+
+  it('nor one that is starting, one nobody has written to, or what is no PM', () => {
+    const w = world([project('a', { pms: ['one', 'two'] })], [session('one', '/a'), session('two', '/a'), talk()]);
+    w.starting.add('one');
+    w.idle.add('two');
+    expect(['one', 'two', 'talk', 'gone', 7].map((id) => why(w.pms.unmake(id)))).toEqual([
+      'starting', 'not-started', 'not-a-pm', 'no-session', 'bad-request',
+    ]);
+    w.readOnly = true;
+    expect(why(w.pms.unmake('one'))).toBe('read-only');
+    expect(pmsOf(w)).toEqual(['one', 'two']);
+  });
+});
+
+describe('Remove this PM (issue 2352)', () => {
+  it('takes away one nobody has written to, and no other', () => {
+    const w = world(
+      [project('a', { pms: ['new', 'busy', 'old', 'worked'] })],
+      ['new', 'busy', 'old', 'worked'].map((id) => session(id, '/a')),
+      [{ cardId: 'old', past: [job('2026-12-20')] }]
+    );
+    for (const id of ['new', 'busy', 'old']) w.idle.add(id);
+    w.starting.add('busy');
+    expect(['busy', 'old', 'worked', 'gone', 7].map((id) => why(w.pms.remove(id)))).toEqual([
+      'starting', 'already-started', 'already-started', 'no-session', 'bad-request',
+    ]);
+    expect(w.pms.remove('new')).toEqual({ ok: true });
+    expect(pmsOf(w)).toEqual(['busy', 'old', 'worked']);
+    expect(w.sessions.map((s) => s.id)).toEqual(['busy', 'old', 'worked']);
+    expect(w.roles).toEqual([['new', false]]);
+    w.readOnly = true;
+    expect(why(w.pms.remove('old'))).toBe('read-only');
   });
 });

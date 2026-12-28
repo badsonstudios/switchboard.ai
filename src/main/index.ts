@@ -92,7 +92,6 @@ import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from 
 import { startOffersOf } from '../shared/models';
 import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
-import type { PmChange } from '../shared/pm';
 import { pmInTurn } from './pm/job-ends';
 import { PmSessions } from './pm/pm-sessions';
 import { ProjectPms } from './pm/project-pm';
@@ -3586,15 +3585,20 @@ app
       store: workspace,
       log: projectLog,
     });
-    // every project's one PM (issue 2254); `pmSessions` is made below, and nothing
+    // the PMs of every project (issue 2352); `pmSessions` is made below, and nothing
     // here asks for it before then
     const projectPms = new ProjectPms({
       store: workspace,
       commonDir: (folder) => gitService.commonDir(folder, 5_000),
+      worktrees: async (p) => {
+        const list = await gitService.worktreeList(p.primaryPath, 5_000);
+        return list ? list.filter((w) => !w.bare && !w.prunable).map((w) => w.path) : null;
+      },
       isIdle: (cardId) => pmSessions.isIdle(cardId),
+      isStarting: (cardId) => pmSessions.isStarting(cardId),
+      dispatched: (cardId) => dispatchedIn(workspace.getUi(), cardId),
       changed: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
-      role: (cardId, on) =>
-        broker.send(currentWindow, 'pm:changed', { cardId, ...(on ? { record: { cardId, past: [] } } : {}) } satisfies PmChange),
+      role: (cardId, on) => pmSessions.roleMoved(cardId, on),
       log: projectLog,
     });
     registerProjectIpc(workspace, gitService, broker, projectLog, {
@@ -4099,13 +4103,12 @@ app
       projectFor: projectOfFolder,
       hasPmMark: (cardId) => workspace.pmCards().includes(cardId),
       dispatched: (cardId) => dispatchedIn(workspace.getUi(), cardId),
-      projectPm: async (folder) => {
+      projectPms: async (folder) => {
         // git may be too slow to answer, or the folder gone: then by the folders the app knows
         const p = (await projectOfFolder(folder)) ?? projectHolding(workspace.listProjects(), folder);
         if (!p) return null;
-        const cardId = p.pm ?? (await projectPms.ensure(p.id));
-        const name = workspace.listSessions().find((s) => s.id === cardId)?.identity.title;
-        return name ? { pm: name } : {};
+        await projectPms.ensure(p.id);
+        return { pms: projectPms.namesIn(p.id) };
       },
       branches: async (folder) => gitService.branches(folder, 5_000, (await projectOfFolder(folder))?.baseRef),
       startJob: (req) => worktreeJobs.start(req),

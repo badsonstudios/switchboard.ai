@@ -759,8 +759,14 @@ export interface PmRecord {
   past: Job[];
   /** worker sessions at once in this project, set on its board; absent = as Settings says */
   atOnce?: number;
-  /** its conversation began with the standing PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
+  /** its conversation began with a PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
   standing?: true;
+  /**
+   * The user made it a plain session (issue 2352), and what it was told as a PM is
+   * still in its conversation: it is told beside their next message. Its jobs stay
+   * here, for when it is made a PM again.
+   */
+  plain?: true;
 }
 
 type HasJobs = Pick<PmRecord, 'job' | 'also'>;
@@ -1154,8 +1160,20 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
     const atOnce = atOnceOf(r.atOnce);
     const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_READ_MAX);
     const standing = r.standing === true;
-    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing) {
-      out.push(withJobs({ cardId, past, ...(atOnce !== undefined ? { atOnce } : {}), ...(standing ? { standing } : {}) }, jobs));
+    const plain = r.plain === true;
+    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing || plain) {
+      out.push(
+        withJobs(
+          {
+            cardId,
+            past,
+            ...(atOnce !== undefined ? { atOnce } : {}),
+            ...(standing ? { standing } : {}),
+            ...(plain ? { plain } : {}),
+          },
+          jobs
+        )
+      );
     }
   }
   return out;
@@ -1177,7 +1195,20 @@ export type PmRefusal =
   | 'folder-gone'
   | 'not-opened'
   | 'paused-again'
-  | 'job-finished';
+  | 'job-finished'
+  // ── a project's PMs (issue 2352) ──
+  /** the saved file is from a newer version */
+  | 'read-only'
+  | 'no-session'
+  | 'no-project'
+  | 'no-worktree'
+  | 'already-a-pm'
+  /** a PM runs on Claude alone, until issue 2345 */
+  | 'other-ai'
+  /** another session started or dispatched it */
+  | 'not-yours'
+  | 'job-open'
+  | 'not-started';
 
 /** `pm:control`: the three buttons on a board. */
 export const JOB_CONTROLS = ['pause', 'resume', 'stop'] as const;

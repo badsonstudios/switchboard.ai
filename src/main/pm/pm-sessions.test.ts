@@ -155,6 +155,61 @@ describe('the role', () => {
     expect(fresh.pm.context('nobody')).toBeUndefined();
   });
 
+  it('one the user made a plain session hears that once, and again after a clear; its jobs stay (issue 2352)', () => {
+    const w = world();
+    w.records.set('pm', { cardId: 'pm', past: [], atOnce: 3, standing: true });
+    w.roles.delete('pm');
+    w.pm.roleMoved('pm', false);
+    // the window is told that it is none any more
+    expect(w.pushed.at(-1)).toEqual({ cardId: 'pm' });
+    expect(w.records.get('pm')).toMatchObject({ atOnce: 3, plain: true });
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    expect(w.pm.context('pm')).toBeUndefined();
+    w.pm.cleared('pm');
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    // a new conversation was never told it is one
+    w.pm.cardOpened('pm', false);
+    w.pm.cleared('pm');
+    expect(w.pm.context('pm')).toBeUndefined();
+    expect(w.records.get('pm')).toEqual({ cardId: 'pm', past: [], atOnce: 3 });
+  });
+
+  it('one that is made a PM is told how that works, also when it was one before (issue 2352)', () => {
+    const w = world();
+    w.records.set('pm', { cardId: 'pm', past: [], standing: true });
+    w.pm.roleMoved('pm', false);
+    w.pm.roleMoved('pm', true);
+    expect(w.pushed.at(-1)?.record).toEqual({ cardId: 'pm', past: [] });
+    expect(w.pm.context('pm')).toContain('read_job');
+    read(w, { playbook: true });
+    expect(w.pm.context('pm')).toBeUndefined();
+  });
+
+  it('a PM that is removed before it had a conversation leaves nothing to tell (issue 2352)', () => {
+    const w = world();
+    w.cards.delete('pm');
+    w.roles.delete('pm');
+    w.pm.roleMoved('pm', false);
+    expect(w.records.size).toBe(0);
+    expect(w.pushed).toEqual([{ cardId: 'pm' }]);
+  });
+
+  it('is the PM of the project that lists it, whatever its folder says, and goes by its own name among several (issue 2352)', () => {
+    const w = world();
+    w.projects = [
+      { id: 'q', name: 'Other', primaryPath: '/repo' },
+      { id: 'p', name: 'Repo', primaryPath: '/main', pms: ['pm'] },
+    ];
+    expect(w.pm.standingFor('pm')).toContain('project "Repo"');
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo');
+    w.projects[1].pms = ['pm', 'two'];
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo · Runner');
+    w.cards.get('pm')!.name = 'PM: Repo 2';
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo 2');
+    w.cards.get('pm')!.name = 'PM: Repo';
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo');
+  });
+
   it('...and again once the user has cleared it: what it had read is gone with the rest', () => {
     const w = world();
     read(w, { playbook: true });

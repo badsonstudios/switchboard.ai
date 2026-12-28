@@ -94,7 +94,7 @@ test.describe('PM sessions (issue 2143)', () => {
     // ── in no project: there is nobody to name ───────────────────────────────
     const alone = await start(plain.liveId, ask);
     expect(alone.ok).toBe(false);
-    expect(alone.reason).toContain("only a project's PM starts worker sessions, and this session is not a PM. It is in no project");
+    expect(alone.reason).toContain("only a PM starts worker sessions, and this session is not a PM. It is in no project");
 
     // ── its folder's repository becomes a project, which has its PM ──────────
     await app.evaluate(({ dialog }, d) => {

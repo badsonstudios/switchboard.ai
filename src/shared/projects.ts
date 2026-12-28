@@ -83,9 +83,15 @@ export interface ProjectRecord {
    */
   worktreeOrder?: string[];
   /**
-   * The card of the project's one PM (issue 2254). Main writes it, at launch and
-   * when the project is added; absent only until then, or in a file main may not
-   * write to.
+   * The cards of the project's PMs, in the order they are listed (issue 2352).
+   * Empty: the user closed or changed them all, and none is made for them.
+   * Absent: a project from before, until main has looked (`ProjectPms.ensure`).
+   * Read it with `shared/project-pms`; `ProjectPms` alone writes it.
+   */
+  pms?: string[];
+  /**
+   * The card of the project's one PM, as version 0.9.0 saved it (issue 2254). Not
+   * written any more, and kept as it was: `pmsOf` reads it while there is no `pms`.
    */
   pm?: string;
   /**

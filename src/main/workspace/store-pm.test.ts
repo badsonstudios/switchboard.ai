@@ -92,6 +92,51 @@ describe('across a relaunch', () => {
   });
 });
 
+describe("a project's PMs (issue 2352)", () => {
+  const project = { id: 'p', name: 'Repo', color: '#fff', commonDir: 'C:/tmp/r/.git', primaryPath: 'C:/tmp/r', hiddenWorktrees: [] };
+  const back = () => open().listProjects().find((p) => p.id === 'p');
+
+  it('come back in their order, and an empty list is not the same as none', () => {
+    const a = open();
+    a.upsertProject({ ...project, pms: ['two', 'one'] });
+    a.save();
+    expect(back()?.pms).toEqual(['two', 'one']);
+    a.upsertProject({ ...project, pms: [] });
+    a.save();
+    expect(back()?.pms).toEqual([]);
+    a.upsertProject(project);
+    a.save();
+    expect(back()).not.toHaveProperty('pms');
+  });
+
+  it('a file from 0.9.0 opens with the one it had, and no list yet', () => {
+    const a = open();
+    a.upsertProject({ ...project, pm: 'one' });
+    a.save();
+    expect(back()?.pm).toBe('one');
+    expect(back()).not.toHaveProperty('pms');
+  });
+
+  it('what is no card is dropped from a damaged list, and the project stays', () => {
+    const a = open();
+    a.upsertProject({ ...project, pms: ['one'] });
+    a.save();
+    const set = (pms: unknown) => damage((raw) => void ((raw.projects as Record<string, unknown>[])[0].pms = pms));
+    set(['one', 7, null, '', 'one', 'two']);
+    expect(back()?.pms).toEqual(['one', 'two']);
+    set('one');
+    expect(back()).toMatchObject({ name: 'Repo' });
+    expect(back()).not.toHaveProperty('pms');
+  });
+
+  it('are handed out as a copy', () => {
+    const a = open();
+    a.upsertProject({ ...project, pms: ['one'] });
+    a.listProjects()[0].pms!.push('x');
+    expect(a.listProjects()[0].pms).toEqual(['one']);
+  });
+});
+
 describe('what is handed out is a copy', () => {
   it('changing it changes nothing until it is set', () => {
     const a = open();

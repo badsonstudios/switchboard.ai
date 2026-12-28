@@ -9,6 +9,7 @@ import path from 'path';
 import { clipCodeUnits } from '../../shared/clip-text';
 import type { JobItem } from '../../shared/pm';
 import type { WorkerPurpose } from '../../shared/pm-tools';
+import { pmTitle } from '../../shared/project-pms';
 import { isInside, pathKey, type ProjectRecord } from '../../shared/projects';
 import { REMOTE_CONTROL_NAME_MAX } from '../../shared/remote-control';
 
@@ -16,15 +17,20 @@ const BETWEEN = ' · ';
 /** A longer project name is cut in a worker session's name: the item is what tells it from its neighbours. */
 const PROJECT_MAX = 30;
 
-export type NamedProject = Pick<ProjectRecord, 'id' | 'name' | 'primaryPath' | 'made' | 'template'>;
+export type NamedProject = Pick<ProjectRecord, 'id' | 'name' | 'primaryPath' | 'made' | 'template' | 'pm' | 'pms'>;
 
 function clip(text: string, max: number): string {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length <= max ? line : `${clipCodeUnits(line, max - 1).trimEnd()}…`;
 }
 
-export function pmPhoneName(project: string): string {
-  return clip(`PM: ${project}`, REMOTE_CONTROL_NAME_MAX);
+/** `among`: this PM's own name, for a project that has several. One still called after the project needs no more. */
+export function pmPhoneName(project: string, among?: string): string {
+  const own = among !== undefined && among !== pmTitle(project) ? among : undefined;
+  if (own === undefined) return clip(pmTitle(project), REMOTE_CONTROL_NAME_MAX);
+  // "PM: ClaudeMon 2" says the project already
+  if (own.startsWith(pmTitle(project))) return clip(own, REMOTE_CONTROL_NAME_MAX);
+  return clip([clip(pmTitle(project), PROJECT_MAX), own].join(BETWEEN), REMOTE_CONTROL_NAME_MAX);
 }
 
 /** A reviewer is on the same item as the session it reviews, so its name says which of the two it is. */

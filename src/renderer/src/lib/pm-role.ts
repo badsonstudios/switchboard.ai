@@ -81,6 +81,15 @@ const REFUSED: Record<PmRefusal, string> = {
   'not-opened': 'pm.refused.notOpened',
   'paused-again': 'pm.refused.pausedAgain',
   'job-finished': 'pm.refused.jobFinished',
+  'read-only': 'pm.refused.readOnly',
+  'no-session': 'pm.refused.noSession',
+  'no-project': 'pm.refused.noProject',
+  'no-worktree': 'pm.refused.noWorktree',
+  'already-a-pm': 'pm.refused.alreadyAPm',
+  'other-ai': 'pm.refused.otherAi',
+  'not-yours': 'pm.refused.notYours',
+  'job-open': 'pm.refused.jobOpen',
+  'not-started': 'pm.refused.notStarted',
 };
 export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];
 

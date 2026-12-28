@@ -369,8 +369,8 @@ export interface StartedSessionsDeps {
   hasPmMark?(cardId: string): boolean;
   /** was this card dispatched by another one? Such a one has no "Hand to the PM…" (issue 2259) */
   dispatched?(cardId: string): boolean;
-  /** the project this folder is in and what its PM is called, for a refusal (issue 2258); null = no project */
-  projectPm?(folder: string): Promise<{ pm?: string } | null>;
+  /** the project this folder is in and what its PMs are called, for a refusal (issue 2258); null = no project */
+  projectPms?(folder: string): Promise<{ pms: readonly string[] } | null>;
   /** the repository's worktrees as git lists them, or null when it is not a repository */
   worktrees(folder: string): Promise<readonly { path: string }[] | null>;
   /** the project this folder's repository is open as, or null */
@@ -780,7 +780,7 @@ export class StartedSessions {
 
   /** Why this session may not start one (issue 2258). Never throws: with less known, it says less. */
   private async notAPm(caller: SessionSummary, byCard: string): Promise<string> {
-    const project = await Promise.resolve(this.deps.projectPm?.(caller.folder)).catch(() => undefined);
+    const project = await Promise.resolve(this.deps.projectPms?.(caller.folder)).catch(() => undefined);
     const cards = this.deps.store.startedCards();
     const mine = cards.filter((c) => c.startedBy.cardId === byCard);
     this.deps.log.info('start_session was refused: the caller is not a PM', { sessionId: caller.id, cardId: byCard });

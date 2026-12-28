@@ -335,6 +335,11 @@ export function pmCatchUp(project: string): string {
   );
 }
 
+/** The other way round: the user made a PM a plain session, and its conversation still says that it is one. */
+export const PLAIN_NOW =
+  '[switchboard: the user has made this a plain session. It is not a PM any more, whatever you were told before: the board is ' +
+  'put away, and start_session and the tools for the board are refused. When the user asks for something, do it here yourself.]';
+
 const PM_ROLE =
   '- A message that brings work that is not on the board yet starts a job: call the switchboard tool start_job with the ' +
   "user's own words, add its items with add_items, and start on them. Do that also while other jobs are running; several " +
