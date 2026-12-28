@@ -248,6 +248,7 @@ import {
   noteInFront,
   repaintElsewhere,
   isDocked,
+  isNewPm,
   isSwapping,
   joinElsewhere,
   noteNewCard,
@@ -7549,7 +7550,7 @@ function layoutCards(api: DockviewApi | null, also: readonly (string | null)[] =
     )
     // nor a project's PM that has not started and was never opened: Grid is "every
     // session gets a card", and that one is no session yet (issue 2254)
-    .filter((s) => !(s.status === 'not-started' && sessionStore.isProjectPm(s.id) && sessionStore.isUnopened(s.id)));
+    .filter((s) => !isNewPm(api, s.id));
   // the same two rules as the attention reveal (issue 2200): a request holds up
   // the PM session and not the worker when the user can see it there, and a
   // session another one started is not held up by its own finished turn
