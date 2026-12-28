@@ -28,6 +28,7 @@ function harness(dir = tempDir('sb-pm-')) {
     firstMessage: vi.fn(() => ({ ok: true, startId: 's' })),
     setAtOnce: vi.fn(() => ({ ok: true })),
     control: vi.fn(() => ({ ok: true })),
+    controlProject: vi.fn(() => Promise.resolve({ ok: true, done: [], left: [], refused: [], asked: 0 })),
   };
   const openFile = vi.fn((_file: string, where: string) => where === 'folder');
   const resolve = vi.fn((ref: string) => ({ ok: false as const, reason: 'not-found' as const, message: ref }));

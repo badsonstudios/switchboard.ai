@@ -657,7 +657,15 @@ export interface JobPause {
   percent?: number;
   /** `week`: when it resets, and the job resumes by itself */
   resetsAt?: string;
+  /**
+   * The user paused every PM of the project at once (issue 2353). Absent on a
+   * pause of theirs: they gave it to this PM alone, and Resume all leaves it.
+   */
+  all?: true;
 }
+
+/** The user paused this PM by itself: nothing that is said to all PMs of its project ends that. */
+export const pausedAlone = (p: JobPause | undefined): boolean => p !== undefined && p.why !== 'week' && p.all !== true;
 
 /**
  * The final report of a finished job. `wrap-up`: the wrap-up command is
@@ -990,6 +998,7 @@ function pauseOf(raw: unknown, startedAt: string): JobPause {
     at: isTime(r.at) ? r.at : startedAt,
     ...(percent !== undefined ? { percent } : {}),
     ...(isTime(r.resetsAt) ? { resetsAt: r.resetsAt } : {}),
+    ...(r.all === true && why !== 'week' ? { all: true as const } : {}),
   };
 }
 
@@ -1218,6 +1227,21 @@ export function isJobControl(v: unknown): v is JobControl {
 }
 
 export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
+
+/**
+ * `pm:controlProject` (issue 2353): what Pause all, Stop all or Resume all came
+ * to. PMs by their cards; one with nothing to pause or resume is in none.
+ */
+export interface ProjectControlled {
+  /** those it was done for */
+  done: string[];
+  /** Resume all: those the user had paused by themselves, which stay paused */
+  left: string[];
+  /** those it could not be done for, and why */
+  refused: { cardId: string; reason: PmRefusal; message: string }[];
+  /** Stop all: how many worker sessions were asked to wrap up */
+  asked: number;
+}
 
 /** `pm:handOver` (issue 2259): a plain session's conversation as a message for the PM, or why there is none. */
 export type HandOver =

@@ -3,8 +3,9 @@
 //   pm:all              IN   every PM's record (its jobs, open and past)
 //   pm:firstMessage     IN   what the user typed to a PM that has not started: (cardId, text)
 //   pm:handOver         IN   a plain session's conversation as a message for the PM: (live session id)
-//   pm:setAtOnce        IN   worker sessions at once, for the project
-//   pm:control          IN   Pause, Resume or Stop the project's work: (cardId, JobControl)
+//   pm:setAtOnce        IN   worker sessions at once, for this PM
+//   pm:control          IN   Pause, Resume or Stop one PM's work: (cardId, JobControl)
+//   pm:controlProject   IN   the same for every PM of a project: (projectId, JobControl)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
 //
 //   pm:getSettings / pm:setSettings / pm:resetSettings   IN   Settings > PM sessions
@@ -75,6 +76,7 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   });
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
   broker.handle('pm:control', (_e, cardId: unknown, what: unknown) => pm.control(cardId, what));
+  broker.handle('pm:controlProject', (_e, projectId: unknown, what: unknown) => pm.controlProject(projectId, what));
 
   const save = (next: PmSettings): PmSettings => {
     const held = store.setPmSettings(next);

@@ -33,6 +33,7 @@ import type {
   FirstMessage,
   HandOver,
   JobControl,
+  ProjectControlled,
   PmAnswer,
   PmChange,
   PmRecord,
@@ -1544,11 +1545,14 @@ const api = {
     firstMessage: (cardId: string, text: string): Promise<PmAnswer<FirstMessage>> => ipcRenderer.invoke('pm:firstMessage', cardId, text),
     /** a plain session's conversation as a message for its project's PM; nothing is sent */
     handOver: (sessionId: string): Promise<HandOver> => ipcRenderer.invoke('pm:handOver', sessionId),
-    /** worker sessions at once, for the whole project */
+    /** worker sessions at once, for this PM */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
-    /** Pause, Resume or Stop the project's work; `asked`: worker sessions that were asked to wrap up */
+    /** Pause, Resume or Stop this PM's work; `asked`: worker sessions that were asked to wrap up */
     control: (cardId: string, what: JobControl): Promise<PmAnswer<{ asked?: number }>> =>
       ipcRenderer.invoke('pm:control', cardId, what),
+    /** the same for every PM of a project (issue 2353) */
+    controlProject: (projectId: string, what: JobControl): Promise<PmAnswer<ProjectControlled>> =>
+      ipcRenderer.invoke('pm:controlProject', projectId, what),
     /** one card's role or record moved; no `record` = it is not a PM session (any more) */
     onChanged: (cb: (change: PmChange) => void): (() => void) => {
       const h = (_e: unknown, change: PmChange): void => cb(change);

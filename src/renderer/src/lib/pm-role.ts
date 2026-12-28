@@ -7,7 +7,7 @@
 // and Stop, or Resume while it is paused. A job is given in the chat and the role
 // is the project's (issue 2254), so there is nothing else to ask for here.
 import i18next from 'i18next';
-import { type JobControl, type PmRefusal } from '../../../shared/pm';
+import { type JobControl, type PmRefusal, type ProjectControlled } from '../../../shared/pm';
 import { jobControls } from '../../../shared/pm-board';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { answered } from '../../../shared/ipc/refusal';
@@ -16,7 +16,7 @@ import { announce } from './live-region';
 import { keepPmClosed } from './hand-to-pm';
 import { nativeAlert } from './native-dialog';
 import { sessionStore } from '../store/session-store';
-import { pmRecordFor } from './pm-records';
+import { pmRecordFor, projectControlsNow } from './pm-records';
 import { openSessionLink } from './session-link';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
@@ -35,6 +35,53 @@ async function control(cardId: string, what: JobControl, view?: Window): Promise
   } catch {
     nativeAlert(t(none), view);
   }
+}
+
+const ALL_DONE: Record<JobControl, string> = { pause: 'pm.all.paused', resume: 'pm.all.resumed', stop: 'pm.all.stopped' };
+
+/** One of the three for every PM of a project (`pm:controlProject`), and what came of it, PM by PM where that differs. */
+export async function controlProject(projectId: string, what: JobControl, view?: Window): Promise<void> {
+  const t: Translate = (key, vars) => String(i18next.t(key, vars));
+  const name = (cardId: string): string => sessionStore.getState().sessions.find((s) => s.id === cardId)?.title ?? t('pm.all.unnamed');
+  try {
+    const a = answered(await window.switchboard?.pm?.controlProject?.(projectId, what));
+    if (!a) return nativeAlert(t('pm.all.noAnswer'), view);
+    if (!a.ok) return nativeAlert(pmRefusalWords(t, a), view);
+    announce(projectControlWords(t, what, a, name));
+    if (a.refused.length > 0) {
+      nativeAlert(a.refused.map((r) => t('pm.all.refused', { name: name(r.cardId), why: pmRefusalWords(t, r) })).join('\n\n'), view);
+    }
+  } catch {
+    nativeAlert(t('pm.all.noAnswer'), view);
+  }
+}
+
+/** "2 PMs go on. PM: Shop 2 stays paused, because you paused it by itself." */
+function projectControlWords(t: Translate, what: JobControl, a: ProjectControlled, name: (cardId: string) => string): string {
+  return [
+    t(ALL_DONE[what], { n: a.done.length }),
+    ...(what === 'stop' ? [t('pmBoard.control.asked', { n: a.asked })] : []),
+    ...a.left.map((cardId) => t('pm.all.left', { name: name(cardId) })),
+  ].join(' ');
+}
+
+/**
+ * Pause all, Resume all and Stop all, for the project's menu (issue 2353): only
+ * with more than one PM, and only what would change something. Resume all is
+ * there, dimmed and with the reason, when the user paused each one by itself.
+ */
+export function projectWorkItems(projectId: string, t: Translate, view?: Window): RailGroupMenuItem[] {
+  const { can, alone } = projectControlsNow(projectId);
+  const item = (what: JobControl, may: boolean): RailGroupMenuItem => ({
+    id: `all-${what}`,
+    label: t(`pm.all.menu.${what}`),
+    can: may,
+    title: what === 'resume' && alone > 0 ? t(may ? 'pm.all.menu.resumeLeavesHint' : 'pm.all.menu.resumeNoneHint', { n: alone }) : t(`pm.all.menu.${what}Hint`),
+    run: () => void controlProject(projectId, what, view),
+  });
+  return (['pause', 'resume', 'stop'] as const).flatMap((what) =>
+    can.includes(what) ? [item(what, true)] : what === 'resume' && alone > 0 ? [item(what, false)] : []
+  );
 }
 
 /** Bring up this PM's card on its board, and start nothing for it. */

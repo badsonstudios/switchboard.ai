@@ -1,9 +1,12 @@
 // Pause, Resume and Stop, and the pause the work takes by itself when the user's
 // week is nearly used up (issue 2147).
 //
-//  * ALL OF IT IS THE PROJECT'S (issue 2254): one pause for every open job, and
+//  * ALL OF IT IS ONE PM'S (issues 2254 and 2353): one pause for every open job, and
 //    one message about it. `boardJob` is those jobs as one. A job that opens
 //    while the work is paused is paused too (`PmSessions`), so they never differ.
+//  * ALL PMS OF A PROJECT AT ONCE (`forAll`) is the same, PM by PM. A pause that
+//    came that way says so (`JobPause.all`), because Resume all must leave a PM the
+//    user had paused by itself, whatever has been said to all of them since.
 //  * PAUSE is a state and nothing else: nobody is told. The PM session finds
 //    out when it next asks for a start, which costs no turn.
 //  * STOP is a pause that also asks the worker sessions to wrap up. It never
@@ -12,7 +15,7 @@
 //    pauses a job, and never resumes one either: only the reset passing, the
 //    setting changing, or the user does.
 import { type PlanLimitReport, weekOver } from '../../shared/plan-limit';
-import { currentJobs, openJobs, type ItemSession, type Job, type JobControl, type JobPause, type PmAnswer, type PmRefusal, type SlowDown } from '../../shared/pm';
+import { currentJobs, openJobs, pausedAlone, type ItemSession, type Job, type JobControl, type JobPause, type PmAnswer, type PmRefusal, type SlowDown } from '../../shared/pm';
 import type { Logger } from '../log/logger';
 import { boardJob, endEmptyJob, pauseJob, resumeJob, setFlag } from './job-record';
 import type { JobBook } from './job-ends';
@@ -95,12 +98,35 @@ export class JobPauses {
     return this.stopJob(cardId, job);
   }
 
+  /**
+   * The same, said to every PM of a project (issue 2353). `nothing`: this one has
+   * nothing to pause, stop or resume. `left`: the user had paused it by itself.
+   */
+  forAll(cardId: string, what: JobControl): 'nothing' | 'left' | ControlAnswer | Promise<ControlAnswer> {
+    const job = this.board(cardId);
+    if (!job) return 'nothing';
+    const p = job.state === 'paused' ? job.paused : undefined;
+    // one that Resume is opening just now goes on: that pause is as good as over
+    const ending = p !== undefined && this.opening.get(cardId)?.pause?.at === p.at;
+    const alone = pausedAlone(p) && !ending;
+    if (what === 'resume') {
+      if (!p || ending) return 'nothing';
+      return alone ? 'left' : this.resume(cardId, job);
+    }
+    if (what === 'stop') return p?.why === 'stop' && !ending ? 'nothing' : this.stopJob(cardId, job, !alone);
+    // paused already, and not for the week, which ends by itself
+    if (p && p.why !== 'week' && !ending) return 'nothing';
+    this.pause(cardId, job, { why: 'user', at: this.stamp(), all: true });
+    return { ok: true };
+  }
+
   /** Resume is opening this PM session, and tells it everything once it is there. */
   isOpening(cardId: string): boolean {
     return this.opening.has(cardId);
   }
 
-  private stopJob(cardId: string, job: Job): PmAnswer<{ asked?: number }> {
+  /** `all`: every PM of the project was stopped, and this one was not paused by itself before. */
+  private stopJob(cardId: string, job: Job, all = false): PmAnswer<{ asked?: number }> {
     if (job.paused?.why === 'stop') return { ok: true, asked: 0 };
     // one with no items has nothing to come back to: it is over, whatever else is open
     this.each(cardId, (j) => (j.items.length === 0 ? endEmptyJob(j, this.stamp()) : undefined));
@@ -113,7 +139,7 @@ export class JobPauses {
       return { ok: true, asked: 0 };
     }
     const at = this.stamp();
-    this.pause(cardId, job, { why: 'stop', at });
+    this.pause(cardId, job, { why: 'stop', at, ...(all ? { all: true as const } : {}) });
     const running = job.items
       .filter((i) => !i.ending)
       .flatMap((i) => i.sessions)
