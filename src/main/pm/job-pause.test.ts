@@ -104,7 +104,7 @@ describe('Pause and Resume', () => {
     const { w } = await world();
     expect(w.pm.control('pm', 'pause')).toEqual({ ok: true });
     expect(job(w)).toMatchObject({ state: 'paused', paused: { why: 'user' } });
-    expect(why(start(w))).toContain('the user has PAUSED the work on this project');
+    expect(why(start(w))).toContain('the user has PAUSED your work on this project');
     expect(why(start(w, 'a', { purpose: 'review' }))).toContain('PAUSED');
     expect(w.told).toEqual([]);
     // the record can still be kept
@@ -115,7 +115,7 @@ describe('Pause and Resume', () => {
     expect(job(w).state).toBe('running');
     expect(job(w).paused).toBeUndefined();
     expect(w.told).toMatchObject([{ cardId: 'pm' }]);
-    expect(w.told[0].text).toContain('resumed the work on this project');
+    expect(w.told[0].text).toContain('resumed your work on this project');
     expect(start(w).ok).toBe(true);
   });
 

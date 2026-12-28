@@ -386,6 +386,6 @@ test.describe('how a job’s items end (issue 2147)', () => {
     expect((await call('start', pm.liveId, { ...work, folder: at('two'), item: '2', name: 'W-two' })).reason).toContain('STOPPED');
     // it really went in: the fake AI repeats what it is told
     await sessionRow(w, 'W-one').locator('[data-rail-title]').click();
-    await expect(w.getByText('the user has stopped the work on this project').first()).toBeVisible({ timeout: 25_000 });
+    await expect(w.getByText('the user has stopped the work you are part of').first()).toBeVisible({ timeout: 25_000 });
   });
 });

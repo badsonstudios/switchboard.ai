@@ -542,7 +542,7 @@ describe('what a PM session may start', () => {
     const w = await running({}, 2);
     expect(w.pm.admit('pm', { item: '12' }, 1, none)).toMatchObject({ ok: true, value: { atOnce: 2, item: { id: '12', purpose: 'work' } } });
     expect(reason(w.pm.admit('pm', { item: '12' }, 2, none))).toBe(
-      'you have 2 worker sessions running, and this project may have 2 at once, for all its jobs together. Wait until one ' +
+      'you have 2 worker sessions running, and you may have 2 at once, for all your jobs together. Wait until one ' +
         'has reported, then start this one. The user can change the number'
     );
     expect(w.pm.setAtOnce('pm', 3)).toEqual({ ok: true });

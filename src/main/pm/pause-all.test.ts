@@ -126,6 +126,19 @@ describe('one PM of several', () => {
     expect(states(w)).toBe('a:paused b:running c:- z:running');
   });
 
+  it('the report on a job says which PM it is from, when there are several', async () => {
+    const { w } = await world(['a']);
+    const ask = (id: string): string => {
+      const r = w.pm.endItem(`s-${id}`, { item: `${id}1`, ending: 'cancelled', reason: 'x' });
+      return JSON.stringify(r);
+    };
+    expect(ask('a')).toContain('it is from you, ');
+    expect(ask('a')).not.toContain('PM b');
+    // the only PM of its project has nobody to be told apart from
+    expect(ask('z')).toContain('Write its final report');
+    expect(ask('z')).not.toContain('it is from you');
+  });
+
   it('the number at once is its own', async () => {
     const { w } = await world();
     expect(w.pm.setAtOnce('a', 1)).toEqual({ ok: true });

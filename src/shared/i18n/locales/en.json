@@ -513,6 +513,7 @@
     "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}."
   },
   "pm": {
+    "of": "{name}: {words}",
     "all": {
       "menu": {
         "pause": "Pause all",
@@ -528,7 +529,6 @@
       "stopped": "{n, plural, =0 {No PM had work to stop.} one {The work of # PM is stopped. It starts nothing new.} other {The work of # PMs is stopped. They start nothing new.}}",
       "resumed": "{n, plural, =0 {No PM went on.} one {The work of # PM goes on.} other {The work of # PMs goes on.}}",
       "left": "{name} stays paused, because you paused it by itself.",
-      "refused": "{name}: {why}",
       "unnamed": "A PM",
       "noAnswer": "Switchboard did not answer. Look at the boards of the PMs before you try again."
     },
@@ -538,13 +538,14 @@
     "resumeNoAnswer": "Switchboard did not answer, so the work may still be paused. Try again.",
     "menu": {
       "board": "Show the board",
-      "boardHint": "The board of this project. A PM that is not running stays that way.",
+      "boardOf": "Show the board of {name}",
+      "boardHint": "The board of this PM, with its own jobs. A PM that is not running stays that way.",
       "pause": "Pause the work",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "stop": "Stop the work",
       "stopHint": "Start nothing new, and ask the running worker sessions to save their work, stop and report. No session is ended or closed.",
       "resume": "Resume the work",
-      "resumeHint": "The paused work of this project goes on. If the PM is closed, it is opened."
+      "resumeHint": "The paused work of this PM goes on. If the PM is closed, it is opened."
     },
     "hand": {
       "menu": "Hand to the PM…",
@@ -4460,7 +4461,7 @@
     "template": "Template",
     "atOnce": {
       "label": "At once",
-      "hint": "Worker sessions running now, and how many this project may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
+      "hint": "Worker sessions running now, and how many this PM may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
       "running": "{n} of",
       "input": "Worker sessions at once"
     },
@@ -4484,7 +4485,7 @@
       "reached": "limit reached"
     },
     "control": {
-      "label": "The work in this project",
+      "label": "The work of this PM",
       "pause": "Pause",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "resume": "Resume",

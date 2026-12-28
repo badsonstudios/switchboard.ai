@@ -48,7 +48,7 @@ export function newJob(init: Omit<Job, 'id' | 'state' | 'items'>): Job {
 /**
  * The open jobs of a project as ONE (issue 2254): every item of them, held up
  * when any of them is, in a turn when any of them is. For what is said or done
- * once for the whole project: a pause, a resume, picking the work up after a
+ * once for the whole board of a PM: a pause, a resume, picking the work up after a
  * relaunch. READ ONLY: a change goes to the job that has the item (`JobBook`).
  * Undefined when nothing is open.
  */
@@ -154,7 +154,7 @@ export function endEmptyJob(job: Job, now: string): Job {
   return next;
 }
 
-/** Why nothing new may be started, for the PM; undefined when it may. The pause is the project's, so it counts for every open job. */
+/** Why nothing new may be started, for the PM; undefined when it may. The pause is the PM's, so it counts for every open job of it. */
 export function pausedWords(job: Pick<Job, 'state' | 'paused'>): string | undefined {
   if (job.state !== 'paused') return undefined;
   const p = job.paused;
@@ -162,16 +162,16 @@ export function pausedWords(job: Pick<Job, 'state' | 'paused'>): string | undefi
     'You can still answer the worker sessions that are running and take in their reports. When there is nothing left to do, ' +
     'end your turn: switchboard tells you when the work goes on';
   if (p?.why === 'stop') {
-    return `the user has STOPPED the work on this project, so nothing new is started, for any job. ${wait}`;
+    return `the user has STOPPED your work on this project, so nothing new is started, for any job. ${wait}`;
   }
   if (p?.why === 'week') {
     const used = p.percent !== undefined ? ` (${p.percent}% is used)` : '';
     return (
-      `the work on this project is PAUSED because the user's weekly usage limit is nearly used up${used}, so nothing new is started. It goes ` +
+      `your work on this project is PAUSED because the user's weekly usage limit is nearly used up${used}, so nothing new is started. It goes ` +
       `on when the limit resets${p.resetsAt ? ` (${p.resetsAt})` : ''}, or when the user presses Resume. ${wait}`
     );
   }
-  return `the user has PAUSED the work on this project, so nothing new is started, for any job, until they press Resume. ${wait}`;
+  return `the user has PAUSED your work on this project, so nothing new is started, for any job, until they press Resume. ${wait}`;
 }
 
 // ── one retry, then Failed ──────────────────────────────────────────────────
