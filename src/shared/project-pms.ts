@@ -53,6 +53,14 @@ export function freePmTitle(projectName: string, taken: Iterable<string>): strin
   for (let n = 2; ; n++) if (!names.has(`${first} ${n}`.toLowerCase())) return `${first} ${n}`;
 }
 
+/** What a PM is called once its project has another name; undefined for one the user named. `PM: shop 2` is ours too. */
+export function pmTitleAfter(title: string, before: string, after: string): string | undefined {
+  const ours = pmTitle(before);
+  if (!title.startsWith(ours)) return undefined;
+  const number = title.slice(ours.length);
+  return /^( [1-9]\d*)?$/.test(number) ? `${pmTitle(after)}${number}` : undefined;
+}
+
 /** The longest name + PM takes. */
 export const PM_NAME_MAX = 60;
 

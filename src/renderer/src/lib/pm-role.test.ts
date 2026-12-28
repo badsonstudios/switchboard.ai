@@ -92,7 +92,10 @@ describe('Make this a PM, Make this a plain session, Remove this PM (issue 2352)
     expect(names({ status: 'not-started' })).toEqual(['pm-remove']);
     // one with a past has worked, whatever became of its conversation
     hold({ past: [job('finished')] });
-    expect(names({ status: 'not-started' })).toEqual([]);
+    expect(names({ status: 'not-started' })).toEqual(['pm-unmake']);
+    // the project's own command is under way in its name
+    hold({ job: { ...job('finished'), report: 'wrap-up' } });
+    expect(role()).toMatchObject([{ id: 'pm-unmake', can: false, title: t('pm.menu.unmakeCommandsRun') }]);
   });
 
   it('asks main, and says main’s refusal in the window’s words', async () => {

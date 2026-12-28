@@ -388,6 +388,7 @@ export class PmSessions {
       policy: (job) => effectivePolicy(this.deps.store.settings(), job),
       tell: (cardId, text, onSent, onLost) => this.deps.tell(cardId, text, onSent, onLost),
       inTurn: (cardId) => this.deps.inTurn(cardId),
+      isPlain: (cardId) => !this.deps.store.pmCards().includes(cardId),
       closed: (cardId) => this.deps.resume?.closedForReport(cardId),
       stamp: () => this.stamp(),
       log,
@@ -563,6 +564,7 @@ export class PmSessions {
       const tell = !on && this.deps.store.card(cardId)?.begun === true;
       if (standing || plain || tell) this.deps.store.setRecord({ ...r, ...(tell ? { plain: true } : {}) });
     });
+    if (on) this.quietly('a report that is owed', () => this.ends.back(cardId));
     this.push(cardId);
   }
 

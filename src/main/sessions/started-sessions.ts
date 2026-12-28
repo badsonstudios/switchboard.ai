@@ -394,7 +394,7 @@ export interface StartedSessionsDeps {
   /** the project this folder is in and what its PMs are called, for a refusal (issue 2258); null = no project */
   projectPms?(folder: string): Promise<{ pms: readonly string[] } | null>;
   /** the repository's worktrees as git lists them, or null when it is not a repository */
-  worktrees(folder: string): Promise<readonly { path: string }[] | null>;
+  worktrees(folder: string): Promise<readonly { path: string; branch?: string | null }[] | null>;
   /** the project this folder's repository is open as, or null */
   projectFor(folder: string): Promise<{ id: string; primaryPath?: string } | null>;
   branches(folder: string): Promise<ProjectBranches | null>;
@@ -792,8 +792,8 @@ export class StartedSessions {
     };
     this.pending.set(startId, held);
     // said at once, and again with its folder: another PM of the project that asks
-    // for the same ticket or branch in the same breath has to see it (issue 2352)
-    this.underWay(held, hasBranch ? { branch: (args.branch as string).trim() } : {});
+    // for the same ticket, branch or worktree in the same breath has to see it (issue 2352)
+    this.underWay(held, hasBranch ? { branch: (args.branch as string).trim() } : hasFolder ? { folder: nativeFolder((args.folder as string).trim()) } : {});
     let placed: QueryResult<StartReceipt>;
     try {
       placed = await this.place(held, caller, args, hasFolder, named);
@@ -947,7 +947,8 @@ export class StartedSessions {
       held.folder = hit.path;
       const wait = onHold();
       if (wait) return { ok: false, reason: wait };
-      this.underWay(held, { folder: hit.path });
+      // with the branch it is on, which another PM may ask for by name
+      this.underWay(held, { folder: hit.path, ...(hit.branch ? { branch: hit.branch } : {}) });
       const began = await this.askWindow(held);
       const count = this.runningFor(byCard);
       if (began === 'no-window') {

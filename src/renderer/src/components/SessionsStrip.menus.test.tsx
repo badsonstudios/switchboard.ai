@@ -308,7 +308,7 @@ describe('renaming a session from the menu', () => {
 
 describe('right-click on a project', () => {
   it('Open all brings back only what is folded away, and is dimmed when nothing is', async () => {
-    // ...and it is the one thing the menu has: renaming, colouring and removing a
+    // ...and it is the one thing the menu has beside + PM…: renaming, colouring and removing a
     // project are in the list on the left and in its own settings.
     // A session on screen, or behind a tab you can see, is not something to
     // "open": asking the grid to expand a tabbed card pulls it out of its stack
@@ -326,6 +326,15 @@ describe('right-click on a project', () => {
     expect(item(host, 'open-all').getAttribute('aria-disabled')).toBe('true');
     await click(item(host, 'open-all'));
     expect(opened).toEqual(['worker']);
+  });
+
+  it('+ PM… is there when a PM can be added, for that project (issue 2352)', async () => {
+    const asked: string[] = [];
+    const host = await mount({ onAddPm: (id) => asked.push(id) });
+    await rightClick(project(host, BACK));
+    expect(items(host).map((el) => el.getAttribute('data-group-menu-item'))).toEqual(['open-all', 'add-pm']);
+    await click(item(host, 'add-pm'));
+    expect(asked).toEqual([BACK]);
   });
 });
 

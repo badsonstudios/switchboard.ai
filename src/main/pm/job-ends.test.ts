@@ -43,6 +43,8 @@ function world(hooks?: PmHooks) {
     told: [] as { cardId: string; text: string }[],
     /** false: the PM session is not running */
     pmRuns: true,
+    /** the user made it a plain session */
+    plainNow: false,
     /** the cards that are in a turn (`turn`) */
     busy: new Set<string>(),
     /** what is said waits here until it is let through, as it does for a session that is not ready */
@@ -53,7 +55,7 @@ function world(hooks?: PmHooks) {
     new PmSessions({
       store: {
         card: (id) => w.cards.get(id),
-        pmCards: () => ['pm'],
+        pmCards: () => (w.plainNow ? [] : ['pm']),
         record: (id) => structuredClone(w.records.get(id)),
         setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
         settings: () => w.settings,
@@ -1426,6 +1428,40 @@ describe('the end of a job', () => {
     expect(ran).toEqual(['The second', 'Do it']);
     expect(asks(w)).toHaveLength(2);
     expect(w.records.get('pm')!.past.map((j) => j.text)).toEqual(['The second', 'Do it']);
+  });
+
+  it('a PM the user made a plain session is not told to write the report it owes; it is asked once it is a PM again (issue 2352)', async () => {
+    const { w } = await running({ items: ['a'] });
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'working');
+    // its process went before it could write it
+    w.pmRuns = false;
+    w.pm.cardClosing('w1', true);
+    expect(job(w).report).toBe('owed');
+    w.plainNow = true;
+    w.pm.roleMoved('pm', false);
+    w.pmRuns = true;
+    turn(w, 'idle', 'working', 'done');
+    expect(asks(w)).toEqual([]);
+    expect(job(w).report).toBe('owed');
+    w.plainNow = false;
+    w.pm.roleMoved('pm', true);
+    expect(asks(w)).toHaveLength(1);
+    turn(w, 'working', 'done');
+    expect(w.records.get('pm')!.past).toMatchObject([{ report: 'written' }]);
+  });
+
+  it('...nor by a request that was waiting when it was made one', async () => {
+    const { w } = await running({ items: ['a'] });
+    worker(w, 'w1', 'a');
+    w.states.set('w1', 'working');
+    w.queued = [];
+    w.pm.cardClosing('w1', true);
+    expect(w.queued).toHaveLength(1);
+    w.plainNow = true;
+    w.queued.splice(0).forEach((send) => send());
+    expect(asks(w)).toEqual([]);
+    expect(job(w).report).toBe('owed');
   });
 
   it('a PM that is still starting is not asked: its first "ready" would pass for the end of the report', async () => {

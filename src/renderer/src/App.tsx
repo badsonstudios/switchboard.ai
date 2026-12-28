@@ -4171,6 +4171,7 @@ export function App(): React.JSX.Element {
             }
           })();
         }}
+        {...(bridge.pm?.add ? { onAddPm: (id: string) => setNewPmFor(id) } : {})}
         onPlace={(placement) => placeSessions(placement)}
         onReorder={reorderPlain}
       />
