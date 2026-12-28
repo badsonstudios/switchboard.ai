@@ -7695,7 +7695,37 @@ sessions, and nothing else. What this left open was settled so:
   They are read, kept and written back as they were, for step 15 and for going back a version. New
   sessions get no `groupId`. Hiding still works on its old field.
 
-Rejected: one flat list by state with no tree, and no list at all (an Operator
+**As built (issue 2355, 2026-12-27; design in issue 2350 part 4, settles issue 2328):** a PM
+works on the branch it is on. It goes before step 9 and step 12 where they say that items
+start from the project's base. What was left open was settled so:
+
+- **The folder decides, and nothing is set.** A PM in a worktree has the branch checked out
+  there for its own; one in the project's main folder has none, whatever is checked out, and
+  nothing changes for it. The branch is read from git's own files when it is needed, never kept as a
+  setting. `shared/pm-branch.ts` has the rules, for main and for the window; `branchOfPm` there is
+  the name to show behind a PM.
+- **Its worker sessions' new worktrees start from that branch**, as origin has it, fetched
+  first, and else from the local one. It goes before the project's "New worktrees start from".
+  A `base` the PM names, because the rules or the user say so, goes before both. Commits
+  that are not pushed are not in the worktree: the answer to the start counts them.
+- **The item keeps where it came from** (`JobItem.from`: `base`, `into`, `own`), written at its first
+  start and kept through retries and reviews. Its Details say both; the branch GitHub has on the pull
+  request goes before the one written down. Where nobody knows, as after a start command that makes its
+  own worktree, they say nothing. The numbers, Update, Push & open pull request, the local
+  merge and the clean-up go by the item's branch in its worktree.
+- **A branch that moves under the PM** is told to it beside its next message (`PmRecord.branch` is what
+  it was last told). Until then a new worktree is refused. A branch that is gone, and a folder on no
+  branch, are refused too, never replaced by the project's base.
+- **+ PM makes a worktree** with the builder every worktree has (copies, shares, setup, the line under
+  the project). The job says `for: 'pm'`, and the window adds a PM there instead of a session. It does
+  not come to the front: the user may be elsewhere by then. It has no purpose on record, for a PM's
+  name is no title for a pull request.
+- **A worktree any PM works in is not cleaned up** when an item in it ends.
+
+Rejected: a branch as a field of the PM, which could say another one than its folder has; and going
+over to the project's base when the branch is gone, which would put work where nobody asked for it.
+
+Rejected in step 12: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).
 
 #### E. Answering a worker session, and Awaiting PRs

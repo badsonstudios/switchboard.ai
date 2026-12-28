@@ -133,6 +133,14 @@ test.describe('a PM on a branch of its own (issue 2355)', () => {
     expect(fs.existsSync(path.join(tree, 'release-2.txt'))).toBe(true);
     // the one it was opened with, the project's own PM and these two
     expect((await cards(w)).length).toBe(4);
+    // and its folder is not offered to be cleaned up: somebody is in it
+    await project(w, 'shop').locator('[data-project-menu]').click();
+    await w.locator('[data-group-menu-item="cleanup-worktrees"]').click();
+    const cleanup = w.getByTestId('cleanup-worktrees-dialog');
+    const listed = cleanup.locator('[data-cleanup-worktree]').filter({ hasText: 'release/2' });
+    await expect(listed).toHaveAttribute('data-cleanup-state', 'sessions', { timeout: 20_000 });
+    await w.keyboard.press('Escape');
+    await expect(cleanup).toHaveCount(0);
 
     // ── each is written to, and starts a worker session ──────────────────────
     const begin = async (title: string): Promise<Live> => {
@@ -168,7 +176,7 @@ test.describe('a PM on a branch of its own (issue 2355)', () => {
       ['Release', 'release/2', 'release-2.txt', 'docs.txt', '#2'],
     ]) {
       const pm = (pms[title] = await begin(title));
-      await expect(says(w, title).getByText(/FAKE-SYSTEM:/).last()).toContainText(`"${branch}"`, { timeout: 25_000 });
+      await expect(says(w, title)).toContainText(`You work on a branch of your own: "${branch}"`, { timeout: 25_000 });
       await startJob(app, pm, { words: `Work for ${title}` });
       await addItem(pm, item);
       const r = await start(pm, { branch: `feat/${title.toLowerCase()}`, prompt: 'Do it', name: `W-${title}`, item });

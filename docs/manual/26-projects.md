@@ -189,6 +189,42 @@ The PM is one session that goes on and on, so it remembers what you told it earl
 any session. The board is the record of the work. If you type `/clear` to it, it forgets
 the talk and reads its board again before it goes on: no job is lost.
 
+### A PM on a branch of its own
+
+A PM works on the branch its folder is on. For one in the project's main folder nothing is
+special: its worker sessions start from the branch
+[new worktrees start from](35-worktrees.md#where-new-worktrees-start-from), and their pull
+requests go into it.
+
+A PM in a **worktree** has a branch of its own, such as `release/2`. Then:
+
+- **Its worker sessions start from that branch**, from the copy on the remote, fetched first. So
+  push what they need. If you or the PM have commits there that are not pushed, the PM is told how
+  many when it starts a session.
+- **Their pull requests go into that branch**, not into main. The PM brings the branch itself to main
+  when you ask it to.
+- **Your word goes first.** Say "start this one from main", or write it in the
+  [project's rules](33-project-rules.md), and the PM does that.
+
+To make one, choose **+ PM** in the project's **⋯** menu. At **Works in**, pick a worktree, or
+**A new worktree for a branch…** and type the branch:
+
+| The branch is | What happens |
+|---|---|
+| on your computer | It is checked out in a folder of its own |
+| only on the remote | It is fetched, and checked out in a folder of its own |
+| not there yet | It is made, from the branch in **Starts from** |
+| checked out somewhere already | Nothing: git allows a branch in one folder only. Pick that worktree instead |
+
+The worktree is built in the background, with the project's own setup, and the PM appears when it is
+ready. It has not started, and uses none of your plan until you write to it. Switchboard removes the
+worktree of a finished item, but **never one that a PM works in**.
+
+**Did the branch change?** If you switch the PM's folder to another branch or rename it, the PM
+is told beside your next message, and starts nothing on the new branch before it knows. If
+the branch was deleted, or the folder is on no branch, it starts no new worktree and says why.
+It never goes over to main by itself.
+
 ### Closing the PM
 
 You can close its card like any other. That stops its session and puts the card away. The
@@ -311,7 +347,8 @@ column, **Branch and PR**. In **Columns**, and in a narrow card, they are under 
 | **merged** | The work is in |
 | **closed** | It was closed without merging |
 
-**Details**, on the same row, opens the item's **worktree**: the folder, how it stands against
+**Details**, on the same row, says from which branch the item's work **started** and into which
+one its **pull request goes**, for items started from version 0.9.1 on. Under that it has the item's **worktree**: the folder, how it stands against
 the main branch, who works in it, and its **⋯** menu. See [Worktrees](35-worktrees.md).
 
 ![An item with its details open: the worktree it is worked on in](img/pm-item-worktree.png)

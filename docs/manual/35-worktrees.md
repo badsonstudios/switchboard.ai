@@ -165,6 +165,10 @@ Set it when your day-to-day branch isn't the remote's default, such as a
   Clicking it then updates from the default, and the message afterwards names
   the branch it really used.
 
+**A PM in a worktree is the exception.** What it hands out starts from the PM's own branch, and
+that is also the branch those worktrees are compared with, updated from and send their pull
+requests to. See [A PM on a branch of its own](26-projects.md#a-pm-on-a-branch-of-its-own).
+
 ### Where worktrees go
 
 New worktrees go in one folder **outside** the repo, so they never show up as
@@ -459,6 +463,8 @@ Good to know:
   stays, with its branch.
 - If a session is opened in a ticked worktree after you press the button,
   that worktree is left alone and the session is not closed.
+- A worktree a [PM works in](26-projects.md#a-pm-on-a-branch-of-its-own) is not offered either,
+  also when that PM has not started.
 - A worktree locked in git (`git worktree lock`) is never offered.
 - A worktree that has main itself checked out can be removed, but main is
   never deleted.
