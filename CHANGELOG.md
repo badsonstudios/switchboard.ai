@@ -198,6 +198,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **You can see which row is the PM.** (Issue 2331)
 - **The line that shows where a dragged session lands** is right at the very end of the list too.
   (Issue 2325)
+- **A PM you never opened stays off the screen** when you change the layout right after the start.
+  Focus and then Grid could bring its card up. (Issue 2326)
 
 ## 0.9.0 — 2026-12-27
 
