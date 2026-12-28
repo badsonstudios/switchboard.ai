@@ -13,8 +13,6 @@ import { standsWords, summaryWords, type StandsWord } from './pm-view';
 
 export interface PmRowFacts {
   branch?: string;
-  /** nobody has written to it yet, so it has never run */
-  notStarted: boolean;
   /** beside the state word, or in its place; empty: the state word alone */
   words: StandsWord[];
   /** the state word is said after them */
@@ -39,7 +37,6 @@ export function usePmRowFacts(s: RailSession, folded: boolean): PmRowFacts {
   const onBranch = branch ? [t('rail.pmBranch', { branch })] : [];
   return {
     ...(branch ? { branch } : {}),
-    notStarted: s.status === 'suspended' && s.conversation === undefined && jobs.length === 0,
     words,
     ownToo: !counted && words.length > 0,
     hint: [

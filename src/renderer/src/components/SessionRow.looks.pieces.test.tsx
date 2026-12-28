@@ -126,12 +126,18 @@ describe.each(LIST_LOOKS)('a PM session in the %s look (issue 2354)', (look) => 
     expect(q(await pm('working'), '[data-rail-state="pm"]')!.dataset.quiet).toBeUndefined();
   });
 
-  it('nobody has written to it yet: "not started", until it has a conversation or a job', async () => {
-    const fresh = await pm('suspended', { conversation: undefined });
+  it('nobody has written to it yet: "not started", and it is marked so', async () => {
+    const fresh = await pm('not-started', { conversation: undefined });
     expect(text(fresh, '[data-rail-state="pm"]')).toBe('not started');
     expect(fresh.dataset.pmNotStarted).toBe('true');
-    job([item('Queued', { sessions: [] })]);
-    expect(text(await pm('suspended', { conversation: undefined }), '[data-rail-state="pm"]')).toBe('suspended');
+    expect((await pm('suspended')).dataset.pmNotStarted).toBeUndefined();
+  });
+
+  it('"waiting for you" can be clicked away, so the buttons that come up stay off it', async () => {
+    const r = await pm('done');
+    expect(!!q(r, '[data-word-edge]')).toBe(look !== 'boxed');
+    job([item('QA')]);
+    expect(q(await pm('done', {}, fold(true)), '[data-word-edge]')).toBeNull();
   });
 
   it('folded, it says what its work comes to; a pause is said open and folded', async () => {

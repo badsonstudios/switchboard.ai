@@ -525,7 +525,7 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   const rowTint = selected ? tint(accent, 10) : 'transparent';
   // the state's word, the same as every other surface's since #1752, and an
   // approval's time left beside it (#1202's clock, said on the row now)
-  const word = t(pm?.notStarted ? 'status.notStarted' : p.shortKey);
+  const word = t(p.shortKey);
   const left = approvalLeftWord(t, approval);
   const stateWord = left ? t('rail.stateClock', { state: word, left }) : word;
   // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status, so
@@ -701,7 +701,7 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
       // to be able to read, and styling may want it later.
       data-pinned={isPinned}
       data-pm={props.isPm ? 'true' : undefined}
-      data-pm-not-started={pm?.notStarted ? 'true' : undefined}
+      data-pm-not-started={pm && s.status === 'not-started' ? 'true' : undefined}
       data-under-pm={props.underPm}
       data-item-line={lineOf?.id}
       // the looks with no boxes (list-look.css)
