@@ -110,7 +110,7 @@
   margin-inline-end: 1px;
 }
 .rail-row[data-pm][data-pm-not-started] > .pm-tag {
-  background: color-mix(in srgb, var(--pm-badge) 70%, var(--rail-card));
+  background: color-mix(in srgb, var(--pm-badge) 80%, var(--rail-card));
 }
 .rail-row[data-pm] [data-row-line] {
   align-items: center !important;

@@ -88,3 +88,30 @@ describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s: a stage’s wor
     }
   });
 });
+
+// A project's heading in the Sessions list is washed with the project's colour, and
+// a PM's row has a badge (issue 2354). Their words are measured on what they stand on.
+describe.each(builtinThemes.map((t) => [t.id, t] as const))('%s: a project’s heading and a PM’s row', (_id, theme) => {
+  const t = { ...semantic, ...preset[theme.base], ...theme.tokens, ...own };
+  const rowCss = read('project-row.css');
+  const card = paint(t['--rail-card'], t);
+  const wash = Number(/^const WASH = (\d+);$/m.exec(fs.readFileSync(path.join(__dirname, '../components/ProjectCard.tsx'), 'utf8'))![1]) / 100;
+  const quiet = paint(/--project-quiet: ([^;]+);/.exec(rowCss)![1], t);
+  const inText = Number(/\[data-tone\] \{\s*color: color-mix\(in srgb, var\(--tone-ink\) (\d+)%, var\(--text\)\)/.exec(rowCss)![1]) / 100;
+
+  it.each(ACCENTS.map((a) => [a.name, a.value] as const))('the heading’s words read on %s', (_name, colour) => {
+    const at = mix(colour, card, wash);
+    expect(contrast(paint(t['--text'], t), at), 'the name').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(quiet, at), 'how it stands').toBeGreaterThanOrEqual(4.5);
+    for (const [tone, , ink] of TONES) expect(contrast(mix(paint(ink, t), paint(t['--text'], t), inText), at), `folded: ${tone}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the badge’s word reads, also on that of a PM that has not started, and the branch does', () => {
+    const word = paint(t['--accent-ink-on-fill'], t);
+    const badge = paint(t['--pm-badge'], t);
+    const share = Number(/data-pm-not-started\] > \.pm-tag \{\s*background: color-mix\(in srgb, var\(--pm-badge\) (\d+)%/.exec(rowCss)![1]) / 100;
+    expect(contrast(word, badge)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(word, mix(badge, card, share))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(paint(t['--muted'], t), card), 'the branch').toBeGreaterThanOrEqual(4.5);
+  });
+});
