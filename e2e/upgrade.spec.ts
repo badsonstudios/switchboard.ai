@@ -365,7 +365,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     a = await launchApp({ home, env: ENV });
     const w = a.window;
     await expect(notice(w)).toBeVisible({ timeout: 25_000 });
-    expect(await lines(w)).toEqual(['pmsBack', 'jobsBack', 'jobsPastBack', 'itemsBack', 'jobsWaiting']);
+    expect(await lines(w)).toEqual(['pmsBack', 'jobsBack', 'jobsPastBack', 'jobsLeft', 'itemsBack']);
     expect(backups(home)).toHaveLength(1);
     expect(fs.readFileSync(path.join(dataDir(home), backups(home)[0], 'workspace.json'), 'utf8')).toBe(body);
 

@@ -71,6 +71,30 @@ export function withWords(ui: Ui | undefined, cardId: string, text: string): Ui 
   return { ...ui, [draftKeyOf(cardId)]: [...(typeof held === 'string' && held.trim() !== '' ? [held] : []), text].join('\n\n') };
 }
 
+/**
+ * The same, and in a file when it is more than a box keeps: the box then says where.
+ * When there is no room for that either, the box is left as it is, because the window
+ * drops the whole text of one that is too long.
+ */
+export function intoBox(
+  ui: Ui | undefined,
+  cardId: string,
+  text: string,
+  fileFor: (cardId: string) => string,
+  inFile: (file: string) => string,
+  files: Upgraded['files']
+): Ui | undefined {
+  const held = ui?.[draftKeyOf(cardId)];
+  const room = MAX_DRAFT_CHARS - (typeof held === 'string' ? held.length : 0) - 100;
+  if (text.length <= room) return withWords(ui, cardId, text);
+  const file = fileFor(cardId);
+  const there = files.find((f) => f.file === file);
+  if (there) there.text += `\n${text}\n`;
+  else files.push({ file, text: `${text}\n` });
+  const short = inFile(file);
+  return short.length <= room && !(typeof held === 'string' && held.includes(file)) ? withWords(ui, cardId, short) : ui;
+}
+
 export function upgradeState(from: WorkspaceState, repos: Repos, how: UpgradeWith): Upgraded {
   const state = structuredClone(from);
   const counts = new Map<UpgradeKind, number>();
@@ -172,14 +196,7 @@ export function upgradeState(from: WorkspaceState, repos: Repos, how: UpgradeWit
   let ui: Ui | undefined = isUi(state.ui) ? withoutOldLists(state.ui) : undefined;
   for (const [cardId, o] of owed) {
     add('reports', o.reports.length);
-    const text = owedWords(o);
-    const held = ui?.[draftKeyOf(cardId)];
-    if (text.length <= MAX_DRAFT_CHARS - (typeof held === 'string' ? held.length : 0) - 100) ui = withWords(ui, cardId, text);
-    else {
-      const file = how.reportsFile(cardId);
-      files.push({ file, text: `${text}\n` });
-      ui = withWords(ui, cardId, owedInFile(file, o));
-    }
+    ui = intoBox(ui, cardId, owedWords(o), (id) => how.reportsFile(id), (file) => owedInFile(file, o), files);
   }
   if (ui) state.ui = ui;
 

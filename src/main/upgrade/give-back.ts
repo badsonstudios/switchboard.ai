@@ -9,7 +9,9 @@
 // one list the PMs shared: those do not change any more.
 //
 // WHAT IS NOT GIVEN BACK STAYS WHERE IT IS: a job begun since, one of a session
-// that is closed, and everything when there is no copy.
+// that is closed, one that is not finished of a PM on another AI (which cannot go on
+// with it yet, and the PM that has it can), and everything when there is no copy.
+import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { draftKeyOf } from '../../shared/composer-draft-keys';
 import { allJobs, currentJobs, jobOf, openJobs, PAST_JOBS_READ_MAX, projectAtOnce, withJobs, type Job, type JobItem, type PmRecord } from '../../shared/pm';
 import { pathKey, type ProjectRecord } from '../../shared/projects';
@@ -19,10 +21,10 @@ import { isOver } from '../pm/job-ends';
 import { itemIn } from '../pm/job-record';
 import { projectFor } from '../pm/phone-name';
 import { BEFORE_UPGRADE, CURRENT_VERSION, type PersistedSession, type WorkspaceState } from '../workspace/store';
-import { isUi, withWords, type Upgraded } from './change';
+import { intoBox, isUi, type Upgraded } from './change';
 import type { Repos } from './facts';
 import { onClaudeFirst, pmsAsDrawn } from './order-from';
-import { givenBackWords, handedOverWords, withoutInherited } from './words';
+import { givenBackWords, handedOverWords, leftThereWords, wordsInFile, withoutInherited } from './words';
 
 /** The copy, as far as it is asked. */
 export type OldCopy = Pick<WorkspaceState, 'version' | 'sessions' | 'projects' | 'pmRecords' | 'ui'>;
@@ -32,6 +34,30 @@ export function hasSteppedBack(state: Pick<WorkspaceState, 'upgrade'>): boolean 
   return steppedBack(state) > 0;
 }
 const steppedBack = ({ upgrade }: Pick<WorkspaceState, 'upgrade'>): number => (upgrade?.counts.pmsPlain ?? 0) + (upgrade?.counts.pmsNewAi ?? 0);
+
+/** The sessions that were PMs in the copy and are none now, whether they are there or not. */
+const steppedIn = (state: Pick<WorkspaceState, 'sessions'>, copy: OldCopy): PersistedSession[] => {
+  const now = new Set(state.sessions.flatMap((s) => (s.pm === true ? [s.id] : [])));
+  return copy.sessions.filter((s) => s.pm === true && !now.has(s.id));
+};
+
+/**
+ * Does this copy know what 0.9.0 did? That version's summary says how many PMs it
+ * stepped back and how many jobs it moved, so a file that can be read and has fewer
+ * of them is damaged, or of another moment. To believe it would lose them for good:
+ * this upgrade is done once.
+ */
+export function saysWhoWas(state: Pick<WorkspaceState, 'sessions' | 'pmRecords' | 'upgrade'>, copy: OldCopy): boolean {
+  if (copy.version > BEFORE_UPGRADE) return false;
+  const stepped = steppedIn(state, copy);
+  if (stepped.length < Math.max(1, steppedBack(state))) return false;
+  const were = new Set(stepped.map((s) => s.id));
+  const theirs = copy.pmRecords.filter((r) => were.has(r.cardId)).flatMap((r) => currentJobs(r).filter((j) => !isOver(j)));
+  if (theirs.length < (state.upgrade?.counts.jobsMoved ?? 0)) return false;
+  // finished jobs were not counted: it has to know some of what there was before
+  const at = state.upgrade?.at ?? '';
+  return copy.pmRecords.some((r) => allJobs(r).length > 0) || !state.pmRecords.some((r) => allJobs(r).some((j) => j.startedAt < at));
+}
 
 /** The cards that are PMs now, or are to be: whose folder may have to be looked up. */
 export function pmsToBe(state: Pick<WorkspaceState, 'sessions'>, copy: OldCopy | undefined): PersistedSession[] {
@@ -95,24 +121,37 @@ interface Back {
   /** ...in the middle of a turn on a job of it */
   cutOff: Set<string>;
   reports: number;
+  /** its jobs that are not finished and stay where they are: it runs on another AI, which cannot go on with them yet */
+  left: Job[];
+  /** ...and the PMs that have them */
+  leftWith: Set<string>;
 }
 
-export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos: Repos, how: { at: string; backup: string }): Upgraded {
+/** Only a PM on Claude can work on a job yet (`PmSessions.isPm`). */
+const canWork = (card: PersistedSession): boolean => card.identity.providerId === CLAUDE_PROVIDER_ID;
+
+export interface GiveBackWith {
+  at: string;
+  /** the backup, for the summary */
+  backup: string;
+  /** where the words for this card go that are too long for its message box */
+  reportsFile(cardId: string): string;
+}
+
+export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos: Repos, how: GiveBackWith): Upgraded {
   const state = structuredClone(from);
   const counts = new Map<UpgradeKind, number>();
   const add = (kind: UpgradeKind, n = 1): void => void counts.set(kind, (counts.get(kind) ?? 0) + n);
   const byId = new Map(state.sessions.map((s) => [s.id, s]));
   const nameOf = (cardId: string): string => byId.get(cardId)?.identity.title ?? '';
-  // a copy that is not of before 0.9.0 says nothing about before 0.9.0
-  const old = copy && copy.version <= BEFORE_UPGRADE ? copy : undefined;
+  const old = copy && saysWhoWas(from, copy) ? copy : undefined;
 
   // ── who is a PM again ─────────────────────────────────────────────────────
-  const were = old?.sessions.filter((s) => s.pm === true) ?? [];
-  const stepped = were.filter((s) => byId.get(s.id)?.pm !== true);
+  const stepped = old ? steppedIn(state, old) : [];
   const back = new Map<string, Back>();
   for (const { id } of stepped) {
     const card = byId.get(id);
-    if (card) back.set(id, { card, jobs: [], past: [], by: new Set(), cutOff: new Set(), reports: 0 });
+    if (card) back.set(id, { card, jobs: [], past: [], by: new Set(), cutOff: new Set(), reports: 0, left: [], leftWith: new Set() });
   }
   if (!old) add('pmsNoCopy', steppedBack(from));
   add('pmsBack', back.size);
@@ -128,9 +167,14 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
       found.add(j.id);
       const to = back.get(oldJobs.get(j.id)?.cardId ?? '');
       if (!to || to.card.id === r.cardId) return false;
+      if (!canWork(to.card) && !isOver(j)) {
+        to.left.push(j);
+        to.leftWith.add(r.cardId);
+        return false;
+      }
       to.by.add(r.cardId);
       if (j.turn) to.cutOff.add(r.cardId);
-      (r.past.includes(j) ? to.past : to.jobs).push(leaving(j));
+      (isOver(j) ? to.past : to.jobs).push(leaving(j));
       return true;
     };
     const past = r.past.filter((j) => !goes(j));
@@ -160,14 +204,20 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   for (const [cardId, b] of back) {
     const own = records.get(cardId) ?? { cardId, past: [] };
     const target = [...currentJobs(own), ...b.jobs];
-    b.jobs = b.jobs.map((job) => withOldIds(job, oldJobs.get(job.id)?.job, target, () => add('itemsBack')));
+    const itsIds = (job: Job, beside: readonly Job[]): Job => withOldIds(job, oldJobs.get(job.id)?.job, beside, () => add('itemsBack'));
+    b.jobs = b.jobs.map((job) => itsIds(job, target));
+    // a finished one has its items to itself
+    b.past = b.past.map((job) => itsIds(job, []));
     const oldRecord = oldRecords.get(cardId);
     const record: PmRecord = { ...withJobs(own, [...currentJobs(own), ...b.jobs]), past: byTime([...own.past, ...b.past]) };
     // what its board showed: the number of its job then, which counts only for a job without a number
     if (openJobs(oldRecord).length > 0) record.atOnce ??= projectAtOnce(oldRecord, state.pmSettings);
     if (allJobs(record).length > 0 || record.atOnce !== undefined) records.set(cardId, record);
-    add('jobsBack', b.jobs.filter((j) => !isOver(j)).length);
-    add('jobsPastBack', b.past.length + b.jobs.filter(isOver).length);
+    // one that has finished can still have its report to come: it is on the board, and is no work to go on with
+    const finished = b.jobs.filter((j) => j.state === 'finished').length;
+    add('jobsBack', b.jobs.length - finished);
+    add('jobsPastBack', b.past.length + finished);
+    add('jobsLeft', b.left.length);
   }
 
   // ── the role, and whose PM each is ────────────────────────────────────────
@@ -190,7 +240,7 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
     const its = onClaudeFirst(pms.filter((c) => whose.get(c.id) === p.id).sort((a, b) => place(a.id) - place(b.id)));
     // one that has none, and did not say so, gets one when the app opens (`ProjectPms.ensure`)
     if (its.length > 0 || p.pms !== undefined) p.pms = its;
-    if (had !== undefined) giveOwnNumber(records, had, its.filter((id) => back.has(id)), oldRecords, state.pmSettings);
+    if (had !== undefined) giveOwnNumber(records, had, its.flatMap((id) => back.get(id) ?? []), oldRecords, state.pmSettings);
   }
   add('pmsLeft', [...back.keys()].filter((id) => whose.get(id) === undefined).length);
   state.pmRecords = [...records.values()].filter((r) => allJobs(r).length > 0 || r.atOnce !== undefined || r.standing || r.plain);
@@ -199,7 +249,12 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   // the item says it, also of a session that was started since; for one that is on none, the copy does
   const onItem = new Map(state.pmRecords.flatMap((r) => allJobs(r).flatMap((j) => j.items.flatMap((i) => i.sessions.map((s) => [s.cardId, r.cardId] as const)))));
   const oldStarter = new Map(old?.sessions.flatMap((s) => (s.startedBy ? [[s.id, s.startedBy.cardId] as const] : [])));
-  const startedFor = (cardId: string): Back | undefined => back.get(onItem.get(cardId) ?? oldStarter.get(cardId) ?? '');
+  /** the one that is given back what this session says; nobody can say it to a PM on another AI */
+  const hears = (pm: string | undefined): Back | undefined => {
+    const b = back.get(pm ?? '');
+    return b && canWork(b.card) ? b : undefined;
+  };
+  const startedFor = (cardId: string): Back | undefined => hears(onItem.get(cardId) ?? oldStarter.get(cardId));
   for (const s of state.sessions) {
     const link = s.startedBy;
     // a PM has nobody it reports to; what it had not been read stays in its own conversation
@@ -218,7 +273,7 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   for (const s of pms) {
     if (back.has(s.id) || !s.keptNews) continue;
     const stays = s.keptNews.filter((k) => {
-      const to = startedFor(k.cardId) ?? back.get(oldNews.get(k.cardId) ?? '');
+      const to = startedFor(k.cardId) ?? hears(oldNews.get(k.cardId));
       if (!to) return true;
       to.by.add(s.id);
       to.card.keptNews = [...(to.card.keptNews ?? []), k].slice(-MAX_KEPT_NEWS);
@@ -231,6 +286,10 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
 
   // ── the message boxes, and how the jobs stand that went back ──────────────
   let ui = isUi(state.ui) ? state.ui : undefined;
+  const files: Upgraded['files'] = [];
+  const say = (cardId: string, text: string): void => {
+    ui = intoBox(ui, cardId, text, (id) => how.reportsFile(id), wordsInFile, files);
+  };
   const card = (id: string): PersistedSession | undefined => byId.get(id);
   for (const [cardId, b] of back) {
     const open = b.jobs.filter((j) => !isOver(j));
@@ -239,9 +298,10 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
     const waiting = told ? [] : running.filter(({ how }) => how === 'stands-still').map(({ job }) => job);
     add('jobsWaiting', waiting.length);
     for (const j of open) if (j.state === 'paused') add(j.paused?.why === 'week' ? 'jobsPausedWeek' : 'jobsPaused');
-    if (open.length + b.reports === 0) continue;
     const project = state.projects.find((p) => p.id === whose.get(cardId))?.name;
-    ui = withWords(ui, cardId, givenBackWords({
+    if (b.left.length > 0) say(cardId, leftThereWords({ ...(project === undefined ? {} : { project }), by: [...b.leftWith].map(nameOf), jobs: b.left }));
+    if (open.length + b.reports === 0) continue;
+    say(cardId, givenBackWords({
       ...(project === undefined ? {} : { project }),
       by: [...b.by].map(nameOf), cutOff: [...b.cutOff].map(nameOf), jobs: open, waiting, reports: b.reports,
     }));
@@ -249,7 +309,8 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   const gone = new Set(stepped.map((s) => s.id).filter((id) => !back.has(id)));
   for (const { id } of old ? pms.filter((c) => !back.has(c.id)) : []) {
     const to = [...back.values()].filter((b) => b.by.has(id));
-    const stays = currentJobs(records.get(id)).filter((j) => gone.has(oldJobs.get(j.id)?.cardId ?? ''));
+    const from090 = (whoseIs: (cardId: string) => boolean): Job[] =>
+      currentJobs(records.get(id)).filter((j) => whoseIs(oldJobs.get(j.id)?.cardId ?? '') && !isOver(j));
     const held = ui?.[draftKeyOf(id)];
     const without = typeof held === 'string' ? withoutInherited(held) : undefined;
     if (ui && without !== undefined) {
@@ -258,10 +319,12 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
     }
     const text = handedOverWords({
       to: to.map((b) => ({ name: nameOf(b.card.id), jobs: b.jobs, past: b.past.length })),
-      stays: without === undefined ? [] : stays,
+      // it knows of these already, unless the text that said so was only taken out just now
+      stays: without === undefined ? [] : from090((c) => gone.has(c)),
+      otherAi: without === undefined ? [] : from090((c) => back.has(c)),
       unsaid: without !== undefined,
     });
-    if (text !== undefined) ui = withWords(ui, id, text);
+    if (text !== undefined) say(id, text);
   }
   if (ui) state.ui = ui;
 
@@ -271,7 +334,7 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   const summary: UpgradeSummary | undefined =
     said.length === 0 ? undefined : { at: how.at, backup: how.backup, from: '0.9.0', counts: Object.fromEntries(said) };
   if (summary) state.upgrade = summary;
-  return { state, ...(summary ? { summary } : {}), productGroups: [], files: [] };
+  return { state, ...(summary ? { summary } : {}), productGroups: [], files };
 }
 
 /** A job with the ids its items had before 0.9.0 put it on a board that had those already ("12.2" was "12"), where they are free now. */
@@ -290,24 +353,36 @@ function withOldIds(job: Job, before: Job | undefined, board: readonly Job[], re
 }
 
 /**
- * How many worker sessions at once the PM has that stayed. 0.9.0 gave it the
- * highest number of all of them; its own comes back, unless somebody has set
- * another one since.
+ * How many worker sessions at once the PM has that stayed: its own number again,
+ * unless somebody has set another one since. 0.9.0 gave a board that open jobs came
+ * to the highest number of all of them. One that none came to lost its own instead:
+ * that was its job's, and does not count on a job with a number.
  */
 function giveOwnNumber(
   records: Map<string, PmRecord>,
   cardId: string,
-  others: readonly string[],
+  others: readonly Back[],
   old: ReadonlyMap<string, PmRecord>,
   settings: WorkspaceState['pmSettings']
 ): void {
   const record = records.get(cardId);
-  const moved = others.filter((id) => currentJobs(old.get(id)).some((j) => !isOver(j)));
-  if (record?.atOnce === undefined || moved.length === 0) return;
-  const all = [cardId, ...others].map((id) => old.get(id)).filter((r) => currentJobs(r).length > 0);
+  if (!record) return;
+  const numberOf = (id: string): number | undefined =>
+    openJobs(old.get(id)).length > 0 ? projectAtOnce(old.get(id), settings) : undefined;
+  const own = numberOf(cardId);
+  if (record.atOnce === undefined) {
+    if (own !== undefined && own !== projectAtOnce(record, settings)) records.set(cardId, { ...record, atOnce: own });
+    return;
+  }
+  const came = others.map((b) => b.card.id).filter((id) => currentJobs(old.get(id)).some((j) => !isOver(j)));
+  if (came.length === 0) return;
+  const all = [cardId, ...others.map((b) => b.card.id)].map((id) => old.get(id)).filter((r) => currentJobs(r).length > 0);
   if (record.atOnce !== Math.max(...all.map((r) => projectAtOnce(r, settings)))) return;
   const next = { ...record };
   delete next.atOnce;
-  if (openJobs(old.get(cardId)).length > 0) next.atOnce = projectAtOnce(old.get(cardId), settings);
+  // one that 0.9.0 made has none of its own: it goes by the jobs that stay with it
+  const stay = others.filter((b) => b.leftWith.has(cardId)).flatMap((b) => numberOf(b.card.id) ?? []);
+  const number = own ?? (stay.length > 0 ? Math.max(...stay) : undefined);
+  if (number !== undefined) next.atOnce = number;
   records.set(cardId, next);
 }

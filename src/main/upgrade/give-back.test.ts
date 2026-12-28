@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { draftKeyOf } from '../../shared/composer-draft-keys';
+import { draftKeyOf, MAX_DRAFT_CHARS } from '../../shared/composer-draft-keys';
 import { allJobs, currentJobs, projectAtOnce, type Job, type PmRecord } from '../../shared/pm';
 import type { StartedBy } from '../../shared/started-sessions';
 import { WorkspaceStore, type PersistedSession, type WorkspaceState } from '../workspace/store';
@@ -62,7 +62,7 @@ function seen(done: Upgraded): Done {
   };
 }
 
-const HOW = { at: at(59), backup: '/data/backup-before-0.9.1' };
+const HOW = { at: at(59), backup: '/data/backup-before-0.9.1', reportsFile: (id: string) => `/data/reports/${id}.md` };
 /** The file of 0.9.0, changed since by `change`, upgraded with the copy that version made. */
 function from090(change: (now: File) => void = () => undefined, more: { copy?: (old: File) => unknown; repos?: Repos } = {}): Done {
   const now = fixture('0.9.0');
@@ -82,7 +82,7 @@ const close = (now: File, id: string): void => void (now.sessions = now.sessions
 describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
   /** who is a PM of what, what each has, and who reports to whom; not what a restart in between ended */
   const without = (j: Job, ...keys: (keyof Job)[]): Partial<Job> => Object.fromEntries(Object.entries(j).filter(([k]) => !keys.includes(k as keyof Job)));
-  const asIs = (d: Upgraded): unknown => {
+  const asIs = (d: Upgraded): { projects: unknown; sessions: unknown; boards: Record<string, { atOnce: number; jobs: Partial<Job>[]; past: Partial<Job>[] }> } => {
     const { state } = d;
     // the PM on Claude that is made beside one on another AI has another id each time
     const id = (cardId: string): string => (/^(new-\d+|[0-9a-f-]{36})$/.test(cardId) ? 'made' : cardId);
@@ -105,17 +105,23 @@ describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
   it('are the same PMs in the same order, each with the same jobs, items, finished jobs, reports and worker sessions', () => {
     let made = 0;
     const straight = upgradeState(load(fixture('0.8.167')), new Map(), {
-      ...HOW, products: '', newId: () => `new-${++made}`, unread: [], reportsFile: () => '',
+      ...HOW, products: '', newId: () => `new-${++made}`, unread: [],
     });
     const d = from090();
-    expect(asIs(d)).toEqual(asIs(straight));
+    // the one difference there is meant to be: a PM on another AI does not get its open job
+    const [by090, by0167] = [asIs(d), asIs(straight)];
+    const left = by0167.boards['blog-pm'].jobs;
+    expect(left).toHaveLength(1);
+    expect(by090.boards.made.jobs).toEqual(left);
+    for (const x of [by090, by0167]) for (const id of ['made', 'blog-pm']) delete x.boards[id];
+    expect(by090).toEqual(by0167);
     expect(d.pms('shop')).toEqual(['labels', 'build', 'design']);
     expect(d.state.version).toBe(6);
   });
 
   it('and the summary says what went back', () => {
     const d = from090();
-    expect(d.counts).toEqual({ pmsBack: 3, jobsBack: 3, jobsPastBack: 2, itemsBack: 1, jobsWaiting: 1 });
+    expect(d.counts).toEqual({ pmsBack: 3, jobsBack: 2, jobsLeft: 1, jobsPastBack: 2, itemsBack: 1 });
     expect(d.summary).toMatchObject({ from: '0.9.0', backup: HOW.backup });
   });
 
@@ -150,7 +156,19 @@ describe('a job that goes back', () => {
     });
     expect(d.jobs('build')).toEqual([]);
     expect(d.board('build')!.past.map((j) => j.id)).toEqual(['p-build', 'j-build']);
-    expect(d.counts).toMatchObject({ jobsBack: 2, jobsPastBack: 3 });
+    expect(d.counts).toMatchObject({ jobsBack: 1, jobsPastBack: 3 });
+  });
+
+  it('...with the ids its items had: a finished job has them to itself', () => {
+    const d = from090((now) => {
+      const r = kept(now);
+      const j = jobIn(now, 'j-design');
+      delete r.also;
+      r.past = [...r.past, { ...j, ...ended(j), finishedAt: at(55) }];
+      r.job = { ...r.job!, items: [...r.job!.items] };
+    });
+    expect(d.board('design')!.past.at(-1)!.items.map((i) => [i.id, i.was])).toEqual([['12', undefined], ['14', undefined]]);
+    expect(d.counts).toMatchObject({ itemsBack: 1 });
   });
 
   it('one begun since stays with the PM that has it, with its worker session', () => {
@@ -202,7 +220,8 @@ describe('a job that goes back', () => {
     });
     // the one pause was the whole project's, so Resume all ends it on every board
     for (const id of ['build', 'design']) expect(currentJobs(d.board(id))[0]).toMatchObject({ state: 'paused', paused: { ...paused, all: true } });
-    expect(d.counts).toMatchObject({ jobsPaused: 2, jobsWaiting: 1 });
+    expect(d.counts).toMatchObject({ jobsPaused: 2 });
+    expect(d.counts.jobsWaiting).toBeUndefined();
     expect(d.box('build')).toContain('2 items, 2 not ended, paused.');
     expect(d.box('build')).toContain('when the user presses Resume the work');
   });
@@ -285,7 +304,10 @@ describe('a session that was a PM', () => {
 
   it('in a worktree that git alone knows of is a PM of that project', () => {
     const d = from090(
-      (now) => void ((cardIn(now, 'build').identity as Raw).folder = '/elsewhere/shop-2'),
+      (now) => {
+        (cardIn(now, 'build').identity as Raw).folder = '/elsewhere/shop-2';
+        ((now.upgrade as Raw).counts as Raw).jobsMoved = 2;
+      },
       {
         repos: new Map([['build', { kind: 'repo', commonDir: '/work/shop/.git', primaryPath: '/work/shop' }]]),
         copy: (old) => (delete old.pmRecords.find((r) => r.cardId === 'build')!.job, old),
@@ -369,7 +391,6 @@ describe('the message boxes', () => {
     // a worker session of Design is brought back by the start, and Build is given its report by
     // it: a PM that hears anything then is told to go on with its board, so neither job waits
     for (const id of ['design', 'build']) expect(d.box(id)).not.toContain('Nobody is at work');
-    expect(d.box('blog-pm')).toContain('It waits until this message is sent');
   });
 
   it('a PM that gets no news from the start is told that its job waits, and one closed worker without a report is no report', () => {
@@ -380,11 +401,85 @@ describe('the message boxes', () => {
     });
     expect(d.box('build')).toContain('It waits until this message is sent');
     expect(d.box('build')).not.toContain('that nobody had been given');
-    expect(d.counts).toMatchObject({ jobsWaiting: 2 });
+    expect(d.counts).toMatchObject({ jobsWaiting: 1 });
   });
 });
 
+describe('a PM that runs on another AI', () => {
+  // it cannot work on a job yet, and the PM on Claude that has the job can
+  const switched = (now: File): void => void ((cardIn(now, 'build').identity as Raw).providerId = 'codex');
+
+  it('is a PM again, and its job that is not finished stays with the PM that has it. It is told so, and nothing it cannot do', () => {
+    const d = from090(switched);
+    expect(d.session('build').pm).toBe(true);
+    expect(d.jobs('build')).toEqual([]);
+    expect(d.jobs(KEPT)).toEqual(['j-build']);
+    expect(d.session('w-build').startedBy?.cardId).toBe(KEPT);
+    expect(d.session(KEPT).keptNews).toHaveLength(1);
+    expect(d.board('build')!.past.map((j) => j.id)).toEqual(['p-build']);
+    expect(d.counts).toEqual({ pmsBack: 3, jobsBack: 1, jobsLeft: 2, jobsPastBack: 2, itemsBack: 1 });
+    expect(d.box('build')).toContain('So what is not finished stays on the board of "Labels", which goes on with it:');
+    expect(d.box('build')).toContain('Job 3 ("Build the front")');
+    expect(d.box('build')).not.toMatch(/read_job|waits until/);
+    // 0.9.0's text was taken out of this box, so what is left of it that is true is said
+    expect(d.box(KEPT)).toContain('This job on your board is from a PM on another AI, which cannot go on with it yet, so it stays with you:');
+  });
+
+  it('gets a job back that has finished since', () => {
+    const d = from090((now) => {
+      switched(now);
+      const r = kept(now);
+      const j = jobIn(now, 'j-build');
+      Object.assign(r, { job: r.also![0], also: undefined, past: [...r.past, { ...j, ...ended(j), finishedAt: at(55) }] });
+    });
+    expect(d.board('build')!.past.map((j) => j.id)).toEqual(['p-build', 'j-build']);
+    expect(d.box('build')).not.toContain('does not run on Claude');
+  });
+
+  it('the PM that has the job has its own number at once, or that of the job when it has none', () => {
+    // 0.9.0 made the PM of blog, and its only job is the one that stays: 2 at once
+    const d = from090();
+    const made = d.pms('blog')!.find((id) => id !== 'blog-pm')!;
+    expect(d.jobs(made)).toEqual(['j-blog']);
+    expect(projectAtOnce(d.board(made), d.state.pmSettings)).toBe(2);
+  });
+});
+
+it('what does not fit in a message box is in a file, and a box that has no room for a word more is left alone', () => {
+  const typed = (n: number) => (now: File): void => void (now.ui[draftKeyOf('build')] = 'x'.repeat(MAX_DRAFT_CHARS - n));
+  const d = from090(typed(400));
+  expect(d.files.map((f) => f.file)).toEqual(['/data/reports/build.md']);
+  expect(d.files[0].text).toContain('Job 3 ("Build the front")');
+  expect(d.box('build')).toContain('All of it is in this file:\n/data/reports/build.md');
+  expect(d.box('build').length).toBeLessThanOrEqual(MAX_DRAFT_CHARS);
+  const full = from090(typed(10));
+  expect(full.box('build')).toBe('x'.repeat(MAX_DRAFT_CHARS - 10));
+  expect(full.files).toHaveLength(1);
+});
+
 describe('how many worker sessions at once', () => {
+  it('is its own for a PM that stayed and that no open job came to: 0.9.0 let go of it', () => {
+    const own = job('j-own', { atOnce: 1, startedAt: at(8) });
+    const d = from090(
+      (now) => {
+        const r = kept(now);
+        delete r.also;
+        delete r.atOnce;
+        r.job = { ...own, no: 6 };
+        delete ((now.upgrade as Raw).counts as Raw).jobsMoved;
+      },
+      {
+        copy: (old) => {
+          for (const r of old.pmRecords) if (r.cardId === 'build' || r.cardId === 'design') delete r.job;
+          old.pmRecords.find((r) => r.cardId === KEPT)!.job = own;
+          return old;
+        },
+      }
+    );
+    expect(d.jobs(KEPT)).toEqual(['j-own']);
+    expect(projectAtOnce(d.board(KEPT), d.state.pmSettings)).toBe(1);
+  });
+
   it('is what each PM had, and the one that stayed has no other number than its own', () => {
     const d = from090();
     expect(['build', 'design'].map((id) => d.board(id)?.atOnce)).toEqual([2, 4]);

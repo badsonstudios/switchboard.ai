@@ -65,7 +65,10 @@ Switchboard finds out who was a PM, and whose each job was, from the copy that 0
 start. So some things cannot come back, and the list says so:
 
 - **You have closed such a session for good.** It is not made again. Its jobs stay with the PM that has them.
-- **The copy is not there any more.** Then nothing is moved. You can still right-click such a session and
+  When you opened its conversation again from **History**, that is a new session to Switchboard, and it stays a plain one.
+- **It runs on another AI than Claude.** It is a PM again, but a PM on another AI cannot start work yet. So its jobs that are
+  not finished stay with the PM on Claude that has them, which goes on with them. Its finished jobs do go back.
+- **The copy is not there any more, or is damaged.** Then nothing is moved. You can still right-click such a session and
   choose **Make this a PM**. It then starts with an empty board.
 
 **You use such a session for something else now?** It is a PM again all the same. When it has no job open,

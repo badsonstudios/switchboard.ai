@@ -138,18 +138,34 @@ export async function backUp(dataDir: string, body: string, from: UpgradedFrom, 
   return dir;
 }
 
+/** The moment in a backup folder's name, "…-2026-12-27-192648" or with "-2" behind it. */
+function momentOf(name: string): number {
+  const m = /-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)(\d\d)(-\d+)?$/.exec(name);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : NaN;
+}
+/** Two starts at once made a backup each, at most this far apart: a start waits 12 s for a file. */
+const SAME_START_MS = 60_000;
+
 /**
- * The workspace file in the copy that an earlier upgrade made and named in its
- * summary; undefined = it is not there. The data folder can have been moved since,
- * with the copy in it. One that somebody holds open throws, after a wait: it IS
- * there, and to go on without it would be for good.
+ * Every workspace file there is of the moment before an earlier upgrade, the best
+ * first: the one in the copy that its summary names, what was beside that one
+ * (`.bak`, a save older), and the same of another copy of that same start. The data
+ * folder can have been moved since, with the copies in it. One that somebody holds
+ * open throws, after a wait: it IS there, and to go on without it would be for good.
  */
-export async function earlierCopy(dataDir: string, named: string, patient: Patience): Promise<Buffer | undefined> {
+export async function* earlierCopies(dataDir: string, named: string, patient: Patience): AsyncGenerator<{ file: string; bytes: Buffer }> {
   // whichever system's path it is: a folder can come from another computer
   const name = named.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
-  for (const dir of [named, path.join(dataDir, name)]) {
-    const bytes = await patient(() => held(path.join(dir, FILE)));
-    if (bytes) return bytes;
+  const at = momentOf(name);
+  const kind = name.replace(/\d{4}-.*$/, '');
+  const same = fs
+    .readdirSync(dataDir)
+    .filter((n) => n !== name && kind !== '' && n.startsWith(kind) && Math.abs(momentOf(n) - at) <= SAME_START_MS)
+    .sort((a, b) => Math.abs(momentOf(a) - at) - Math.abs(momentOf(b) - at) || a.localeCompare(b));
+  for (const dir of new Set([named, path.join(dataDir, name), ...same.map((n) => path.join(dataDir, n))])) {
+    for (const file of [path.join(dir, FILE), path.join(dir, `${FILE}.bak`)]) {
+      const bytes = await patient(() => held(file));
+      if (bytes) yield { file, bytes };
+    }
   }
-  return undefined;
 }

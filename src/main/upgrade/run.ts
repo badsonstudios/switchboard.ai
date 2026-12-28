@@ -26,10 +26,10 @@ import { errorText } from '../../shared/error-text';
 import type { UpgradeSummary } from '../../shared/upgrade';
 import type { Logger } from '../log/logger';
 import { ONE_PM, type WorkspaceState, type WorkspaceStore } from '../workspace/store';
-import { BACKUP_PREFIX, backUp, earlierCopy, put } from './backup';
+import { BACKUP_PREFIX, backUp, earlierCopies, put } from './backup';
 import { upgradeState, type Upgraded } from './change';
 import { askTheDisk, type FactsDeps } from './facts';
-import { giveBack, hasSteppedBack, pmsToBe, type OldCopy } from './give-back';
+import { giveBack, hasSteppedBack, pmsToBe, saysWhoWas, type OldCopy } from './give-back';
 import { patience, type Patience } from './patience';
 import { OPERATOR_FOLDER, PRODUCTS_FILE, productsText, writeProducts } from './products';
 import { unreadOf } from './unread';
@@ -69,10 +69,13 @@ export async function runUpgrade(deps: UpgradeDeps): Promise<UpgradeSummary | un
     const backup = await backUp(dataDir, body, from, now, patient);
     step = 'change';
 
+    // named after the backup too, so that a second upgrade, after going back, writes over nothing
+    const reportsFile = (cardId: string): string =>
+      path.join(dataDir, REPORTS_FOLDER, `${path.basename(backup).slice(BACKUP_PREFIX.length)}-${cardId.replace(/[^\w-]/g, '_')}.md`);
     let done: Upgraded;
     if (from === '0.9.0') {
       const copy = await copyFrom090(state, deps, patient);
-      done = giveBack(state, copy, await askTheDisk(state, pmsToBe(state, copy), deps), { at: now.toISOString(), backup });
+      done = giveBack(state, copy, await askTheDisk(state, pmsToBe(state, copy), deps), { at: now.toISOString(), backup, reportsFile });
     } else {
       done = upgradeState(state, await askTheDisk(state, state.sessions.filter((s) => s.pm === true), deps), {
         at: now.toISOString(),
@@ -80,9 +83,7 @@ export async function runUpgrade(deps: UpgradeDeps): Promise<UpgradeSummary | un
         products: path.join(dataDir, OPERATOR_FOLDER, PRODUCTS_FILE),
         newId: deps.newId ?? (() => crypto.randomUUID()),
         unread: unreadOf(body, state),
-        // named after the backup too, so that a second upgrade, after going back, writes over nothing
-        reportsFile: (cardId) =>
-          path.join(dataDir, REPORTS_FOLDER, `${path.basename(backup).slice(BACKUP_PREFIX.length)}-${cardId.replace(/[^\w-]/g, '_')}.md`),
+        reportsFile,
       });
     }
 
@@ -113,19 +114,19 @@ export async function runUpgrade(deps: UpgradeDeps): Promise<UpgradeSummary | un
   }
 }
 
-/** The file as it was before 0.9.0, when that version made one PM of several; undefined = nothing to ask it, or it is not there. */
+/** The file as it was before 0.9.0, when that version made one PM of several; undefined = nothing to ask it, or no copy knows. */
 async function copyFrom090(state: WorkspaceState, { store, dataDir, log }: UpgradeDeps, patient: Patience): Promise<OldCopy | undefined> {
   if (!state.upgrade || !hasSteppedBack(state)) return undefined;
   const { backup } = state.upgrade;
-  const bytes = await earlierCopy(dataDir, backup, patient);
-  if (!bytes) {
-    log.warn('the copy that 0.9.0 made is not there: the sessions that were PMs stay plain ones', { backup });
-    return undefined;
+  for await (const { file, bytes } of earlierCopies(dataDir, backup, patient)) {
+    try {
+      const copy = store.readCopy(bytes);
+      if (saysWhoWas(state, copy)) return copy;
+      log.warn('a copy that 0.9.0 made does not have the PMs and the jobs in it that this version moved', { file });
+    } catch (err) {
+      log.warn('a copy that 0.9.0 made cannot be read', { file, error: errorText(err) });
+    }
   }
-  try {
-    return store.readCopy(bytes);
-  } catch (err) {
-    log.warn('the copy that 0.9.0 made cannot be read: the sessions that were PMs stay plain ones', { backup, error: errorText(err) });
-    return undefined;
-  }
+  log.warn('there is no copy of before 0.9.0 to ask: the sessions that were PMs stay plain ones', { backup });
+  return undefined;
 }

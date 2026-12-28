@@ -8154,6 +8154,8 @@ read, and only asked who and whose: how a job stands is what the file says now.
 - **Its jobs go back as they stand now**, open or finished. An item `12.2` is `12` again when that is free on its board. Numbers of
   jobs stay as the user knows them. A finished job that the shared list had no room for comes back too, from the file or the copy.
   An open one that is not in the file any more is not made again.
+- **A PM on another AI** is one again, and its open jobs stay with the PM on Claude that has them: it cannot work on them
+  yet, and that one can. The summary counts them, and both boxes say it. Its finished jobs go back.
 - **Each PM has its own number at once again**, the one that stayed too, unless somebody has set another one since.
 - **A pause stays**, also one that came from another job: nothing the user stopped goes on by itself.
   0.9.0 had one pause for a project, so on each board it counts as given to all PMs, and Resume all ends it.
@@ -8163,7 +8165,8 @@ read, and only asked who and whose: how a job stands is what the file says now.
   wrote it. Else it may have been read, so the PM gets a text that says what went back to whom. A PM that has open jobs
   back gets one that says how they stand; a job nobody is at work on waits until that is sent, and is counted apart.
 - **A project the user has taken off the list since** is not opened again: its PMs are PMs of no project, with their jobs.
-- **No copy**: nothing is moved, and the summary says so. One that another program holds open is not "no copy": it is
+- **No copy**: nothing is moved, and the summary says so. One that can be read but has fewer PMs or jobs in it than 0.9.0's summary
+  counted is not believed. The `.bak` beside it is asked then, and another copy of that same start. One that another program holds open is not "no copy": it is
   waited for, and else the whole upgrade waits for the next start.
 - **Nothing was merged**: the project lists its one PM, there is no new summary, and what 0.9.0 said stays under Help.
 

@@ -107,11 +107,36 @@ export function givenBackWords(g: GivenBack): string {
   return lines.join('\n');
 }
 
+export interface LeftThere {
+  project?: string;
+  /** the PMs that have them */
+  by: readonly string[];
+  jobs: readonly Job[];
+}
+
+/** What a session is told that is a PM again on another AI: its work stays with the PM on Claude. It has no tools of a PM, so it is for the user. */
+export function leftThereWords(l: LeftThere): string {
+  const by = l.by.map((n) => quoted(n)).join(', ');
+  return [
+    `${NOT_SENT} The update to 0.9.0 had made this session a plain one, and given its work to ${by}. It is a PM${l.project === undefined ? '' : ` of ${quoted(l.project)}`} ` +
+      `again. It does not run on Claude, and a PM on another AI cannot start work yet. So what is not finished stays on the board of ${by}, which goes on with it:`,
+    '',
+    ...l.jobs.flatMap((j) => jobLines(j)),
+    '',
+    'There is nothing to do here.',
+  ].join('\n');
+}
+
+/** ...when the words for a session are more than its message box keeps. */
+export const wordsInFile = (file: string): string => `${NOT_SENT} What it has to say here is too long for this box. All of it is in this file:\n${file}`;
+
 export interface HandedOver {
   /** the sessions that are PMs again, and which of its jobs went back to each */
   to: readonly { name: string; jobs: readonly Job[]; past: number }[];
   /** jobs of sessions that are closed: they stay with it */
   stays: readonly Job[];
+  /** ...and of PMs on another AI, which cannot go on with them */
+  otherAi: readonly Job[];
   /** 0.9.0's own text about all this is still in the box as it was, so nothing of it was ever said */
   unsaid: boolean;
 }
@@ -129,15 +154,18 @@ export function handedOverWords(h: HandedOver): string | undefined {
       ])
     );
   }
-  const open = h.stays.filter(isJobOpen);
-  if (open.length > 0) {
+  const staying = (jobs: readonly Job[], from: string): void => {
+    const open = jobs.filter(isJobOpen);
+    if (open.length === 0) return;
     lines.push(
       ...(lines.length > 0 ? [''] : []),
-      `${open.length === 1 ? 'This job on your board is' : 'These jobs on your board are'} from a session that was a PM here and is closed now, so ${open.length === 1 ? 'it stays' : 'they stay'} with you:`,
+      `${open.length === 1 ? 'This job on your board is' : 'These jobs on your board are'} from ${from}, so ${open.length === 1 ? 'it stays' : 'they stay'} with you:`,
       '',
       ...open.flatMap((j) => jobLines(j))
     );
-  }
+  };
+  staying(h.stays, 'a session that was a PM here and is closed now');
+  staying(h.otherAi, 'a PM on another AI, which cannot go on with it yet');
   if (lines.length === 0) return undefined;
   return [`${NOT_SENT} ${lines[0]}`, ...lines.slice(1), '', 'Read the board with read_job before you go on.'].join('\n');
 }

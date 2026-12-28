@@ -416,7 +416,7 @@ describe('from 0.9.0, with the copy it made', () => {
     expect(pms()).toEqual(GIVEN_BACK);
     expect(read().version).toBe(6);
     expect(backups()).toHaveLength(1);
-    expect(summary).toMatchObject({ from: '0.9.0', backup: path.join(dir, backups()[0]), counts: { pmsBack: 3, jobsBack: 3 } });
+    expect(summary).toMatchObject({ from: '0.9.0', backup: path.join(dir, backups()[0]), counts: { pmsBack: 3, jobsBack: 2, jobsLeft: 1 } });
     expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
     expect(fs.readFileSync(path.join(dir, backups()[0], HOW_TO_GO_BACK), 'utf8')).toContain('Install the version you had before (0.9.0).');
     expect(fs.readdirSync(path.join(dir, NAME)).sort()).toEqual([HOW_TO_GO_BACK, 'workspace.json'].sort());
@@ -513,6 +513,50 @@ describe('from 0.9.0, with the copy it made', () => {
     expect(read().version).toBe(6);
     expect(read().projects[0].pms).toEqual(['labels']);
     expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+  });
+
+  it.each([
+    ['holds nothing', () => ({})],
+    ['has a version and nothing else', () => ({ version: 4 })],
+    ['has sessions nobody can read', (old: Record<string, unknown>) => ({ ...old, sessions: 'x' })],
+    ['has jobs nobody can read', (old: Record<string, unknown>) => ({ ...old, pmRecords: [{ odd: 1 }] })],
+    ['has fewer PMs than 0.9.0 stepped back', (old: Record<string, unknown>) => ({ ...old, sessions: (old.sessions as { id: string }[]).filter((s) => s.id !== 'build') })],
+  ])('the copy can be read and %s: it is not believed, and the one beside it is asked', async (_, spoil) => {
+    const hollow = JSON.stringify(spoil(JSON.parse(invented('0.8.167').toString('utf8')) as Record<string, unknown>));
+    leftBy090();
+    fs.writeFileSync(copy(), hollow);
+    const { summary } = await start();
+    expect(read().projects[0].pms).toEqual(['labels']);
+    expect(currentJobs(read().pmRecords.find((r) => r.cardId === 'labels')).map((j) => j.id)).toEqual(['j-build', 'j-design']);
+    expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    leftBy090();
+    fs.writeFileSync(copy(), hollow);
+    fs.writeFileSync(`${copy()}.bak`, invented('0.8.167'));
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it('...and then another copy of that same start, but not one of another day', async () => {
+    leftBy090();
+    fs.writeFileSync(copy(), '{}');
+    const beside = (name: string): void => {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, 'workspace.json'), invented('0.8.167'));
+    };
+    beside('backup-before-0.9.0-2026-10-01-080000');
+    const { summary } = await start();
+    expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    leftBy090();
+    fs.writeFileSync(copy(), '{}');
+    beside('backup-before-0.9.0-2026-11-01-085001');
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
   });
 
   it('there are two copies, because somebody went back and updated again: the one the file names counts', async () => {

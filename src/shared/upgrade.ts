@@ -28,6 +28,8 @@ export const UPGRADE_KINDS = [
   'jobsBack',
   /** ...and the finished ones */
   'jobsPastBack',
+  /** ...and the ones that stay with the PM that has them: their own runs on another AI, which cannot go on with them yet */
+  'jobsLeft',
   /** items that have the id again that 0.9.0 had changed */
   'itemsBack',
   /** sessions that were PMs before 0.9.0 and are closed: what they had stays where it is */
@@ -78,11 +80,12 @@ export const UPGRADE_KINDS = [
 export type UpgradeKind = (typeof UPGRADE_KINDS)[number];
 
 /**
- * Two kinds of 0.9.0's own summary: PM sessions it made plain ones. They are read,
- * because that is how the upgrade knows that there is something to give back, and
- * not said any more: a file that has one gets a summary of its own.
+ * Kinds of 0.9.0's own summary: PM sessions it made plain ones, and the jobs it moved
+ * from them. They are read, because that is how the upgrade knows that there is
+ * something to give back, and how much; and not said any more: a file that has one
+ * gets a summary of its own.
  */
-export const STEPPED_BACK_KINDS = ['pmsPlain', 'pmsNewAi'] as const;
+export const STEPPED_BACK_KINDS = ['pmsPlain', 'pmsNewAi', 'jobsMoved'] as const;
 type SteppedBackKind = (typeof STEPPED_BACK_KINDS)[number];
 
 export interface UpgradeSummary {
