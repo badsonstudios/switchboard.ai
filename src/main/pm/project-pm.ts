@@ -21,8 +21,8 @@
 import crypto from 'crypto';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { errorText } from '../../shared/error-text';
-import { allJobs, openJobs, type PmAnswer, type PmRecord, type PmRefusal } from '../../shared/pm';
-import { PM_NAME_MAX, freePmTitle, pmTitle, pmsBeside, pmsOf, projectOfPm } from '../../shared/project-pms';
+import { allJobs, commandsRun, openJobs, type PmAnswer, type PmRecord, type PmRefusal } from '../../shared/pm';
+import { PM_NAME_MAX, freePmTitle, pmTitle, pmTitleAfter, pmsBeside, pmsOf, projectOfPm } from '../../shared/project-pms';
 import { pathKey, type ProjectRecord } from '../../shared/projects';
 import { cleanSenderName } from '../../shared/sibling-message';
 import type { Logger } from '../log/logger';
@@ -140,6 +140,12 @@ export class ProjectPms {
     for (const card of store.listSessions().filter((s) => s.pm === true)) {
       const listed = this.projectOf(card.id);
       if (listed && listed.id !== projectId) continue;
+      // the one version 0.9.0 named is its PM, wherever its folder is by now: a
+      // worktree that is gone cannot be traced to any project
+      if (card.id === project.pm) {
+        mine.push(card);
+        continue;
+      }
       const jobs = allJobs(this.recordOf(card.id));
       const known = projectFor(store.listProjects(), card.identity.folder, jobs.at(-1)?.project);
       // a worktree that was made outside the app is known to git alone
@@ -280,9 +286,11 @@ export class ProjectPms {
     if (card?.pm !== true) return card ? NO_PM : GONE;
     const open = openJobs(this.recordOf(cardId)).length;
     if (open > 0) return no('job-open', 'This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.');
+    // the project's own commands are run in its name, and what they say comes back to it
+    if (commandsRun(this.recordOf(cardId))) return no('commands-run', 'This PM is running the last commands of a job. Try again when they are done.');
     if (this.deps.isStarting(cardId)) return no('starting', 'This PM is being started with a message.');
     // it is no session yet, so there is nothing to keep of it
-    if (this.deps.isIdle(cardId)) return no('not-started', 'Nobody has written to this PM yet. Remove it instead.');
+    if (this.neverUsed(cardId)) return no('not-started', 'Nobody has written to this PM yet. Remove it instead.');
     const plain = { ...card };
     delete plain.pm;
     store.upsertSession(plain);
@@ -308,9 +316,9 @@ export class ProjectPms {
     return { ok: true };
   }
 
-  /** One with past jobs has worked, whatever became of its conversation. */
+  /** Nobody has written to it. One with a job on its board or behind it has worked, whatever became of its conversation. */
   private neverUsed(cardId: string): boolean {
-    return this.deps.isIdle(cardId) && this.recordOf(cardId).past.length === 0;
+    return this.deps.isIdle(cardId) && allJobs(this.recordOf(cardId)).length === 0;
   }
 
   private forget(cardId: string): void {
@@ -333,10 +341,11 @@ export class ProjectPms {
   renamed(before: ProjectRecord, after: ProjectRecord): void {
     if (before.name === after.name) return;
     const mine = new Set(pmsOf(after));
-    const called = this.deps.store.listSessions().filter((s) => mine.has(s.id) && s.identity.title === pmTitle(before.name));
-    for (const card of called) {
-      this.deps.store.upsertSession({ ...card, identity: { ...card.identity, title: pmTitle(after.name) } });
-    }
+    const called = this.deps.store.listSessions().flatMap((s) => {
+      const title = mine.has(s.id) ? pmTitleAfter(s.identity.title, before.name, after.name) : undefined;
+      return title === undefined ? [] : [{ ...s, identity: { ...s.identity, title } }];
+    });
+    for (const card of called) this.deps.store.upsertSession(card);
     if (called.length > 0) this.deps.changed();
   }
 

@@ -67,6 +67,8 @@ describe('the same branch or worktree', () => {
     ]);
     expect(said(others, { item: mine('12'), branch: 'fix/7' })).toContain('has the branch "fix/7" at work, for its item "7"');
     expect(said(others, { item: mine('12'), branch: 'fix/8' })).toContain('its item "8"');
+    // on Windows and macOS they are one branch
+    expect(said(others, { item: mine('12'), branch: 'Fix/8' })).toContain('its item "8"');
     expect(said(others, { item: mine('12'), folder: '/wt/7' })).toContain('has that worktree at work, for its item "7"');
     expect(said(others, { item: mine('12'), branch: 'fix/12' })).toBeUndefined();
     expect(said(others, { item: mine('12') })).toBeUndefined();

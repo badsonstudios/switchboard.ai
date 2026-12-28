@@ -10,7 +10,7 @@
 // Remove this PM for one nobody has written to. Main decides each; what is offered
 // here is only what it could do.
 import i18next from 'i18next';
-import { openJobs, type JobControl, type PmAnswer, type PmRefusal } from '../../../shared/pm';
+import { allJobs, commandsRun, openJobs, type JobControl, type PmAnswer, type PmRefusal } from '../../../shared/pm';
 import { jobControls } from '../../../shared/pm-board';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { answered } from '../../../shared/ipc/refusal';
@@ -99,9 +99,10 @@ export function pmRoleMenuItems(s: { id: string; providerId?: string; status?: s
   ];
   const record = pmRecordFor(s.id);
   if (!record) return canBePm(s) ? item('make') : [];
-  if (s.status === 'not-started') return record.past.length === 0 ? item('remove') : [];
-  const busy = openJobs(record).length > 0;
-  return item('unmake', !busy, busy ? 'pm.menu.unmakeJobOpen' : undefined);
+  // one with a job behind it has worked, whatever became of its conversation
+  if (s.status === 'not-started' && allJobs(record).length === 0) return item('remove');
+  const busy = openJobs(record).length > 0 ? 'pm.menu.unmakeJobOpen' : commandsRun(record) ? 'pm.menu.unmakeCommandsRun' : undefined;
+  return item('unmake', !busy, busy);
 }
 
 /**
@@ -130,6 +131,7 @@ const REFUSED: Record<PmRefusal, string> = {
   'other-ai': 'pm.refused.otherAi',
   'not-yours': 'pm.refused.notYours',
   'job-open': 'pm.refused.jobOpen',
+  'commands-run': 'pm.refused.commandsRun',
   'not-started': 'pm.refused.notStarted',
 };
 export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];

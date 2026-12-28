@@ -120,7 +120,9 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
 type World = ReturnType<typeof world>;
 
 async function withJob(over: Partial<StartedSessionsDeps> = {}, atOnce = 5): Promise<World> {
-  const w = world(over);
+  return giveJob(world(over), atOnce);
+}
+async function giveJob(w: World, atOnce = 5): Promise<World> {
   const r = await w.pm.startJob('s-pm', { words: 'Tickets' });
   if (!r.ok) throw new Error(r.reason);
   w.pm.setAtOnce('pm', atOnce);
@@ -141,8 +143,9 @@ function open(w: World, name: string): void {
 
 describe('two PMs of one project (issue 2352)', () => {
   /** A second PM beside the first, with the tickets of its own. */
-  async function both(): Promise<World> {
-    const w = await withJob();
+  const both = async (): Promise<World> => withTwo(world());
+  async function withTwo(w: World): Promise<World> {
+    await giveJob(w);
     w.cards.set('s-two', 'two');
     w.roles.add('two');
     w.projects = [{ id: 'p', name: 'Repo', primaryPath: '/repo', pms: ['pm', 'two'] }];
@@ -174,6 +177,24 @@ describe('two PMs of one project (issue 2352)', () => {
     // the branch is known after the session runs too, when nothing is being built any more
     open(w, 'a');
     expect((await from(w, 's-two', { item: '7', branch: 'b7' })).ok).toBe(true);
+  });
+
+  it('a session that was started by folder has the branch of that worktree at work, while it starts and after', async () => {
+    const w = world({ worktrees: () => Promise.resolve([{ path: '/repo', branch: 'main' }, { path: '/wt', branch: 'feat/x' }]) });
+    await withTwo(w);
+    expect((await from(w, 's-pm', { item: '2', folder: '/wt' })).ok).toBe(true);
+    const asked = (): Promise<{ ok: boolean }> => from(w, 's-two', { item: '7', branch: 'feat/x' });
+    expect(reason(await asked())).toContain('the PM "pm" of this project has the branch "feat/x" at work, for its item "2"');
+    open(w, 'x');
+    expect(w.records.get('pm')?.job?.items[1].sessions).toMatchObject([{ branch: 'feat/x' }]);
+    expect(reason(await asked())).toContain('the PM "pm" of this project has the branch "feat/x" at work');
+  });
+
+  it('two that ask for one worktree in the same breath: one gets it', async () => {
+    const w = await both();
+    const [a, b] = await Promise.all([from(w, 's-pm', { item: '2', folder: '/wt' }), from(w, 's-two', { item: '7', folder: '/wt' })]);
+    expect([a.ok, b.ok]).toEqual([true, false]);
+    expect(reason(b)).toContain('has that worktree at work');
   });
 
   it('two that ask for one ticket in the same breath: one gets it', async () => {
