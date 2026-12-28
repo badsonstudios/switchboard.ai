@@ -3716,7 +3716,10 @@ export function App(): React.JSX.Element {
   // One that is refused asks again, with the folder that was made for it.
   async function addPmInTree(j: WorktreeJob): Promise<void> {
     const added = await addPmCard(j.projectId, { name: j.title, folder: j.key ?? j.path });
-    if ('wrong' in added) setNewPmFor({ project: j.projectId, from: { name: j.title, branch: j.branch, said: added.wrong } });
+    if (!('wrong' in added)) return;
+    announce(added.wrong);
+    // not over one the user is filling in
+    setNewPmFor((open) => open ?? { project: j.projectId, from: { name: j.title, branch: j.branch, said: added.wrong } });
   }
   const confirmOpenProject = (folder: string, name: string): void => {
     setOpeningProject(false);
