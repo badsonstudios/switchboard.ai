@@ -589,6 +589,27 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
         expect(fs.readFileSync(path.join(pm, 'old', 'local.cfg'), 'utf8')).toBe('theirs\n');
       });
 
+      it('nor over a file in a repository of its own, in a folder git ignores: of those git says nothing', async () => {
+        commit(pm, '.gitignore', 'node_modules/\nvendor/\n', 'ignores vendor');
+        git(item, 'merge', '-q', '--no-edit', NAME);
+        const lib = path.join(pm, 'vendor', 'lib');
+        fs.mkdirSync(lib, { recursive: true });
+        git(lib, 'init', '-q', '-b', 'main');
+        git(lib, 'config', 'user.name', 't');
+        git(lib, 'config', 'user.email', 't@t');
+        commit(lib, 'a.txt', 'the library\n', 'lib');
+        fs.writeFileSync(path.join(lib, 'a.txt'), 'mine, not committed\n');
+        commit(item, '.gitignore', 'node_modules/\n', 'vendor is ours now');
+        commit(item, 'vendor/lib/a.txt', 'theirs\n', 'vendors the library');
+        expect(await on().mergeLocal('p1', item)).toEqual({
+          kind: 'refused',
+          code: 'target-overwrites',
+          detail: NAME,
+          files: ['vendor/lib/a.txt'],
+        });
+        expect(fs.readFileSync(path.join(lib, 'a.txt'), 'utf8')).toBe('mine, not committed\n');
+      });
+
       it('what the PM’s branch tracks itself is not in the way: other letters, a file that became a folder, a folder that became a file', async () => {
         commit(pm, 'Readme.md', 'x', 'r');
         commit(pm, 'thing', 'x', 't');

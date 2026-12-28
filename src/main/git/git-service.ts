@@ -1448,6 +1448,11 @@ export class GitService {
       const u = await this.guardedRead(folder, ['ls-files', '--others', '-z', '--', ...some], left());
       if (!u) return null;
       for (const f of u.out.split('\0')) if (f !== '') out.add(f);
+      // for a file in a repository of its own git lists nothing, which is not the same as tracked
+      const k = await this.guardedRead(folder, ['ls-files', '-z', '--', ...some], left());
+      if (!k) return null;
+      const has = k.out.split('\0');
+      for (const f of some) if (!has.some((t) => t === f || t.startsWith(`${f}/`))) out.add(f);
     }
     return [...out];
   }
