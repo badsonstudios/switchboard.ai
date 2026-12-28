@@ -374,7 +374,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     const under = (pm: string) => w.locator(`[data-pm-block="${pm}"] [data-rail-open]`).evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.railOpen!));
     expect(await under('build')).toEqual(['build', 'w-build']);
     expect((await under('design')).sort()).toEqual(['design', 'r-design', 'w-design', 'w-extra']);
-    expect(await under('labels')).toEqual([]);
+    expect(await under('labels')).toEqual(['labels']);
 
     // ── the item that 0.9.0 had made 12.2 is 12 again, on its own board ──────
     await row(w, 'Design work').locator('[data-rail-title]').click();
