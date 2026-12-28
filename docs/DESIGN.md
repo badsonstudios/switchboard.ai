@@ -7815,9 +7815,12 @@ say about a project's row and about where the user's own sessions stand.
   an order from before this step is kept, and version 0.9.0 can read the file.
 - **Ctrl+1 to 9 count in the order drawn**, folded or not: each PM with its work, then the user's
   own sessions, then the plain ones.
-- **The tree's line is over the rows, not under them** (issue 2330): a working or asking row has a
-  background of its own in some working looks, and that covered the line. A test reads the line
-  pixel by pixel past such rows, in every working look.
+- **The tree's line stays where it is beside a row that runs** (issue 2330). The line on to the next
+  row is the row's `::after`, which some working looks move and stretch for a layer of their own.
+  Its place and size are set back now, as its colour was. A test reads the line pixel by pixel past
+  working and asking rows, in every working look.
+- **The keyboard stays in the list**: after the project's menu, after a session or a PM is closed
+  from its row, and after a PM is added (`lib/list-keyboard`).
 
 Rejected: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).

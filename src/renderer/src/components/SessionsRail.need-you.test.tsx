@@ -181,7 +181,8 @@ describe('a session waiting on an approval is marked, with its clock (#1202)', (
     hold('a', 200_000);
     await mount([session('a', 'needs-permission')], []);
     expect(marked()).toEqual([]);
-    expect(rowOf('a').title).toBe('');
+    // its name, and not a word of an approval
+    expect(rowOf('a').title).toBe('a');
   });
 
   it('the last minute is urgent, and arrives on time without a re-render from outside', async () => {

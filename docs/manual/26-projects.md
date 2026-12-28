@@ -722,7 +722,7 @@ open Switchboard again, or tell the PM what to do with the item.
 - **The PM says that another PM has the ticket.** Then two PMs of the project were given the same
   work. Decide which of them goes on with it, and tell the other one to cancel its item.
 - **The Board tab is missing.** Either this is not a PM, or it is not running.
-  Click the project in the Sessions list, and press **Resume** if the PM is closed.
+  Click the PM's row under the project in the Sessions list, and press **Resume** if it is closed.
 - **The PM did not do as it was told.** What it should do is in two texts that you
   can read and change. See
   [The playbook and the worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief).

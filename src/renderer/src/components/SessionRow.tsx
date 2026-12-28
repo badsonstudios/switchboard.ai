@@ -651,6 +651,8 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   const remoteBadge = <RemoteControlBadge cardId={s.id} decorative />;
   const aiBadge = <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />;
   const hintLines = [
+    // what the row is called, which it may have cut (a PM's is further on, with its branch)
+    ...(pm ? [] : [title]),
     // the session's own name, where the row has its item's
     ...(lineOf ? [t('rail.lineSession', { session: s.title })] : []),
     ...(pulse.active ? [approvalHint(t, pulse)] : []),

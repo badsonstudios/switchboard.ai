@@ -200,11 +200,11 @@ describe('the stage of the item a worker session is on', () => {
     for (const look of ['boxed', 'tree'] as const) expect(text(await worker(look, 'idle'), '[data-rail-state="c1"]')).toBe('QA');
   });
 
-  it('leaves the session’s own state to the hint, with all of the stage’s name, in both looks with no boxes', async () => {
+  it('leaves the session’s own state to the hint, after its name and with all of the stage’s, in both looks with no boxes', async () => {
     job([item('Working')]);
     for (const look of PLAIN) {
-      expect((await worker(look, 'done')).dataset.lastPromptHint, look).toBe('stage: working\nwaiting for you');
-      expect((await worker(look, 'working')).dataset.lastPromptHint, look).toBe('stage: working\nworking');
+      expect((await worker(look, 'done')).dataset.lastPromptHint, look).toBe('gift-cards\nstage: working\nwaiting for you');
+      expect((await worker(look, 'working')).dataset.lastPromptHint, look).toBe('gift-cards\nstage: working\nworking');
     }
     expect((await worker('boxed', 'done')).dataset.lastPromptHint).toBeUndefined();
   });

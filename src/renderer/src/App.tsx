@@ -211,6 +211,7 @@ import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
 import { GuardedRefresh, latestWins } from './lib/latest-wins';
 import { TURN_END_REFRESH_MS, turnEndedInProject } from './lib/turn-ended-in-project';
+import { keepKeyboardAt } from './lib/list-keyboard';
 import { workFolderOf, type RowPlace } from './lib/list-order';
 import { movedProjects } from './lib/project-order';
 import { setWorktreeActions, setWorktreeFacts } from './lib/worktree-facts';
@@ -3703,6 +3704,8 @@ export function App(): React.JSX.Element {
     if (!a.ok) return pmRefusalWords(t, a);
     const { cardId } = a;
     await Promise.all([refreshSessions(), refreshProjects()]);
+    // the window with the button goes: the keyboard goes to the new PM's row
+    keepKeyboardAt(cardId);
     setNewPmFor(null);
     announce(t('pm.role.added', { name: ask.name }));
     void focusSession(cardId, { via: 'rail' });
