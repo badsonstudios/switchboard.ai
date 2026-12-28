@@ -1,5 +1,7 @@
 // Who was in which group, who started whom and who was a PM, before the upgrade
-// changes exactly that (issue 2260): `shared/upgrade` says what it is for.
+// changes exactly that (issue 2260): `shared/upgrade` says what it is for. And how
+// the PMs stood in the list of 0.8.167 (issue 2356).
+import { pathKey } from '../../shared/projects';
 import type { OrderFrom } from '../../shared/upgrade';
 import { storedGroupsOf } from '../workspace/stored-groups';
 import type { WorkspaceState } from '../workspace/store';
@@ -13,4 +15,23 @@ export function orderFromOfState(state: Pick<WorkspaceState, 'sessions' | 'proje
     projects: state.projects.map((p) => p.id),
     cards: state.sessions.map((s) => s.id),
   };
+}
+
+/**
+ * The PM cards as that list had them from top to bottom: each project's worktrees
+ * as the user had put them, its main folder, the other ones, and in each the order
+ * they were dragged into. One that was never moved stands behind those, in the
+ * order the sessions were opened.
+ */
+export function pmsAsDrawn(state: Pick<WorkspaceState, 'sessions' | 'projects' | 'ui'>): string[] {
+  const ui = state.ui && typeof state.ui === 'object' ? (state.ui as Record<string, unknown>) : {};
+  const lists = ui.railOrder && typeof ui.railOrder === 'object' ? (ui.railOrder as Record<string, unknown>) : {};
+  const keys = state.projects.flatMap((p) => {
+    const own = Object.keys(lists).filter((k) => k.startsWith(`project:${p.id}:`));
+    const placed = [...(p.worktreeOrder ?? []), p.primaryPath].map((at) => `project:${p.id}:${pathKey(at)}`);
+    return [...placed.filter((k) => own.includes(k)), ...own.filter((k) => !placed.includes(k))];
+  });
+  const pms = state.sessions.filter((s) => s.pm === true).map((s) => s.id);
+  const drawn = keys.flatMap((k) => (Array.isArray(lists[k]) ? (lists[k] as unknown[]) : [])).filter((id): id is string => pms.includes(id as string));
+  return [...new Set([...drawn, ...pms])];
 }

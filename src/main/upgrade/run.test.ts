@@ -13,7 +13,6 @@ import { GitService } from '../git/git-service';
 import { WorkspaceStore, type WorkspaceState } from '../workspace/store';
 import { BACKUP_PREFIX, HOW_TO_GO_BACK } from './backup';
 import { at, card, file, finished, item, job, project, record, startedBy, worker } from './fixture';
-import { lastInJobs, lastSaidIn } from './facts';
 import { repoAt } from './git-dirs';
 import { REPORTS_FOLDER, runUpgrade, type UpgradeDeps } from './run';
 
@@ -67,7 +66,6 @@ async function start(more: Partial<UpgradeDeps> = {}): Promise<{ store: Workspac
     store,
     dataDir: dir,
     log,
-    conversation: () => null,
     now: () => START,
     newId: () => `new-${++made}`,
     wait: () => Promise.resolve(),
@@ -100,7 +98,7 @@ describe('the backup', () => {
     });
     expect(seen).toEqual(['backup', 'products', 'workspace', 'done']);
     const [name] = backups();
-    expect(name).toMatch(/^backup-before-0\.9\.0-\d{4}-\d\d-\d\d-\d{6}$/);
+    expect(name).toMatch(/^backup-before-0\.9\.1-\d{4}-\d\d-\d\d-\d{6}$/);
     const backup = path.join(dir, name);
     expect(summary?.backup).toBe(backup);
     expect(fs.readFileSync(path.join(backup, 'workspace.json'), 'utf8')).toBe(body);
@@ -108,7 +106,7 @@ describe('the backup', () => {
     expect(fs.readFileSync(path.join(backup, 'pm-sessions', 'playbook.md'), 'utf8')).toBe('my playbook');
     expect(fs.readFileSync(path.join(backup, 'pm-sessions', 'jobs', 'job-1.md'), 'utf8')).toBe('a job');
     expect(fs.readFileSync(path.join(backup, HOW_TO_GO_BACK), 'utf8')).toContain(dir);
-    expect(read().version).toBe(5);
+    expect(read().version).toBe(6);
   });
 
   it('is never written over: going back and upgrading again makes another', async () => {
@@ -151,7 +149,7 @@ describe('the backup', () => {
     if (what === 'backup') expect(backups().flatMap((b) => fs.readdirSync(path.join(dir, b)))).not.toContain(HOW_TO_GO_BACK);
     expect(logged.some((l) => l.level === 'error' && l.msg.includes('was not upgraded'))).toBe(true);
     // the next start has a disk again
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).summary?.counts.pms).toBe(2);
     expect(backups()).toHaveLength(1);
   });
 
@@ -216,7 +214,7 @@ function scanner(holds: number, closed = false): { wait: (ms: number) => Promise
 
 describe('a virus scanner that opens every new file', () => {
   const isDone = (): void => {
-    expect(read().version).toBe(5);
+    expect(read().version).toBe(6);
     expect(backups()).toHaveLength(1);
     expect(fs.readdirSync(path.join(dir, 'operator'))).toEqual(['products.md']);
   };
@@ -231,7 +229,7 @@ describe('a virus scanner that opens every new file', () => {
     const s = scanner(holds, closed);
     const { summary } = await start({ wait: s.wait });
     s.gone();
-    expect(summary?.counts.pms).toBe(1);
+    expect(summary?.counts.pms).toBe(2);
     isDone();
     expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
     // what is held is waited for together, not one file after the other
@@ -246,7 +244,7 @@ describe('a virus scanner that opens every new file', () => {
     expect(s.waited()).toBeLessThan(15_000);
     s.gone();
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).summary?.counts.pms).toBe(2);
     isDone();
   });
 
@@ -260,7 +258,7 @@ describe('a virus scanner that opens every new file', () => {
     s.gone();
     expect(fs.existsSync(path.join(dir, backups()[0], HOW_TO_GO_BACK))).toBe(false);
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).summary?.counts.pms).toBe(2);
     isDone();
   });
 
@@ -275,7 +273,7 @@ describe('a virus scanner that opens every new file', () => {
     const waits: number[] = [];
     try {
       const { summary } = await start({ wait: (ms) => Promise.resolve(void waits.push(ms)) });
-      expect(summary?.counts.pms).toBe(1);
+      expect(summary?.counts.pms).toBe(2);
       expect(waits).toEqual([]);
       isDone();
     } finally {
@@ -368,7 +366,7 @@ describe('stopped at any moment', () => {
     store.setUi({ ...(store.getUi() as object), theme: 'nordic' });
     store.save();
     await start();
-    expect(read()).toMatchObject({ version: 5, sessions: once.sessions, pmRecords: once.pmRecords, upgrade: once.upgrade });
+    expect(read()).toMatchObject({ version: 6, sessions: once.sessions, pmRecords: once.pmRecords, upgrade: once.upgrade });
     expect(backups()).toHaveLength(1);
   });
 
@@ -381,15 +379,15 @@ describe('stopped at any moment', () => {
     store.setUi({ early: true });
     expect(store.save()).toBe(false);
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    await runUpgrade({ store, dataDir: dir, log, conversation: () => null });
-    expect(read()).toMatchObject({ version: 5, ui: { early: true } });
+    await runUpgrade({ store, dataDir: dir, log });
+    expect(read()).toMatchObject({ version: 6, ui: { early: true } });
   });
 
   it('what the load wanted to save in a file that needs no upgrade is saved', async () => {
-    write({ ...file({ sessions: [card('a', '/w', { nativeSessionId: 'same' }), card('b', '/w', { nativeSessionId: 'same' })] }), version: 5 });
+    write({ ...file({ sessions: [card('a', '/w', { nativeSessionId: 'same' }), card('b', '/w', { nativeSessionId: 'same' })] }), version: 6 });
     const store = new WorkspaceStore(ws(), log);
     store.load({ hold: true });
-    await runUpgrade({ store, dataDir: dir, log, conversation: () => null });
+    await runUpgrade({ store, dataDir: dir, log });
     await vi.waitFor(() => expect(read().sessions.filter((s) => s.nativeSessionId === 'same')).toHaveLength(1), { timeout: 3000 });
     expect(backups()).toEqual([]);
   });
@@ -406,7 +404,7 @@ describe('what comes out, on the disk', () => {
     const text = JSON.stringify(s);
     for (const words of ['All in.', 'Child report.', 'News.', 'typed']) expect(text.split(words)).toHaveLength(2);
     expect(summary?.counts).toEqual({
-      pms: 1, pmsNew: 2, pmsPlain: 1, jobsMoved: 1, itemsRenamed: 1, jobsOpen: 1, jobsWaiting: 1, jobsPast: 1,
+      pms: 2, pmsNew: 2, jobsOpen: 2, jobsPast: 1,
       unlinked: 2, unreported: 1, reports: 1, groups: 1, products: 1, pinned: 1, unread: 1,
     });
     expect(fs.readFileSync(path.join(dir, 'operator', 'products.md'), 'utf8')).toBe(
@@ -430,12 +428,12 @@ describe('what comes out, on the disk', () => {
     expect(summary).toBeUndefined();
     expect(store.upgradeSummary()).toBeUndefined();
     expect(store.save()).toBe(true);
-    expect(read().version).toBe(5);
+    expect(read().version).toBe(6);
     expect(backups()).toEqual([]);
   });
 
   it('a file from a newer version is not touched', async () => {
-    const body = write({ ...everything(), version: 6 });
+    const body = write({ ...everything(), version: 7 });
     const { store } = await start();
     expect(store.whyReadOnly()).toEqual({ why: 'newer' });
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
@@ -461,39 +459,6 @@ describe('what comes out, on the disk', () => {
     expect(after.orderFrom()).toBeUndefined();
     expect(after.getUi()).toMatchObject({ plainOrder: ['boss'] });
     expect(after.getUi()).not.toHaveProperty('railOrder');
-  });
-});
-
-describe('when a PM was last used', () => {
-  const said = (type: string, minute: number, more: object = {}): string => JSON.stringify({ type, timestamp: at(minute), ...more });
-
-  it('is the last thing said in its conversation, by either side', async () => {
-    const f = path.join(dir, 'talk.jsonl');
-    fs.writeFileSync(f, [said('user', 1), said('assistant', 7), said('assistant', 30, { isSidechain: true }), said('summary', 40), '{"type":"user","timest'].join('\n'));
-    expect(await lastSaidIn(f)).toBe(at(7));
-    // typed while it was busy; what the CLI queues for itself says nothing
-    const queued = (minute: number, content: string): string => said('queue-operation', minute, { operation: 'enqueue', content });
-    fs.writeFileSync(f, [said('assistant', 7), queued(9, 'and this too'), queued(12, '<task-notification>')].join('\n'));
-    expect(await lastSaidIn(f)).toBe(at(9));
-    // one very long answer is all that a first look sees
-    fs.writeFileSync(f, [said('user', 1), said('assistant', 21, { message: 'x'.repeat(3 * 1024 * 1024) })].join('\n'));
-    expect(await lastSaidIn(f)).toBe(at(21));
-    fs.writeFileSync(f, '');
-    expect(await lastSaidIn(f)).toBeUndefined();
-  });
-
-  it('decides which of two is the PM, against the jobs; without a conversation the jobs decide', async () => {
-    const raw = everything();
-    write(raw);
-    const f = path.join(dir, 'talk.jsonl');
-    fs.writeFileSync(f, said('user', 45));
-    // `second` has the newer job, `first` was spoken to last
-    const talk = await start({ conversation: (c) => (c.nativeId === 'native-first' ? f : null) });
-    expect(talk.store.listProjects()[0].pm).toBe('first');
-    write(raw);
-    expect((await start()).store.listProjects()[0].pm).toBe('second');
-    expect(lastInJobs(record('x', { job: job('j', { items: [item('1', { sessions: [{ ...worker('w'), at: at(33) }] })] }) }))).toBe(at(33));
-    expect(lastInJobs(undefined)).toBe('');
   });
 });
 

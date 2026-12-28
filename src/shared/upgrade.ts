@@ -1,5 +1,6 @@
-// What the one automatic upgrade to the simpler session model did (issue 2260,
-// DESIGN 5.40 part J), as the user reads it: counts and folders, never a name.
+// What the automatic upgrade did (issues 2260 and 2356, DESIGN 5.40 part J), as
+// the user reads it: counts and folders, never a name. It has two ways in: from
+// 0.8.167, and from 0.9.0, which had made one PM of all the PMs of a project.
 //
 // PURE: no Electron, no Node, no window. Main writes it into the workspace file
 // in the same write as the upgrade itself; the window shows it until it is read.
@@ -9,41 +10,46 @@
  * a file is upgraded is decided by the version number in that file, never by this or
  * by the app's own.
  */
-export const UPGRADE_RELEASE = '0.9.0';
+export const UPGRADE_RELEASE = '0.9.1';
+
+/** The versions one can come from: how each is called in words. */
+export type UpgradedFrom = '0.8.167' | '0.9.0';
 
 /**
  * Each kind of change, in the order the summary says them. A kind with nothing
  * to count is not in the file and is not said.
  */
 export const UPGRADE_KINDS = [
-  /** sessions that are their project's PM now */
+  /** sessions that are PMs of a project, as they were */
   'pms',
+  /** sessions that 0.9.0 had made plain ones, and that are PMs again */
+  'pmsBack',
+  /** their jobs that are not over, on their own boards again */
+  'jobsBack',
+  /** ...and the finished ones */
+  'jobsPastBack',
+  /** items that have the id again that 0.9.0 had changed */
+  'itemsBack',
+  /** sessions that were PMs before 0.9.0 and are closed: what they had stays where it is */
+  'pmsGone',
+  /** ...that stay plain ones, because the copy that says what was theirs is not there */
+  'pmsNoCopy',
   /** projects that had none and have one waiting */
   'pmsNew',
-  /** ...and that had only PM sessions on another AI, which a PM cannot run on yet */
-  'pmsNewAi',
+  /** ...and that had only PMs on another AI, which cannot start work yet: one on Claude is beside them */
+  'pmsOtherAi',
   /** repositories opened as a project because a PM worked there */
   'projectsOpened',
-  /** old PMs that are plain sessions now */
-  'pmsPlain',
-  /** of those, in the middle of a turn that nobody goes on with */
-  'pmsCutOff',
-  /** jobs that moved to another PM's board with them */
-  'jobsMoved',
-  /** items that got another id there, because the board had that one */
-  'itemsRenamed',
   /** jobs that are not over, and stand as any restart finds them */
   'jobsOpen',
-  /** jobs that moved, and that nobody goes on with until the PM has been told of them */
+  /** jobs that went back, and that nobody goes on with until their PM has been told of them */
   'jobsWaiting',
   /** jobs that are paused, by the user or because one beside it was */
   'jobsPaused',
   /** ...until the weekly limit has reset */
   'jobsPausedWeek',
-  /** finished jobs, now in their project's list */
+  /** finished jobs, in their PM's list */
   'jobsPast',
-  /** ...of which the list does not hold this many: kept in the file */
-  'jobsPastKept',
   /** projects whose next jobs go through the stages of their last one, not the ones in Settings */
   'templates',
   /** sessions a plain session had started, standing by themselves now */
@@ -64,19 +70,29 @@ export const UPGRADE_KINDS = [
   'workspaces',
   /** pinned sessions, on screen in every project */
   'pinned',
-  /** old PMs whose folder could not be read, left as they were */
+  /** PMs of no project: nobody can say which it is, or it is not in the list */
   'pmsLeft',
   /** records nobody can read, kept as they are */
   'unread',
 ] as const;
 export type UpgradeKind = (typeof UPGRADE_KINDS)[number];
 
+/**
+ * Two kinds of 0.9.0's own summary: PM sessions it made plain ones. They are read,
+ * because that is how the upgrade knows that there is something to give back, and
+ * not said any more: a file that has one gets a summary of its own.
+ */
+export const STEPPED_BACK_KINDS = ['pmsPlain', 'pmsNewAi'] as const;
+type SteppedBackKind = (typeof STEPPED_BACK_KINDS)[number];
+
 export interface UpgradeSummary {
   /** when, ISO */
   at: string;
   /** the backup's folder */
   backup: string;
-  counts: Partial<Record<UpgradeKind, number>>;
+  counts: Partial<Record<UpgradeKind | SteppedBackKind, number>>;
+  /** absent = from 0.8.167 */
+  from?: UpgradedFrom;
   /** where the project groups were written, when there were any */
   products?: string;
   /** the user has closed it; it can still be opened again */
@@ -90,7 +106,7 @@ export function upgradeSummaryOf(raw: unknown): UpgradeSummary | undefined {
   if (typeof r.at !== 'string' || typeof r.backup !== 'string' || !r.counts || typeof r.counts !== 'object') return undefined;
   const said = r.counts as Record<string, unknown>;
   const counts: UpgradeSummary['counts'] = {};
-  for (const kind of UPGRADE_KINDS) {
+  for (const kind of [...UPGRADE_KINDS, ...STEPPED_BACK_KINDS]) {
     const n = said[kind];
     if (typeof n === 'number' && Number.isInteger(n) && n > 0) counts[kind] = n;
   }
@@ -98,6 +114,7 @@ export function upgradeSummaryOf(raw: unknown): UpgradeSummary | undefined {
     at: r.at,
     backup: r.backup,
     counts,
+    ...(r.from === '0.9.0' ? { from: r.from } : {}),
     ...(typeof r.products === 'string' ? { products: r.products } : {}),
     ...(r.read === true ? { read: true } : {}),
   };

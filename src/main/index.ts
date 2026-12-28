@@ -215,7 +215,6 @@ import { SideCallUsage } from './usage/side-call-usage';
 import type { OneShotUsage, ProviderCapabilities } from './extensibility/contributions';
 import { priceUsage } from './usage/price';
 import { conversationFile } from './transcripts/paths';
-import { claudeProjectsRoot } from './providers/claude';
 import { runUpgrade } from './upgrade/run';
 import { cardStatusOf, isMidTurn } from '../shared/sessions';
 import type { SessionNoteChange } from '../shared/session-note';
@@ -1266,16 +1265,12 @@ app
       // reads `workspace:saveState` when it mounts and catches up.
       (state) => pushToRenderer?.(currentWindow, 'workspace:saveStateChanged', state)
     );
-    // THE ONE UPGRADE from 0.8.167 (issue 2260): before anything below reads the
+    // THE ONE UPGRADE, from 0.8.167 (issue 2260) and from 0.9.0 (issue 2356): before anything below reads the
     // store, and before there is a window. Nothing is saved until it is over.
     workspace.load({ hold: true });
     await runUpgrade({
       store: workspace,
       dataDir: app.getPath('userData'),
-      conversation: ({ providerId, folder, nativeId, workFolder, filedUnder }) =>
-        providerId === CLAUDE_PROVIDER_ID
-          ? ([filedUnder, workFolder, folder].flatMap((f) => (f && conversationFile(claudeProjectsRoot(), f, nativeId)) || [])[0] ?? null)
-          : null,
       log: createLogger(sink, 'workspace'),
     });
     // Main's own translator (#471, §5.21). AFTER `workspace.load()`, because

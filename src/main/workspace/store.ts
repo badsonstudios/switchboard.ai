@@ -406,7 +406,7 @@ export interface PersistedWindow extends WindowState {
 export type { NotificationPrefs };
 
 export interface WorkspaceState {
-  /** `CURRENT_VERSION`, or 4: a file the upgrade (issue 2260, `main/upgrade`) has not changed yet */
+  /** `CURRENT_VERSION`, or 4 or 5: a file the upgrade (`main/upgrade`) has not changed yet */
   version: number;
   sessions: PersistedSession[];
   /**
@@ -706,7 +706,7 @@ export interface WorkspaceState {
    * folder cap drops the stalest folder.
    */
   pinnedConversations: PinnedFolder[];
-  /** What the upgrade from 0.8.167 did (issue 2260), for as long as the file lives: the user can read it again. */
+  /** What the upgrade did (issues 2260 and 2356), for as long as the file lives: the user can read it again. */
   upgrade?: UpgradeSummary;
   /** What the first order of the plain sessions is made from. Gone once that order is on record. */
   orderFrom?: OrderFrom;
@@ -721,7 +721,7 @@ export interface PinnedFolder {
 }
 
 /** The schema version this build writes. Bump it and add a MIGRATIONS entry. */
-export const CURRENT_VERSION = 5;
+export const CURRENT_VERSION = 6;
 
 /**
  * The version of a file from before the simpler session model (issue 2260). A
@@ -733,11 +733,17 @@ export const CURRENT_VERSION = 5;
 export const BEFORE_UPGRADE = 4;
 
 /**
+ * The version 0.9.0 wrote: one PM for each project. `main/upgrade` turns it into
+ * the current one too (issue 2356), and until then the state says 5.
+ */
+export const ONE_PM = 5;
+
+/**
  * Version dispatch (P2-E15-13, §5.26, AR-P2-9).
  *
  * Keyed by the version found IN THE FILE; each entry lifts that shape **all the
- * way to v4, or to the current one** — entries are not chained. From v4 to v5 is
- * `main/upgrade`'s (issue 2260). The field-by-field
+ * way to v4, or to the current one** — entries are not chained. From v4 and from
+ * v5 on is `main/upgrade`'s (issues 2260 and 2356). The field-by-field
  * sanitization in `load()` then runs unchanged: the migration decides *what the
  * fields mean*, the sanitizer decides *whether they are usable*. That
  * belt-and-braces split is deliberate — a migration can be wrong about a
@@ -852,7 +858,8 @@ const MIGRATIONS: Record<number, Migration | undefined> = {
   2: (raw) => liftToPerAiConversations(dropUnknownTransport(raw)),
   3: liftToPerAiConversations, // v3 -> v4 (#1294): see above — no card changes
   4: (raw) => raw, // identity: what `main/upgrade` starts from
-  5: (raw) => raw, // identity: v5 IS the current shape
+  5: (raw) => raw, // identity: the same, for a file of 0.9.0
+  6: (raw) => raw, // identity: v6 IS the current shape
 };
 
 /** Is the plain sessions' order on record (`lib/presentation-boot`)? */
@@ -1170,9 +1177,18 @@ export class WorkspaceStore {
 
   // ── the upgrade (issue 2260) ──────────────────────────────────────────────
 
-  /** The file is from before the simpler session model, and may be written. */
+  /** The file is from before a project had any number of PMs, and may be written. */
   needsUpgrade(): boolean {
-    return !this.readOnly && this.state.version === BEFORE_UPGRADE;
+    return !this.readOnly && this.state.version < CURRENT_VERSION;
+  }
+
+  /**
+   * What an older copy of the file held, read as the file itself is, and nothing
+   * else: this store stays as it is and nothing is written, not beside the copy
+   * either. Throws when it is not a workspace file.
+   */
+  readCopy(bytes: Buffer): WorkspaceState {
+    return new WorkspaceStore(this.file).parseWorkspace(bytes, [], () => undefined);
   }
 
   /** What the file held that this run was read from; null for a run that started empty. */
@@ -1521,7 +1537,7 @@ export class WorkspaceStore {
     const orderFrom = ordered ? undefined : orderFromOf(raw.orderFrom);
     const unread = unreadRecordsOf(raw.unread);
     return {
-      version: fileVersion <= BEFORE_UPGRADE ? BEFORE_UPGRADE : CURRENT_VERSION,
+      version: fileVersion <= BEFORE_UPGRADE ? BEFORE_UPGRADE : Math.min(fileVersion, CURRENT_VERSION),
       ...(upgrade ? { upgrade } : {}),
       ...(orderFrom ? { orderFrom } : {}),
       ...(unread.length > 0 ? { unread } : {}),
