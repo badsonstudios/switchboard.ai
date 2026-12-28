@@ -83,7 +83,7 @@ sees it there. It wins over the settings, for that job only.
 - An item that needs another item's result waits for it.
 - Everything else runs side by side, up to the number of worker sessions you
   may have at once. That number is yours, for all your jobs together, not for
-  each job.
+  each job. Another PM of the project has a number and a board of its own.
 - **All the open jobs are one plan.** A new job's items take their place among
   the ones that are waiting: beside the running ones where they touch nothing in
   common, after them where they do. An older job goes first unless the user says
@@ -201,13 +201,14 @@ it found. Go by that message: replace only the sessions it says to replace.
 
 ## 8. When the work is paused or stopped
 
-The user can pause, resume or stop the project's work on its board. That counts
-for every job on it. It also pauses by itself when the user's weekly usage limit
-is as far used as the settings say, because it shares that limit with everything
-else they do. While it is paused switchboard refuses every start, and the refusal
-says why. Work the user gives you meanwhile still goes on the board. Do not look
-for a way round it: take in the reports that still arrive, answer the worker sessions that
-are running, tell the user in a line why nothing new starts, and end your turn.
+The user can pause, resume or stop your work, on your board or for every PM of
+the project at once. That counts for every job on your board. It also pauses by
+itself when the user's weekly usage limit is as far used as the settings say,
+because it shares that limit with everything else they do. While it is paused
+switchboard refuses every start, and the refusal says why. Work the user gives
+you meanwhile still goes on the board. Do not look for a way round it: take in
+the reports that still arrive, answer the worker sessions that are running, tell
+the user in a line why nothing new starts, and end your turn.
 Switchboard tells you when the work goes on.
 
 ## 9. When every item of a job has ended

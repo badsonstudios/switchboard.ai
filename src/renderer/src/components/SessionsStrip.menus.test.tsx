@@ -15,6 +15,9 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { SessionsStrip } from './SessionsStrip';
 import { stripBox, stripOrder, type StripBox } from './test-strip-order';
 import { RailSession } from '../model/types';
+import { GROUP_PALETTE } from '../../../shared/group-palette';
+import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
+import { sessionStore } from '../store/session-store';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -335,6 +338,39 @@ describe('right-click on a project', () => {
     expect(items(host).map((el) => el.getAttribute('data-group-menu-item'))).toEqual(['open-all', 'add-pm']);
     await click(item(host, 'add-pm'));
     expect(asked).toEqual([BACK]);
+  });
+
+  it('Pause all and Stop all, for a project with more than one PM at work (issue 2353)', async () => {
+    const said: unknown[] = [];
+    const w = window as unknown as { switchboard?: unknown };
+    w.switchboard = { pm: { controlProject: (...a: unknown[]) => (said.push(a), Promise.resolve({ ok: true, done: [], left: [], refused: [], asked: 0 })) } };
+    const pms = ['pm-a', 'pm-b'];
+    const template = { id: 'code', name: 'Code', stages: ['Queued', 'Done'] };
+    for (const cardId of pms) {
+      setPmRecord({
+        cardId,
+        record: { cardId, past: [], job: { id: cardId, text: 'x', folder: '/r', template, atOnce: 5, overrides: {}, state: 'running', startedAt: '2026-12-27T10:00:00Z', items: [] } },
+      });
+    }
+    const setPms = (list: string[]): void =>
+      sessionStore.setProjects([{ id: BACK, name: 'Backend', color: GROUP_PALETTE[0], commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], worktrees: [], pms: list }]);
+    const ids = (host: HTMLElement): (string | null)[] => items(host).map((el) => el.getAttribute('data-group-menu-item'));
+    try {
+      setPms(['pm-a']);
+      const host = await mount();
+      await rightClick(project(host, BACK));
+      expect(ids(host)).toEqual(['open-all']);
+      await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      setPms(pms);
+      await rightClick(project(host, BACK));
+      expect(ids(host)).toEqual(['open-all', 'all-pause', 'all-stop']);
+      await click(item(host, 'all-pause'));
+      expect(said).toEqual([[BACK, 'pause']]);
+    } finally {
+      delete w.switchboard;
+      resetPmRecordsForTest();
+      sessionStore.setProjects([]);
+    }
   });
 });
 

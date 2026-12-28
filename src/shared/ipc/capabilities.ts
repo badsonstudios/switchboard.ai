@@ -795,6 +795,7 @@ export const CHANNEL_CAPABILITIES = {
   'pm:handOver': 'transcripts.read',
   'pm:setAtOnce': 'sessions.write',
   'pm:control': 'sessions.write',
+  'pm:controlProject': 'sessions.write',
   'pm:add': 'sessions.write',
   'pm:make': 'sessions.write',
   'pm:unmake': 'sessions.write',

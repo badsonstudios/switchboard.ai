@@ -336,7 +336,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await cardOf('W-3');
     const all = await told();
     expect(all.map((m) => m.to).sort()).toEqual([pm.cardId, one.cardId].sort());
-    expect(all.find((m) => m.to === pm.cardId)?.text).toContain('the user has resumed the work on this project');
+    expect(all.find((m) => m.to === pm.cardId)?.text).toContain('the user has resumed your work on this project');
   });
 
   test('Resume with the PM session on screen and its process ended: its card takes the new session over (issue 2172)', async () => {
@@ -362,7 +362,7 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     expect(now.cardId).toBe(before.cardId);
     // the card on screen shows that session: its message is there, and nothing offers to restart it
     await expect(over).toHaveCount(0);
-    await expect(w.getByText('the user has resumed the work on this project').first()).toBeVisible({ timeout: 40_000 });
+    await expect(w.getByText('the user has resumed your work on this project').first()).toBeVisible({ timeout: 40_000 });
     await expect(w.getByRole('button', { name: 'Restart', exact: true })).toHaveCount(0);
     // it is the one main started, and stays so: no third one
     await must('start', now.liveId, { folder: at('2'), prompt: 'Do 3', name: 'W-3', item: '3' });

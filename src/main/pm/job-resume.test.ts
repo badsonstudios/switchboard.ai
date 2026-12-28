@@ -487,7 +487,7 @@ describe('a paused job', () => {
     expect(w.job.state).toBe('running');
     expect(w.started).toEqual(['pm', 'one']);
     expect(w.sent.map((s) => s.to)).toEqual(['one', 'pm']);
-    expect(w.to('pm')[0]).toContain('the user has resumed the work on this project');
+    expect(w.to('pm')[0]).toContain('the user has resumed your work on this project');
   });
 
   it('Resume with the PM session still closed opens it', async () => {
@@ -520,7 +520,7 @@ describe('a paused job', () => {
     // the worker session was running all the time, and is neither started nor written to
     expect(w.started).toEqual(['pm']);
     expect(w.sent.map((s) => s.to)).toEqual(['pm']);
-    expect(w.to('pm')[0]).toContain('the user has resumed the work on this project.');
+    expect(w.to('pm')[0]).toContain('the user has resumed your work on this project.');
     expect(w.to('pm')[0]).toContain('"one" is working');
     expect(w.to('pm')[0]).not.toContain('The app was closed');
   });
@@ -653,7 +653,7 @@ describe('a paused job', () => {
     w.open('pm');
     await vi.advanceTimersByTimeAsync(10);
     expect(w.to('pm')).toHaveLength(1);
-    expect(w.to('pm')[0]).toContain('the user has resumed the work on this project');
+    expect(w.to('pm')[0]).toContain('the user has resumed your work on this project');
     expect(w.to('pm')[0]).toContain('All of it.');
   });
 
@@ -1657,7 +1657,7 @@ describe('a job the user had changed in version 0.8.167, which its PM has not he
     await w.resume();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(w.to('pm')).toHaveLength(1);
-    expect(w.to('pm')[0]).toContain('resumed the work');
+    expect(w.to('pm')[0]).toContain('resumed your work');
     expect(w.to('pm')[0]).toContain(NEW);
   });
 

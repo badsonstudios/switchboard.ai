@@ -155,12 +155,19 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Two PMs don't do the same work twice.** When a PM starts an item whose ticket, branch or
   worktree another PM of the project has at work, Switchboard doesn't start it, and says which PM
   has it. (Issue 2352)
+- **Each PM has its own board, Pause and Stop.** In a project with several PMs, a board shows
+  the jobs of its own PM and nothing of the others. Pausing or stopping one PM leaves the others
+  at work, also after a restart, and each has its own number of worker sessions at once.
+  With one PM in a project nothing changes. (Issue 2353)
+- **Pause all, Stop all and Resume all** are in the menu of a project with more than one PM.
+  Resume all leaves a PM you had paused by itself as it is, and a message tells you which one.
+  (Issue 2353)
 
 ### Changed
 
 - **Hand to the PM…** asks which PM when the project has several. (Issue 2352)
-- **At once**, **Pause**, **Stop** and **Resume** count for one PM and all of its jobs. With one PM in
-  a project that is what they did already. (Issue 2352)
+- **A project's row adds up all its PMs.** Point at it for the numbers of each PM by name. If
+  some are paused and others are not, it says how many. (Issue 2353)
 
 ## 0.9.0 — 2026-12-27
 

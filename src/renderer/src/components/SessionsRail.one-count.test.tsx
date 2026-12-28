@@ -15,7 +15,7 @@ import { pathKey } from '../../../shared/projects';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { LIST_LOOKS, resetListLookForTests } from '../lib/list-look';
 import { needsYouLines } from '../lib/needs-you';
-import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
+import { pmRecordFor, resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
 import { needCount } from '../lib/rail-view';
 import { uiDelete } from '../lib/ui-state';
 import type { EventDto, RailProject, RailSession } from '../model/types';
@@ -172,7 +172,7 @@ const places = (): Record<string, number> => {
   expect(new Set(rows).size).toBe(rows.length);
   return {
     rows: rows.filter((id) => needing.has(id)).length,
-    foot: number([...host.querySelectorAll('nav *')].find((e) => e.children.length === 0 && /^\d+ needs? you$/i.test(e.textContent))?.textContent),
+    foot: number($('nav [data-rail-need]')?.textContent),
     strip: number($('[data-strip-need]')?.textContent),
     // `useAttentionBadge` in App
     badge: needCount(sessionStore.getRailOrder().listed, needing),
@@ -264,5 +264,16 @@ describe('a folded project', () => {
     });
     await draw();
     expect(places()).toEqual({ rows: 3, foot: 3, strip: 3, badge: 3, project: 3 });
+  });
+
+  // the one exception, and it is meant (DESIGN 5.40 D): the four others count
+  // sessions, and there is none here. The row says it, for the board it opens.
+  it('an item the PM marks as needing the user, with no session that does, is on the project’s row alone', async () => {
+    await lay('run', STATES.idle);
+    const marked = item('3', [], { needsYou: { reason: 'Which printer?', at: AT } });
+    const record = pmRecordFor('pm')!;
+    await act(async () => setPmRecord({ cardId: 'pm', record: { ...record, job: { ...record.job!, items: [...ITEMS, marked] } } }));
+    await draw();
+    expect(places()).toEqual({ rows: 0, foot: 0, strip: 0, badge: 0, project: 1 });
   });
 });

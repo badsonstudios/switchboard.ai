@@ -7509,7 +7509,7 @@ project", "No other session can become one")*.
 
 **One board per PM, and it never ends** *(2026-12-27; it was one per project)*.
 
-- Every job adds its items to the board. Each item carries a small label saying
+- Every job of that PM adds its items to its board, and no other PM's do. Each item carries a small label saying
   which job it came from. List and Columns stay as they are.
 - **Jobs** is the strip at the top. It lists the jobs still running: each in the
   words it was given, with who asked (the user or the Operator) and how many
@@ -7518,7 +7518,7 @@ project", "No other session can become one")*.
   its whole job has finished and been reported. Then it moves to Finished jobs
   under the board, grouped by job, newest first. The job files on disk stay as
   they are.
-- **The board is always there.** Clicking a project shows its board whether or
+- **The board is always there.** Clicking a PM shows its board whether or
   not the PM is running.
 - **A PM reports per job**, when all of that job's items have ended. This is
   what lets the Operator hear back.
@@ -7564,7 +7564,8 @@ project", "No other session can become one")*.
 - Project rules and the start, finish and wrap-up commands. The wrap-up command
   now runs when one job's items have all ended, just before the PM reports on
   that job.
-- **Pause**, **Stop** and **Resume**, now per PM.
+- **Pause**, **Stop** and **Resume**, now per PM. The menu of a project with several PMs has
+  **Pause all**, **Stop all** and **Resume all**.
 - "How many at once", per PM, 5 unless changed *(2026-12-27; both were per project, which was the
   same thing with one PM)*. There is no overall limit
   across PMs or projects. The pause at 90% of the weekly plan stays as the brake on
@@ -7657,6 +7658,36 @@ field. What this left open was settled so:
   project's finish or wrap-up command runs in its name. A report it still owes is asked for when it is a PM again.
 - **Removed** can be only a PM nobody ever wrote to. Closing one that has started keeps it, as before.
 - **The empty project** shows the first PM of the list, and with none it stays empty.
+
+**As built (step 2 of issue 2350, issue 2353).** A board, Pause, Stop and Resume for each PM.
+A PM's record was already keyed by its card, so nothing saved is converted. What this left
+open was settled so:
+
+- **Resume all leaves alone what the user had paused by itself**, and says which PM that is.
+  A pause that came from **Pause all** or **Stop all** is marked so (`JobPause.all`, a new
+  field beside the others). One without the mark is the user's own for that PM, as is every
+  pause saved before this, and it keeps that when **Stop all** follows it: only that PM's own
+  Resume ends it. The name of the PM that stays is said in a message box and to a screen reader.
+  When there is no other pause, **Resume all** is dimmed and says why.
+- **The weekly limit holds every PM** and each goes on by itself at the reset. **Resume all**
+  ends that pause too. **Pause all** over it makes it the user's, so the reset starts nothing.
+- **All** is every PM of the project that runs on Claude and has a job open. Main does it in
+  one call (`pm:controlProject`), which asks every PM before it waits for any. One that can't
+  go on, because its folder is gone for example, is named, stays paused, and holds up none of
+  the others.
+- **One place counts.** `pmStands` says how one PM stands, and `projectStands` adds those up
+  and puts the user's own sessions in the project that need them on top. The project's row,
+  and whatever says it of one PM, read those (`usePmStands`, `useProjectStands`), so they
+  can't disagree. The row says **paused** when nothing in the project goes on, and otherwise
+  how many PMs are paused.
+- **The row and the foot of the list agree on sessions, and differ on one thing.** An item its PM
+  marks as needing the user, with no session that does, is on the row and on that PM's board, and
+  not at the foot (as step 11 has it, part D). The foot is one number with the total and the boxes
+  of the list across the top, the badge on the app's icon and the rows that are lit. All of
+  those count sessions, so the item would have to be in every one of them.
+- **Which PM it is** is said wherever it could be another: with several in the project the
+  menu says **Show the board of** and the PM's name, what comes of its buttons begins with the
+  name, and the PM is told to say in the report on a job whose it is.
 
 #### D. The Sessions list
 
