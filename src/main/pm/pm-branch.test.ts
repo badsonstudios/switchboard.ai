@@ -273,6 +273,12 @@ describe('worker sessions start from the branch of their PM', () => {
     expect(standing).toContain('Start its branch from "release"');
     // whether it did is not known, so its details claim nothing
     expect(itemOf('rel', '7')?.from).toEqual({ own: 'release' });
+    // it began in the main folder, which is not the PM's for that, and neither is the PM's own folder an item's
+    expect(w.pm.baseOfFolder(repo)).toBeUndefined();
+    w.rules = null;
+    expect((await start('rel', { item: '7', branch: undefined, folder: w.cards.get('rel'), purpose: 'review' })).ok).toBe(true);
+    openCard('r7', w.pushed.at(-1)!.startId, w.pushed.at(-1)!.folder);
+    expect(w.pm.baseOfFolder(w.cards.get('rel')!)).toBeUndefined();
   }, 60_000);
 
   it('work that stays on its branch has no pull request to send anywhere', async () => {

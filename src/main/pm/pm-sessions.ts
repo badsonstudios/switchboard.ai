@@ -1139,13 +1139,16 @@ export class PmSessions {
   /**
    * The branch the work in this folder started from, for an item of a PM with a
    * branch of its own: what it is compared with, and what its pull request goes
-   * against. Undefined for any other folder, where that is the project's base.
+   * against. Undefined for any other folder, where that is the project's base: a
+   * project's main folder and a PM's own, too, which an item may have been worked on in.
    */
   baseOfFolder(folder: string): string | undefined {
     try {
       const key = this.key(folder);
-      const last = this.deps.store
-        .pmCards()
+      const pms = this.deps.store.pmCards();
+      const standing = [...this.deps.projects().map((p) => p.primaryPath), ...pms.map((pm) => this.deps.store.card(pm)?.folder)];
+      if (standing.some((f) => f !== undefined && this.key(f) === key)) return undefined;
+      const last = pms
         .flatMap((pm) => allJobs(this.recordOf(pm)))
         .flatMap((j) => j.items)
         .flatMap((i) => i.sessions.filter((s) => s.folder && this.key(s.folder) === key).map((s) => ({ at: s.at, from: i.from })))

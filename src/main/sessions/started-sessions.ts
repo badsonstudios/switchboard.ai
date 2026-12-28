@@ -895,10 +895,9 @@ export class StartedSessions {
       ...(allowAll ? { allowAll: true } : {}),
     };
 
+    const baseArg = typeof args.base === 'string' ? args.base.trim() : '';
     // Asked right before something is opened or built: Pause may have been pressed
     // while this start was being checked. From there on it is under way (issue 2147).
-    const branchArg = hasFolder ? '' : typeof args.branch === 'string' ? args.branch.trim() : '';
-    const baseArg = typeof args.base === 'string' ? args.base.trim() : '';
     const onHold = (): string | undefined => (held.pm.item ? this.deps.pm?.onHold(byCard) : undefined);
 
     // ── an existing worktree ──
@@ -977,7 +976,7 @@ export class StartedSessions {
     }
 
     // ── a new worktree ──
-    const branch = branchArg;
+    const branch = (args.branch as string).trim();
     const project = await this.deps.projectFor(caller.folder).catch(() => null);
     if (!project) {
       return {
