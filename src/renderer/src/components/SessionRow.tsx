@@ -955,10 +955,10 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
                   {remoteBadge}
                   {props.folded && <AwayGlyph />}
                   {waitingCount}
-                  {pmWords ?? stateEl}
+                  {pmWords || stateEl}
                 </span>
               ) : (
-                (pmWords ?? stateEl)
+                (pmWords || stateEl)
               )}
             </div>
             {/* LINES 2…N — the task label, in its own space.

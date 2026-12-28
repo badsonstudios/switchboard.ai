@@ -822,6 +822,34 @@ export function SessionsRail(props: {
     return clientY < box.top + box.height / 2 ? 'before' : 'after';
   };
 
+  /** what a row offers a drag that is over it, and does with one let go there */
+  const dropOn = (rowId: string, edge: (e: React.DragEvent<HTMLDivElement>) => 'before' | 'after' | null) => ({
+    onDragOver: (e: React.DragEvent<HTMLDivElement>): void => {
+      const at = edge(e);
+      const plan = at && planRowDrop(rowId, at);
+      // no reorder to offer: left to the list, which takes the line away
+      if (!plan) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropAt(plan.line);
+    },
+    onDrop: (e: React.DragEvent<HTMLDivElement>): void => {
+      const at = edge(e);
+      const plan = at && planRowDrop(rowId, at);
+      setDropAt(null);
+      dragCard.current = null;
+      if (!plan) return;
+      e.preventDefault();
+      e.stopPropagation();
+      props.onReorder(plan.place, plan.ids);
+    },
+  });
+  /**
+   * Is it drawn as a block, a row and a list under it? A PM always is, work or
+   * not: there is a line between two of them.
+   */
+  const isBlock = (id: string): boolean => hasUnder(id) || !foldedIn(helpersKey(id), collapsed) || isPm(id);
+
   const now = Date.now();
   const sessionRow = (
     s: RailSession,
@@ -866,8 +894,8 @@ export function SessionsRail(props: {
       editing={editing === s.id}
       draft={draft}
       onDraftChange={setDraft}
-      // after a row with others under it is after all of them: their block's line
-      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && hasUnder(s.id)) ? dropAt.edge : undefined}
+      // after a row with a list under it is after all of that: the block's line
+      dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && isBlock(s.id)) ? dropAt.edge : undefined}
       onFocus={() => props.onFocus(s.id)}
       onClose={() => props.onClose(s.id)}
       onRename={(name) => props.onRename(s.id, name)}
@@ -884,23 +912,7 @@ export function SessionsRail(props: {
         // card is in flight has to have been told.
         dragCard.current = s.id;
       }}
-      onDragOver={(e) => {
-        const plan = planRowDrop(s.id, edgeAt(e.currentTarget, e.clientY));
-        // no reorder to offer: left to the list, which takes the line away
-        if (!plan) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setDropAt(plan.line);
-      }}
-      onDrop={(e) => {
-        const plan = planRowDrop(s.id, edgeAt(e.currentTarget, e.clientY));
-        setDropAt(null);
-        dragCard.current = null;
-        if (!plan) return;
-        e.preventDefault();
-        e.stopPropagation();
-        props.onReorder(plan.place, plan.ids);
-      }}
+      {...dropOn(s.id, (e) => edgeAt(e.currentTarget, e.clientY))}
       onContextMenu={(e) => {
         // The RENAME BOX is inside this row, and a text box owes its user the
         // edit menu before it owes anyone a session menu (#526). Chromium
@@ -1031,14 +1043,15 @@ export function SessionsRail(props: {
         : {}),
       ...(folded ? { hides: allUnder(m.id) } : {}),
     });
-    // a PM is a block whether it has work or not: there is a line between two of them
-    if (!under && !helped && !pmRow) return el;
+    if (!isBlock(m.id)) return el;
     const lineAfter = dropAt?.rowId === m.id && dropAt.edge === 'after';
     return (
       <div
         key={m.id}
         data-tree-block={m.id}
         data-pm-block={pmRow ? m.id : undefined}
+        // an item with nobody on it, and a helper, take no drop themselves: past them is past this PM
+        {...(pmRow ? dropOn(m.id, (e) => ((e.target as Element).closest('[data-last-prompt-for]') ? null : 'after')) : {})}
         // how far in its line is, in the looks with no boxes (list-look.css)
         style={{
           ...(plain ? { ['--lvl' as string]: Math.min(order.depthOf.get(m.id) ?? 0, MAX_RAIL_DEPTH) } : {}),

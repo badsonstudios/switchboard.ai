@@ -4460,7 +4460,6 @@
       "noItems": "No items yet",
       "finished": "Finished",
       "paused": "Paused",
-      "hiddenNeeds": "{n, plural, one {# session needs you} other {# sessions need you}}",
       "jobs": "{n, plural, one {# job} other {# jobs}}"
     },
     "layout": {

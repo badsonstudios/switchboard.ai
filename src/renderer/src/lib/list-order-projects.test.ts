@@ -1,7 +1,6 @@
-// `railOrder` and projects (issue 2256): a project's row is its PM, its running
-// work is under it, and the user's own sessions are none of its business,
-// whichever folder they are in. Projects come first in `flat`, which is what
-// Ctrl+1..9 counts.
+// `railOrder` and projects (issues 2256 and 2354): a project's row is a heading,
+// its PMs are under it with their running work, and then the user's own sessions
+// in it. Projects come first in `flat`, which is what Ctrl+1..9 counts.
 import { describe, it, expect } from 'vitest';
 import { railOrder, workFolderOf, type ProjectForOrder } from './list-order';
 import { NO_PINS } from './pinning';
@@ -38,6 +37,8 @@ interface With {
   work?: Record<string, PmWork>;
   /** needs the user, in the words of the counters */
   needing?: string[];
+  /** which project a session is in, as the workspaces have it */
+  inProject?: Record<string, string>;
 }
 const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) => {
   const work = new Map(Object.entries(w.work ?? {}));
@@ -57,7 +58,8 @@ const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) =>
     new Set(w.pms ?? []),
     new Map(Object.entries(w.reviews ?? {})),
     work,
-    staying
+    staying,
+    new Map(Object.entries(w.inProject ?? {}))
   );
 };
 const ids = (list: ReadonlyArray<{ id: string }>): string[] => list.map((s) => s.id);
@@ -66,16 +68,30 @@ const drawn = (r: ReturnType<typeof order>): string[] =>
   r.listed.map((s) => `${r.depthOf.get(s.id) ?? 0} ${s.id}`);
 
 describe('railOrder with projects', () => {
-  it("the user's own sessions are plain ones, whichever of the project's folders they are in", () => {
+  it("the user's own sessions in a project stand under it, after its PM; only what is in none is a plain one", () => {
     const r = order(
-      [inRepo('a', REPO), inRepo('b', WT1), inRepo('pm', REPO), { id: 'z', folder: 'C:\\elsewhere' }],
+      [inRepo('a', REPO), inRepo('b', WT1), inRepo('kid', REPO), inRepo('pm', REPO), { id: 'z', folder: 'C:\\elsewhere' }],
       [project({ pm: 'pm' })],
-      { pms: ['pm'] }
+      { pms: ['pm'], inProject: { a: 'p1', b: 'p1', kid: 'p1', pm: 'p1' }, starters: { kid: 'a' } }
     );
     expect(r.projects).toHaveLength(1);
-    expect(r.projects[0].pm?.id).toBe('pm');
-    expect(ids(r.projects[0].members)).toEqual(['pm']);
-    expect(ids(r.plain)).toEqual(['a', 'b', 'z']);
+    expect([ids(r.projects[0].pms), ids(r.projects[0].own)]).toEqual([['pm'], ['a', 'kid', 'b']]);
+    expect(ids(r.projects[0].members)).toEqual(['pm', 'a', 'kid', 'b']);
+    expect(ids(r.plain)).toEqual(['z']);
+    expect(drawn(r)).toEqual(['0 pm', '0 a', '1 kid', '0 b', '0 z']);
+  });
+
+  it('one started for another is where that one is, whatever folder it works in', () => {
+    const r = order([inRepo('a', REPO), { id: 'kid', folder: 'C:\\elsewhere' }, { id: 'z', folder: 'C:\\elsewhere' }], [project({})], {
+      inProject: { a: 'p1' },
+      starters: { kid: 'a' },
+    });
+    expect([ids(r.projects[0].own), ids(r.plain)]).toEqual([['a', 'kid'], ['z']]);
+  });
+
+  it('a session in a project the list has no row for is a plain one: nobody is lost', () => {
+    const r = order([inRepo('a', REPO)], [], { inProject: { a: 'gone' } });
+    expect(ids(r.plain)).toEqual(['a']);
   });
 
   it('draws projects first in flat, so Ctrl+1..9 counts them first', () => {
@@ -95,7 +111,7 @@ describe('railOrder with projects', () => {
   it('a project with no PM yet has a row all the same', () => {
     for (const pm of [undefined, 'closed long ago']) {
       const r = order([inRepo('a', REPO)], [project(pm ? { pm } : {})]);
-      expect(r.projects.map((p) => [p.id, p.pm, p.members])).toEqual([['p1', undefined, []]]);
+      expect(r.projects.map((p) => [p.id, p.pms, p.members])).toEqual([['p1', [], []]]);
     }
   });
 
@@ -115,7 +131,6 @@ describe('railOrder with projects', () => {
       [project({ pms: ['one', 'two'], pm: 'old field' })],
       { pms: ['one', 'two'], starters: { w1: 'one', w2: 'two' } }
     );
-    expect(r.projects[0].pm).toBeUndefined();
     expect(ids(r.projects[0].pms)).toEqual(['one', 'two']);
     expect(drawn(r)).toEqual(['0 one', '1 w1', '0 two', '1 w2', '0 mine']);
     expect(ids(r.plain)).toEqual(['mine']);
@@ -125,7 +140,7 @@ describe('railOrder with projects', () => {
 
   it('one of several that is not in the list yet does not make the other the project’s row', () => {
     const r = order([inRepo('one', REPO)], [project({ pms: ['one', 'two'] })], { pms: ['one'] });
-    expect([r.projects[0].pm, ids(r.projects[0].pms)]).toEqual([undefined, ['one']]);
+    expect(ids(r.projects[0].pms)).toEqual(['one']);
   });
 
   it('draws one row for two records of the same repo (the first wins), and nobody is lost', () => {
