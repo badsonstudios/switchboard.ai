@@ -45,7 +45,8 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
   };
   const rowOf = (w: Page, id: string): Locator => rail(w).locator(`.rail-row:has([data-rail-open="${id}"])`);
   const goTo = async (w: Page, id: string): Promise<void> => {
-    await rail(w).locator(`[data-rail-open="${id}"]`).click();
+    // on the name: a click on "waiting for you" beside it takes that away, and goes nowhere
+    await rail(w).locator(`[data-rail-title="${id}"]`).click();
     await expect(rail(w).locator(`[data-rail-open="${id}"][aria-current="true"]`)).toBeVisible({ timeout: 15_000 });
   };
   const liveOf = async (id: string): Promise<string | undefined> =>
@@ -103,8 +104,8 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
     await expect(project(w, SHOP).locator('[data-project-summary]')).toHaveText('1 needs you · 1 working', { timeout: 15_000 });
 
     /** what is wrong with where things are drawn: empty, or a line for each */
-    const wrong = (): Promise<string[]> =>
-      rail(w).evaluate((list) => {
+    const wrong = (px: number): Promise<string[]> =>
+      rail(w).evaluate((list, narrow) => {
         const out: string[] = [];
         const edge = list.getBoundingClientRect();
         const box = (from: Element, sel: string): DOMRect | undefined => from.querySelector(sel)?.getBoundingClientRect();
@@ -120,15 +121,15 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
         for (const row of list.querySelectorAll<HTMLElement>('.rail-row[data-pm]')) {
           const title = row.querySelector<HTMLElement>('[data-rail-title]')!;
           const says = (what: string): number => out.push(`the PM "${title.textContent}": ${what}`);
-          const parts = [
-            box(row, '[data-pm-tag]')!,
-            title.getBoundingClientRect(),
-            box(row, ':is([data-pm-words], [data-rail-state])')!,
-            box(row, '.ai-badge')!,
-          ];
+          const word = box(row, ':is([data-pm-words], [data-rail-state])')!;
+          const icon = box(row, '.ai-badge')!;
+          const parts = [box(row, '[data-pm-tag]')!, title.getBoundingClientRect(), ...(narrow ? [] : [word]), icon];
+          // in the narrowest lists it stands under the name, and beside nothing
+          if (narrow && (word.width < 4 || word.top < parts[1].bottom - 2 || word.left < parts[1].left - 0.5 || word.right > icon.left + 0.5))
+            says(`its state is not under its name: ${JSON.stringify([word, parts[1], icon])}`);
           for (const [i, r] of parts.entries()) {
             if (r.width < 4) says(`piece ${i} is not drawn`);
-            if (i > 0 && r.left < parts[i - 1].right - 0.5) says(`piece ${i} is over the one before it`);
+            if (i > 0 && r.left < parts[i - 1].right - 0.5) says(`piece ${i} is ${Math.ceil(parts[i - 1].right - r.left)} px over the one before it`);
             // all of it in the one line
             const mid = (parts[0].top + parts[0].bottom) / 2;
             if (r.top > mid || r.bottom < mid) says(`piece ${i} is not on its line`);
@@ -137,7 +138,7 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
           const branch = row.querySelector<HTMLElement>('[data-pm-branch]')!.getBoundingClientRect();
           const drawn = branch.top < parts[1].bottom - 2 && branch.width > 1;
           if (drawn && title.scrollWidth > title.clientWidth) says('its name is cut, and the branch is there');
-          if (drawn && (branch.left < parts[1].right || branch.right > parts[2].left + 0.5)) says('the branch is over something');
+          if (drawn && (branch.left < parts[1].right || branch.right > (narrow ? icon : word).left + 0.5)) says('the branch is over something');
           if (title.scrollWidth > title.clientWidth && title.clientWidth < 48) says(`only ${title.clientWidth} px of its name`);
           // ...and is on hover, whatever there is room for
           const hint = row.title || row.dataset.lastPromptHint || '';
@@ -148,13 +149,15 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
             if (!((box(head, sel)?.width ?? 0) > 10)) out.push(`no ${sel} on the heading`);
         }
         return out;
-      });
+      }, px <= 240);
     const branchDrawn = (id: string): Promise<boolean> =>
       rowOf(w, id).evaluate((row) => {
         const [name, branch] = ['[data-row-name]', '[data-pm-branch]'].map((s) => row.querySelector(s)!.getBoundingClientRect());
         return branch.top < name.bottom - 2;
       });
     const letters = await w.addStyleTag({ content: 'nav {}' });
+    // every place at once, so that one run says all there is to say
+    const found: string[] = [];
     for (const look of LOOKS) {
       await choose(w, 'list-look-option', look);
       await expect(rail(w)).toHaveAttribute('data-list-look', look);
@@ -165,13 +168,14 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
           await letters.evaluate((el, em) => {
             el.textContent = `nav, nav * { letter-spacing: ${em}em !important }`;
           }, percent * 0.0055);
-          expect(await wrong(), `${look}, ${px} px, letters ${percent}% wider`).toEqual([]);
+          found.push(...(await wrong(px)).map((what) => `${look}, ${px} px, letters ${percent}% wider: ${what}`));
         }
       }
       // where there is room for all of it, all of it is there
       expect(await branchDrawn(saved.id(PMS.release)), `${look}: the branch with room`).toBe(true);
       await letters.evaluate((el) => void (el.textContent = 'nav {}'));
     }
+    expect(found).toEqual([]);
     await expect(rowOf(w, saved.id(PMS.builds)).locator('[data-rail-state]')).toHaveText('working');
     await expect(rowOf(w, saved.id(PMS.builds)).locator('[data-pm-branch]')).toHaveText(BRANCHES.builds);
     await expect(rowOf(w, saved.id(BILLING)).locator('[data-rail-state]')).toHaveText('not started');

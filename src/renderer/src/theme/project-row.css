@@ -104,8 +104,9 @@
   border-block-start: 1px solid var(--border);
 }
 
-/* a PM's row: always one line, and the branch is the first to go. It wraps under
-   the name when it would have less than this, where nothing shows it */
+/* a PM's row: one line, and the branch is the first to go. It wraps under the
+   name when it would have less than this, where nothing shows it. In the
+   narrowest lists how it stands goes under the name, as on a worker session's row */
 .rail-row[data-pm] > .pm-tag {
   margin-inline-end: 1px;
 }
@@ -175,6 +176,47 @@
   /* one thing of them, and the first is the one that matters most */
   .rail-row[data-pm] [data-pm-word] ~ * {
     display: none;
+  }
+  .rail-row[data-pm] {
+    align-items: flex-start !important;
+  }
+  .rail-row[data-pm] > :is(.pm-fold, .pm-tag, .ai-badge) {
+    align-self: flex-start !important;
+    margin-block-start: 0 !important;
+  }
+  .rail-row[data-pm] [data-row-line] {
+    flex-wrap: wrap !important;
+    row-gap: 0;
+  }
+  .rail-row[data-pm] [data-row-name] {
+    flex: 1 1 100% !important;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
+    align-items: flex-start !important;
+  }
+}
+/* ...and in the boxes the ✕ gives its room to the name: it comes up over the icon.
+   A beat late, as in the other two looks (list-look.css) */
+@media (hover: hover) {
+  @container rail-list (max-width: 240px) {
+    [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
+      position: relative;
+    }
+    [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x {
+      position: absolute;
+      z-index: 1;
+      inset-block-start: -1px;
+      inset-inline-end: -1px;
+      background: var(--rail-card);
+      opacity: 0;
+      pointer-events: none;
+    }
+    [data-list-look='boxed'] .rail-row[data-pm]:hover > [data-row-actions] > .rail-x,
+    [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x:focus-visible {
+      opacity: 1;
+      pointer-events: auto;
+      transition: pointer-events 0s linear 0.12s allow-discrete;
+    }
   }
 }
 /* the item it stands for has no session to have a ring */

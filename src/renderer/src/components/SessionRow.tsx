@@ -670,7 +670,8 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   // would come to where it was, under a pointer that may click again. They stay
   // away until the pointer has left the row.
   const [held, setHeld] = React.useState(false);
-  const wordIsButton = plain && dismissable && !pm;
+  // ...of a PM too, when its row says that word and not only what its work comes to
+  const wordIsButton = plain && dismissable && (!pm || pm.ownToo || pm.words.length === 0);
 
   return (
     <div
