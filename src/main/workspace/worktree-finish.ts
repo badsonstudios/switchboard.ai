@@ -63,7 +63,7 @@ import {
 import type { GitWriteResult } from '../git/git-write';
 import { isRev } from '../git/git-log';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
-import { refOfBranch } from '../../shared/pm-branch';
+import { refOfBranch, spelledAs } from '../../shared/pm-branch';
 import type { Logger } from '../log/logger';
 import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
@@ -116,7 +116,7 @@ export interface FinishGit {
   ): Promise<Map<string, { upstream: 'none' | 'gone' | 'set'; ahead: number }> | null>;
   mergeInProgress(folder: string): Promise<boolean | null>;
   unmergedFiles(folder: string): Promise<string[] | null>;
-  mergeRef(folder: string, ref: unknown, opts?: { noFf?: boolean }): Promise<GitWriteResult>;
+  mergeRef(folder: string, ref: unknown, opts?: { noFf?: boolean; asNamed?: boolean }): Promise<GitWriteResult>;
   mergeOverwrites(folder: string, ref: unknown): Promise<string[] | null>;
   mergeAbort(folder: string): Promise<GitWriteResult>;
   remoteNames(folder: string): Promise<string[] | null>;
@@ -556,13 +556,22 @@ export class WorktreeFinisher {
     to: Target
   ): Promise<{ at: WorktreeInfo } | { code: FinishRefusal; files?: string[] }> {
     if (to.not) return { code: to.not };
-    const at = all.find((w) => !w.bare && !w.prunable && w.branch === to.own);
+    const out = all.filter((w) => !w.bare && !w.prunable && w.branch);
+    const at = out.find((w) => w.branch === to.own) ?? (await this.inOtherLetters(out, to.own!));
     if (!at) return { code: 'target-not-out' };
     // first: the files of a stopped merge read as changed ones
     if ((await this.deps.git.mergeInProgress(at.path)) !== false) return { code: 'target-merging' };
     const dirty = await this.lostFiles(at.path, project);
     if (dirty === null || dirty.length > 0) return { code: 'target-dirty', files: dirty ?? [] };
     return { at };
+  }
+
+  /** The checkout that is on this branch and spells it another way (`git checkout RELEASE`, on Windows and macOS). */
+  private async inOtherLetters(out: readonly WorktreeInfo[], own: string): Promise<WorktreeInfo | undefined> {
+    const near = out.find((w) => w.branch?.toLowerCase() === own.toLowerCase());
+    if (!near) return undefined;
+    const has = await this.deps.git.branches(near.path, STATS_BUDGET_MS).catch(() => null);
+    return has && spelledAs(near.branch!, has.local, process.platform) === own ? near : undefined;
   }
 
   /** The local merge itself, with the checkout it happens in held (see `mergeLocal`). */
@@ -585,7 +594,7 @@ export class WorktreeFinisher {
       const dirtyThere = await this.dirtyFiles(host.path);
       if (dirtyThere === null || dirtyThere.length > 0) return refused('primary-dirty', undefined, dirtyThere ?? []);
     }
-    const m = await git.mergeRef(host.path, wt.branch, { noFf: true });
+    const m = await git.mergeRef(host.path, wt.branch, { noFf: true, ...(own ? { asNamed: true } : {}) });
     if (m.ok) {
       log.info('worktree merged into its base locally', { projectId: project.id });
       return { kind: 'merged', base: target };

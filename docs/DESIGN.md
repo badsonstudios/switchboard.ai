@@ -7784,7 +7784,8 @@ start from the project's base. What was left open was settled so:
 - **With no remote the local merge happens where the branch is checked out**, for git has a branch in one
   folder only and that is mostly the PM's. It has to be clean, with no merge stopped in it, and the merge must bring no
   file that git ignores there, which git would write over without a word. Else the menu item is dimmed, or the merge
-  refused, and says why.
+  refused, and says why. It runs with git's `merge.directoryRenames` off: a file moved after a folder that the PM's
+  branch renamed lands under a name that was not looked at.
 - **A branch that moves under the PM** is told to it beside its next message (`PmRecord.branch` is what
   it was last told). Until then a new worktree is refused. A branch that is gone, and a folder on no
   branch, are refused too, never replaced by the project's base.

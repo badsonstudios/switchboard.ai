@@ -14,7 +14,7 @@ import type { StartCardRequest, StartedBy } from '../../shared/started-sessions'
 import { GitService } from '../git/git-service';
 import type { Logger } from '../log/logger';
 import { StartedSessions } from '../sessions/started-sessions';
-import { WorktreeJobs } from '../workspace/worktree-jobs';
+import { longSpelling, WorktreeJobs } from '../workspace/worktree-jobs';
 import { checkoutAt } from './checkout';
 import { itemBranchLine } from './pm-branch';
 import { PmSessions } from './pm-sessions';
@@ -119,6 +119,8 @@ function world() {
     limits: () => [],
     copy: () => {},
     push: () => {},
+    // the temp folder can have a short name (RUNNER~1 on CI), and git answers the long one
+    spell: longSpelling,
     log,
   });
   s.starts = new StartedSessions({
@@ -147,6 +149,7 @@ function world() {
     pushCard: (req) => (s.pushed.push(req), true),
     submit: () => true,
     push: () => {},
+    spell: longSpelling,
     log,
     startWaitMs: 1,
   });

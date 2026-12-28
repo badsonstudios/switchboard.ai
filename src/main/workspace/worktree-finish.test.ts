@@ -567,6 +567,69 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
         expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
       });
 
+      // Git moves what the item added in `old/` to `new/` when the PM's branch renamed that
+      // folder, and `new/local.cfg` is the user's. By default it stops there, and the abort deletes it.
+      it.each([undefined, 'true', 'conflict'])('nor over one in a folder the PM’s branch renamed (merge.directoryRenames %s)', async (setting) => {
+        const inMain = (dir: string, cwd: string, msg: string): void => {
+          fs.mkdirSync(path.join(cwd, dir), { recursive: true });
+          for (const n of ['1', '2', '3']) fs.writeFileSync(path.join(cwd, dir, `${n}.txt`), `a file of its own ${n}\n`);
+          git(cwd, 'add', dir);
+          git(cwd, 'commit', '-q', '-m', msg);
+        };
+        inMain('old', pm, 'old');
+        git(item, 'merge', '-q', '--no-edit', NAME);
+        commit(item, 'old/local.cfg', 'theirs\n', 'in the old folder');
+        git(pm, 'mv', 'old', 'new');
+        git(pm, 'commit', '-q', '-m', 'renamed');
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'new/local.cfg\n');
+        fs.writeFileSync(path.join(pm, 'new', 'local.cfg'), 'mine\n');
+        if (setting) git(repo, 'config', 'merge.directoryRenames', setting);
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(fs.readFileSync(path.join(pm, 'new', 'local.cfg'), 'utf8')).toBe('mine\n');
+        expect(fs.readFileSync(path.join(pm, 'old', 'local.cfg'), 'utf8')).toBe('theirs\n');
+      });
+
+      it('what the PM’s branch tracks itself is not in the way: other letters, a file that became a folder, a folder that became a file', async () => {
+        commit(pm, 'Readme.md', 'x', 'r');
+        commit(pm, 'thing', 'x', 't');
+        commit(pm, 'dir/in.txt', 'x', 'd');
+        git(item, 'merge', '-q', '--no-edit', NAME);
+        git(item, 'mv', 'Readme.md', 'README.md');
+        git(item, 'rm', '-q', 'thing', 'dir/in.txt');
+        fs.rmSync(path.join(item, 'dir'), { recursive: true, force: true });
+        fs.mkdirSync(path.join(item, 'thing'));
+        fs.writeFileSync(path.join(item, 'thing', 'in.txt'), 'x');
+        fs.writeFileSync(path.join(item, 'dir'), 'x');
+        git(item, 'add', 'thing', 'dir');
+        git(item, 'commit', '-q', '-m', 'moves');
+        // but one that git ignores, in the folder that is to become a file
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'secret.cfg\n');
+        fs.writeFileSync(path.join(pm, 'dir', 'secret.cfg'), 'mine\n');
+        expect(await on().mergeLocal('p1', item)).toMatchObject({ code: 'target-overwrites', files: ['dir/secret.cfg'] });
+        expect(fs.readFileSync(path.join(pm, 'dir', 'secret.cfg'), 'utf8')).toBe('mine\n');
+        fs.rmSync(path.join(pm, 'dir', 'secret.cfg'));
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(git(pm, 'ls-files').split('\n')).toEqual(expect.arrayContaining(['README.md', 'thing/in.txt', 'dir']));
+      });
+
+      it.runIf(process.platform === 'win32')('one that is ignored and only differs in its letters is in the way', async () => {
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'Local.cfg\n');
+        fs.writeFileSync(path.join(pm, 'Local.cfg'), 'mine\n');
+        fs.writeFileSync(path.join(item, 'local.cfg'), 'theirs\n');
+        git(item, 'add', '-f', 'local.cfg');
+        git(item, 'commit', '-q', '-m', 'brings it');
+        expect(await on().mergeLocal('p1', item)).toMatchObject({ code: 'target-overwrites', files: ['Local.cfg'] });
+        expect(fs.readFileSync(path.join(pm, 'Local.cfg'), 'utf8')).toBe('mine\n');
+      });
+
+      it.runIf(process.platform === 'win32')('a folder that spells the branch in other letters is the one it is in', async () => {
+        git(pm, 'checkout', '-q', '--detach');
+        git(pm, 'checkout', '-q', 'RELEASE');
+        expect((await numbers(on()))?.mergeBlocked).toBeUndefined();
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(git(repo, 'log', '--format=%s', '-1', `${NAME}^2`)).toBe('work');
+      });
+
       it('a conflict is taken back in the PM’s worktree', async () => {
         commit(item, 'a.txt', 'one\nmine\nthree\n', 'mine');
         commit(pm, 'a.txt', 'one\ntheirs\nthree\n', 'theirs');
