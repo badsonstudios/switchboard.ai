@@ -369,7 +369,9 @@ test.describe('projects (#1637)', () => {
       w.locator('nav .rail-row').evaluateAll((els) =>
         els.map((e) => `${e.getAttribute('data-rail-depth') ?? '0'} ${e.querySelector('[data-rail-title]')?.textContent ?? ''}`)
       );
-    await expect.poll(rows).toEqual(['0 sbw-zboss', '0 sbw-plain']);
+    // both in the project, after its PM: no PM manages them
+    const PM = '0 PM: sbw-repo';
+    await expect.poll(rows).toEqual([PM, '0 sbw-zboss', '0 sbw-plain']);
 
     const bossId = await pollAsync(async () => {
       const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
@@ -392,9 +394,10 @@ test.describe('projects (#1637)', () => {
       await expect(row(w, `T-${n}`)).toBeVisible({ timeout: 30_000 });
     }
     const THREE = workers.map((n) => `1 T-${n}`);
-    await expect.poll(rows).toEqual(['0 sbw-zboss', ...THREE, '0 sbw-plain']);
-    // none of them is the project's: what it runs is its PM's work
-    await expect(card.locator('.rail-row')).toHaveCount(0);
+    await expect.poll(rows).toEqual([PM, '0 sbw-zboss', ...THREE, '0 sbw-plain']);
+    // none of them is the PM's: they are among the user's own in the project
+    await expect(card.locator('[data-pm-block] .rail-row')).toHaveCount(1);
+    await expect(card.locator('[data-project-own] .rail-row')).toHaveCount(5);
     // indented
     const x = async (title: string): Promise<number> => (await row(w, title).locator('[data-rail-title]').boundingBox())!.x;
     expect(await x('T-a1')).toBeGreaterThan((await x('sbw-plain')) + 6);
@@ -403,7 +406,7 @@ test.describe('projects (#1637)', () => {
     await row(w, 'sbw-zboss').click();
     await expect(row(w, 'sbw-zboss')).toHaveAttribute('data-selected', 'true');
     await w.keyboard.press(`${MOD}+Alt+ArrowDown`);
-    await expect.poll(rows).toEqual(['0 sbw-plain', '0 sbw-zboss', ...THREE]);
+    await expect.poll(rows).toEqual([PM, '0 sbw-plain', '0 sbw-zboss', ...THREE]);
 
     // ── each worktree says who is in it, in git's own order ──
     const list = await openWorktrees(w);
@@ -419,7 +422,7 @@ test.describe('projects (#1637)', () => {
     await dlg.locator('[data-close-session-confirm]').click();
     await expect(dlg).toBeHidden();
     await expect(row(w, 'sbw-zboss')).toHaveCount(0, { timeout: 15_000 });
-    await expect.poll(async () => (await rows()).sort()).toEqual(['0 T-a1', '0 T-a2', '0 T-a3', '0 sbw-plain']);
+    await expect.poll(async () => (await rows()).sort()).toEqual([PM, '0 T-a1', '0 T-a2', '0 T-a3', '0 sbw-plain']);
     await worksOn(w, 'u/zboss', 0);
   });
 
@@ -579,19 +582,20 @@ test.describe('projects (#1637)', () => {
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'true', { timeout: 15_000 });
     await expect(row(w, 'fold-repo')).toBeVisible();
 
-    // ── the list's ⋯: everything, then nothing. A plain session has no fold ──
+    // ── the list's ⋯: everything, then nothing. The user's own session in it goes along ──
     const list = w.getByTestId('rail-list-menu');
     await w.locator('[data-rail-list-menu]').click();
     await expect(list.getByRole('menuitem')).toHaveText(['Collapse all projects', 'Collapse everything', 'Expand everything']);
     await list.getByRole('menuitem', { name: 'Collapse everything' }).click();
     await expect(w.locator('[data-projects-heading]')).toHaveAttribute('data-projects-heading', 'folded');
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'false');
-    await expect(row(w, 'fold-repo')).toBeVisible();
+    await expect(row(w, 'fold-repo')).toBeHidden();
     // folded, the project's row says how it stands, as it does open
     await expect(card(w).locator('[data-project-summary]')).toHaveText('idle');
     await w.locator('[data-rail-list-menu]').click();
     await list.getByRole('menuitem', { name: 'Expand everything' }).click();
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(w, 'fold-repo')).toBeVisible();
 
     // ── by its own line, and it is still folded after a relaunch ──
     await toggle(w).click();

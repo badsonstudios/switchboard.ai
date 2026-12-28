@@ -33,6 +33,8 @@ interface OldFile {
   projects: Array<Record<string, unknown> & { id: string; name: string }>;
   sessions: Array<Record<string, unknown> & { id: string; groupId?: string; identity: { title: string; folder: string } }>;
   ui: Record<string, unknown>;
+  layout?: unknown;
+  workspaces?: unknown;
 }
 /** what the file says about the order of worktrees and the hidden ones */
 const worktreesOf = (ws: OldFile): unknown => ws.projects.map((p) => [p.id, p.worktreeOrder, p.hiddenWorktrees]);
@@ -87,6 +89,9 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     Object.assign(ws.projects[0], { worktreeOrder: [side, repo, away].map(pathKey), hiddenWorktrees: [pathKey(away)] });
     // three of them work in the project: two in its main folder, one in a worktree
     for (const [title, folder] of [[inA, repo], [inB, repo], [inSide, side]]) ws.sessions.find((s) => s.identity.title === title)!.identity.folder = folder;
+    // (a saved card names its folder too, and one that starts by itself would say the old one again)
+    delete ws.layout;
+    delete ws.workspaces;
     const inProject = (folder: string): string => `project:${ws.projects[0].id}:${pathKey(folder)}`;
     // (one that was in a project and in a group stood in the project)
     for (const [title, group] of [[four, 'g-clients'], [one, 'g-clients'], [three, 'g-office'], [inA, 'g-clients']]) ws.sessions.find((s) => s.identity.title === title)!.groupId = group;
@@ -149,8 +154,12 @@ test.describe('groups, worktree boxes and their order have left the list (issue 
     // ── across the top ───────────────────────────────────────────────────────
     await w.locator('[data-placement="top"]').click();
     const strip = w.getByTestId('sessions-strip');
-    await expect(strip.locator('[data-strip-pill-title]')).toHaveText(first);
+    // a pill for each that is in no project; the project's three are in its box
+    await expect(strip.locator('[data-strip-pill-title]')).toHaveText(first.slice(3));
     await expect(strip).not.toContainText(GONE);
+    await strip.locator('[data-strip-project]').click();
+    await expect(w.locator('.rail-row:not([data-pm]) [data-rail-title]').filter({ visible: true })).toHaveText(first.slice(0, 3));
+    await w.keyboard.press('Escape');
     await w.locator('[data-placement="left"]').click();
 
     // ── a hidden worktree is still hidden, and can be shown ──────────────────

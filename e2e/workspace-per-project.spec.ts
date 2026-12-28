@@ -258,7 +258,8 @@ test.describe('a workspace for each project (issue 2252)', () => {
       await closeSettings(w);
       await row(w, 'four').click();
       await expect(project(w, 'beta').locator('[data-showing-mark]')).toBeVisible();
-      await expect.poll(() => marked(w)).toEqual(['beta', 'four', 'three']);
+      // its sessions stand under it, so it says it for them
+      await expect.poll(() => marked(w)).toEqual(['beta']);
       if (process.env.SB_SHOT_2252) await rail(w).screenshot({ path: path.join(process.env.SB_SHOT_2252, `${look}-project.png`) });
       await row(w, 'loose').click();
       await expect(row(w, 'loose').locator('[data-showing-mark]')).toBeVisible();

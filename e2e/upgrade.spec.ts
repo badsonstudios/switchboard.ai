@@ -168,7 +168,8 @@ test.describe('a data folder of version 0.8.167 (issue 2260)', () => {
     expect(fs.readFileSync(path.join(backup, 'workspace.json'), 'utf8')).toBe(body);
     expect(fs.existsSync(path.join(backup, 'HOW TO GO BACK.txt'))).toBe(true);
 
-    // ── the list: a PM for each project, and everyone else once, where they stood ──
+    // ── the list: a PM for each project, and everyone else once, under the project they
+    // are in: alpha's, then beta's with the pinned one first, then those in no project ──
     for (const [name, pm] of [['alpha', id('two')], ['gamma', id('solo')]])
       await expect(pmRow(w, name).locator('[data-rail-open]')).toHaveAttribute('data-rail-open', pm);
     await expect(pmRow(w, 'beta')).toBeVisible();
@@ -176,7 +177,7 @@ test.describe('a data folder of version 0.8.167 (issue 2260)', () => {
     await expect(w.locator('nav')).not.toContainText(/Shop floor|Storefront/);
     const list = await titles(w);
     expect(list.filter((t) => ['one', 'three', 'four', 'loose', 'helper', 'still-busy'].includes(t))).toEqual(
-      ['four', 'one', 'three', 'loose', 'helper', 'still-busy']
+      ['one', 'four', 'three', 'loose', 'helper', 'still-busy']
     );
     await expect(row(w, 'one')).toBeVisible();
 

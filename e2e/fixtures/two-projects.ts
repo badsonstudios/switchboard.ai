@@ -47,7 +47,9 @@ export async function pmMenu(w: Page, name: string, item?: string): Promise<void
 export const sessionRow = (w: Page, name: string): Locator =>
   w.locator('nav .rail-row').filter({ has: w.locator(`[data-rail-open][aria-label*="${name}"]`) });
 /** What a click on it opens it by. */
-export const opener = (w: Page, name: string): Locator => w.locator(`nav [data-rail-open][aria-label*="${name}"]`).first();
+// (a project's own PM is called "PM: " and the project's name: not what a session of that name is asked for by)
+export const opener = (w: Page, name: string): Locator =>
+  w.locator(`nav [data-rail-open][aria-label*="${name}"]${name.startsWith('PM: ') ? '' : ':not([aria-label^="PM: "])'}`).first();
 /** The PM's row, whether it is a project's or not. */
 export const pmOpener = (w: Page): Locator => w.locator('nav .rail-row[data-pm="true"] [data-rail-title]');
 

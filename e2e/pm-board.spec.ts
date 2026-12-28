@@ -189,9 +189,10 @@ test.describe('the PM board (issue 2144)', () => {
     // ── folded: the sessions go, and its row says what they come to ──────────
     await w.locator('nav [data-pm-fold]').click();
     await expect.poll(() => railTitles(w)).toEqual(['board-repo']);
-    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('1 needs you · 2 working');
+    // the one it said so of, and the one that asks
+    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('2 need you · 1 working');
     await tool('endItem', pm.liveId, { item: '#3', ending: 'done' });
-    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('2 working');
+    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('1 needs you · 1 working');
     await expect(pmRow(w)).toHaveAttribute('title', /1 done of 4/);
 
     // ── the columns, of this job's own stages ────────────────────────────────
