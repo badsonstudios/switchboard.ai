@@ -19,7 +19,7 @@ import path from 'path';
 import { launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
-import { opener } from './fixtures/two-projects';
+import { openByName, opener } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -73,8 +73,7 @@ test.describe('a project’s start, finish and wrap-up commands (issue 2145)', (
   };
 
   const says = (w: Page, title: string): Locator => w.getByRole('region', { name: `Conversation — ${title}` });
-  const show = (w: Page, title: string): Promise<void> =>
-    opener(w, title).click();
+  const show = openByName;
   const row = (w: Page, id: string): Locator => w.locator(`[data-pm-row="${id}"]`);
 
   test('from the rules file to the closed session', async () => {

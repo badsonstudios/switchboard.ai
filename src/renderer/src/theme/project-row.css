@@ -208,6 +208,15 @@
 [data-list-look='boxed'] .rail-row[data-pm] {
   column-gap: 7px !important;
 }
+@container rail-list (max-width: 215px) {
+  /* "not started" under the name, in the widest letters */
+  [data-list-look='boxed'] .rail-row[data-pm] {
+    column-gap: 5px !important;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm] > .pm-tag {
+    margin-inline-end: 0;
+  }
+}
 @media (hover: hover) {
   [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
     position: relative;

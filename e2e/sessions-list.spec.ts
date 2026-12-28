@@ -155,7 +155,9 @@ test.describe('the Sessions list (issue 2256)', () => {
     await expect(says).toHaveText('5 working');
     await project(w, STORE).locator('[data-project-toggle]').click();
     await expect.poll(async () => (await rows(w)).slice(0, 5)).toEqual([`[${STORE}]`, ...block('billing-api')]);
-    await expect(says).toHaveText('5 working');
+    // ...and one more: its PM's turn is over. Waited for, because it takes a second
+    // line, and what is under it moves down
+    await expect(says).toHaveText('5 working · PM replied', { timeout: 20_000 });
     // the pointer, by the name, onto the top half of the first one: with that
     // one folded, so that both are on screen in a short window
     const from = (await project(w, 'mobile-app').locator('[data-project-name]').boundingBox())!;

@@ -87,7 +87,8 @@ test.describe('a session waiting on an approval (#1202)', () => {
     // what happens when it runs out
     await expect(row(w, first)).toHaveAttribute(
       'title',
-      /^Waiting for your approval\. In less than 5 minutes the request is declined for you/
+      // (after the row's name, issue 2354)
+      new RegExp(`^${first}\\nWaiting for your approval\\. In less than 5 minutes the request is declined for you`)
     );
     // five minutes out is not the last minute
     await expect(row(w, first)).not.toHaveAttribute('data-approval-urgent', 'true');
