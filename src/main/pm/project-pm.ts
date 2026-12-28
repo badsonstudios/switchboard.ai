@@ -308,6 +308,23 @@ export class ProjectPms {
     return { ok: true };
   }
 
+  /**
+   * The user put the project's PMs in another order in the Sessions list (issue
+   * 2354). Only their places move: an id that is not there is left out, and a PM
+   * the window did not name keeps its place. False when nothing was written.
+   */
+  arrange(projectId: string, ids: readonly string[]): boolean {
+    const project = this.deps.store.listProjects().find((p) => p.id === projectId);
+    if (!project || this.deps.store.isReadOnly()) return false;
+    const now = pmsOf(project);
+    const next = [...new Set(ids)].filter((id) => now.includes(id));
+    const moved = new Set(next);
+    const pms = now.map((id) => (moved.has(id) ? next.shift()! : id));
+    if (pms.every((id, i) => id === now[i])) return false;
+    this.list(project, pms);
+    return true;
+  }
+
   /** One with past jobs has worked, whatever became of its conversation. */
   private neverUsed(cardId: string): boolean {
     return this.deps.isIdle(cardId) && this.recordOf(cardId).past.length === 0;

@@ -19,12 +19,13 @@
 // synchronous read and a subscription, and that is the whole of it.
 import { EventDto, RailProject, RailSession } from '../model/types';
 import type { BackgroundTask } from '../../../shared/background-tasks';
+import { pmsOf } from '../../../shared/project-pms';
 import {
   DEFAULT_TASK_LABEL_SIZE,
   taskLabelSizeOf,
   type TaskLabelSize,
 } from '../../../shared/task-label-size';
-import { NO_STARTERS, railOrder, RailOrderResult } from '../lib/list-order';
+import { NO_STARTERS, placeOf, railOrder, RailOrderResult, withPlace, type RowPlace } from '../lib/list-order';
 import { NO_PARENTS, NO_WORK, NONE_STAY, sameWork, stayingOf, type WorkByPm } from '../lib/session-tree';
 import { HOME, sameWorkspaces, workspacesOf, type WorkspaceId } from '../lib/workspaces';
 import {
@@ -736,7 +737,8 @@ export class SessionStore {
       this.state.pmCards,
       this.state.reviews,
       this.state.pmWork,
-      this.derivedStaying
+      this.derivedStaying,
+      this.derivedWorkspaces
     );
   }
 
@@ -1582,9 +1584,32 @@ export class SessionStore {
     this.persistPlainOrder([...ids]);
   }
 
+  /** Main's half of a PM's place, injected as `persistPlainOrder` is. */
+  private persistPmOrder: (projectId: string, ids: string[]) => void = () => {};
+
+  setPmOrderPersister(fn: (projectId: string, ids: string[]) => void): void {
+    this.persistPmOrder = fn;
+  }
+
   /**
-   * Move one plain session a step up or down — the keyboard's whole vocabulary
-   * (§5.32: a drag is never the only way to do something).
+   * The rows of one place in another order (issue 2354): what a drop, or a step,
+   * lands in. A project's PMs are listed in its record, which is main's; the
+   * user's own sessions, of whichever place, are the one plain order.
+   */
+  arrange(place: Pick<RowPlace, 'of' | 'project'>, ids: readonly string[]): void {
+    if (place.of === 'own') return this.setPlainOrder(withPlace(this.derivedRail.plainIds, ids));
+    const project = this.state.projects.find((p) => p.id === place.project);
+    if (!project) return;
+    const pms = withPlace(pmsOf(project), ids);
+    if (sameItems(pms, pmsOf(project))) return;
+    // shown at once; main writes it, and the next read of the projects says what it wrote
+    this.set({ projects: this.state.projects.map((p) => (p === project ? { ...p, pms } : p)) });
+    this.persistPmOrder(project.id, pms);
+  }
+
+  /**
+   * Move one row a step up or down in its place — the keyboard's whole
+   * vocabulary (§5.32: a drag is never the only way to do something).
    *
    * Answers whether it moved, so the caller can announce a real change and stay
    * silent about a no-op. The rail's derived order is the list it steps in, so
@@ -1592,11 +1617,14 @@ export class SessionStore {
    * pin rule is enforced by `stepReorder` rather than re-guessed here.
    */
   reorderSession(cardId: string, delta: -1 | 1): boolean {
-    const { plainIds, nesting } = this.derivedRail;
-    const { links, carried } = nesting;
-    const next = stepReorder(plainIds, cardId, delta, this.state.pinned, links, this.state.pmCards, carried);
+    const place = placeOf(this.derivedRail, cardId);
+    if (!place) return false;
+    const { links, carried } = this.derivedRail.nesting;
+    // among PMs there is nothing that stands first but a pin
+    const pms = place.of === 'pms' ? NO_PMS : this.state.pmCards;
+    const next = stepReorder(place.ids, cardId, delta, this.state.pinned, links, pms, carried);
     if (!next) return false;
-    this.setPlainOrder(next);
+    this.arrange(place, next);
     return true;
   }
 

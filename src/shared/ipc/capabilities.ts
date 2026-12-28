@@ -453,6 +453,7 @@ export const CHANNEL_CAPABILITIES = {
   'projects:open': 'groups.write',
   'projects:update': 'groups.write',
   'projects:remove': 'groups.write',
+  'projects:orderPms': 'groups.write',
   'projects:move': 'groups.write',
   'projects:inspect': 'git.read',
   'projects:worktrees': 'git.read',

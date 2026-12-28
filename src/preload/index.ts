@@ -1330,6 +1330,8 @@ const api = {
      */
     move: (id: string, beforeId: string | null): Promise<string[] | null> =>
       ipcRenderer.invoke('projects:move', id, beforeId),
+    /** a project's PMs in another order (issue 2354); false when nothing was written */
+    orderPms: (id: string, cardIds: string[]): Promise<boolean> => ipcRenderer.invoke('projects:orderPms', id, cardIds),
     worktrees: (id: string): Promise<ProjectWorktrees | null> =>
       ipcRenderer.invoke('projects:worktrees', id),
     // ── step 2 (#1506): make a worktree ──

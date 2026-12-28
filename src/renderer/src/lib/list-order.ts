@@ -1,6 +1,7 @@
 import { LineageMap, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet } from './pinning';
 import { drawnParents, isLineNode, lineNode, NO_PARENTS, NO_WORK, NONE_STAY, rootOf, type WorkByPm } from './session-tree';
+import { pmsOf } from '../../../shared/project-pms';
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
 import { applyManualOrder, nestPinAware, NO_CARRIED, NO_PLAIN_ORDER, NO_PMS, sortFirst } from './rail-order';
 
@@ -56,7 +57,8 @@ export function worktreeOfSession(
 export interface ProjectForOrder {
   id: string;
   commonDir: string;
-  /** the card of its standing PM (issue 2254), which is the project's row */
+  /** its PMs (issue 2352), and what version 0.9.0 saved: read with `pmsOf` */
+  pms?: string[];
   pm?: string;
 }
 
@@ -68,6 +70,9 @@ export interface UnderPm {
   /** the PM's card: the top of the tree, not always the row just above */
   pm: string;
 }
+
+/** Nobody is in a project: `railOrder`'s default. */
+export const NO_PLACES: ReadonlyMap<string, string> = new Map();
 
 /** One line under a PM (issue 2256): an item of its jobs that is still running. */
 export interface ItemLine<T> {
@@ -86,22 +91,45 @@ export interface PmBody<T> {
   rest: T[];
 }
 
+/** Rows that can change places with each other, as they are drawn. */
+export interface RowPlace {
+  of: 'pms' | 'own';
+  /** absent: the plain sessions */
+  project?: string;
+  ids: readonly string[];
+}
+
+/** The rows this one can be moved among; undefined for one the app places. */
+export function placeOf(order: { places: readonly RowPlace[] }, cardId: string): RowPlace | undefined {
+  return order.places.find((p) => p.ids.includes(cardId));
+}
+
+/**
+ * The stored order after a move in one place: its rows take the positions they
+ * had between them, in their new order, and every other row keeps its own.
+ */
+export function withPlace(all: readonly string[], moved: readonly string[]): string[] {
+  const mine = new Set(moved);
+  const next = [...moved];
+  return all.map((id) => (mine.has(id) ? next.shift()! : id));
+}
+
 export interface RailOrderResult<T> {
   /**
    * Projects (E42, #1637), in their stored order. Drawn FIRST, and counted
-   * first by Ctrl+1..9. A project's row is its PM (issue 2256): `members` is
-   * the PM and all that is drawn under it. The user's own sessions are not in
-   * it, whichever folder they are in.
+   * first by Ctrl+1..9. A project's row is a heading (issue 2354). Under it are
+   * its PMs (`pms`), each with its work, and then the user's own sessions in it
+   * (`own`), each with what was started for it. `members` is all of them, in
+   * the order they are drawn.
    */
-  projects: Array<{ id: string; pm?: T; members: T[] }>;
+  projects: Array<{ id: string; pms: T[]; own: T[]; members: T[] }>;
   /** every PM in the list -> what stands under it */
   bodyOf: ReadonlyMap<string, PmBody<T>>;
   /** the worker sessions whose row IS their item's line: number, title, stage */
   leads: ReadonlySet<string>;
   /**
-   * The plain sessions (issue 2257): every one that is not in a project's tree,
-   * in ONE list, whatever folder it is in and whatever group it was once in. The
-   * tree of an older version's PM is in it, after that PM.
+   * The plain sessions: the ones in no project (issue 2354), in one list. The
+   * tree of a PM that is in no project is in it, after that PM.
    */
   plain: T[];
   /**
@@ -119,9 +147,15 @@ export interface RailOrderResult<T> {
    */
   offList: ReadonlySet<string>;
   /**
-   * The card ids of `plain` that the user can put in an order (#559): all but
-   * the rows of a PM's tree, which the app places. A move is planned in this
-   * list and this list is what is stored.
+   * The rows the user can put in an order (#559, issue 2354), place by place: a
+   * project's PMs, its own sessions, and the plain sessions. A row moves within
+   * its place and never out of it (`placeOf`). All but the rows of a PM's tree,
+   * which the app places.
+   */
+  places: readonly RowPlace[];
+  /**
+   * The user's own sessions of every place, in the one order that is stored: a
+   * move in one place leaves the others as they were (`withPlace`).
    */
   plainIds: readonly string[];
   /**
@@ -163,11 +197,7 @@ export function railOrder<T extends Listable>(
    * (issue 2256): one rule, whichever way a session was started for another.
    */
   lineage: LineageMap = NO_LINEAGE,
-  /**
-   * Projects (E42, #1637), the FIFTH input: which PM is a
-   * project's row. The user's own session in a project's folder is a plain
-   * session like any other (issue 2256).
-   */
+  /** Projects (E42, #1637), the FIFTH input, and which PMs are theirs */
   projects: readonly ProjectForOrder[] = [],
   /**
    * Who started whom (#1800), card id -> the starter's card id: the SIXTH
@@ -187,7 +217,13 @@ export function railOrder<T extends Listable>(
   /** each PM's items that are still running, and the sessions of those that are not (issue 2256): the NINTH */
   work: WorkByPm = NO_WORK,
   /** of those sessions, the ones that stay in the list all the same (`stayingOf`): the TENTH */
-  staying: ReadonlySet<string> = NONE_STAY
+  staying: ReadonlySet<string> = NONE_STAY,
+  /**
+   * The project each session is in, by card id: the ELEVENTH (issue 2354). It is
+   * the workspaces' answer (`lib/workspaces`), so a session is listed under the
+   * project whose cards it is on screen with.
+   */
+  inProject: ReadonlyMap<string, string> = NO_PLACES
 ): RailOrderResult<T> {
   const every = new Set(sessions.map((s) => s.id));
   const offList = new Set<string>();
@@ -199,7 +235,7 @@ export function railOrder<T extends Listable>(
   }
   const shown = offList.size === 0 ? sessions : sessions.filter((s) => !offList.has(s.id));
   const openIds = offList.size === 0 ? every : new Set(shown.map((s) => s.id));
-  const standing = new Set(projects.flatMap((p) => (p.pm !== undefined ? [p.pm] : [])));
+  const standing = new Set(projects.flatMap(pmsOf));
   const pmIds = standing.size === 0 ? pms : new Set([...pms, ...standing]);
   const parents = drawnParents(openIds, starters, reviews, pmIds, lineage, work);
   const projectOf = new Map<string, ProjectForOrder>();
@@ -207,8 +243,9 @@ export function railOrder<T extends Listable>(
     const k = pathKey(p.commonDir);
     if (!projectOf.has(k)) projectOf.set(k, p);
   }
-  // a second record of one repository has no row, so its PM stands with the others
-  const rowPms = new Set([...projectOf.values()].flatMap((p) => (p.pm !== undefined ? [p.pm] : [])));
+  // a second record of one repository has no row: what is in it is in the first
+  const drawnAs = new Map(projects.map((p) => [p.id, projectOf.get(pathKey(p.commonDir))!.id]));
+  const rowPms = new Set([...projectOf.values()].flatMap(pmsOf));
   const byAnyId = new Map(sessions.map((s) => [s.id, s] as const));
   // the user's own sessions, and what was started for one of them: that stands
   // where the session it was started for does
@@ -283,30 +320,50 @@ export function railOrder<T extends Listable>(
     bodyOf.set(pm.id, body);
     return drawn;
   };
-  // the user's order, then the pin over it, then the nesting: see lib/rail-order
-  const sorted = sortFirst(applyManualOrder(own, order), pins, pmIds);
-  let placed = sorted;
-  if (nesting.links.size > 0 && sorted.length > 1) {
+  // which project each of the user's own is in: a session that was started for
+  // another one is where that one is
+  const arranged = applyManualOrder(own, order);
+  const byPlace = new Map<string | undefined, T[]>();
+  for (const s of arranged) {
+    const at = drawnAs.get(inProject.get(rootOf(s.id, parents)) ?? '');
+    const here = byPlace.get(at);
+    if (here) here.push(s);
+    else byPlace.set(at, [s]);
+  }
+  /** the user's order, then the pin over it, then the nesting: see lib/rail-order */
+  const settle = (members: T[]): T[] => {
+    const sorted = sortFirst(members, pins, pmIds);
+    if (nesting.links.size === 0 || sorted.length < 2) return sorted;
     const nested = nestPinAware(
       sorted.map((s) => s.id),
       pins,
       nesting.links,
       nesting.carried
     );
-    // every id it was handed, exactly once: `nestPinAware`'s own contract
-    placed = nested.ids.map((id) => byAnyId.get(id)!);
     for (const [id, d] of nested.depth) {
       depthOf.set(id, d);
       parentOf.set(id, nesting.links.get(id)!);
     }
-  }
+    // every id it was handed, exactly once: `nestPinAware`'s own contract
+    return nested.ids.map((id) => byAnyId.get(id)!);
+  };
+  const rows = (members: T[]): T[] => members.flatMap((s) => (pmIds.has(s.id) ? withTree(s) : [s]));
+  const places: RowPlace[] = [];
+  const place = (of: RowPlace['of'], members: T[], project?: string): T[] => {
+    places.push({ of, ...(project !== undefined ? { project } : {}), ids: members.map((s) => s.id) });
+    return members;
+  };
   const orderedProjects = projects
     .filter((p) => projectOf.get(pathKey(p.commonDir)) === p)
     .map((p) => {
-      const pm = p.pm !== undefined && openIds.has(p.pm) ? byAnyId.get(p.pm) : undefined;
-      return { id: p.id, ...(pm ? { pm } : {}), members: pm ? withTree(pm) : [] };
+      const its = pmsOf(p).flatMap((id) => (openIds.has(id) ? [byAnyId.get(id)!] : []));
+      const pmRows = place('pms', sortFirst(its, pins, NO_PMS), p.id);
+      const ownRows = place('own', settle(byPlace.get(p.id) ?? []), p.id);
+      const ownDrawn = rows(ownRows);
+      return { id: p.id, pms: pmRows, own: ownDrawn, members: [...pmRows.flatMap(withTree), ...ownDrawn] };
     });
-  const plain = placed.flatMap((s) => (pmIds.has(s.id) ? withTree(s) : [s]));
+  const placed = place('own', settle(byPlace.get(undefined) ?? []));
+  const plain = rows(placed);
   const listed = [...orderedProjects.flatMap((p) => p.members), ...plain];
   const flat = offList.size === 0 ? listed : [...listed, ...sessions.filter((s) => offList.has(s.id))];
   const childrenOf = new Map<string, T[]>();
@@ -323,7 +380,9 @@ export function railOrder<T extends Listable>(
     leads,
     offList,
     plain,
-    plainIds: placed.map((s) => s.id),
+    places,
+    // as each place shows them now, so that a step goes from what is on screen
+    plainIds: places.filter((p) => p.of === 'own').reduce((all, p) => withPlace(all, p.ids), arranged.map((s) => s.id)),
     listed,
     flat,
     depthOf,
