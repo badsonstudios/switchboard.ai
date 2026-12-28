@@ -195,8 +195,14 @@ export interface PmStart {
   inMain?: true;
   /** the merge policy has switchboard's words say where its pull request goes (issue 2355) */
   prs?: true;
+  /** what the item had of that already, from an earlier worker session */
+  had?: ItemFrom;
   /** the branch its work starts from and goes back to, once that is known */
   from?: ItemFrom;
+  /** ...and that branch is not there any more */
+  gone?: true;
+  /** the repository has no remote, so there are no pull requests in it */
+  noRemote?: true;
 }
 
 /** Who a worker session just heard from, or that it has reported. A session is named by its live id. */
@@ -242,6 +248,8 @@ export interface PmSessionsDeps {
       | undefined;
     /** every card with the role */
     pmCards(): string[];
+    /** every card with a board, the ones that are no PM any more too; absent = `pmCards` */
+    boards?(): string[];
     record(cardId: string): PmRecord | undefined;
     setRecord(record: PmRecord): void;
     settings(): PmSettings;
@@ -1124,6 +1132,7 @@ export class PmSessions {
         ...(item && job ? { item: { id: item.id, purpose, jobId: job.id } } : {}),
         ...(command ? { command, ...(start?.ownBranch ? { inMain: true as const } : {}) } : {}),
         ...(p.mergePolicy === 'merge-on-green' || p.mergePolicy === 'open-pr' ? { prs: true as const } : {}),
+        ...(item?.from ? { had: item.from } : {}),
       },
     };
   }
@@ -1139,15 +1148,16 @@ export class PmSessions {
   }
 
   /**
-   * The branch the work in this folder started from, for an item of a PM with a
-   * branch of its own: what it is compared with, and what its pull request goes
-   * against. Undefined for any other folder, where that is the project's base: a
+   * The branch the work in this folder belongs on, by its name, for an item of a PM
+   * with a branch of its own: what it is compared with, updated from and sent to,
+   * whatever it started from. That the PM is a plain session by now changes nothing
+   * about it. Undefined for any other folder, where that is the project's base: a
    * project's main folder and a PM's own, too, which an item may have been worked on in.
    */
   baseOfFolder(folder: string): string | undefined {
     try {
       const key = this.key(folder);
-      const pms = this.deps.store.pmCards();
+      const pms = this.deps.store.boards?.() ?? this.deps.store.pmCards();
       const standing = [...this.deps.projects().map((p) => p.primaryPath), ...pms.map((pm) => this.deps.store.card(pm)?.folder)];
       if (standing.some((f) => f !== undefined && this.key(f) === key)) return undefined;
       const last = pms
@@ -1155,7 +1165,7 @@ export class PmSessions {
         .flatMap((j) => j.items)
         .flatMap((i) => i.sessions.filter((s) => s.folder && this.key(s.folder) === key).map((s) => ({ at: s.at, from: i.from })))
         .reduce<{ at: string; from: ItemFrom | undefined } | undefined>((best, s) => (best && best.at > s.at ? best : s), undefined);
-      return last?.from?.own === undefined ? undefined : (last.from.base ?? last.from.own);
+      return last?.from?.own;
     } catch (err) {
       this.deps.log.warn('pm: looking up the branch of an item threw', { error: errorText(err) });
       return undefined;
@@ -1220,6 +1230,8 @@ export class PmSessions {
       ...(item ? { item } : {}),
       // what the item began with counts, wherever the PM is by now
       ...(item?.from?.own && !start.from?.base ? { from: item.from } : start.from ? { from: start.from } : {}),
+      ...(start.gone ? { gone: true as const } : {}),
+      ...(start.noRemote ? { noRemote: true as const } : {}),
       purpose: start.item?.purpose ?? 'work',
     };
     if (!start.command) return { prompt: workerPrompt(words) };

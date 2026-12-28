@@ -61,7 +61,9 @@ import {
   type WorktreeStats,
 } from '../../shared/projects';
 import type { GitWriteResult } from '../git/git-write';
+import { isRev } from '../git/git-log';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
+import { refOfBranch } from '../../shared/pm-branch';
 import type { Logger } from '../log/logger';
 import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
@@ -115,6 +117,7 @@ export interface FinishGit {
   mergeInProgress(folder: string): Promise<boolean | null>;
   unmergedFiles(folder: string): Promise<string[] | null>;
   mergeRef(folder: string, ref: unknown, opts?: { noFf?: boolean }): Promise<GitWriteResult>;
+  mergeOverwrites(folder: string, ref: unknown): Promise<string[] | null>;
   mergeAbort(folder: string): Promise<GitWriteResult>;
   remoteNames(folder: string): Promise<string[] | null>;
   countNotOn(folder: string, rev: unknown, base: unknown): Promise<number | null>;
@@ -155,8 +158,8 @@ export interface WorktreeFinishDeps {
   store: FinishStore;
   log: Logger;
   /**
-   * The branch the work in a worktree started from, when that is not the project's
-   * base: an item of a PM that works on a branch of its own (issue 2355).
+   * The name of the branch the work in a worktree belongs on, when that is not the
+   * project's base: an item of a PM that works on a branch of its own (issue 2355).
    */
   ownBase?: (folder: string) => string | undefined;
   /**
@@ -166,6 +169,21 @@ export interface WorktreeFinishDeps {
    */
   queue?: RepoGitQueue;
 }
+
+/** What a worktree is compared with, updated from and sent to. */
+type Target = {
+  /** the ref, as git has it now; null: there is none, or it could not be told */
+  ref: string | null;
+  /** the PM's branch it belongs on, whether or not git still has it */
+  own?: string;
+  /** why there is no `ref` for that one. The project's base never takes its place. */
+  not?: 'target-gone' | 'target-unusable' | 'git-failed';
+};
+
+const NO_LIST = 'git could not list the branches';
+
+/** The branch in words: what a menu, a box or a pull request calls it. */
+const labelOf = (to: Target): string | null => to.own ?? (to.ref ? baseBranchName(to.ref) : null);
 
 type Located = {
   project: ProjectRecord;
@@ -239,6 +257,10 @@ const refused = <C extends FinishRefusal>(code: C, detail?: string, files?: stri
   ...(files ? { files: files.slice(0, FILES_MAX) } : {}),
 });
 
+/** There is nothing to update from or to go into, and why. */
+const noTarget = (to: Target) =>
+  to.not === undefined ? refused('no-base') : refused(to.not, to.not === 'git-failed' ? NO_LIST : to.own);
+
 export class WorktreeFinisher {
   /** worktrees with an action running: a second one on the same folder waits its turn by refusing */
   private readonly busy = new Set<string>();
@@ -268,13 +290,26 @@ export class WorktreeFinisher {
       projectBase && remotes && remotes.length > 0
         ? await this.deps.git.upstreams(repo, STATS_BUDGET_MS).catch(() => null)
         : null;
+    const lists = this.branchLists(repo);
+    // several items of one PM go to the same checkout
+    const hosts = new Map<string, ReturnType<WorktreeFinisher['mergeHost']>>();
+    const hostOf = (to: Target, own: string): ReturnType<WorktreeFinisher['mergeHost']> => {
+      const asked = hosts.get(own) ?? this.mergeHost(project, list, to);
+      hosts.set(own, asked);
+      return asked;
+    };
     const worktrees = await Promise.all(
       live.map(async (w): Promise<WorktreeStats> => {
-        const base = (await this.ownBase(repo, w.path)) ?? projectBase;
+        const to = (await this.ownTarget(w.path, lists)) ?? { ref: projectBase };
+        const base = to.ref;
+        const into = to.own === undefined ? {} : { into: to.own };
+        const blocked =
+          to.own !== undefined && w.branch && remotes?.length === 0 ? await hostOf(to, to.own).catch(() => null) : null;
+        const its = { ...into, ...(blocked && 'code' in blocked ? { mergeBlocked: blocked.code } : {}) };
         // how long an empty box has stood (issue 1884): three stats, no git
         const touched = lastWorkedIn(w.path).catch(() => null);
         if (!base) {
-          return { path: w.path, base: null, ahead: null, behind: null, added: null, removed: null, lastTouched: await touched };
+          return { path: w.path, base: null, ...its, ahead: null, behind: null, added: null, removed: null, lastTouched: await touched };
         }
         const [ab, lines, lastTouched] = await Promise.all([
           this.deps.git.aheadBehind(w.path, base, STATS_BUDGET_MS).catch(() => null),
@@ -285,6 +320,7 @@ export class WorktreeFinisher {
         return {
           path: w.path,
           base,
+          ...its,
           ahead: ab?.ahead ?? null,
           behind: ab?.behind ?? null,
           added: lines?.added ?? null,
@@ -377,8 +413,9 @@ export class WorktreeFinisher {
       const dirty = await this.dirtyFiles(wt.path, project);
       if (dirty === null) return refused('git-failed', 'git could not read what is changed in that folder');
       if (dirty.length > 0) return refused('dirty', undefined, dirty);
-      const base = await this.baseFor(project, repo, wt.path, true);
-      if (!base) return refused('no-base');
+      const to = await this.targetOf(project, repo, wt.path, true);
+      const base = to.ref;
+      if (!base) return noTarget(to);
       // bring the remote's base up to date first, when the base is a remote's:
       // THAT remote and THAT branch (#1723), so `upstream/develop` is fetched
       // from upstream, and a single-branch clone's base still moves
@@ -420,12 +457,13 @@ export class WorktreeFinisher {
     const at = await this.locate(projectId, folder);
     if ('code' in at || !at.wt.branch) return null;
     const { repo, wt, project } = at;
-    const base = await this.baseFor(project, repo, wt.path);
+    const to = await this.targetOf(project, repo, wt.path);
     const remotes = (await this.deps.git.remoteNames(repo)) ?? [];
     const hasRemote = remotes.length > 0;
     const ctx: PullRequestContext = {
       branch: wt.branch!,
-      base: base ? prTarget(base, remotes) : null,
+      base: to.own ?? (to.ref ? prTarget(to.ref, remotes) : null),
+      ...(to.not ? { blocked: to.not, ...(to.not === 'git-failed' ? { detail: NO_LIST } : {}) } : {}),
       existing: null,
       hasRemote,
       gh: null,
@@ -447,19 +485,22 @@ export class WorktreeFinisher {
       if (!wt.branch) return refused('detached');
       const remotes = (await git.remoteNames(repo)) ?? [];
       if (remotes.length === 0) return refused('no-remote');
-      const base = await this.baseFor(project, repo, wt.path, true);
-      if (!base) return refused('no-base');
+      const to = await this.targetOf(project, repo, wt.path, true);
+      if (!to.ref && !to.own) return refused('no-base');
       // gh first: missing or signed out means nothing is pushed either
       const found = await prsForBranch(gh, wt.path, wt.branch);
       if ('failure' in found) return refused(ghCode(found.failure), found.detail);
       const open = found.prs.find((p) => p.state === 'OPEN');
+      // an open one goes where it goes; a new one needs its branch on the remote, before anything is pushed
+      const bad = open || to.own === undefined ? null : await this.notOnRemote(wt.path, to, remotes);
+      if (bad) return bad;
       const pushed = await git.push(wt.path, { setUpstream: true });
       // an open PR is never doubled: its new commits are pushed to it instead
       if (open) return pushed.ok ? { kind: 'opened', pr: open } : refused('push-failed', pushed.reason);
       if (!pushed.ok) return refused('push-failed', pushed.reason);
       const made = await createPr(gh, wt.path, {
         branch: wt.branch,
-        base: prTarget(base, remotes),
+        base: to.own ?? prTarget(to.ref!, remotes),
         title,
         body,
         draft: req.draft === true,
@@ -484,46 +525,75 @@ export class WorktreeFinisher {
       const remotes = await git.remoteNames(repo);
       if (remotes === null) return refused('git-failed', 'git could not list the remotes');
       if (remotes.length > 0) return refused('has-remote');
-      const base = await this.baseFor(project, repo, wt.path, true);
-      if (!base) return refused('no-base');
-      const target = baseBranchName(base);
+      const to = await this.targetOf(project, repo, wt.path, true);
+      if (!to.ref) return noTarget(to);
+      const target = labelOf(to)!;
       const primary = all.find((w) => w.primary && !w.bare);
-      if (!primary || primary.branch !== target) return refused('primary-not-on-base', target);
-      // the merge happens in the PRIMARY checkout: hold it too, so a second
+      if (to.own === undefined && (!primary || primary.branch !== target)) return refused('primary-not-on-base', target);
+      const host = to.own === undefined ? { at: primary! } : await this.mergeHost(project, all, to);
+      if ('code' in host) return refused(host.code, target, host.files);
+      // the merge happens in ANOTHER checkout: hold it too, so a second
       // local merge (from another worktree) cannot race on its index
-      const primaryKey = pathKey(primary.path);
-      if (this.busy.has(primaryKey)) return refused('busy');
-      this.busy.add(primaryKey);
+      const hostKey = pathKey(host.at.path);
+      if (this.busy.has(hostKey)) return refused('busy');
+      this.busy.add(hostKey);
       try {
-        return await this.mergeInto(project, wt, primary, target);
+        return await this.mergeInto(project, wt, host.at, target, to.own !== undefined);
       } finally {
-        this.busy.delete(primaryKey);
+        this.busy.delete(hostKey);
       }
     });
   }
 
-  /** The local merge itself, with the primary checkout held (see `mergeLocal`). */
+  /**
+   * The checkout a local merge into a PM's own branch happens in (issue 2355): git has
+   * a branch checked out in one place, and that is mostly the PM's worktree. Only one
+   * with nothing of anybody's lying in it, or why not.
+   */
+  private async mergeHost(
+    project: ProjectRecord,
+    all: readonly WorktreeInfo[],
+    to: Target
+  ): Promise<{ at: WorktreeInfo } | { code: FinishRefusal; files?: string[] }> {
+    if (to.not) return { code: to.not };
+    const at = all.find((w) => !w.bare && !w.prunable && w.branch === to.own);
+    if (!at) return { code: 'target-not-out' };
+    // first: the files of a stopped merge read as changed ones
+    if ((await this.deps.git.mergeInProgress(at.path)) !== false) return { code: 'target-merging' };
+    const dirty = await this.lostFiles(at.path, project);
+    if (dirty === null || dirty.length > 0) return { code: 'target-dirty', files: dirty ?? [] };
+    return { at };
+  }
+
+  /** The local merge itself, with the checkout it happens in held (see `mergeLocal`). */
   private async mergeInto(
     project: ProjectRecord,
     wt: WorktreeInfo,
-    primary: WorktreeInfo,
-    target: string
+    host: WorktreeInfo,
+    target: string,
+    own: boolean
   ): Promise<LocalMergeOutcome> {
     const { git, log } = this.deps;
     if (!wt.branch) return refused('detached');
     const dirtyHere = await this.dirtyFiles(wt.path, project);
     if (dirtyHere === null || dirtyHere.length > 0) return refused('dirty', undefined, dirtyHere ?? []);
-    const dirtyThere = await this.dirtyFiles(primary.path);
-    if (dirtyThere === null || dirtyThere.length > 0) return refused('primary-dirty', undefined, dirtyThere ?? []);
-    const m = await git.mergeRef(primary.path, wt.branch, { noFf: true });
+    if (own) {
+      const over = await git.mergeOverwrites(host.path, wt.branch);
+      if (over === null) return refused('git-failed', 'git could not say which files the merge brings');
+      if (over.length > 0) return refused('target-overwrites', target, over);
+    } else {
+      const dirtyThere = await this.dirtyFiles(host.path);
+      if (dirtyThere === null || dirtyThere.length > 0) return refused('primary-dirty', undefined, dirtyThere ?? []);
+    }
+    const m = await git.mergeRef(host.path, wt.branch, { noFf: true });
     if (m.ok) {
       log.info('worktree merged into its base locally', { projectId: project.id });
       return { kind: 'merged', base: target };
     }
-    // the primary checkout is never left mid-merge: abort, and say which files
-    if (await git.mergeInProgress(primary.path)) {
-      const files = (await git.unmergedFiles(primary.path)) ?? [];
-      const a = await git.mergeAbort(primary.path);
+    // that checkout is never left mid-merge: abort, and say which files
+    if (await git.mergeInProgress(host.path)) {
+      const files = (await git.unmergedFiles(host.path)) ?? [];
+      const a = await git.mergeAbort(host.path);
       if (!a.ok)
         return refused('git-failed', `the merge stopped on conflicts and could not be aborted: ${a.reason ?? ''}`, files);
       return refused('conflicts', undefined, files);
@@ -538,7 +608,8 @@ export class WorktreeFinisher {
     if ('code' in at || at.wt.primary) return null;
     const { project, repo, wt } = at;
     const exists = await isDirectory(wt.path);
-    const base = await this.baseFor(project, repo, wt.path);
+    const to = await this.targetOf(project, repo, wt.path);
+    const base = to.ref;
     const half = exists ? await halfRemoved(project.commonDir, wt.path) : null;
     const [dirty, merged, links, loose] = await Promise.all([
       // git can't be asked in a folder with no `.git`: it would answer for whatever is around it
@@ -554,7 +625,7 @@ export class WorktreeFinisher {
       unmerged: merged.unmerged,
       mergedPr: merged.mergedPr,
       links,
-      base: base ? baseBranchName(base) : null,
+      base: labelOf(to),
       ...(loose !== undefined ? { loose } : {}),
       ...(half ? { rest: await this.restIn(half, wt.path) } : {}),
     };
@@ -596,12 +667,13 @@ export class WorktreeFinisher {
     const list = await this.deps.git.worktreeList(repo);
     if (!list) return null;
     const base = await this.baseOf(project, repo);
+    const lists = this.branchLists(repo);
     const mine = list.filter((w) => !w.primary && !w.bare && !w.prunable && isAbsoluteLocal(w.path));
     const worktrees: CleanupWorktree[] = [];
     for (let i = 0; i < mine.length; i += CLEANUP_PARALLEL) {
       const some = await Promise.all(
         mine.slice(i, i + CLEANUP_PARALLEL).map((w) =>
-          this.cleanupOne(project, repo, w, base).catch((e: unknown): CleanupWorktree => {
+          this.cleanupOne(project, repo, w, base, lists).catch((e: unknown): CleanupWorktree => {
             this.deps.log.warn('clean-up check failed for a worktree', { projectId: project.id, reason: errorText(e) });
             return {
               path: w.path,
@@ -629,9 +701,11 @@ export class WorktreeFinisher {
     project: ProjectRecord,
     repo: string,
     wt: WorktreeInfo,
-    projectBase: string | null
+    projectBase: string | null,
+    lists: () => Promise<ProjectBranches | null>
   ): Promise<CleanupWorktree> {
-    const base = (await this.ownBase(repo, wt.path)) ?? projectBase;
+    const to = (await this.ownTarget(wt.path, lists)) ?? { ref: projectBase };
+    const base = to.ref;
     const exists = await isDirectory(wt.path);
     const [dirty, merged, links, touched] = await Promise.all([
       // a folder that is gone has nothing uncommitted in it
@@ -651,7 +725,7 @@ export class WorktreeFinisher {
       unmerged,
       mergedPr: merged.mergedPr,
       links,
-      base: base ? baseBranchName(base) : null,
+      base: labelOf(to),
       detached: !wt.branch,
       head: wt.head,
       locked: wt.locked === true,
@@ -713,7 +787,7 @@ export class WorktreeFinisher {
     }
     // the window asks this first, before it closes any session (#1638 review)
     if (req.dryRun === true) return { kind: 'ready' as const };
-    const base = await this.baseFor(project, repo, wt.path);
+    const base = (await this.targetOf(project, repo, wt.path)).ref;
     const { unmerged } = await this.mergedState(repo, wt, base, false);
     let left: string | undefined;
     // unlink first, then git, then a plain check that nothing is left
@@ -913,14 +987,47 @@ export class WorktreeFinisher {
     return base;
   }
 
-  /** ...and of this one worktree: the branch its own work started from goes first (issue 2355), while git still has it. */
-  private async baseFor(project: ProjectRecord, repo: string, folder: string, fresh = false): Promise<string | null> {
-    return (await this.ownBase(repo, folder)) ?? this.baseOf(project, repo, fresh);
+  /**
+   * ...and of this one worktree: the branch of its PM goes first (issue 2355). When git
+   * has that one no more, or cannot say, there is NO ref: work that belongs on a
+   * release branch does not go into main because its own was renamed.
+   */
+  private async targetOf(project: ProjectRecord, repo: string, folder: string, fresh = false): Promise<Target> {
+    return (await this.ownTarget(folder, this.branchLists(repo))) ?? { ref: await this.baseOf(project, repo, fresh) };
   }
 
-  private async ownBase(repo: string, folder: string): Promise<string | undefined> {
+  /** Undefined: it goes by the project's base, like every other one. */
+  private async ownTarget(folder: string, lists: () => Promise<ProjectBranches | null>): Promise<Target | undefined> {
     const own = this.deps.ownBase?.(folder);
-    return own !== undefined && (await this.deps.git.revParse(repo, own).catch(() => null)) ? own : undefined;
+    if (own === undefined) return undefined;
+    if (!isRev(own)) return { ref: null, own, not: 'target-unusable' };
+    const has = await lists();
+    if (!has) return { ref: null, own, not: 'git-failed' };
+    const ref = refOfBranch(own, has);
+    return ref ? { ref, own } : { ref: null, own, not: 'target-gone' };
+  }
+
+  /** The repository's branches, read once however many worktrees ask, and only when one does. */
+  private branchLists(repo: string): () => Promise<ProjectBranches | null> {
+    let read: Promise<ProjectBranches | null> | undefined;
+    return () => (read ??= this.deps.git.branches(repo, STATS_BUDGET_MS).catch(() => null));
+  }
+
+  /** Why no pull request can go into a PM's branch: it has to be on the remote, which is asked. Null: it can. */
+  private async notOnRemote(folder: string, to: Target, remotes: readonly string[]): Promise<ReturnType<typeof refused> | null> {
+    if (to.not === 'target-unusable' || to.not === 'git-failed') return noTarget(to);
+    const known = to.ref ? remoteBranchOf(to.ref, remotes) : null;
+    const f = await this.deps.git.fetchBranch(
+      folder,
+      known?.remote ?? (remotes.includes('origin') ? 'origin' : remotes[0]),
+      to.own,
+      undefined,
+      { background: false }
+    );
+    if (f.ok) return null;
+    // it was there when this clone last looked: git's words say whether it is gone or the remote is not reached
+    if (known) return refused('fetch-failed', f.reason);
+    return refused(to.not ?? 'target-not-pushed', to.own);
   }
 
   /** What a removal would lose: files changed and not committed, the ones git was told not to look at too (issue 2184). */

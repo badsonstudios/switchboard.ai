@@ -217,6 +217,30 @@ describe('PullRequestDialog', () => {
     expect(sent).toEqual([{ title: 'Fix it', body: 'Sessions:\n\n- A', draft: true }]);
   });
 
+  // issue 2355
+  it('its branch is not there any more: it says so and what to do, and nothing can be sent', async () => {
+    const show = async (over: Partial<PullRequestContext>): Promise<void> =>
+      render(
+        <PullRequestDialog
+          load={() => Promise.resolve(ctx({ base: 'release', blocked: 'target-gone', ...over }))}
+          initialTitle="T"
+          initialBody=""
+          onSubmit={() => Promise.resolve(null)}
+          onClose={() => {}}
+        />
+      );
+    await show({});
+    expect(q('[data-pr-blocked]')?.textContent).toContain('This work belongs on release');
+    expect(q('[data-pr-blocked]')?.textContent).toContain('gh pr create --base');
+    expect(q<HTMLButtonElement>('[data-pr-submit]')?.disabled).toBe(true);
+    await act(async () => root!.unmount());
+    document.body.innerHTML = '';
+    // one that is open already can still get its new commits
+    await show({ existing: { number: 4, url: 'https://github.com/o/r/pull/4', state: 'OPEN', draft: false } });
+    expect(q('[data-pr-blocked]')).toBeNull();
+    expect(q<HTMLButtonElement>('[data-pr-open-existing]')?.disabled).toBe(false);
+  });
+
   it('an open PR is offered (its new commits pushed to it), never a second one', async () => {
     const sent: Array<{ title: string }> = [];
     await render(

@@ -290,6 +290,9 @@ confirm. The main folder has to be on main with nothing uncommitted. If the two
 branches conflict, nothing is merged and the main folder is left as it was;
 update the worktree from main, resolve it there, then try again.
 
+Work of a [PM on a branch of its own](26-projects.md#a-pm-on-a-branch-of-its-own) is merged into that
+branch, in the folder that has it checked out.
+
 ### Remove worktree…
 
 **Remove worktree…** asks once and tells you what you would lose:

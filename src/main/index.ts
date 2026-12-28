@@ -110,6 +110,7 @@ import { CardWaker } from './sessions/card-waker';
 import { limitReachedUntil } from '../shared/plan-limit';
 import { registerPmIpc } from './pm/pm-ipc';
 import type { WorktreeJob } from '../shared/projects';
+import { refOfBranch } from '../shared/pm-branch';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
 import { MovedFolders, registerMovedFolderIpc } from './sessions/moved-folder';
@@ -3943,6 +3944,7 @@ app
             : undefined;
         },
         pmCards: () => workspace.pmCards(),
+        boards: () => workspace.pmRecordCards(),
         record: (cardId) => workspace.pmRecord(cardId),
         setRecord: (record) => workspace.setPmRecord(record),
         settings: () => workspace.getPmSettings(),
@@ -4000,8 +4002,8 @@ app
             status: (f) => gitService.status(f),
             base: async (f) => {
               const own = pmSessions.baseOfFolder(f);
-              if (own && (await gitService.revParse(f, own, 5_000))) return own;
               const b = await gitService.branches(f, 5_000, (await projectOfFolder(f))?.baseRef);
+              if (own !== undefined) return b ? refOfBranch(own, b) : undefined;
               return b ? (b.projectBase ?? b.defaultBase) : null;
             },
             countNotOn: (f, rev, base) => gitService.countNotOn(f, rev, base, 5_000),

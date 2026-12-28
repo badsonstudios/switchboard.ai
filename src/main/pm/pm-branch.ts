@@ -95,7 +95,7 @@ export class PmBranches {
         ok: false,
         reason:
           'your worktree is on no branch, so there is none that a worker session could start from. Tell the user, or say in ' +
-          '"base" what this one should start from',
+          '"base" what this one should start from: a branch, a tag or a commit, not HEAD',
       };
     }
     const own = ownBranchOf(place);
@@ -128,7 +128,8 @@ function placeWords(place: PmPlace): string | undefined {
     'main one. When you start a worker session with a new "branch" and leave "base" out, it starts from ' +
     `"${b}" as origin has it, or from your own copy when origin has none; commits you have not pushed are not in it. Pull ` +
     `requests of your items go against "${b}", also where your playbook says "main branch", and merging one lands it there. Origin ` +
-    `needs "${b}" before a pull request can go against it, so push it once if it is not there. The project's rules and what the user ` +
+    `needs "${b}" before a pull request can go against it, so push it once if it is not there. In a repository without a remote there ` +
+    `are no pull requests: an item is merged into "${b}" in your own worktree. The project's rules and what the user ` +
     'says go first: when they name another branch, pass it as "base" and say in "prompt" where the pull request goes. Items that are ' +
     'under way keep the branch they began with.'
   );
@@ -140,10 +141,17 @@ const TYPEABLE = /^[\w./-]+$/;
 /** What a worker session is told about the branch its PM works on; undefined when that is the project's own. */
 export function itemBranchLine(
   from: ItemFrom | undefined,
-  as: { purpose: WorkerPurpose; prs: boolean; command?: boolean }
+  as: { purpose: WorkerPurpose; prs: boolean; command?: boolean; gone?: boolean }
 ): string | undefined {
   if (!from?.own) return undefined;
   const { own } = from;
+  if (as.gone) {
+    return (
+      `Branches: this item belonged on the branch "${own}" and not on the project's main branch, and "${own}" is NOT there any more: it was ` +
+      'renamed or deleted. Unless your task says which branch it goes into now, open no pull request, merge nothing, and say in ' +
+      'your report that this has to be decided.'
+    );
+  }
   const why = `Branches: the PM works on the branch "${own}", and this item belongs there, not on the project's main branch.`;
   if (as.purpose === 'review') return `${why} Compare the work with "${own}", and expect its pull request to go against that.`;
   const starts = as.command

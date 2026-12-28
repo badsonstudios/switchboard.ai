@@ -445,6 +445,10 @@ export interface WorkerPromptInput {
   item?: JobItem;
   /** where its work starts from and goes back to (issue 2355) */
   from?: ItemFrom;
+  /** ...and git has no such branch any more */
+  gone?: true;
+  /** there is no remote, so no pull request either */
+  noRemote?: true;
   purpose: WorkerPurpose;
 }
 
@@ -506,9 +510,14 @@ export function commandInstructions(w: WorkerPromptInput & { command: string }):
   return parts.join('\n\n');
 }
 
-function branchLines(w: Pick<WorkerPromptInput, 'from' | 'purpose'>, p: JobPolicy, command = false): string[] {
+function branchLines(w: Pick<WorkerPromptInput, 'from' | 'purpose' | 'gone' | 'noRemote'>, p: JobPolicy, command = false): string[] {
   // how a start command finishes an item is its own; it is still told where the item belongs
-  const line = itemBranchLine(w.from, { purpose: w.purpose, prs: p.mergePolicy !== 'leave-branch', command });
+  const line = itemBranchLine(w.from, {
+    purpose: w.purpose,
+    prs: p.mergePolicy !== 'leave-branch' && !w.noRemote,
+    command,
+    gone: w.gone === true,
+  });
   return line ? [line] : [];
 }
 

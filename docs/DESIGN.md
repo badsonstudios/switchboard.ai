@@ -7770,11 +7770,21 @@ start from the project's base. What was left open was settled so:
   first, and else from the local one. It goes before the project's "New worktrees start from".
   A `base` the PM names, because the rules or the user say so, goes before both. Commits
   that are not pushed are not in the worktree: the answer to the start counts them.
+- **Where it starts and where it belongs are two things.** Whatever an item started from (a tag, main,
+  another branch), it belongs on its PM's branch: `own` is what it is compared with, updated from and sent
+  to. That is a NAME, looked up each time it is used (`refOfBranch`: the remote's copy, else the local
+  one), because a branch that is only local today is pushed tomorrow. It holds when the PM is made a
+  plain session. When git has the name no more, or git cannot say, there is no answer and the step is refused with
+  what to do; the project's base never takes its place.
 - **The item keeps where it came from** (`JobItem.from`: `base`, `into`, `own`), written at its first
   start and kept through retries and reviews. Its Details say both; the branch GitHub has on the pull
   request goes before the one written down. Where nobody knows, as after a start command that makes its
   own worktree, they say nothing. The numbers, Update, Push & open pull request, the local
   merge and the clean-up go by the item's branch in its worktree.
+- **With no remote the local merge happens where the branch is checked out**, for git has a branch in one
+  folder only and that is mostly the PM's. It has to be clean, with no merge stopped in it, and the merge must bring no
+  file that git ignores there, which git would write over without a word. Else the menu item is dimmed, or the merge
+  refused, and says why.
 - **A branch that moves under the PM** is told to it beside its next message (`PmRecord.branch` is what
   it was last told). Until then a new worktree is refused. A branch that is gone, and a folder on no
   branch, are refused too, never replaced by the project's base.

@@ -75,6 +75,7 @@ function world() {
     settings: pmDefaults(),
     rules: null as ProjectRules | null,
     pushed: [] as StartCardRequest[],
+    pms: ['main', 'rel', 'dev'],
     pm: undefined as unknown as PmSessions,
     starts: undefined as unknown as StartedSessions,
     jobs: undefined as unknown as WorktreeJobs,
@@ -94,7 +95,8 @@ function world() {
         s.cards.has(id)
           ? { providerId: 'claude-code', name: `PM ${id}`, folder: s.cards.get(id)!, begun: true, ...(s.links.has(id) ? { startedBy: s.links.get(id)! } : {}) }
           : undefined,
-      pmCards: () => ['main', 'rel', 'dev'],
+      pmCards: () => s.pms,
+      boards: () => [...s.records.keys()],
       // through the saved form each time, so that what is not read back is missed here
       record: (id) => pmRecordsOf([JSON.parse(JSON.stringify(s.records.get(id) ?? {}))], () => true)[0],
       setRecord: (r) => void s.records.set(r.cardId, structuredClone(r)),
@@ -205,7 +207,7 @@ describe('worker sessions start from the branch of their PM', () => {
     expect(itemOf('dev')?.from).toEqual({ base: 'origin/develop', into: 'develop', own: 'develop' });
     expect(itemOf('main')?.from).toEqual({ base: 'origin/main', into: 'main' });
     // what the work in those folders is compared with
-    expect(w.pm.baseOfFolder(rel.folder)).toBe('origin/release');
+    expect(w.pm.baseOfFolder(rel.folder)).toBe('release');
     expect(w.pm.baseOfFolder(main.folder)).toBeUndefined();
     expect(w.pm.baseOfFolder(repo)).toBeUndefined();
   }, 60_000);
@@ -227,24 +229,83 @@ describe('worker sessions start from the branch of their PM', () => {
     git(w.cards.get('rel')!, 'checkout', '-q', '-b', 'only-here');
     const tip = commit(w.cards.get('rel')!, 'here.txt');
     expect(w.pm.context('rel')).toContain('"only-here"');
-    expect(await start('rel')).toMatchObject({ value: { from: { own: 'only-here', base: 'only-here', notOnOrigin: true } } });
+    expect(await start('rel')).toMatchObject({ value: { from: { own: 'only-here', base: 'only-here', notOnRemote: true } } });
     expect((await made('w1', 'feature/rel-1')).tip).toBe(tip);
   }, 60_000);
 
-  it('a base the PM names goes first; where its pull request goes is then not claimed', async () => {
+  it('a base the PM names goes first for the start; its pull request goes against the PM’s branch all the same', async () => {
     expect(await start('rel', { base: 'origin/main' })).toMatchObject({ value: { from: { base: 'origin/main' } } });
     const got = await made('w1', 'feature/rel-1');
     expect(got.tip).toBe(git(repo, 'rev-parse', 'main'));
     // still told where it belongs, unless its task says another
     expect(got.prompt).toContain('against "release"');
     expect(got.prompt).toContain('name another branch, they go first');
-    expect(itemOf('rel')?.from).toEqual({ base: 'origin/main', own: 'release' });
+    expect(itemOf('rel')?.from).toEqual({ base: 'origin/main', into: 'release', own: 'release' });
+    expect(w.pm.baseOfFolder(got.folder)).toBe('release');
     // the project's own setting is not such a word: that is for the main folder
     w.project = { ...w.project, baseRef: 'develop' };
     await start('rel', { item: 'rel-2', branch: 'feature/rel-2' });
     await start('main', { item: 'main-2', branch: 'feature/main-2' });
     expect((await made('w2', 'feature/rel-2')).tip).toBe(git(repo, 'rev-parse', 'release'));
     expect((await made('w3', 'feature/main-2')).tip).toBe(git(repo, 'rev-parse', 'develop'));
+  }, 60_000);
+
+  it('a tag as the base decides the start and nothing else; "HEAD" is the PM’s own commit, not the main folder’s', async () => {
+    git(repo, 'tag', 'v1', 'main');
+    await start('rel', { base: 'v1' });
+    expect((await made('w1', 'feature/rel-1')).tip).toBe(git(repo, 'rev-parse', 'main'));
+    expect(itemOf('rel')?.from).toEqual({ base: 'v1', into: 'release', own: 'release' });
+    const mine = commit(w.cards.get('rel')!, 'mine.txt');
+    await start('rel', { base: 'HEAD', item: 'rel-2', branch: 'feature/rel-2' });
+    expect((await made('w2', 'feature/rel-2')).tip).toBe(mine);
+    // what is written down still means the same tomorrow
+    expect(itemOf('rel', 'rel-2')?.from).toEqual({ base: 'release', into: 'release', own: 'release' });
+    expect(reason(await start('dev', { base: 'develop@{1}' }))).toContain('another commit from one day to the next');
+  }, 60_000);
+
+  it('a PM on no branch cannot mean its own commit with "HEAD": that is read in the main folder', async () => {
+    git(w.cards.get('dev')!, 'checkout', '-q', '--detach');
+    w.pm.context('dev');
+    expect(reason(await start('dev', { base: 'HEAD' }))).toContain('not HEAD');
+    expect(w.jobs.list()).toEqual([]);
+  }, 60_000);
+
+  it.each(['fix/#12', 'gr\u00fcn'])('a branch called %s cannot be started from: it is named, with what can be done', async (name) => {
+    git(w.cards.get('rel')!, 'checkout', '-q', '-b', name);
+    w.pm.context('rel');
+    const said = reason(await start('rel'));
+    expect(said).toContain(`your own branch is called "${name}"`);
+    expect(said).toContain('rename the branch');
+    expect(w.jobs.list()).toEqual([]);
+    // the way out it names works
+    expect((await start('rel', { base: git(repo, 'rev-parse', name) })).ok).toBe(true);
+    await made('w1', 'feature/rel-1');
+  }, 60_000);
+
+  it('a remote that is not called origin counts, when there is no origin', async () => {
+    git(repo, 'remote', 'rename', 'origin', 'github');
+    commit(w.cards.get('rel')!, 'mine.txt');
+    expect(await start('rel')).toMatchObject({ ok: true, value: { from: { base: 'github/release', unpushed: 1 } } });
+    expect((await made('w1', 'feature/rel-1')).tip).toBe(git(repo, 'rev-parse', 'github/release'));
+    expect(itemOf('rel')?.from).toEqual({ base: 'github/release', into: 'release', own: 'release' });
+  }, 60_000);
+
+  it('without a remote nobody is told to open a pull request', async () => {
+    git(repo, 'remote', 'remove', 'origin');
+    await start('rel');
+    const { prompt } = await made('w1', 'feature/rel-1');
+    expect(prompt).toContain('this item belongs there');
+    expect(prompt).not.toContain('gh pr create --base');
+    expect(itemOf('rel')?.from).toEqual({ base: 'release', own: 'release' });
+  }, 60_000);
+
+  it('the PM made a plain session: its items still belong on its branch', async () => {
+    await start('rel');
+    const { folder } = await made('w1', 'feature/rel-1');
+    w.pms = ['main', 'dev'];
+    expect(w.pm.baseOfFolder(folder)).toBe('release');
+    // and its own folder is still no item's
+    expect(w.pm.baseOfFolder(w.cards.get('rel')!)).toBeUndefined();
   }, 60_000);
 
   it('a retry and a review stay with what the item began with, wherever the PM is by then', async () => {
@@ -312,6 +373,31 @@ describe('the branch is switched, renamed or deleted under the PM', () => {
     expect(said).toMatchObject({ ok: true, value: { text: expect.stringContaining('You work on a branch of your own: "hotfix"') as unknown } });
     expect(await start('rel')).toMatchObject({ ok: true, value: { from: { own: 'hotfix', base: 'hotfix' } } });
     expect(git((await made('w1', 'feature/rel-1')).folder, 'merge-base', '--is-ancestor', 'hotfix', 'HEAD')).toBe('');
+  }, 60_000);
+
+  it('renamed while an item is under way: its retry is not told to open a pull request into a branch that is not there', async () => {
+    git(repo, 'push', '-q', 'origin', '--delete', 'release');
+    git(repo, 'fetch', '-q', '--prune');
+    await start('rel');
+    const { folder } = await made('w1', 'feature/rel-1');
+    w.starts.report('s-w1', 'failed', 'no');
+    git(repo, 'branch', '-m', 'release', 'hotfix');
+    w.pm.context('rel');
+    expect(await start('rel', { branch: undefined, folder })).toMatchObject({ ok: true, value: { from: { own: 'release', gone: true } } });
+    const { prompt } = openCard('w2', w.pushed.at(-1)!.startId, folder);
+    expect(prompt).toContain('"release" is NOT there any more');
+    expect(prompt).toContain('open no pull request');
+    expect(prompt).not.toContain('gh pr create --base');
+    // it does not go over to the new name by itself either: that is the user's to say
+    expect(itemOf('rel')?.from?.own).toBe('release');
+  }, 60_000);
+
+  it.runIf(process.platform === 'win32')('checked out in other letters it is still that branch', async () => {
+    git(at(), 'checkout', '-q', '--detach');
+    git(at(), 'checkout', '-q', 'RELEASE');
+    w.pm.context('rel');
+    expect(await start('rel')).toMatchObject({ ok: true, value: { from: { own: 'release', base: 'origin/release' } } });
+    await made('w1', 'feature/rel-1');
   }, 60_000);
 
   it('beside its next message it hears so once, and may start again', async () => {

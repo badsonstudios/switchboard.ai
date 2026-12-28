@@ -245,6 +245,7 @@ import {
   isInside,
   isPullRequestUrl,
   pathKey,
+  intoOf,
   prefillPullRequest,
   worktreeFor,
   type CheckoutInfo,
@@ -3339,9 +3340,13 @@ export function App(): React.JSX.Element {
   const tr = (k: string, o?: Record<string, unknown>): string => String(i18next.t(k, o));
   const hideWorktrees = (id: string, hiddenWorktrees: string[]): void =>
     void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects());
+  const baseFor = (projectId: string, folder: string): string => {
+    const stats = projectStats.get(projectId);
+    return intoOf(stats, folder) ?? stats?.base ?? 'main';
+  };
   const updateWorktree = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
-    announce(tr('worktrees.finish.update.working', { branch, base: projectStats.get(projectId)?.base ?? 'main' }));
+    announce(tr('worktrees.finish.update.working', { branch, base: baseFor(projectId, folder) }));
     void bridge.projects
       ?.updateWorktree?.(projectId, folder)
       .then((r) => {
@@ -3356,8 +3361,9 @@ export function App(): React.JSX.Element {
   };
   const mergeLocal = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
-    const base = projectStats.get(projectId)?.base ?? 'main';
-    if (!nativeConfirm(tr('worktrees.finish.merge.confirm', { branch, base }))) return;
+    const base = baseFor(projectId, folder);
+    const where = intoOf(projectStats.get(projectId), folder) === undefined ? 'confirm' : 'confirmThere';
+    if (!nativeConfirm(tr(`worktrees.finish.merge.${where}`, { branch, base }))) return;
     void bridge.projects
       ?.mergeLocal?.(projectId, folder)
       .then((r) => {
@@ -4171,7 +4177,7 @@ export function App(): React.JSX.Element {
             }
           })();
         }}
-        {...(bridge.pm?.add ? { onAddPm: (id: string) => setNewPmFor(id) } : {})}
+        {...(bridge.pm?.add ? { onAddPm: (id: string) => setNewPmFor({ project: id }) } : {})}
         onPlace={(placement) => placeSessions(placement)}
         onReorder={reorderPlain}
       />
@@ -4382,7 +4388,7 @@ export function App(): React.JSX.Element {
                     projectId,
                     folder,
                     outcome.files ?? [],
-                    outcome.kind === 'conflicts' ? outcome.base : (projectStats.get(projectId)?.base ?? 'main')
+                    outcome.kind === 'conflicts' ? outcome.base : baseFor(projectId, folder)
                   )
                 }
                 onAbort={() => {

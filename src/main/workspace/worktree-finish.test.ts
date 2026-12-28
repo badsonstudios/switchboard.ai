@@ -297,7 +297,7 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
       commit(repo, 'd.txt', 'dev', 'develop: d.txt');
       git(repo, 'push', '-q', 'origin', 'develop');
       git(repo, 'checkout', '-q', 'main');
-      const f = finisher((folder) => (pathKey(folder) === pathKey(wt) ? 'origin/develop' : undefined));
+      const f = finisher((folder) => (pathKey(folder) === pathKey(wt) ? 'develop' : undefined));
       const stats = await f.stats('p1');
       expect(stats?.base).toBe('origin/main');
       expect(stats?.worktrees.find((w) => pathKey(w.path) === pathKey(wt))?.behind).toBe(1);
@@ -428,6 +428,175 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
       expect(r).toMatchObject({ kind: 'refused', code: 'conflicts', files: ['a.txt'] });
       expect(await gitSvc.mergeInProgress(repo)).toBe(false);
       expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('one\ntheirs\nthree\n');
+    });
+  });
+
+  // An item of a PM that works on the branch `release` in a worktree of its own.
+  describe('work that belongs on the branch of its PM (issue 2355)', () => {
+    let item: string;
+    let pm: string;
+    const NAME = 'release';
+    const on = (own: string = NAME): WorktreeFinisher => finisher((f) => (pathKey(f) === pathKey(item) ? own : undefined));
+    const mainIs = (): string => git(repo, 'rev-parse', 'main');
+    const open = (f: WorktreeFinisher) => f.openPr({ projectId: 'p1', path: item, title: 'T', body: '', draft: false });
+    const numbers = async (f: WorktreeFinisher) => (await f.stats('p1'))?.worktrees.find((w) => pathKey(w.path) === pathKey(item));
+
+    beforeEach(() => {
+      git(repo, 'branch', NAME, 'main');
+      pm = path.join(base, 'wts', 'pm');
+      git(repo, 'worktree', 'add', '-q', pm, NAME);
+      pm = gitPath(pm);
+      item = addWorktree('feature/item', NAME);
+      ghAnswer = (args) =>
+        args[1] === 'create' ? { ok: true, out: 'https://github.com/o/r/pull/9', err: '' } : { ok: true, out: '[]', err: '' };
+    }, 60_000);
+
+    it('begun from the local branch, it goes by the remote one once that is there', async () => {
+      const f = on();
+      expect(await f.update('p1', item)).toEqual({ kind: 'up-to-date', base: NAME });
+      // the PM pushes it, and something is merged on the remote
+      git(pm, 'push', '-q', 'origin', NAME);
+      const other = path.join(base, 'other');
+      git(base, 'clone', '-q', '-b', NAME, remote, other);
+      git(other, 'config', 'user.name', 't');
+      git(other, 'config', 'user.email', 't@t');
+      commit(other, 'landed.txt', 'x', 'landed');
+      git(other, 'push', '-q', 'origin', NAME);
+      expect(await f.update('p1', item)).toEqual({ kind: 'merged', base: `origin/${NAME}`, commits: 1 });
+      expect(fs.existsSync(path.join(item, 'landed.txt'))).toBe(true);
+      expect(await numbers(f)).toMatchObject({ base: `origin/${NAME}`, into: NAME, behind: 0 });
+      expect((await f.prContext('p1', item))?.base).toBe(NAME);
+      expect(await open(f)).toMatchObject({ kind: 'opened' });
+      expect(ghCalls.find((c) => c.args[1] === 'create')?.args).toContain(`--base=${NAME}`);
+    });
+
+    it('a branch that is not on the remote: no pull request, and nothing is pushed', async () => {
+      expect(await open(on())).toEqual({ kind: 'refused', code: 'target-not-pushed', detail: NAME });
+      expect(git(repo, 'ls-remote', 'origin', 'refs/heads/feature/item')).toBe('');
+      // pushed from another clone, which this one has not heard of: it is found
+      git(repo, 'push', '-q', remote, `${NAME}:refs/heads/${NAME}`);
+      expect(await open(on())).toMatchObject({ kind: 'opened' });
+    });
+
+    it('a branch that is gone, or cannot be named: refused in every step, never the project’s base', async () => {
+      commit(item, 'work.txt', 'x', 'work');
+      git(repo, 'branch', '-m', NAME, 'hotfix');
+      for (const [own, code] of [[NAME, 'target-gone'], ['fix/#12', 'target-unusable']] as const) {
+        const f = on(own);
+        const no = { kind: 'refused', code, detail: own };
+        expect(await f.update('p1', item)).toEqual(no);
+        expect(await open(f)).toEqual(no);
+        expect(await f.prContext('p1', item)).toMatchObject({ base: own, blocked: code });
+        expect(await numbers(f)).toMatchObject({ base: null, into: own, ahead: null, behind: null });
+        // unknown is not "all of it is merged": a removal keeps the branch by itself
+        expect(await f.removeCheck('p1', item)).toMatchObject({ unmerged: null, base: own });
+        expect((await f.cleanupList('p1'))?.worktrees.find((w) => pathKey(w.path) === pathKey(item))).toMatchObject({ unmerged: null, base: own });
+      }
+      expect(ghCalls.some((c) => c.args[1] === 'create')).toBe(false);
+      expect(git(repo, 'ls-remote', 'origin', 'refs/heads/feature/item')).toBe('');
+    });
+
+    it('git could not list the branches: that is said, and it is not taken for gone', async () => {
+      const slow = Object.assign(Object.create(gitSvc) as GitService, { branches: () => Promise.resolve(null) });
+      const f = new WorktreeFinisher({
+        git: slow,
+        gh,
+        log,
+        ownBase: (x) => (pathKey(x) === pathKey(item) ? NAME : undefined),
+        store: { listProjects: () => records.map((p) => ({ ...p })), upsertProject: () => true },
+      });
+      expect(await f.update('p1', item)).toMatchObject({ kind: 'refused', code: 'git-failed' });
+      expect(await open(f)).toMatchObject({ kind: 'refused', code: 'git-failed' });
+    });
+
+    it('a pull request that is open already gets its new commits, wherever its branch is by now', async () => {
+      git(repo, 'branch', '-m', NAME, 'hotfix');
+      const pr = { number: 4, url: 'https://github.com/o/r/pull/4', state: 'OPEN', isDraft: false, headRefOid: git(item, 'rev-parse', 'HEAD') };
+      ghAnswer = () => ({ ok: true, out: JSON.stringify([pr]), err: '' });
+      expect(await open(on())).toMatchObject({ kind: 'opened', pr: { number: 4 } });
+      expect(git(repo, 'ls-remote', 'origin', 'refs/heads/feature/item')).not.toBe('');
+    });
+
+    describe('without a remote', () => {
+      beforeEach(() => {
+        git(repo, 'remote', 'remove', 'origin');
+        commit(item, 'work.txt', 'x', 'work');
+      }, 60_000);
+
+      it('it is merged where its branch is checked out: the PM’s worktree. Main stays as it was', async () => {
+        const before = mainIs();
+        expect((await numbers(on()))?.mergeBlocked).toBeUndefined();
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(fs.existsSync(path.join(pm, 'work.txt'))).toBe(true);
+        expect(git(repo, 'log', '--format=%s', '-1', `${NAME}^2`)).toBe('work');
+        expect(mainIs()).toBe(before);
+        expect(fs.existsSync(path.join(repo, 'work.txt'))).toBe(false);
+      });
+
+      it('not while something that is not committed is in there, tracked or new', async () => {
+        for (const file of ['a.txt', 'mine.txt']) {
+          fs.writeFileSync(path.join(pm, file), 'mine\n');
+          expect((await numbers(on()))?.mergeBlocked).toBe('target-dirty');
+          expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'refused', code: 'target-dirty', detail: NAME, files: [file] });
+          expect(fs.readFileSync(path.join(pm, file), 'utf8')).toBe('mine\n');
+          if (file === 'a.txt') git(pm, 'checkout', '-q', '--', file);
+        }
+        expect(git(repo, 'log', '--format=%s', '-1', NAME)).toBe('init');
+      });
+
+      it('not over a file git ignores there, which git would replace without a word', async () => {
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'local.cfg\nout\n');
+        fs.writeFileSync(path.join(pm, 'local.cfg'), 'mine\n');
+        fs.writeFileSync(path.join(pm, 'out'), 'a file where the branch has a folder\n');
+        for (const file of ['local.cfg', 'out/made.txt']) {
+          fs.mkdirSync(path.dirname(path.join(item, file)), { recursive: true });
+          fs.writeFileSync(path.join(item, file), 'theirs\n');
+          git(item, 'add', '-f', file);
+        }
+        git(item, 'commit', '-q', '-m', 'brings them');
+        expect(await on().mergeLocal('p1', item)).toEqual({
+          kind: 'refused',
+          code: 'target-overwrites',
+          detail: NAME,
+          files: ['local.cfg', 'out'],
+        });
+        expect(fs.readFileSync(path.join(pm, 'local.cfg'), 'utf8')).toBe('mine\n');
+        // out of the way, it goes through
+        fs.rmSync(path.join(pm, 'local.cfg'));
+        fs.rmSync(path.join(pm, 'out'));
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+      });
+
+      it('a conflict is taken back in the PM’s worktree', async () => {
+        commit(item, 'a.txt', 'one\nmine\nthree\n', 'mine');
+        commit(pm, 'a.txt', 'one\ntheirs\nthree\n', 'theirs');
+        expect(await on().mergeLocal('p1', item)).toMatchObject({ kind: 'refused', code: 'conflicts', files: ['a.txt'] });
+        expect(await gitSvc.mergeInProgress(pm)).toBe(false);
+        expect(fs.readFileSync(path.join(pm, 'a.txt'), 'utf8')).toBe('one\ntheirs\nthree\n');
+        // one the user stopped there is theirs
+        commit(pm, 'b.txt', 'pm', 'b');
+        git(pm, 'merge', '-q', '--no-commit', '--no-ff', '-s', 'ours', 'feature/item');
+        expect(await on().mergeLocal('p1', item)).toMatchObject({ kind: 'refused', code: 'target-merging' });
+        expect(await gitSvc.mergeInProgress(pm)).toBe(true);
+      });
+
+      it('its branch checked out nowhere, or gone: not offered, and refused', async () => {
+        git(pm, 'checkout', '-q', '--detach');
+        expect((await numbers(on()))?.mergeBlocked).toBe('target-not-out');
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'refused', code: 'target-not-out', detail: NAME });
+        const before = mainIs();
+        git(repo, 'branch', '-D', NAME);
+        expect((await numbers(on()))?.mergeBlocked).toBe('target-gone');
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'refused', code: 'target-gone', detail: NAME });
+        expect(mainIs()).toBe(before);
+      });
+
+      it('in the main folder, when that is where the branch is', async () => {
+        git(pm, 'checkout', '-q', '--detach');
+        git(repo, 'checkout', '-q', NAME);
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(fs.existsSync(path.join(repo, 'work.txt'))).toBe(true);
+      });
     });
   });
 

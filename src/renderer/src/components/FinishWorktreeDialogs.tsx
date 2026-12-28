@@ -240,7 +240,17 @@ export function PullRequestDialog(props: PullRequestDialogProps): React.JSX.Elem
     };
   }, [load]);
 
-  const blocked = ctx ? (ctx.gh ? refusalWords(t, ctx.gh, ctx.detail) : !ctx.hasRemote ? refusalWords(t, 'no-remote') : null) : null;
+  const why: [FinishRefusal, string?] | null = !ctx
+    ? null
+    : ctx.gh
+      ? [ctx.gh, ctx.detail]
+      : !ctx.hasRemote
+        ? ['no-remote']
+        : // one that is open already goes where it goes
+          ctx.blocked && !ctx.existing
+          ? [ctx.blocked, ctx.detail ?? ctx.base ?? '']
+          : null;
+  const blocked = why && refusalWords(t, ...why);
   const can = !!ctx && !blocked && !ctx.existing && !busy && title.trim() !== '';
   const submit = (): void => {
     if (!can) return;

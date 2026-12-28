@@ -61,13 +61,42 @@ export function branchOfPm(...where: Parameters<typeof pmPlaceIn>): string | und
   return ('branch' in place ? place.branch : undefined) ?? undefined;
 }
 
+/**
+ * A remote's copy of a branch: origin's. In a repository whose remote has another
+ * name (`github`) that one's; beside an origin, another remote is somebody else's fork.
+ */
+export function remoteRefOf(name: string, remote: readonly string[]): string | undefined {
+  const at = remote.some((r) => r.startsWith('origin/')) ? remote.filter((r) => r.startsWith('origin/')) : remote;
+  return at.find((r) => r.slice(r.indexOf('/') + 1) === name);
+}
+
+/**
+ * What a branch is, NOW, for comparing with it and updating from it: a remote's copy
+ * when there is one, since that is where pull requests land; else the local one.
+ * Undefined: git has it nowhere. Asked each time it is used and never written down,
+ * because a branch that was only local gets pushed.
+ */
+export function refOfBranch(name: string, has: { local: readonly string[]; remote: readonly string[] }): string | undefined {
+  return remoteRefOf(name, has.remote) ?? (has.local.includes(name) ? name : undefined);
+}
+
+/**
+ * The branch as git lists it. On Windows and macOS `git checkout Release` works for
+ * the branch `release` and leaves the folder saying "Release", which is no other branch.
+ */
+export function spelledAs(name: string, local: readonly string[], platform: string): string {
+  if (local.includes(name) || (platform !== 'win32' && platform !== 'darwin')) return name;
+  const same = local.filter((b) => b.toLowerCase() === name.toLowerCase());
+  return same.length === 1 ? same[0] : name;
+}
+
 /** Where an item's work came from and goes to, written down when its first worker session begins. */
 export interface ItemFrom {
   /** what its branch started from, as git was given it ("origin/release"); absent = it was there already */
   base?: string;
   /** the branch its pull request goes against; absent = switchboard does not decide that */
   into?: string;
-  /** the PM works in a worktree, on this branch, and the item belongs there */
+  /** the PM works in a worktree, on this branch, and the item belongs there: what it is compared with, updated from and sent to */
   own?: string;
 }
 

@@ -1147,7 +1147,10 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(sent).toContain('Its work starts from origin/docs. It belongs on your branch, "docs".');
     expect(sent).not.toContain('NOTE');
     expect(renderStart({ ...at, from: { base: 'origin/docs', own: 'docs', unpushed: 2 } })).toContain('2 commits on "docs" are not pushed');
-    expect(renderStart({ ...at, from: { base: 'docs', own: 'docs', notOnOrigin: true } })).toContain('origin has no branch "docs" yet. Push it');
+    expect(renderStart({ ...at, from: { base: 'docs', own: 'docs', notOnRemote: true } })).toContain('no remote has a branch "docs" yet. Push it');
+    const gone = renderStart({ ...at, from: { own: 'docs', gone: true } });
+    expect(gone).toContain('the item began on the branch "docs", and that branch is not there any more');
+    expect(gone).not.toContain('It belongs on your branch');
   });
 
   it('STARTED: names the session, says it has its task, and how to wait', () => {

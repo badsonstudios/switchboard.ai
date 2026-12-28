@@ -159,8 +159,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   start from that worktree's branch and send their pull requests to it. **+ PM** makes the
   worktree for you: pick **A new worktree for a branch…**. An item's **Details** say from which
   branch it started and where its pull request goes. If the branch is switched, renamed or
-  deleted under the PM, it is told, and nothing starts from a branch that is not there.
-  (Issue 2355)
+  deleted under the PM, it is told, and nothing starts from a branch that is not there or goes
+  to main in its place. (Issue 2355)
 
 ### Changed
 

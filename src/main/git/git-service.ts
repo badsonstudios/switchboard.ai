@@ -1390,6 +1390,34 @@ export class GitService {
     });
   }
 
+  /**
+   * What merging `ref` here would write over without a word (issue 2355): files it
+   * brings that this branch does not have, where the folder has something by that name.
+   * In a clean checkout that is a file git ignores, and git counts those as expendable.
+   * Null when git could not say.
+   */
+  async mergeOverwrites(folder: string, ref: unknown, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
+    if (!isRev(ref)) return null;
+    const r = await this.run(folder, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', 'HEAD', ref, '--'], budgetMs);
+    if (!r.ok) return null;
+    const there = (rel: string): Promise<fs.Stats | null> => fs.promises.lstat(path.join(folder, rel)).catch(() => null);
+    const out: string[] = [];
+    for (const file of r.out.split('\0').filter((l) => l !== '')) {
+      const parts = file.split('/');
+      // a file, or a link, where a folder has to be is replaced as well
+      for (let i = 1; i <= parts.length; i++) {
+        const rel = parts.slice(0, i).join('/');
+        const s = await there(rel);
+        if (!s) break;
+        if (i === parts.length || !s.isDirectory()) {
+          out.push(rel);
+          break;
+        }
+      }
+    }
+    return [...new Set(out)];
+  }
+
   /** Put a stopped merge back the way it was before it started. */
   async mergeAbort(folder: string, budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
     return this.network(folder, ['merge', '--abort'], budgetMs, { network: false });

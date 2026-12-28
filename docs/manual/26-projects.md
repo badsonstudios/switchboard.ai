@@ -248,10 +248,13 @@ A PM in a **worktree** has a branch of its own, such as `release/2`. Then:
 - **Its worker sessions start from that branch**, from the copy on the remote, fetched first. So
   push what they need. If you or the PM have commits there that are not pushed, the PM is told how
   many when it starts a session.
-- **Their pull requests go into that branch**, not into main. The PM brings the branch itself to main
-  when you ask it to.
+- **Their pull requests go into that branch**, not into main, also when one of them was started from
+  something else. The PM brings the branch itself to main when you ask it to.
 - **Your word goes first.** Say "start this one from main", or write it in the
   [project's rules](33-project-rules.md), and the PM does that.
+- **Without a remote** there are no pull requests. **Merge into … locally** then merges in the folder
+  that has the branch checked out, which is mostly the PM's. That folder has to be clean: while
+  something in it is not committed, the menu item is dimmed and says so.
 
 To make one, choose **+ PM** in the project's **⋯** menu. At **Works in**, pick a worktree, or
 **A new worktree for a branch…** and type the branch:
@@ -265,12 +268,21 @@ To make one, choose **+ PM** in the project's **⋯** menu. At **Works in**, pic
 
 The worktree is built in the background, with the project's own setup, and the PM appears when it is
 ready. It has not started, and uses none of your plan until you write to it. Switchboard removes the
-worktree of a finished item, but **never one that a PM works in**.
+worktree of a finished item, but **never one that a PM works in**. If you quit Switchboard while the
+worktree is being built, the folder can be left without a PM. Choose **+ PM** again and pick that
+worktree.
 
 **Did the branch change?** If you switch the PM's folder to another branch or rename it, the PM
 is told beside your next message, and starts nothing on the new branch before it knows. If
 the branch was deleted, or the folder is on no branch, it starts no new worktree and says why.
 It never goes over to main by itself.
+
+**What was started before keeps the old name.** If that branch is gone, Switchboard does not update
+those worktrees or open pull requests for them, and says why. Make a branch of the old name again, or
+open the pull request yourself into the right branch.
+
+A branch name can have letters, digits and `. _ / + @ -`. With another one, such as `fix/#12`, the PM
+starts nothing and tells you. Rename the branch, or tell the PM what to start from.
 
 ### Closing the PM
 
@@ -399,8 +411,9 @@ column, **Branch and PR**. In **Columns**, and in a narrow card, they are under 
 | **closed** | It was closed without merging |
 
 **Details**, on the same row, says from which branch the item's work **started** and into which
-one its **pull request goes**, for items started from version 0.9.1 on. Under that it has the item's **worktree**: the folder, how it stands against
-the main branch, who works in it, and its **⋯** menu. See [Worktrees](35-worktrees.md).
+one its **pull request goes**, for items started from version 0.9.1 on. Under that it has the item's
+**worktree**: the folder, how it stands against the main branch (or the PM's own, if it has one), who
+works in it, and its **⋯** menu. See [Worktrees](35-worktrees.md).
 
 ![An item with its details open: the worktree it is worked on in](img/pm-item-worktree.png)
 

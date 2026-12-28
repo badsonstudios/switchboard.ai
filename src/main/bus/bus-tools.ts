@@ -1185,14 +1185,20 @@ export function renderStart(payload: unknown): string {
 function renderFrom(from: Record<string, unknown>): string {
   if (typeof from.own !== 'string') return '';
   const own = flat(from.own);
+  if (from.gone === true) {
+    return (
+      ` NOTE: the item began on the branch "${own}", and that branch is not there any more: it was renamed or deleted. The worker ` +
+      'session is told to open no pull request until it knows which branch the work goes into now. Ask the user, and send it the answer.'
+    );
+  }
   const unpushed = typeof from.unpushed === 'number' ? from.unpushed : 0;
   return (
     ` ${typeof from.base === 'string' ? `Its work starts from ${flat(from.base)}. ` : ''}It belongs on your branch, "${own}".` +
     (unpushed > 0
       ? ` NOTE: ${unpushed} commit${unpushed === 1 ? '' : 's'} on "${own}" ${unpushed === 1 ? 'is' : 'are'} not pushed, so the new worktree does not have ` +
-        `${unpushed === 1 ? 'it' : 'them'}. If the work needs ${unpushed === 1 ? 'it' : 'them'}, push, and tell the worker session to merge origin/${own}.`
+        `${unpushed === 1 ? 'it' : 'them'}. If the work needs ${unpushed === 1 ? 'it' : 'them'}, push, and tell the worker session to merge ${flat(from.base)}.`
       : '') +
-    (from.notOnOrigin === true ? ` NOTE: origin has no branch "${own}" yet. Push it before a pull request is opened against it.` : '')
+    (from.notOnRemote === true ? ` NOTE: no remote has a branch "${own}" yet. Push it before a pull request is opened against it.` : '')
   );
 }
 
