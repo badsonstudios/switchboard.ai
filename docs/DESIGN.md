@@ -8122,7 +8122,8 @@ additions from the tickets on products (2243) and workspaces (2244).
 - **No window before the start's own.** Whoever sees nothing in that time starts the app again. A second start (or
   the dock) makes no window until the start has made the first one: one that early is an empty app, and a click on a
   setting there would save its empty view settings over the real ones. A start that fails before its window ends the process, so the next one is a new start.
-- **The PMs of a project** stand in the order the list of 0.8.167 had them (`pmsAsDrawn`). Their records are not
+- **The PMs of a project** stand in the order the list of 0.8.167 had them (`pmsAsDrawn`), and the first is always one on Claude,
+  because its card is what the project shows when none of its cards is open. Their records are not
   touched: jobs, numbers, at once, a pause and a turn that was cut off are each PM's own.
 - **Which repository a PM is in** is read from `.git` directly, with a time limit, because git itself could
   hold up the start. A PM whose folder cannot be read, or is in no repository, stays a PM of no project, and is counted.

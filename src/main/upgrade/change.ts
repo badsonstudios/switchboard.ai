@@ -20,7 +20,7 @@ import { baseName } from '../workspace/project-ipc';
 import { storedProjectGroupsOf } from '../workspace/stored-groups';
 import { CURRENT_VERSION, type PersistedSession, type WorkspaceState } from '../workspace/store';
 import type { Repos } from './facts';
-import { orderFromOfState, pmsAsDrawn } from './order-from';
+import { onClaudeFirst, orderFromOfState, pmsAsDrawn } from './order-from';
 import { owedInFile, owedWords, type Owed } from './words';
 
 export interface UpgradeWith {
@@ -113,7 +113,7 @@ export function upgradeState(from: WorkspaceState, repos: Repos, how: UpgradeWit
   // ── the PMs of each project ───────────────────────────────────────────────
   for (const project of state.projects) {
     const mine = pmsOf.get(project.id) ?? [];
-    project.pms = mine.map((c) => c.id);
+    project.pms = onClaudeFirst(mine);
     delete project.pm;
     add('pms', mine.length);
     // one on another AI cannot start work yet, so there is one on Claude beside it (`ProjectPms.ensure`)
@@ -121,7 +121,7 @@ export function upgradeState(from: WorkspaceState, repos: Repos, how: UpgradeWit
       const made = pmCardFor(project, how.newId());
       state.sessions.push(made);
       byId.set(made.id, made);
-      project.pms.push(made.id);
+      project.pms.unshift(made.id);
       add(mine.length > 0 ? 'pmsOtherAi' : 'pmsNew');
     }
 

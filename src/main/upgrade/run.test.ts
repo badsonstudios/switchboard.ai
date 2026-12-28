@@ -408,7 +408,7 @@ describe('from 0.9.0, with the copy it made', () => {
     return write(now as never);
   }
   const pms = (): unknown => read().projects.map((p) => p.pms?.map((id) => (id.length > 30 ? 'made' : id)));
-  const GIVEN_BACK = [['labels', 'build', 'design'], ['blog-pm', 'made'], ['api-pm']];
+  const GIVEN_BACK = [['labels', 'build', 'design'], ['made', 'blog-pm'], ['api-pm']];
 
   it('makes a backup of its own first, that goes back to 0.9.0, and touches the old copy nowhere', async () => {
     const body = leftBy090();

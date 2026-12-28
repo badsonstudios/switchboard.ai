@@ -148,19 +148,19 @@ describe('two or more PM sessions in one project', () => {
     expect(d.box('first')).toContain('I am ready.');
   });
 
-  it('one on another AI is a PM still, and when there is no other, one on Claude is beside it', () => {
+  it('one on another AI is a PM still, and when there is no other, one on Claude is beside it. That one stands first', () => {
     const codex = (id: string): Record<string, unknown> => {
       const c = card(id, '/work/shop', { pm: true });
       (c.identity as { providerId: string }).providerId = 'codex';
       return c;
     };
     const only = upgrade(file({ projects: [project('shop')], sessions: [codex('x')], pmRecords: [record('x', { job: job('one') })] }));
-    expect(pmsOf(only, 'shop')).toEqual(['x', 'new-1']);
+    expect(pmsOf(only, 'shop')).toEqual(['new-1', 'x']);
     expect(only.session('new-1')).toMatchObject({ pm: true, identity: { title: 'PM: Shop', providerId: 'claude-code' } });
     expect(currentJobs(only.board('x')).map((j) => j.id)).toEqual(['one']);
     expect(only.counts).toEqual({ pms: 1, pmsOtherAi: 1, jobsOpen: 1 });
     const both = upgrade(file({ projects: [project('shop')], sessions: [codex('x'), card('y', '/work/shop', { pm: true })] }));
-    expect(pmsOf(both, 'shop')).toEqual(['x', 'y']);
+    expect(pmsOf(both, 'shop')).toEqual(['y', 'x']);
     expect(both.counts).toEqual({ pms: 2 });
   });
 });

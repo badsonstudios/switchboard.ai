@@ -21,7 +21,7 @@ import { projectFor } from '../pm/phone-name';
 import { BEFORE_UPGRADE, CURRENT_VERSION, type PersistedSession, type WorkspaceState } from '../workspace/store';
 import { isUi, withWords, type Upgraded } from './change';
 import type { Repos } from './facts';
-import { pmsAsDrawn } from './order-from';
+import { onClaudeFirst, pmsAsDrawn } from './order-from';
 import { givenBackWords, handedOverWords, withoutInherited } from './words';
 
 /** The copy, as far as it is asked. */
@@ -187,7 +187,7 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   for (const p of state.projects) {
     const had = p.pm;
     delete p.pm;
-    const its = pms.map((c) => c.id).filter((id) => whose.get(id) === p.id).sort((a, b) => place(a) - place(b));
+    const its = onClaudeFirst(pms.filter((c) => whose.get(c.id) === p.id).sort((a, b) => place(a.id) - place(b.id)));
     // one that has none, and did not say so, gets one when the app opens (`ProjectPms.ensure`)
     if (its.length > 0 || p.pms !== undefined) p.pms = its;
     if (had !== undefined) giveOwnNumber(records, had, its.filter((id) => back.has(id)), oldRecords, state.pmSettings);
