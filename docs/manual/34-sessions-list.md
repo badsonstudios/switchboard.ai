@@ -195,9 +195,9 @@ You can also have your sessions
 - **My groups are gone.** Up to version 0.8.167 the list also had groups of sessions, which you made
   or which made themselves, and groups of projects. Your sessions are all still there, in the
   order they had: under their project, or under **Plain sessions** when they are in none. The
-  groups are in the copy that the update made: see [What changed in 0.9.0](36-what-changed.md).
+  groups are in the copy that the update made: see [What the update changed](36-what-changed.md).
 - **A PM has a row of its own, outside every project.** You took its project out of the list, or
-  the update to 0.9.0 found no repository for it. It still works, with its board and its worker sessions. Open its folder as
+  the [update](36-what-changed.md) found no repository for it. It still works, with its board and its worker sessions. Open its folder as
   a project to put it back in its place.
 
 ---

@@ -8167,6 +8167,11 @@ additions from the tickets on products (2243) and workspaces (2244).
 
 - It runs once, by itself, when the new version first opens. It only ever has to
   run on the user's two machines.
+- **Changed on 2026-12-27 (issues 2350 and 2356).** 0.9.0 made one PM of all the PM
+  sessions of a project and put their jobs on its board. After a day with it the
+  owner took that back: a project has any number of PMs, each with its own board. So
+  every PM session stays one, and a computer that had started 0.9.0 gets its merged
+  PMs back. The table below is the changed one.
 - It is one more upgrade step in what already exists: the saved state has a
   version number, an upgrade step for each older version, and a backup copy. An
   older Switchboard already notices a file from a newer version and does not
@@ -8179,14 +8184,14 @@ additions from the tickets on products (2243) and workspaces (2244).
   the previous version plus the backup.
 - It is deleted from the app afterwards, once both machines have moved.
 
-**As built (step 15, issue 2260).** `src/main/upgrade`, with the words in `shared/upgrade.ts`.
-What the table left open was settled so:
+**As built (step 15, issue 2260; changed by issue 2356).** `src/main/upgrade`, with the words in
+`shared/upgrade.ts`. What the table left open was settled so:
 
 - **It runs in main, before anything else reads the state and before the window opens.** The
   store loads with its saves held. Then there are three writes, in this order: the backup folder,
   files that nobody reads yet, and `workspace.json` in one atomic write. The version number of that
-  file (5) is what says it was done, so a kill at any write ends in the old state or in the new one.
-- **The backup** is `backup-before-0.9.0-<time>` in the data folder: `workspace.json`, the two
+  file is what says it was done (6; 0.9.0 wrote 5, and 0.8.167 wrote 4), so a kill at any write ends in the old state or in the new one.
+- **The backup** is `backup-before-0.9.1-<time>` in the data folder (0.9.0 made `backup-before-0.9.0-<time>`): `workspace.json`, the two
   older copies beside it, `pm-sessions/`, and a page that says how to go back. That page is written last, once the
   rest has been read back, and its last line says that the copy is complete. Without it the folder is no backup,
   and the next start fills that same folder. A whole one is never written to.
@@ -8198,23 +8203,18 @@ What the table left open was settled so:
 - **No window before the start's own.** Whoever sees nothing in that time starts the app again. A second start (or
   the dock) makes no window until the start has made the first one: one that early is an empty app, and a click on a
   setting there would save its empty view settings over the real ones. A start that fails before its window ends the process, so the next one is a new start.
-- **"Used most recently"** is the last thing said in the PM's conversation, by either side; without
-  one, the newest time in its jobs; else the one further down the list. What step 9 may have written
-  as a project's PM does not count.
+- **The PMs of a project** stand in the order the list of 0.8.167 had them (`pmsAsDrawn`), and the first is always one on Claude,
+  because its card is what the project shows when none of its cards is open. Their records are not
+  touched: jobs, numbers, at once, a pause and a turn that was cut off are each PM's own.
 - **Which repository a PM is in** is read from `.git` directly, with a time limit, because git itself could
-  hold up the start. A PM whose folder cannot be read is left as it is, and counted. So is one in
-  no repository that has jobs; without jobs it is a plain session.
-- **Two boards on one.** Jobs are numbered by when they began, after the numbers the PM's own have.
-  An item whose id is taken gets `12.2`, and the project's commands still get `12` (`JobItem.was`).
-  At once is the highest of the PMs. One pause holds the whole board, because there is
-  one Pause; the user's own goes before the one for the weekly limit, which ends by itself. Finished jobs that the list has no room for are kept in the file.
-- **What waits in a message box is not sent.** The PM's inheritance, the reports a starter had not
+  hold up the start. A PM whose folder cannot be read, or is in no repository, stays a PM of no project, and is counted.
+- **A project whose PMs all run on another AI** gets one on Claude beside them, as `ProjectPms.ensure` does: those
+  cannot start work yet.
+- **What waits in a message box is not sent.** The reports a starter had not
   read and the names of the sessions that had not reported go behind what the user had typed. More than
   a box holds is in a file, and the box says which.
 - **A job that was running is picked up as after any restart** (issue 2148): a worker session that was cut
-  off goes on, and the PM hears what it had not been told. A job that came from another PM and has none of that waits
-  until the message in the box is sent; the message names it, and the summary counts it apart from the jobs that are
-  picked up. A turn that a PM was in when it stepped back is not gone on with, and both say so. The upgrade itself starts nobody and sends
+  off goes on, and the PM hears what it had not been told. The upgrade itself starts nobody and sends
   nothing. Sessions in front of their panes start in every project, also in one that is not on screen (issue 2252).
 - **The order of the plain sessions** needs what the upgrade takes away (groups, starters, who was a
   PM), and git may answer late. So the upgrade writes that down (`orderFrom`), the window makes the
@@ -8226,28 +8226,56 @@ What the table left open was settled so:
 - **A stage template** counts by name when it is not the one in Settings (`ProjectRecord.template`).
   The project's own rules go first.
 
+**From 0.9.0 (issue 2356, `give-back.ts`).** The summary in the file names the copy that 0.9.0 made in its first
+start, and that copy says, by id, who was a PM, whose each job was and who had started which worker session. It is only
+read, and only asked who and whose: how a job stands is what the file says now.
+
+- **A session that was a PM is one again**, whatever it was used for since; **Make this a plain session** is there for
+  who does not want that. One that is closed is not made again, and its jobs stay where they are.
+- **Its jobs go back as they stand now**, open or finished. An item `12.2` is `12` again when that is free on its board. Numbers of
+  jobs stay as the user knows them. A finished job that the shared list had no room for comes back too, from the file or the copy.
+  An open one that is not in the file any more is not made again.
+- **A PM on another AI** is one again, and its open jobs stay with the PM on Claude that has them: it cannot work on them
+  yet, and that one can. The summary counts them, and both boxes say it. Its finished jobs go back.
+- **Each PM has its own number at once again**, the one that stayed too, unless somebody has set another one since.
+- **A pause stays**, also one that came from another job: nothing the user stopped goes on by itself.
+  0.9.0 had one pause for a project, so on each board it counts as given to all PMs, and Resume all ends it.
+- **A turn on such a job that the other PM was in** is not gone on with, and the message in the box says so.
+- **Worker sessions** of those jobs report to their PM again, also those started since, with what nobody has been given yet.
+- **The messages.** 0.9.0's text about what a PM inherited is taken out of its box when every line of it is as that version
+  wrote it. Else it may have been read, so the PM gets a text that says what went back to whom. A PM that has open jobs
+  back gets one that says how they stand; a job nobody is at work on waits until that is sent, and is counted apart.
+- **A project the user has taken off the list since** is not opened again: its PMs are PMs of no project, with their jobs.
+- **No copy**: nothing is moved, and the summary says so. One that can be read but has fewer PMs or jobs in it than 0.9.0's summary
+  counted is not believed. The `.bak` beside it is asked then, and another copy of that same start. One that another program holds open is not "no copy": it is
+  waited for, and else the whole upgrade waits for the next start.
+- **Nothing was merged**: the project lists its one PM, there is no new summary, and what 0.9.0 said stays under Help.
+
 **What each old thing becomes.**
 
 | Old thing | Becomes |
 |---|---|
-| A project's one PM session | That project's PM. It keeps its conversation, and its job is the first job on the project's board |
+| A PM session in a project, the only one or one of several | A PM of that project, with its conversation, its own board with its jobs and finished jobs, and its worker sessions |
 | A project with no PM session | It gets a PM that starts only when the user first types to it |
 | The Operator | Starts the same way, on first use |
-| Two or more PM sessions in one project | The one used most recently becomes the PM. The others become plain sessions with their conversations kept. Any job they were running moves to the project's board with its worker sessions, and the PM gets one message listing what it inherited |
-| A PM session outside any project | Its repository is opened as a project, and the session becomes that project's PM |
+| A PM session outside any project | Its repository is opened as a project, and the session is a PM of it. In no repository it stays a PM, of no project |
 | A worker session of a running job | Stays a worker session, under its item |
 | A session that a plain session started | A plain session, with its conversation kept. The link to its starter is dropped, and anything it still wanted to report waits in the starter's message box for the user |
 | A dispatched session | Unchanged. It stays under the session that sent it |
 | Every other session | A plain session, keeping its name, colour and place in the order |
 | A session group | Gone. Its sessions land under Plain sessions in the order they are in now |
 | A project group | Gone from the list. Its name and its projects are written into `products.md` in the Operator's folder, and the summary counts them |
-| Past jobs | The project's Finished jobs. The job files on disk are not touched |
+| Past jobs | The Finished jobs of their PM. The job files on disk are not touched |
 | A job that is running | Carries on. It keeps the choices and the stages it started with until it finishes |
 | A project's stage template | The one its latest job used. A project that never had a job gets the default, which is the first template in the list today |
 | Worktree order, hidden worktrees, the PRIMARY and FOUND tags | No longer shown. What is stored about them is left alone, so that going back works |
 | The setting "Let sessions start other sessions" | Ignored |
 | Today's one workspace | Split by project. Each project gets today's arrangement with the other projects' cards taken out |
 | A session that is pinned today | Stays pinned, which now means it is on screen everywhere. The summary says how many |
+| From 0.9.0: a session that was a PM before it | A PM of its project again |
+| From 0.9.0: a job that came to another PM's board | On the board of its own PM again, as it stands now. One begun since stays with the PM that has it |
+| From 0.9.0: a session that was a PM and is closed, or no copy to ask | Nothing is moved, and the summary says it |
+| From 0.9.0: everything else | As it is |
 
 #### K. Words
 

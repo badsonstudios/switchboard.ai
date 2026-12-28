@@ -173,6 +173,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Changed
 
+- **Every PM you had is a PM.** Coming from 0.8.167, each PM session stays a PM of its project
+  with its own board, jobs, finished jobs and worker sessions. Coming from 0.9.0, which had made one PM out of
+  several, the others are PMs again, and their jobs are back on their own boards as they stand now. Switchboard
+  first makes a copy of what it had saved, and a list at the top of the window says what changed. See
+  "What the update changed" in the user manual. (Issue 2356)
 - **A project is a heading in the Sessions list, and each PM has a row of its own under it.** A
   PM's row has a **PM** badge, its name, the branch it is on, how it stands in words, and its AI's
   icon. Its running work is under it. A click on the project now folds it; **Show project** is in

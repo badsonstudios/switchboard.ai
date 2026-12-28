@@ -31,6 +31,11 @@
 //   under it now answers, exactly as if the pointer had moved. Only for a drag
 //   that started in this window, whose data types we have seen; a file from
 //   the desktop scrolls the list but gets no echo.
+// - The browser may scroll the list as well, in between our frames (Chromium's
+//   own drag auto-scroll, when it does kick in: 18px a frame was measured beside
+//   our 13). So the last stretch can be the browser's, and our step then finds
+//   the list at its end already: the feedback is brought up to date there too
+//   (issue 2325).
 //
 // The listeners are on the WINDOW, in the capture phase: several drop targets
 // in the list stop `dragover` and `drop` from bubbling, and this has to hear
@@ -116,6 +121,8 @@ export function attachDragEdgeScroll(el: HTMLElement, axis: EdgeAxis, clock?: Ed
   let lastTime: number | null = null;
   /** the fraction of a pixel not yet scrolled */
   let carry = 0;
+  /** where the list was at the last `dragover`, real or ours: what the drop feedback was drawn for */
+  let drawnAt: number | null = null;
 
   const reduced = (): boolean => win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const speed = (): number => {
@@ -182,6 +189,7 @@ export function attachDragEdgeScroll(el: HTMLElement, axis: EdgeAxis, clock?: Ed
    */
   const echo = (): void => {
     if (!local || !pointer) return;
+    drawnAt = position();
     const target = doc.elementFromPoint(pointer.x, pointer.y);
     if (!target || !el.contains(target)) return;
     if (target !== echoUnder) {
@@ -220,8 +228,10 @@ export function attachDragEdgeScroll(el: HTMLElement, axis: EdgeAxis, clock?: Ed
       const before = position();
       if (axis === 'y') el.scrollTop = before + step;
       else el.scrollLeft = before + step;
-      // the list did not move: it is at that end
+      // the list did not move: it is at that end. Not always by our step: the
+      // browser's own scroll may have taken it there since the last echo
       if (position() === before) {
+        if (before !== drawnAt) echo();
         stop();
         return;
       }
@@ -250,6 +260,7 @@ export function attachDragEdgeScroll(el: HTMLElement, axis: EdgeAxis, clock?: Ed
     const target = e.target instanceof win.Element ? e.target : null;
     catchUp(target);
     realUnder = target;
+    if (e.type === 'dragover') drawnAt = position();
     steer();
   };
   const onEnd = (): void => {

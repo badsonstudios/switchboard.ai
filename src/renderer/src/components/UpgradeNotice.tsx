@@ -1,5 +1,5 @@
-// What the update to the simpler session model changed (issue 2260): once, after
-// it, until the user closes it; and again from the Help menu.
+// What the update changed (issues 2260 and 2356): once, after it, until the user
+// closes it; and again from the Help menu.
 //
 // A BLOCK IN THE COLUMN, like the notices above it, and not a dialog: it covers
 // nothing, so a session that needs the user is still in sight beside it, and it
@@ -36,7 +36,7 @@ export function UpgradeNotice(): React.JSX.Element {
       {summary && (
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-            <strong style={{ flex: '1 1 auto' }}>{t('upgrade.title')}</strong>
+            <strong style={{ flex: '1 1 auto' }}>{t(summary.from === '0.9.0' ? 'upgrade.titleBack' : 'upgrade.title')}</strong>
             <button
               type="button"
               data-testid="upgrade-notice-read"

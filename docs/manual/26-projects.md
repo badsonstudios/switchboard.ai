@@ -305,15 +305,16 @@ that has no PM.
 If you remove the project from the list, the PMs you never wrote to go with it. One that has
 worked stays in the list as a session, with its board.
 
-### If you used Switchboard before 0.9.0
+### If you used an older version
 
-You could make as many PM sessions as you liked then, and any session could start others. The
-update made one PM for each project, and plain sessions of the rest: see
-[What changed in 0.9.0](36-what-changed.md). You can make such a plain session
-[a PM again](#more-than-one-pm).
+**From 0.8.167.** Every PM session you had is a PM of its project, with its own board. Any session
+could start others then. Now only a PM does.
 
-A PM session whose folder could not be read at that moment is left as it was, with its board. Open its
-folder as a project, and it is a PM of that project.
+**From 0.9.0.** That version left each project with one PM, and made plain sessions of the others. They
+are PMs again, each with its own jobs back.
+
+See [What the update changed](36-what-changed.md). A PM session whose folder could not be read at that
+moment is a PM of no project, with its board. Open its folder as a project, and it is a PM of that project.
 
 The setting **Let sessions start other sessions** is gone, whatever you had chosen.
 

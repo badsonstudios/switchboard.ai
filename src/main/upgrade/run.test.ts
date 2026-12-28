@@ -13,7 +13,6 @@ import { GitService } from '../git/git-service';
 import { WorkspaceStore, type WorkspaceState } from '../workspace/store';
 import { BACKUP_PREFIX, HOW_TO_GO_BACK } from './backup';
 import { at, card, file, finished, item, job, project, record, startedBy, worker } from './fixture';
-import { lastInJobs, lastSaidIn } from './facts';
 import { repoAt } from './git-dirs';
 import { REPORTS_FOLDER, runUpgrade, type UpgradeDeps } from './run';
 
@@ -67,7 +66,6 @@ async function start(more: Partial<UpgradeDeps> = {}): Promise<{ store: Workspac
     store,
     dataDir: dir,
     log,
-    conversation: () => null,
     now: () => START,
     newId: () => `new-${++made}`,
     wait: () => Promise.resolve(),
@@ -100,7 +98,7 @@ describe('the backup', () => {
     });
     expect(seen).toEqual(['backup', 'products', 'workspace', 'done']);
     const [name] = backups();
-    expect(name).toMatch(/^backup-before-0\.9\.0-\d{4}-\d\d-\d\d-\d{6}$/);
+    expect(name).toMatch(/^backup-before-0\.9\.1-\d{4}-\d\d-\d\d-\d{6}$/);
     const backup = path.join(dir, name);
     expect(summary?.backup).toBe(backup);
     expect(fs.readFileSync(path.join(backup, 'workspace.json'), 'utf8')).toBe(body);
@@ -108,7 +106,7 @@ describe('the backup', () => {
     expect(fs.readFileSync(path.join(backup, 'pm-sessions', 'playbook.md'), 'utf8')).toBe('my playbook');
     expect(fs.readFileSync(path.join(backup, 'pm-sessions', 'jobs', 'job-1.md'), 'utf8')).toBe('a job');
     expect(fs.readFileSync(path.join(backup, HOW_TO_GO_BACK), 'utf8')).toContain(dir);
-    expect(read().version).toBe(5);
+    expect(read().version).toBe(6);
   });
 
   it('is never written over: going back and upgrading again makes another', async () => {
@@ -151,7 +149,7 @@ describe('the backup', () => {
     if (what === 'backup') expect(backups().flatMap((b) => fs.readdirSync(path.join(dir, b)))).not.toContain(HOW_TO_GO_BACK);
     expect(logged.some((l) => l.level === 'error' && l.msg.includes('was not upgraded'))).toBe(true);
     // the next start has a disk again
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).summary?.counts.pms).toBe(2);
     expect(backups()).toHaveLength(1);
   });
 
@@ -216,7 +214,7 @@ function scanner(holds: number, closed = false): { wait: (ms: number) => Promise
 
 describe('a virus scanner that opens every new file', () => {
   const isDone = (): void => {
-    expect(read().version).toBe(5);
+    expect(read().version).toBe(6);
     expect(backups()).toHaveLength(1);
     expect(fs.readdirSync(path.join(dir, 'operator'))).toEqual(['products.md']);
   };
@@ -231,7 +229,7 @@ describe('a virus scanner that opens every new file', () => {
     const s = scanner(holds, closed);
     const { summary } = await start({ wait: s.wait });
     s.gone();
-    expect(summary?.counts.pms).toBe(1);
+    expect(summary?.counts.pms).toBe(2);
     isDone();
     expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
     // what is held is waited for together, not one file after the other
@@ -246,7 +244,7 @@ describe('a virus scanner that opens every new file', () => {
     expect(s.waited()).toBeLessThan(15_000);
     s.gone();
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).summary?.counts.pms).toBe(2);
     isDone();
   });
 
@@ -260,7 +258,7 @@ describe('a virus scanner that opens every new file', () => {
     s.gone();
     expect(fs.existsSync(path.join(dir, backups()[0], HOW_TO_GO_BACK))).toBe(false);
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    expect((await start()).summary?.counts.pms).toBe(1);
+    expect((await start()).summary?.counts.pms).toBe(2);
     isDone();
   });
 
@@ -275,7 +273,7 @@ describe('a virus scanner that opens every new file', () => {
     const waits: number[] = [];
     try {
       const { summary } = await start({ wait: (ms) => Promise.resolve(void waits.push(ms)) });
-      expect(summary?.counts.pms).toBe(1);
+      expect(summary?.counts.pms).toBe(2);
       expect(waits).toEqual([]);
       isDone();
     } finally {
@@ -297,29 +295,29 @@ describe('a virus scanner that opens every new file', () => {
   });
 });
 
+class Killed extends Error {}
+/** Kill it at the nth call that changes the disk, whatever that call is: nothing after it happens. */
+function killAt(n: number): { calls: () => number } {
+  let calls = 0;
+  for (const name of ['writeFileSync', 'renameSync', 'mkdirSync', 'linkSync', 'rmSync', 'copyFileSync'] as const) {
+    const real = fs[name] as (...args: unknown[]) => unknown;
+    vi.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
+      calls++;
+      if (calls === n && name === 'writeFileSync') real(args[0], String(args[1]).slice(0, 10)); // half a file
+      if (calls >= n) throw new Killed();
+      return real(...args);
+    }) as never);
+  }
+  return { calls: () => calls };
+}
+
 describe('stopped at any moment', () => {
-  class Killed extends Error {}
   /** everything but the ids of what was made and the backup's name, which may be others */
   const settled = (s: WorkspaceState): unknown => {
     const text = JSON.stringify(s);
     const ids = new Map<string, string>();
     return JSON.parse(text.replace(/new-\d+/g, (id) => ids.get(id) ?? (ids.set(id, `made-${ids.size}`), ids.get(id)!)));
   };
-
-  /** Kill it at the nth call that changes the disk, whatever that call is: nothing after it happens. */
-  function killAt(n: number): { calls: () => number } {
-    let calls = 0;
-    for (const name of ['writeFileSync', 'renameSync', 'mkdirSync', 'linkSync', 'rmSync', 'copyFileSync'] as const) {
-      const real = fs[name] as (...args: unknown[]) => unknown;
-      vi.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
-        calls++;
-        if (calls === n && name === 'writeFileSync') real(args[0], String(args[1]).slice(0, 10)); // half a file
-        if (calls >= n) throw new Killed();
-        return real(...args);
-      }) as never);
-    }
-    return { calls: () => calls };
-  }
 
   // every write there is, dealt out over twelve tests: all of them in one is too long for a slow disk
   const PARTS = 12;
@@ -368,7 +366,7 @@ describe('stopped at any moment', () => {
     store.setUi({ ...(store.getUi() as object), theme: 'nordic' });
     store.save();
     await start();
-    expect(read()).toMatchObject({ version: 5, sessions: once.sessions, pmRecords: once.pmRecords, upgrade: once.upgrade });
+    expect(read()).toMatchObject({ version: 6, sessions: once.sessions, pmRecords: once.pmRecords, upgrade: once.upgrade });
     expect(backups()).toHaveLength(1);
   });
 
@@ -381,17 +379,198 @@ describe('stopped at any moment', () => {
     store.setUi({ early: true });
     expect(store.save()).toBe(false);
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
-    await runUpgrade({ store, dataDir: dir, log, conversation: () => null });
-    expect(read()).toMatchObject({ version: 5, ui: { early: true } });
+    await runUpgrade({ store, dataDir: dir, log });
+    expect(read()).toMatchObject({ version: 6, ui: { early: true } });
   });
 
   it('what the load wanted to save in a file that needs no upgrade is saved', async () => {
-    write({ ...file({ sessions: [card('a', '/w', { nativeSessionId: 'same' }), card('b', '/w', { nativeSessionId: 'same' })] }), version: 5 });
+    write({ ...file({ sessions: [card('a', '/w', { nativeSessionId: 'same' }), card('b', '/w', { nativeSessionId: 'same' })] }), version: 6 });
     const store = new WorkspaceStore(ws(), log);
     store.load({ hold: true });
-    await runUpgrade({ store, dataDir: dir, log, conversation: () => null });
+    await runUpgrade({ store, dataDir: dir, log });
     await vi.waitFor(() => expect(read().sessions.filter((s) => s.nativeSessionId === 'same')).toHaveLength(1), { timeout: 3000 });
     expect(backups()).toEqual([]);
+  });
+});
+
+// issue 2356: the file is of 0.9.0, and beside it is the copy that version made
+describe('from 0.9.0, with the copy it made', () => {
+  const invented = (version: string): Buffer => fs.readFileSync(path.join(__dirname, 'fixtures', `from-${version}.json`));
+  const NAME = 'backup-before-0.9.0-2026-11-01-085000';
+  const copy = (): string => path.join(dir, NAME, 'workspace.json');
+  /** `named`: the folder the file says the copy is in */
+  function leftBy090(named = path.join(dir, NAME)): string {
+    fs.mkdirSync(path.join(dir, NAME));
+    fs.writeFileSync(copy(), invented('0.8.167'));
+    fs.writeFileSync(path.join(dir, NAME, HOW_TO_GO_BACK), 'the page of 0.9.0');
+    const now = JSON.parse(invented('0.9.0').toString('utf8')) as WorkspaceState;
+    now.upgrade!.backup = named;
+    return write(now as never);
+  }
+  const pms = (): unknown => read().projects.map((p) => p.pms?.map((id) => (id.length > 30 ? 'made' : id)));
+  const GIVEN_BACK = [['labels', 'build', 'design'], ['made', 'blog-pm'], ['api-pm']];
+
+  it('makes a backup of its own first, that goes back to 0.9.0, and touches the old copy nowhere', async () => {
+    const body = leftBy090();
+    const { summary } = await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+    expect(read().version).toBe(6);
+    expect(backups()).toHaveLength(1);
+    expect(summary).toMatchObject({ from: '0.9.0', backup: path.join(dir, backups()[0]), counts: { pmsBack: 3, jobsBack: 2, jobsLeft: 1 } });
+    expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
+    expect(fs.readFileSync(path.join(dir, backups()[0], HOW_TO_GO_BACK), 'utf8')).toContain('Install the version you had before (0.9.0).');
+    expect(fs.readdirSync(path.join(dir, NAME)).sort()).toEqual([HOW_TO_GO_BACK, 'workspace.json'].sort());
+    expect(fs.readFileSync(copy()).equals(invented('0.8.167'))).toBe(true);
+  });
+
+  it('a second start changes nothing', async () => {
+    leftBy090();
+    await start();
+    const once = fs.readFileSync(ws(), 'utf8');
+    expect((await start()).summary).toBeUndefined();
+    expect(fs.readFileSync(ws(), 'utf8')).toBe(once);
+    expect(backups()).toHaveLength(1);
+  });
+
+  it('stopped at each write: the next start ends the same', async () => {
+    leftBy090();
+    const count = killAt(Infinity);
+    await start();
+    const writes = count.calls();
+    vi.restoreAllMocks();
+    const whole = read();
+    expect(writes).toBeGreaterThan(8);
+    for (let n = 1; n <= writes; n++) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(dir);
+      const body = leftBy090();
+      killAt(n);
+      await start();
+      vi.restoreAllMocks();
+      const held = fs.readFileSync(ws(), 'utf8');
+      if (held !== body) expect(JSON.parse(held), `killed at ${n}`).toEqual(whole);
+      expect((await start()).store.whyReadOnly(), `killed at ${n}`).toBeUndefined();
+      expect(read(), `killed at ${n}`).toEqual(whole);
+      expect(backups(), `killed at ${n}`).toHaveLength(1);
+      expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
+    }
+  });
+
+  it.each([['20 ms', 20], ['5 s', 5_000]])('a scanner that holds each new file for %s is waited for', async (_, holds) => {
+    leftBy090();
+    const s = scanner(holds, true);
+    await start({ wait: s.wait });
+    s.gone();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  /** the old copy, open in another program for so long */
+  function heldCopy(ms: number): { wait: (ms: number) => Promise<void> } {
+    let now = 0;
+    const real = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((p: string, o: never) => {
+      if (now < ms && path.resolve(String(p)) === copy()) throw Object.assign(new Error('EBUSY: open in another program'), { code: 'EBUSY' });
+      return real(p, o);
+    }) as never);
+    return { wait: (n) => Promise.resolve(void (now += n)) };
+  }
+
+  it('the copy is open in another program: it is waited for', async () => {
+    leftBy090();
+    await start(heldCopy(5_000));
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it('...and stays open: that is not "no copy". Nothing changes, and the next start gives everything back', async () => {
+    const body = leftBy090();
+    const { store } = await start(heldCopy(Infinity));
+    expect(store.whyReadOnly()).toMatchObject({ why: 'not-upgraded', step: 'change' });
+    expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
+    vi.restoreAllMocks();
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+    expect(backups()).toHaveLength(1);
+  });
+
+  it.each([
+    ['of this system', () => path.join(os.tmpdir(), 'not-here-any-more', NAME)],
+    ['of another one', () => `Z:\\old\\switchboard\\${NAME}`],
+  ])('the data folder was moved, and the file names a folder %s: the copy is found beside the file', async (_, named) => {
+    leftBy090(named());
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it.each([
+    ['is gone', () => fs.rmSync(path.join(dir, NAME), { recursive: true })],
+    ['is zeros', () => fs.writeFileSync(copy(), Buffer.alloc(500))],
+    ['is cut in half', () => fs.writeFileSync(copy(), invented('0.8.167').subarray(0, 900))],
+  ])('the copy %s: the app upgrades, moves nothing, and says it', async (_, spoil) => {
+    leftBy090();
+    spoil();
+    const { store, summary } = await start();
+    expect(store.whyReadOnly()).toBeUndefined();
+    expect(read().version).toBe(6);
+    expect(read().projects[0].pms).toEqual(['labels']);
+    expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+  });
+
+  it.each([
+    ['holds nothing', () => ({})],
+    ['has a version and nothing else', () => ({ version: 4 })],
+    ['has sessions nobody can read', (old: Record<string, unknown>) => ({ ...old, sessions: 'x' })],
+    ['has jobs nobody can read', (old: Record<string, unknown>) => ({ ...old, pmRecords: [{ odd: 1 }] })],
+    [
+      'has one job less than 0.9.0 moved',
+      (old: Record<string, unknown>) => ({ ...old, pmRecords: (old.pmRecords as { cardId: string }[]).map((r) => (r.cardId === 'build' ? { ...r, job: undefined } : r)) }),
+    ],
+    ['has fewer PMs than 0.9.0 stepped back', (old: Record<string, unknown>) => ({ ...old, sessions: (old.sessions as { id: string }[]).filter((s) => s.id !== 'build') })],
+  ])('the copy can be read and %s: it is not believed, and the one beside it is asked', async (_, spoil) => {
+    const hollow = JSON.stringify(spoil(JSON.parse(invented('0.8.167').toString('utf8')) as Record<string, unknown>));
+    leftBy090();
+    fs.writeFileSync(copy(), hollow);
+    const { summary } = await start();
+    expect(read().projects[0].pms).toEqual(['labels']);
+    expect(currentJobs(read().pmRecords.find((r) => r.cardId === 'labels')).map((j) => j.id)).toEqual(['j-build', 'j-design']);
+    expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    leftBy090();
+    fs.writeFileSync(copy(), hollow);
+    fs.writeFileSync(`${copy()}.bak`, invented('0.8.167'));
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it('...and then another copy of that same start, but not one of another day', async () => {
+    leftBy090();
+    fs.writeFileSync(copy(), '{}');
+    const beside = (name: string): void => {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, 'workspace.json'), invented('0.8.167'));
+    };
+    beside('backup-before-0.9.0-2026-10-01-080000');
+    const { summary } = await start();
+    expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    leftBy090();
+    fs.writeFileSync(copy(), '{}');
+    beside('backup-before-0.9.0-2026-11-01-085001');
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it('there are two copies, because somebody went back and updated again: the one the file names counts', async () => {
+    leftBy090();
+    const other = path.join(dir, 'backup-before-0.9.0-2026-10-01-080000');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'workspace.json'), JSON.stringify(file({ sessions: [card('mine', '/work/shop', { pm: true })] })));
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+    expect(read().sessions.find((s) => s.id === 'mine')?.pm).toBeUndefined();
   });
 });
 
@@ -406,7 +585,7 @@ describe('what comes out, on the disk', () => {
     const text = JSON.stringify(s);
     for (const words of ['All in.', 'Child report.', 'News.', 'typed']) expect(text.split(words)).toHaveLength(2);
     expect(summary?.counts).toEqual({
-      pms: 1, pmsNew: 2, pmsPlain: 1, jobsMoved: 1, itemsRenamed: 1, jobsOpen: 1, jobsWaiting: 1, jobsPast: 1,
+      pms: 2, pmsNew: 2, jobsOpen: 2, jobsPast: 1,
       unlinked: 2, unreported: 1, reports: 1, groups: 1, products: 1, pinned: 1, unread: 1,
     });
     expect(fs.readFileSync(path.join(dir, 'operator', 'products.md'), 'utf8')).toBe(
@@ -430,12 +609,12 @@ describe('what comes out, on the disk', () => {
     expect(summary).toBeUndefined();
     expect(store.upgradeSummary()).toBeUndefined();
     expect(store.save()).toBe(true);
-    expect(read().version).toBe(5);
+    expect(read().version).toBe(6);
     expect(backups()).toEqual([]);
   });
 
   it('a file from a newer version is not touched', async () => {
-    const body = write({ ...everything(), version: 6 });
+    const body = write({ ...everything(), version: 7 });
     const { store } = await start();
     expect(store.whyReadOnly()).toEqual({ why: 'newer' });
     expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
@@ -461,39 +640,6 @@ describe('what comes out, on the disk', () => {
     expect(after.orderFrom()).toBeUndefined();
     expect(after.getUi()).toMatchObject({ plainOrder: ['boss'] });
     expect(after.getUi()).not.toHaveProperty('railOrder');
-  });
-});
-
-describe('when a PM was last used', () => {
-  const said = (type: string, minute: number, more: object = {}): string => JSON.stringify({ type, timestamp: at(minute), ...more });
-
-  it('is the last thing said in its conversation, by either side', async () => {
-    const f = path.join(dir, 'talk.jsonl');
-    fs.writeFileSync(f, [said('user', 1), said('assistant', 7), said('assistant', 30, { isSidechain: true }), said('summary', 40), '{"type":"user","timest'].join('\n'));
-    expect(await lastSaidIn(f)).toBe(at(7));
-    // typed while it was busy; what the CLI queues for itself says nothing
-    const queued = (minute: number, content: string): string => said('queue-operation', minute, { operation: 'enqueue', content });
-    fs.writeFileSync(f, [said('assistant', 7), queued(9, 'and this too'), queued(12, '<task-notification>')].join('\n'));
-    expect(await lastSaidIn(f)).toBe(at(9));
-    // one very long answer is all that a first look sees
-    fs.writeFileSync(f, [said('user', 1), said('assistant', 21, { message: 'x'.repeat(3 * 1024 * 1024) })].join('\n'));
-    expect(await lastSaidIn(f)).toBe(at(21));
-    fs.writeFileSync(f, '');
-    expect(await lastSaidIn(f)).toBeUndefined();
-  });
-
-  it('decides which of two is the PM, against the jobs; without a conversation the jobs decide', async () => {
-    const raw = everything();
-    write(raw);
-    const f = path.join(dir, 'talk.jsonl');
-    fs.writeFileSync(f, said('user', 45));
-    // `second` has the newer job, `first` was spoken to last
-    const talk = await start({ conversation: (c) => (c.nativeId === 'native-first' ? f : null) });
-    expect(talk.store.listProjects()[0].pm).toBe('first');
-    write(raw);
-    expect((await start()).store.listProjects()[0].pm).toBe('second');
-    expect(lastInJobs(record('x', { job: job('j', { items: [item('1', { sessions: [{ ...worker('w'), at: at(33) }] })] }) }))).toBe(at(33));
-    expect(lastInJobs(undefined)).toBe('');
   });
 });
 

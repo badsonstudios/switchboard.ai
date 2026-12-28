@@ -1,0 +1,587 @@
+{
+ "version": 4,
+ "groups": [],
+ "projects": [
+  {
+   "id": "shop",
+   "name": "Shop",
+   "color": "#4a90d9",
+   "commonDir": "/work/shop/.git",
+   "primaryPath": "/work/shop",
+   "hiddenWorktrees": []
+  },
+  {
+   "id": "blog",
+   "name": "Blog",
+   "color": "#4a90d9",
+   "commonDir": "/work/blog/.git",
+   "primaryPath": "/work/blog",
+   "hiddenWorktrees": []
+  },
+  {
+   "id": "api",
+   "name": "Api",
+   "color": "#4a90d9",
+   "commonDir": "/work/api/.git",
+   "primaryPath": "/work/api",
+   "hiddenWorktrees": []
+  }
+ ],
+ "sessions": [
+  {
+   "id": "build",
+   "identity": {
+    "title": "Build the shop",
+    "folder": "/work/shop",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-build",
+   "pm": true,
+   "keptNews": [
+    {
+     "cardId": "old-w",
+     "name": "closed worker",
+     "reported": "done",
+     "untold": "The shelves are up."
+    }
+   ]
+  },
+  {
+   "id": "design",
+   "identity": {
+    "title": "Design work",
+    "folder": "/work/shop",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-design",
+   "pm": true
+  },
+  {
+   "id": "labels",
+   "identity": {
+    "title": "Labels",
+    "folder": "/work/shop",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-labels",
+   "pm": true
+  },
+  {
+   "id": "blog-pm",
+   "identity": {
+    "title": "Write the blog",
+    "folder": "/work/blog",
+    "providerId": "codex",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-blog-pm",
+   "pm": true
+  },
+  {
+   "id": "api-pm",
+   "identity": {
+    "title": "The api",
+    "folder": "/work/api",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-api-pm",
+   "pm": true
+  },
+  {
+   "id": "w-build",
+   "identity": {
+    "title": "12 Fit the door",
+    "folder": "/work/shop-12",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-w-build",
+   "startedBy": {
+    "cardId": "build",
+    "name": "Build the shop",
+    "at": "2026-11-01T08:03:00.000Z",
+    "toldIdle": true
+   }
+  },
+  {
+   "id": "w-design",
+   "identity": {
+    "title": "12 Draw the door",
+    "folder": "/work/shop-12b",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-w-design",
+   "startedBy": {
+    "cardId": "design",
+    "name": "Design work",
+    "at": "2026-11-01T08:03:00.000Z"
+   }
+  },
+  {
+   "id": "r-design",
+   "identity": {
+    "title": "12 review",
+    "folder": "/work/shop-12b",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-r-design",
+   "startedBy": {
+    "cardId": "design",
+    "name": "Design work",
+    "at": "2026-11-01T08:03:00.000Z",
+    "reported": "done",
+    "untold": "Two findings."
+   }
+  },
+  {
+   "id": "w-extra",
+   "identity": {
+    "title": "A look at the paint",
+    "folder": "/work/shop",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-w-extra",
+   "startedBy": {
+    "cardId": "design",
+    "name": "Design work",
+    "at": "2026-11-01T08:03:00.000Z",
+    "reported": "done"
+   }
+  },
+  {
+   "id": "mine",
+   "identity": {
+    "title": "My own notes",
+    "folder": "/work/shop",
+    "providerId": "claude-code",
+    "accentColor": "#4a90d9"
+   },
+   "layoutSlot": 0,
+   "suspendedAt": "",
+   "nativeSessionId": "native-mine"
+  }
+ ],
+ "pmRecords": [
+  {
+   "cardId": "build",
+   "job": {
+    "id": "j-build",
+    "text": "Build the front",
+    "folder": "/work/shop",
+    "project": {
+     "id": "shop",
+     "name": "Shop"
+    },
+    "template": {
+     "id": "code",
+     "name": "Code",
+     "stages": [
+      "Queued",
+      "Working",
+      "QA",
+      "PR",
+      "Done"
+     ]
+    },
+    "atOnce": 2,
+    "overrides": {},
+    "state": "running",
+    "startedAt": "2026-11-01T08:02:00.000Z",
+    "items": [
+     {
+      "id": "12",
+      "title": "Fit the door",
+      "stage": "Working",
+      "history": [
+       {
+        "stage": "Queued",
+        "at": "2026-11-01T08:02:00.000Z"
+       },
+       {
+        "stage": "Working",
+        "at": "2026-11-01T08:03:00.000Z"
+       }
+      ],
+      "sessions": [
+       {
+        "cardId": "w-build",
+        "name": "12 Fit the door",
+        "at": "2026-11-01T08:03:00.000Z",
+        "purpose": "work"
+       }
+      ]
+     },
+     {
+      "id": "13",
+      "title": "Fit the window",
+      "stage": "Working",
+      "history": [
+       {
+        "stage": "Queued",
+        "at": "2026-11-01T08:02:00.000Z"
+       },
+       {
+        "stage": "Working",
+        "at": "2026-11-01T08:03:00.000Z"
+       }
+      ],
+      "sessions": []
+     }
+    ]
+   },
+   "past": [
+    {
+     "id": "p-build",
+     "text": "Clear the site",
+     "folder": "/work/shop",
+     "project": {
+      "id": "shop",
+      "name": "Shop"
+     },
+     "template": {
+      "id": "code",
+      "name": "Code",
+      "stages": [
+       "Queued",
+       "Working",
+       "QA",
+       "PR",
+       "Done"
+      ]
+     },
+     "atOnce": 2,
+     "overrides": {},
+     "state": "finished",
+     "startedAt": "2026-11-01T08:00:00.000Z",
+     "items": [
+      {
+       "id": "1",
+       "title": "Item one",
+       "stage": "Done",
+       "history": [
+        {
+         "stage": "Queued",
+         "at": "2026-11-01T08:02:00.000Z"
+        },
+        {
+         "stage": "Working",
+         "at": "2026-11-01T08:03:00.000Z"
+        }
+       ],
+       "sessions": [],
+       "ending": {
+        "kind": "done",
+        "at": "2026-11-01T08:01:00.000Z"
+       }
+      }
+     ],
+     "finishedAt": "2026-11-01T08:01:00.000Z"
+    }
+   ]
+  },
+  {
+   "cardId": "design",
+   "job": {
+    "id": "j-design",
+    "text": "Draw the front",
+    "folder": "/work/shop",
+    "project": {
+     "id": "shop",
+     "name": "Shop"
+    },
+    "template": {
+     "id": "code",
+     "name": "Code",
+     "stages": [
+      "Queued",
+      "Working",
+      "QA",
+      "PR",
+      "Done"
+     ]
+    },
+    "atOnce": 4,
+    "overrides": {},
+    "state": "running",
+    "startedAt": "2026-11-01T08:05:00.000Z",
+    "items": [
+     {
+      "id": "12",
+      "title": "Draw the door",
+      "stage": "Working",
+      "history": [
+       {
+        "stage": "Queued",
+        "at": "2026-11-01T08:02:00.000Z"
+       },
+       {
+        "stage": "Working",
+        "at": "2026-11-01T08:03:00.000Z"
+       }
+      ],
+      "sessions": [
+       {
+        "cardId": "w-design",
+        "name": "12 Draw the door",
+        "at": "2026-11-01T08:03:00.000Z",
+        "purpose": "work",
+        "working": true
+       },
+       {
+        "cardId": "r-design",
+        "name": "12 review",
+        "at": "2026-11-01T08:03:00.000Z",
+        "purpose": "review"
+       }
+      ]
+     },
+     {
+      "id": "14",
+      "title": "Draw the sign",
+      "stage": "Working",
+      "history": [
+       {
+        "stage": "Queued",
+        "at": "2026-11-01T08:02:00.000Z"
+       },
+       {
+        "stage": "Working",
+        "at": "2026-11-01T08:03:00.000Z"
+       }
+      ],
+      "sessions": []
+     }
+    ],
+    "turn": true
+   },
+   "past": [
+    {
+     "id": "p-design",
+     "text": "Measure the site",
+     "folder": "/work/shop",
+     "project": {
+      "id": "shop",
+      "name": "Shop"
+     },
+     "template": {
+      "id": "code",
+      "name": "Code",
+      "stages": [
+       "Queued",
+       "Working",
+       "QA",
+       "PR",
+       "Done"
+      ]
+     },
+     "atOnce": 2,
+     "overrides": {},
+     "state": "finished",
+     "startedAt": "2026-11-01T08:01:00.000Z",
+     "items": [
+      {
+       "id": "1",
+       "title": "Item one",
+       "stage": "Done",
+       "history": [
+        {
+         "stage": "Queued",
+         "at": "2026-11-01T08:02:00.000Z"
+        },
+        {
+         "stage": "Working",
+         "at": "2026-11-01T08:03:00.000Z"
+        }
+       ],
+       "sessions": [],
+       "ending": {
+        "kind": "done",
+        "at": "2026-11-01T08:02:00.000Z"
+       }
+      }
+     ],
+     "finishedAt": "2026-11-01T08:02:00.000Z"
+    }
+   ]
+  },
+  {
+   "cardId": "labels",
+   "past": [
+    {
+     "id": "p-labels",
+     "text": "Print the labels",
+     "folder": "/work/shop",
+     "project": {
+      "id": "shop",
+      "name": "Shop"
+     },
+     "template": {
+      "id": "code",
+      "name": "Code",
+      "stages": [
+       "Queued",
+       "Working",
+       "QA",
+       "PR",
+       "Done"
+      ]
+     },
+     "atOnce": 2,
+     "overrides": {},
+     "state": "finished",
+     "startedAt": "2026-11-01T08:07:00.000Z",
+     "items": [
+      {
+       "id": "1",
+       "title": "Item one",
+       "stage": "Done",
+       "history": [
+        {
+         "stage": "Queued",
+         "at": "2026-11-01T08:02:00.000Z"
+        },
+        {
+         "stage": "Working",
+         "at": "2026-11-01T08:03:00.000Z"
+        }
+       ],
+       "sessions": [],
+       "ending": {
+        "kind": "done",
+        "at": "2026-11-01T08:08:00.000Z"
+       }
+      }
+     ],
+     "finishedAt": "2026-11-01T08:08:00.000Z"
+    }
+   ]
+  },
+  {
+   "cardId": "blog-pm",
+   "job": {
+    "id": "j-blog",
+    "text": "Write about it",
+    "folder": "/work/blog",
+    "project": {
+     "id": "blog",
+     "name": "Blog"
+    },
+    "template": {
+     "id": "code",
+     "name": "Code",
+     "stages": [
+      "Queued",
+      "Working",
+      "QA",
+      "PR",
+      "Done"
+     ]
+    },
+    "atOnce": 2,
+    "overrides": {},
+    "state": "running",
+    "startedAt": "2026-11-01T08:06:00.000Z",
+    "items": [
+     {
+      "id": "1",
+      "title": "First post",
+      "stage": "Working",
+      "history": [
+       {
+        "stage": "Queued",
+        "at": "2026-11-01T08:02:00.000Z"
+       },
+       {
+        "stage": "Working",
+        "at": "2026-11-01T08:03:00.000Z"
+       }
+      ],
+      "sessions": []
+     }
+    ]
+   },
+   "past": []
+  },
+  {
+   "cardId": "api-pm",
+   "job": {
+    "id": "j-api",
+    "text": "Open the api",
+    "folder": "/work/api",
+    "project": {
+     "id": "api",
+     "name": "Api"
+    },
+    "template": {
+     "id": "code",
+     "name": "Code",
+     "stages": [
+      "Queued",
+      "Working",
+      "QA",
+      "PR",
+      "Done"
+     ]
+    },
+    "atOnce": 2,
+    "overrides": {},
+    "state": "running",
+    "startedAt": "2026-11-01T08:04:00.000Z",
+    "items": [
+     {
+      "id": "12",
+      "title": "Doors",
+      "stage": "Working",
+      "history": [
+       {
+        "stage": "Queued",
+        "at": "2026-11-01T08:02:00.000Z"
+       },
+       {
+        "stage": "Working",
+        "at": "2026-11-01T08:03:00.000Z"
+       }
+      ],
+      "sessions": []
+     }
+    ]
+   },
+   "past": []
+  }
+ ],
+ "ui": {
+  "railOrder": {
+   "project:shop:/work/shop": [
+    "labels",
+    "build",
+    "mine"
+   ]
+  },
+  "composerDraft.build": "half a sentence"
+ }
+}
