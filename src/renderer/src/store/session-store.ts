@@ -17,10 +17,9 @@
 //
 // Plain class + useSyncExternalStore. No new dependency: what we need is a
 // synchronous read and a subscription, and that is the whole of it.
-import { projectOfPm } from '../../../shared/project-pms';
+import { pmsOf, projectOfPm } from '../../../shared/project-pms';
 import { EventDto, RailProject, RailSession } from '../model/types';
 import type { BackgroundTask } from '../../../shared/background-tasks';
-import { pmsOf } from '../../../shared/project-pms';
 import {
   DEFAULT_TASK_LABEL_SIZE,
   taskLabelSizeOf,
