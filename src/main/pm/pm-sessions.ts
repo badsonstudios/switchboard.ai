@@ -82,6 +82,7 @@ import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { commandName, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import { pmsBeside, pmsOf, projectOfPm } from '../../shared/project-pms';
 import { pathKey } from '../../shared/projects';
+import { ownBranchOf, type Checkout, type ItemFrom } from '../../shared/pm-branch';
 import type { AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
 import { START_NAME_MAX, isWorkerOutcome, type StartSettings } from '../../shared/started-sessions';
@@ -98,6 +99,7 @@ import { JobEditNews } from './job-edit-news';
 import { JobEnds, isOver, type JobBook } from './job-ends';
 import type { PmHooks } from './job-hooks';
 import { jobStanding, rulesOf } from './new-job';
+import { PmBranches } from './pm-branch';
 import { pmPhoneName, projectFor, projectNameFor, workerPhoneName, type NamedProject } from './phone-name';
 import { JobPauses } from './job-pause';
 import { JobResume, type ResumeSessions } from './job-resume';
@@ -105,6 +107,7 @@ import {
   STOPPED_EMPTY,
   addItems,
   boardJob,
+  cameFrom,
   jobInNewFolder,
   jobWithItem,
   endItem,
@@ -191,6 +194,16 @@ export interface PmStart {
   command?: string;
   /** that command makes its own worktree: start in the project's main folder and build none */
   inMain?: true;
+  /** the merge policy has switchboard's words say where its pull request goes (issue 2355) */
+  prs?: true;
+  /** what the item had of that already, from an earlier worker session */
+  had?: ItemFrom;
+  /** the branch its work starts from and goes back to, once that is known */
+  from?: ItemFrom;
+  /** ...and that branch is not there any more */
+  gone?: true;
+  /** the repository has no remote, so there are no pull requests in it */
+  noRemote?: true;
 }
 
 /** Who a worker session just heard from, or that it has reported. A session is named by its live id. */
@@ -209,6 +222,8 @@ export type PmGate = Pick<
   | 'userIsIn'
   | 'isAsking'
   | 'onHold'
+  | 'startsFrom'
+  | 'ownBranch'
   | 'finishing'
   | 'diedByItself'
   | 'catchUp'
@@ -234,6 +249,8 @@ export interface PmSessionsDeps {
       | undefined;
     /** every card with the role */
     pmCards(): string[];
+    /** every card with a board, the ones that are no PM any more too; absent = `pmCards` */
+    boards?(): string[];
     record(cardId: string): PmRecord | undefined;
     setRecord(record: PmRecord): void;
     settings(): PmSettings;
@@ -259,6 +276,8 @@ export interface PmSessionsDeps {
   /** the project's own rules as its file has them now; null = none that can be used */
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   isFolder(folder: string): boolean;
+  /** the git checkout this folder is in, and its branch, read at once; absent = every PM counts as one in the main folder */
+  checkout?(folder: string): Checkout | undefined;
   /** when the git checkout in this folder was made (ms); undefined = there is none, as after a half-done removal */
   treeMadeAt(folder: string): number | undefined;
   /** what a worker session is doing, in a word (`startedStateOf`), or 'closed' */
@@ -317,6 +336,7 @@ export class PmSessions {
   private readonly pauses: JobPauses;
   private readonly resume: JobResume | undefined;
   private readonly edits: JobEditNews;
+  private readonly branches: PmBranches;
   private stopped = false;
   private quietUntil = 0;
   /** worker sessions the user wrote to while a turn was running: a report in that turn is no answer to it */
@@ -331,6 +351,16 @@ export class PmSessions {
       change: (cardId, jobId, f) => this.change(cardId, jobId, f),
     };
     const { log } = deps;
+    this.branches = new PmBranches({
+      folder: (cardId) => this.deps.store.card(cardId)?.folder,
+      project: (cardId) => {
+        const projects = this.deps.projects();
+        return projectOfPm(projects, cardId) ?? projectFor(projects, this.deps.store.card(cardId)?.folder ?? '');
+      },
+      ...(deps.checkout ? { checkout: (folder: string) => this.deps.checkout?.(folder) } : {}),
+      record: (cardId) => this.recordOf(cardId),
+      setRecord: (r) => this.deps.store.setRecord(r),
+    });
     this.closer = new ItemCloser({
       item: (ref) => allJobs(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.items.find((i) => i.id === ref.itemId),
       save: (ref, after) =>
@@ -495,7 +525,7 @@ export class PmSessions {
     try {
       if (!this.isPm(cardId)) return undefined;
       const { name, playbook } = this.project(cardId);
-      return pmStanding(name, playbook);
+      return pmStanding(name, playbook, this.branches.words(cardId));
     } catch (err) {
       this.deps.log.warn('pm: the instructions of a PM could not be made; it starts without them', { cardId, error: errorText(err) });
       return undefined;
@@ -515,8 +545,12 @@ export class PmSessions {
         this.toldPlain.add(cardId);
         return PLAIN_NOW;
       }
-      if (!this.isPm(cardId) || this.caughtUp.has(cardId) || this.recordOf(cardId).standing) return undefined;
-      return pmCatchUp(this.project(cardId).name);
+      if (!this.isPm(cardId)) return undefined;
+      const says = [
+        this.caughtUp.has(cardId) || this.recordOf(cardId).standing ? undefined : pmCatchUp(this.project(cardId).name),
+        this.branches.news(cardId),
+      ].filter((s) => s !== undefined);
+      return says.length > 0 ? says.join('\n\n') : undefined;
     } catch (err) {
       this.deps.log.warn('pm: telling a PM what has changed threw', { cardId, error: errorText(err) });
       return undefined;
@@ -530,6 +564,7 @@ export class PmSessions {
   cleared(cardId: string): void {
     this.caughtUp.delete(cardId);
     this.toldPlain.delete(cardId);
+    this.quietly('what a PM was told of its branch', () => this.branches.forget(cardId));
   }
 
   /**
@@ -558,7 +593,9 @@ export class PmSessions {
       if (plain) this.deps.store.setRecord(r);
       return;
     }
-    if (!r.standing) this.deps.store.setRecord({ ...r, standing: true });
+    // its system prompt says which branch it works on
+    this.branches.told(cardId);
+    if (!r.standing) this.deps.store.setRecord({ ...this.recordOf(cardId), standing: true });
   }
 
   /** The project as its PM is told of it. */
@@ -576,13 +613,15 @@ export class PmSessions {
   private boardWords(cardId: string, playbook = false): string {
     const r = this.recordOf(cardId);
     const settings = this.deps.store.settings();
+    const branch = this.branches.words(cardId);
+    const where = branch ? [branch] : [];
     const book = playbook ? { playbook: this.project(cardId).playbook } : {};
     const jobs = currentJobs(r);
     if (jobs.length === 0) {
       const last = r.past.at(-1);
-      return [EMPTY_BOARD, ...(last ? [lastFinished(last, (c) => this.deps.stateOf(c))] : []), ...(book.playbook ? [book.playbook] : [])].join('\n\n');
+      return [...where, EMPTY_BOARD, ...(last ? [lastFinished(last, (c) => this.deps.stateOf(c))] : []), ...(book.playbook ? [book.playbook] : [])].join('\n\n');
     }
-    return describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ...book });
+    return [...where, describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ...book })].join('\n\n');
   }
 
   // ── its first start ───────────────────────────────────────────────────────
@@ -1138,8 +1177,45 @@ export class PmSessions {
         mode: p.workerMode,
         ...(item && job ? { item: { id: item.id, purpose, jobId: job.id } } : {}),
         ...(command ? { command, ...(start?.ownBranch ? { inMain: true as const } : {}) } : {}),
+        ...(p.mergePolicy === 'merge-on-green' || p.mergePolicy === 'open-pr' ? { prs: true as const } : {}),
+        ...(item?.from ? { had: item.from } : {}),
       },
     };
+  }
+
+  /** The branch a new worktree of this PM's starts from when it named none, or why it has to look first (issue 2355). */
+  startsFrom(cardId: string): QueryResult<{ own?: string }> {
+    return this.branches.startsFrom(cardId);
+  }
+
+  /** The branch this PM works on in a worktree of its own; undefined in the project's main folder. */
+  ownBranch(cardId: string): string | undefined {
+    return ownBranchOf(this.branches.place(cardId));
+  }
+
+  /**
+   * The branch the work in this folder belongs on, by its name, for an item of a PM
+   * with a branch of its own: what it is compared with, updated from and sent to,
+   * whatever it started from. That the PM is a plain session by now changes nothing
+   * about it. Undefined for any other folder, where that is the project's base: a
+   * project's main folder and a PM's own, too, which an item may have been worked on in.
+   */
+  baseOfFolder(folder: string): string | undefined {
+    try {
+      const key = this.key(folder);
+      const pms = this.deps.store.boards?.() ?? this.deps.store.pmCards();
+      const standing = [...this.deps.projects().map((p) => p.primaryPath), ...pms.map((pm) => this.deps.store.card(pm)?.folder)];
+      if (standing.some((f) => f !== undefined && this.key(f) === key)) return undefined;
+      const last = pms
+        .flatMap((pm) => allJobs(this.recordOf(pm)))
+        .flatMap((j) => j.items)
+        .flatMap((i) => i.sessions.filter((s) => s.folder && this.key(s.folder) === key).map((s) => ({ at: s.at, from: i.from })))
+        .reduce<{ at: string; from: ItemFrom | undefined } | undefined>((best, s) => (best && best.at > s.at ? best : s), undefined);
+      return last?.from?.own;
+    } catch (err) {
+      this.deps.log.warn('pm: looking up the branch of an item threw', { error: errorText(err) });
+      return undefined;
+    }
   }
 
   /** Another PM of the project is at work on this: the ticket, the branch or the worktree (issue 2352). */
@@ -1198,6 +1274,10 @@ export class PmSessions {
       settings: this.deps.store.settings(),
       ...(job ? { job } : {}),
       ...(item ? { item } : {}),
+      // what the item began with counts, wherever the PM is by now
+      ...(item?.from?.own && !start.from?.base ? { from: item.from } : start.from ? { from: start.from } : {}),
+      ...(start.gone ? { gone: true as const } : {}),
+      ...(start.noRemote ? { noRemote: true as const } : {}),
       purpose: start.item?.purpose ?? 'work',
     };
     if (!start.command) return { prompt: workerPrompt(words) };
@@ -1243,7 +1323,8 @@ export class PmSessions {
       noCommand
     );
     if (linked.ok) {
-      this.put(r, linked.job);
+      const { from } = start;
+      this.put(r, from && start.item.purpose === 'work' ? cameFrom(linked.job, linked.item.id, from) : linked.job);
       // its first turn began before the item knew of it
       if (this.deps.stateOf(workerCard) === 'working') this.resume?.turnBegan(workerCard);
       // the item ended while this one was starting: it goes the way the others go
@@ -1556,6 +1637,7 @@ export class PmSessions {
       if (!who.ok) return who;
       const playbook = args[JOB_PLAYBOOK_ARG] === true;
       const text = this.boardWords(who.value, playbook);
+      this.branches.told(who.value);
       // it knows how work reaches it from here on
       if (playbook) this.caughtUp.add(who.value);
       return { ok: true, value: { text } };

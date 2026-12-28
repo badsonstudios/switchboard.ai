@@ -340,6 +340,34 @@ describe('finishing a worktree', () => {
     expect(calls).toEqual(['merge:/wt/fix']);
   });
 
+  // issue 2355: an item of a PM that works on `release`
+  const onRelease = (hasRemote: boolean, more: object = {}): ProjectStats => {
+    const s = stats(hasRemote);
+    return { ...s, worktrees: s.worktrees.map((w) => (w.path === '/wt/fix' ? { ...w, base: 'origin/release', into: 'release', ...more } : w)) };
+  };
+
+  it('work that belongs on the branch of its PM names that one, not main', async () => {
+    await mount(onRelease(true), []);
+    expect((await openMenu('/wt/fix')).get('update')?.textContent).toContain('Update from release');
+    expect(document.querySelector('[data-worktree="/wt/fix"] .wt-line')?.innerHTML).toContain('not on release');
+    // the main folder is the project's own
+    document.body.innerHTML = '';
+    await act(async () => root!.unmount());
+    await mount(onRelease(false), []);
+    expect((await openMenu('/wt/fix')).get('merge-local')?.textContent).toContain('Merge into release locally');
+  });
+
+  it('a local merge that cannot be done now is dimmed, and says why', async () => {
+    const calls: string[] = [];
+    await mount(onRelease(false, { mergeBlocked: 'target-dirty' }), calls);
+    const item = (await openMenu('/wt/fix')).get('merge-local')!;
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.title).toContain('the folder that branch is in has changes');
+    expect(item.title).toContain('release');
+    await act(async () => item.click());
+    expect(calls).toEqual([]);
+  });
+
   it("before the numbers arrive, the menu names the project's own base, not main (#1709)", async () => {
     await mount(null, [], { project: { ...project, baseRef: 'origin/develop' } });
     const items = await openMenu('/wt/fix');

@@ -2480,6 +2480,11 @@ export class WorkspaceStore {
     return this.state.sessions.filter((s) => s.pm === true).map((s) => s.id);
   }
 
+  /** Every card with a board, the put-away one of a PM that was made a plain session too. */
+  pmRecordCards(): string[] {
+    return this.state.pmRecords.map((r) => r.cardId);
+  }
+
   pmRecord(cardId: string): PmRecord | undefined {
     const r = this.state.pmRecords.find((x) => x.cardId === cardId);
     return r ? (JSON.parse(JSON.stringify(r)) as PmRecord) : undefined;

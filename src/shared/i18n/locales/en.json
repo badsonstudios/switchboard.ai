@@ -179,7 +179,12 @@
       "keep": "Keep, no session",
       "dismiss": "Dismiss",
       "discard": "Discard worktree",
-      "refused": "Couldn't start making that worktree. The log says why."
+      "refused": "Couldn't start making that worktree. The log says why.",
+      "pm": {
+        "ready": "Adding the PM…",
+        "startAnyway": "Add the PM anyway",
+        "keep": "Keep, no PM"
+      }
     },
     "finish": {
       "menu": {
@@ -240,8 +245,15 @@
         "has-remote": "This repo has a remote, so the merge happens on a pull request.",
         "primary-not-on-base": "The main folder isn't on {detail}. Switch it to {detail} first.",
         "primary-dirty": "The main folder has changes that aren't committed. Commit them first.",
+        "target-gone": "This work belongs on {detail}, the branch of its PM, and Git has no branch of that name any more: it was renamed or deleted. Nothing was done, and it does not go to the project's main branch instead. Make a branch of that name again (git branch), or open the pull request yourself into the right branch (gh pr create --base …).",
+        "target-unusable": "This work belongs on {detail}, the branch of its PM, and Switchboard can't use a branch with that name. Rename the branch, or do this step in a terminal. Nothing was done.",
+        "target-not-pushed": "This work goes into {detail}, the branch of its PM, and that branch is not on the remote. Push it first (git push -u origin …), then try again. Nothing was pushed.",
+        "target-not-out": "This work goes into {detail}, the branch of its PM, and no folder has that branch checked out. Check it out in the PM's folder first, then try again.",
+        "target-dirty": "This work goes into {detail}, the branch of its PM, and the folder that branch is in has changes that aren't committed. Commit them there first.",
+        "target-overwrites": "Nothing was merged: it brings files that are already in the folder of {detail}, where Git ignores them, and would write over them. Move them away first.",
+        "target-merging": "A merge is already stopped in the folder of {detail}. Finish it or abort it there first.",
         "detached": "This worktree isn't on a branch.",
-        "conflicts": "The branches conflict, so nothing was merged. Update the worktree from main, resolve it there, then try again.",
+        "conflicts": "The branches conflict, so nothing was merged. Update the worktree first, resolve it there, then try again.",
         "other-checkout": "A different checkout now sits in that folder, so nothing was removed.",
         "link-left": "A linked folder couldn't be unlinked, so nothing was deleted: {detail}",
         "links-out": "The worktree couldn't be removed, so it is still there. But a linked folder in it couldn't be put back. {detail}",
@@ -277,6 +289,7 @@
       },
       "merge": {
         "confirm": "Merge {branch} into {base} in the main folder? This repo has no remote, so this is the merge.",
+        "confirmThere": "Merge {branch} into {base}? It happens in the folder that has {base} checked out, which is mostly its PM's. This repo has no remote, so this is the merge.",
         "merged": "Merged {branch} into {base}.",
         "refusedTitle": "Couldn't merge {branch}"
       },
@@ -569,9 +582,20 @@
       "name": "Name",
       "folder": "Works in",
       "main": "The main folder",
-      "note": "The worker sessions of a PM get folders of their own, wherever the PM is.",
+      "newTree": "A new worktree for a branch…",
+      "note": "The worker sessions of a PM get folders of their own, wherever the PM is. In a worktree, their work starts from its branch and goes back into it.",
+      "branch": "Branch",
+      "from": "Starts from",
+      "tree": {
+        "fresh": "Makes a new branch {branch} from {base}, in a folder of its own.",
+        "local": "Checks out your branch {branch} in a folder of its own.",
+        "remote": "Fetches {ref}, and checks it out as {branch} in a folder of its own.",
+        "setup": "This project's setup runs in it: {command}",
+        "taken": "{branch} is checked out in another folder already. Pick that worktree above, or another branch."
+      },
       "cancel": "Cancel",
       "add": "Add PM",
+      "make": "Make it and add PM",
       "adding": "Adding…"
     },
     "pick": {
@@ -4491,6 +4515,10 @@
       "label": "Details",
       "hint": "Show or hide the worktree this item is worked on in",
       "of": "Details of {item}",
+      "branch": "Branch",
+      "startedFrom": "Started from {base}",
+      "goesInto": "Its pull request goes into {into}",
+      "wentInto": "Its pull request went into {into}",
       "worktree": "Worktree",
       "gone": "Its worktree is gone: {folder}",
       "unknown": "Its worktree could not be found among this project’s."

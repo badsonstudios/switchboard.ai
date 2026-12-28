@@ -604,7 +604,7 @@ function JobRow(props: {
           ? t(job.folderLeft ? 'worktrees.job.folderLeft' : 'worktrees.job.failed', { detail: job.detail ?? '' })
           : job.phase === 'setup-failed'
             ? t(job.halfRemoved ? 'worktrees.job.halfRemoved' : 'worktrees.job.setupFailed', { detail: job.detail ?? '' })
-            : t(`worktrees.job.${job.phase}`);
+            : t(job.phase === 'ready' && job.for === 'pm' ? 'worktrees.job.pm.ready' : `worktrees.job.${job.phase}`);
   const warnings = job.warnings.map((w) => ({
     text: t(`worktrees.warning.${w.code}`, { entry: w.entry }),
     detail: w.detail,
@@ -675,11 +675,13 @@ function JobRow(props: {
         <div style={{ display: 'flex', gap: 5, marginBlockStart: 4, flexWrap: 'wrap' }}>
           {job.phase === 'setup-failed' && !job.halfRemoved && (
             <button type="button" data-worktree-job-start onClick={props.onStart} style={link}>
-              {t('worktrees.job.startAnyway')}
+              {t(job.for === 'pm' ? 'worktrees.job.pm.startAnyway' : 'worktrees.job.startAnyway')}
             </button>
           )}
           <button type="button" data-worktree-job-dismiss onClick={props.onDismiss} style={link}>
-            {job.phase === 'setup-failed' && !job.halfRemoved ? t('worktrees.job.keep') : t('worktrees.job.dismiss')}
+            {job.phase === 'setup-failed' && !job.halfRemoved
+              ? t(job.for === 'pm' ? 'worktrees.job.pm.keep' : 'worktrees.job.keep')
+              : t('worktrees.job.dismiss')}
           </button>
           {job.phase === 'setup-failed' && (
             <button type="button" data-worktree-job-discard onClick={props.onDiscard} style={link}>

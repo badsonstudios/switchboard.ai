@@ -381,6 +381,7 @@ function registerWorktreeIpc(
       ...(typeof req.base === 'string' && req.base !== '' ? { base: req.base } : {}),
       ...(typeof req.title === 'string' ? { title: req.title } : {}),
       runSetup: req.runSetup !== false,
+      ...(req.for === 'pm' ? { for: 'pm' as const } : {}),
     });
   });
 

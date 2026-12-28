@@ -10,6 +10,7 @@
 // entry must not cost the user their workspace). What comes from a person or a
 // tool goes through the same shapes, and the caller says what was refused.
 import { clipCodeUnits } from './clip-text';
+import { branchNameOf, itemFromOf, type ItemFrom } from './pm-branch';
 import { normalizeNewlines, stripUnsafeControls } from './sibling-message';
 import { isAutonomyMode, type AutonomyMode } from './sessions';
 import {
@@ -630,6 +631,8 @@ export interface JobItem {
   sessions: ItemSession[];
   /** the pull request's http(s) address */
   pr?: string;
+  /** the branch its work started from, and the one it goes back to (issue 2355); absent on an item from before that */
+  from?: ItemFrom;
   needsYou?: { reason: string; at: string };
   starting?: ItemStart;
   ending?: ItemEnding;
@@ -777,6 +780,11 @@ export interface PmRecord {
    * here, for when it is made a PM again.
    */
   plain?: true;
+  /**
+   * The branch of its own it was last told it works on (issue 2355), which is how a
+   * branch that was switched under it is noticed; absent = none, as in the main folder.
+   */
+  branch?: string;
 }
 
 type HasJobs = Pick<PmRecord, 'job' | 'also'>;
@@ -1068,6 +1076,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const after = ended ? afterOf(r.after) : undefined;
   const starting = ended ? undefined : startOf(r.starting);
   const was = typeof r.was === 'string' ? lineOf(r.was, ITEM_ID_MAX) : '';
+  const from = itemFromOf(r.from);
   return {
     id,
     ...(was ? { was } : {}),
@@ -1077,6 +1086,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
     history: history.slice(-ITEM_HISTORY_MAX),
     sessions: sessions.slice(-ITEM_SESSIONS_MAX),
     ...(pr ? { pr } : {}),
+    ...(from ? { from } : {}),
     ...(needs && needsReason && isTime(needs.at) ? { needsYou: { reason: needsReason, at: needs.at } } : {}),
     ...(starting ? { starting } : {}),
     ...(end && isItemEnding(end.kind) && isTime(end.at)
@@ -1179,7 +1189,8 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
     const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_READ_MAX);
     const standing = r.standing === true;
     const plain = r.plain === true;
-    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing || plain) {
+    const branch = branchNameOf(r.branch);
+    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing || plain || branch) {
       out.push(
         withJobs(
           {
@@ -1188,6 +1199,7 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
             ...(atOnce !== undefined ? { atOnce } : {}),
             ...(standing ? { standing } : {}),
             ...(plain ? { plain } : {}),
+            ...(branch ? { branch } : {}),
           },
           jobs
         )

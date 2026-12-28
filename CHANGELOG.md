@@ -162,6 +162,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Pause all, Stop all and Resume all** are in the menu of a project with more than one PM.
   Resume all leaves a PM you had paused by itself as it is, and a message tells you which one.
   (Issue 2353)
+- **A PM can work on a branch of its own.** Put a PM in a worktree, and its worker sessions
+  start from that worktree's branch and send their pull requests to it. **+ PM** makes the
+  worktree for you: pick **A new worktree for a branch…**. An item's **Details** say from which
+  branch it started and where its pull request goes. If the branch is switched, renamed or
+  deleted under the PM, it is told, and nothing starts from a branch that is not there or goes
+  to main in its place. (Issue 2355)
 
 ### Changed
 
