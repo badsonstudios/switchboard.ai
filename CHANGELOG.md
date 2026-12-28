@@ -193,6 +193,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The lines in the Tree lines look no longer break** beside a session that is working or asks you
   something. (Issue 2330)
 - **You can see which row is the PM.** (Issue 2331)
+- **A PM you never opened stays off the screen when you change the layout.** Focus and then Grid, picked
+  soon after the start or after you added a project, could put its card on the screen. It did not start.
+  (Issue 2326)
 
 ## 0.9.0 — 2026-12-27
 
