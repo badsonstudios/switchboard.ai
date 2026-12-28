@@ -551,6 +551,7 @@
       "unmake": "Make this a plain session",
       "unmakeHint": "It keeps its conversation. Its board is put away, and is there again if you make it a PM again.",
       "unmakeJobOpen": "This PM has a job open. It stays a PM until that has finished.",
+      "unmakeCommandsRun": "This PM is running the last commands of a job. Try again when they are done.",
       "remove": "Remove this PM",
       "removeHint": "Nobody has written to it yet, so nothing is lost."
     },
@@ -624,6 +625,7 @@
       "otherAi": "Only a session that runs on Claude can be a PM.",
       "notYours": "This session was started by another one, which waits for what it finds, so it cannot be a PM.",
       "jobOpen": "This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.",
+      "commandsRun": "This PM is running the last commands of a job. Try again when they are done.",
       "notStarted": "Nobody has written to this PM yet. Remove it instead."
     }
   },
