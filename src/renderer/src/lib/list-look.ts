@@ -71,11 +71,9 @@ export function useStoredListLook(): ListLook {
 /** What a row, a worktree or a worker needs to know to draw itself. */
 export interface ListLookHere {
   look: ListLook;
-  /** the list is too narrow for a tag beside a name */
-  narrow: boolean;
 }
 
-const BOXED: ListLookHere = { look: 'boxed', narrow: false };
+const BOXED: ListLookHere = { look: 'boxed' };
 
 /** Provided by the Sessions list. Without one, everything is boxed. */
 export const ListLookContext = React.createContext<ListLookHere>(BOXED);

@@ -2,10 +2,11 @@
 // DESIGN §5.40 part I): each project has a workspace of its own, and only one
 // of them is showing.
 //
-// It stands on the showing project's own row, and not on the rows under it,
-// which are plainly that project's; and on every plain session of the showing
-// workspace, which is listed by itself. A session under another one has it only
-// when the one above it is in a workspace that is not showing.
+// It stands on the showing project's heading, and not on the rows under it, which
+// are plainly that project's: its PMs, their work, and the user's own sessions in
+// it (issue 2354). And on every plain session of the showing workspace, which is
+// listed by itself. A session under another one has it only when the one above it
+// is in a workspace that is not showing.
 //
 // With no projects there is one workspace and nothing to tell apart: no marker.
 import React from 'react';
@@ -29,7 +30,8 @@ export function isShowing({ projects = [], cards = [] }: ShowingOf): boolean {
     cards.some((id) => {
       if (sessionStore.workspaceOf(id) !== s.showing) return false;
       const above = sessionStore.getRailOrder().parentOf.get(id);
-      return above === undefined || sessionStore.workspaceOf(above) !== s.showing;
+      if (above !== undefined) return sessionStore.workspaceOf(above) !== s.showing;
+      return !s.projects.some((p) => p.id === s.showing);
     })
   );
 }

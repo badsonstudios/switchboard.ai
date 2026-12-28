@@ -347,6 +347,8 @@
   --accent-indigo: #7c8cf8;
   --accent-teal: #39c5bb;
   --accent-violet: #a78bfa;
+  /* the PM badge in the Sessions list (issue 2354) */
+  --pm-badge: #88c0d0;
   --accent-green: #3fb950;
   --accent-blue: #58a6ff;
   --accent-coral: #f0776b;

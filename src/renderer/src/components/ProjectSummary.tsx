@@ -2,28 +2,29 @@
 // you · 3 working", "calm", "idle". With several PMs it is all of them added up
 // (issue 2353): `useProjectStands` is the one that counts; this only says it. It
 // says the same folded and open, so folding a project hides no session that needs
-// the user, in whichever look.
+// the user, in whichever look. Folded it says one thing more: that a PM out of
+// sight has replied, which is no "needs you" and in no count.
 //
 // It reads its own slice, so an item that moves redraws these words and not the
 // list around them.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { countedJobs, countsOf, needingOf } from '../../../shared/pm-board';
-import { useProjectStands } from '../lib/pm-records';
-import { summaryWords } from '../lib/pm-view';
+import { shownStatusOf, useProjectStands } from '../lib/pm-records';
+import { standsWords, summaryWords } from '../lib/pm-view';
 import { sessionStore } from '../store/session-store';
 import '../theme/pm-board.css';
 import '../theme/project-row.css';
 
-export function ProjectSummary(props: { projectId: string; id: string }): React.JSX.Element {
+const subscribe = (cb: () => void): (() => void) => sessionStore.subscribe(cb);
+
+export function ProjectSummary(props: { projectId: string; id: string; folded: boolean }): React.JSX.Element {
   const { t } = useTranslation();
   const { stands: s, pms, waiting } = useProjectStands(props.projectId);
-  const words: Array<{ key: string; tone?: string; text: string }> = [
-    ...(s.needs > 0 ? [{ key: 'needs', tone: 'needs', text: t('projects.stands.needs', { n: s.needs }) }] : []),
-    ...(s.paused ? [{ key: 'paused', text: t('projects.stands.paused') }] : []),
-    ...(s.pausedPms > 0 ? [{ key: 'pausedPms', text: t('projects.stands.pausedPms', { n: s.pausedPms }) }] : []),
-    ...(s.working > 0 ? [{ key: 'working', tone: 'working', text: t('projects.stands.working', { n: s.working }) }] : []),
-    ...(s.word ? [{ key: s.word, ...(s.word === 'working' ? { tone: 'working' } : {}), text: t(`projects.stands.${s.word === 'working' ? 'busy' : s.word}`) }] : []),
+  const replied = React.useSyncExternalStore(subscribe, () => (props.folded ? pms.filter((p) => shownStatusOf(p.cardId) === 'done').length : 0));
+  const words = [
+    ...standsWords(t, s),
+    ...(replied > 0 ? [{ key: 'replied', tone: 'done', text: t('projects.stands.replied', { n: replied }) }] : []),
   ];
   // in full, by the stages, and what the jobs are; each PM by its name when there are several
   const titles = new Map(pms.length > 1 ? sessionStore.getState().sessions.map((x) => [x.id, x.title]) : []);

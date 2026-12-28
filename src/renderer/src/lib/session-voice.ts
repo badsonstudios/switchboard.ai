@@ -34,6 +34,7 @@
 import i18next from 'i18next';
 import { sessionStore } from '../store/session-store';
 import { stepDown, stepUp } from './ladder';
+import { placeOf } from './list-order';
 import { announce } from './live-region';
 import type { Ladder } from './presentation';
 

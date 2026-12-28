@@ -1,21 +1,18 @@
-// A project's row in the Sessions list, and what folds out under it (issue
-// 2256, DESIGN 5.40 part D).
+// A project in the Sessions list: its heading, and what folds out under it
+// (issues 2256 and 2354, DESIGN 5.40 part D).
 //
-// WITH ONE PM THE ROW IS THAT PM. A click opens the PM's card, its conversation
-// and its board, and never starts a PM that is not running (`App.focusSession`).
-// Its menu is the project's and the PM's in one.
+// THE ROW IS A HEADING, whatever the project has: a click folds it, and opens it
+// again. It is no session's. Each PM has a row of its own under it, with its work,
+// and after them stand the user's own sessions in this project; the list draws
+// those (`rows`). "Show project" in the menu brings up its workspace.
 //
-// WITH SEVERAL, OR NONE (issue 2352), the row is the project alone: a click shows
-// the project as it was left, and each PM has a row of its own under it, with its
-// menu. How that is to look is step 3 (issue 2354).
+// It says how the project stands, all of it added up, by the board's own counting
+// (`ProjectSummary`), the same folded and open. Folded, it carries what the rows
+// out of sight would have shown: a mark for one that needs the user, the clock of
+// an approval, a PM that has replied, messages that wait.
 //
-// Either way the row says how the project stands, by the board's own counting
-// (`ProjectSummary`).
-//
-// Under it is the project's work that is still running, one line for each item,
-// drawn by the list itself (`rows`), and nothing else: the user's own sessions
-// are plain sessions, whichever folder they are in. The project's worktrees are
-// not here (issue 2257): "Manage worktrees…" in the menu opens them.
+// The project's worktrees are not here (issue 2257): "Manage worktrees…" in the
+// menu opens them.
 //
 // The row moves among the other projects, by dragging it or from its menu
 // (#1714): the rail decides all of that (`reorder`).
@@ -26,75 +23,42 @@
 import React from 'react';
 import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
-import type { RailProject, RailSession } from '../model/types';
+import type { RailProject } from '../model/types';
 import { pathKey, warningKey, type WorktreeJob } from '../../../shared/projects';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { drawnProjectColour, useProjectColours } from '../lib/project-colours';
 import { useWorktreeJobs } from '../lib/worktree-jobs';
 import { dismissals, sortNotes } from '../lib/worktree-notes';
 import { findNotesBadge, NotesBadge, NotesPanel, notesHint } from './WorktreeNotes';
-import { attentionPaint, presentStatus } from '../lib/rail-view';
 import { useListLook } from '../lib/list-look';
-import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
-import { useShownStatus } from '../lib/use-shown-status';
-import { approvalAttrs, approvalHint, NO_APPROVAL, NO_CARDS, type ApprovalWatch } from '../lib/approval-watch';
-import { useApprovalWatch } from '../lib/use-approval-watch';
-import { dismissWaiting } from '../lib/seen';
-import { AiBadge } from './AiBadge';
-import { AwayGlyph, RowMarks, useSpokenRow, WaitingCount } from './SessionRow';
-import { RemoteControlBadge } from './RemoteControl';
-import { HelpersLine } from './WorkerRow';
+import { NeedMark, type NeedKind } from './NeedMark';
+import { approvalAttrs, approvalHint, NO_APPROVAL, type ApprovalWatch } from '../lib/approval-watch';
+import { WaitingCount } from './SessionRow';
 import { ProjectSummary } from './ProjectSummary';
 import { projectWorkItems } from '../lib/pm-role';
 import { worktreeName } from './WorktreeRow';
 
-/** What the row says and does as its PM's row. */
-export interface ProjectPm {
-  session: RailSession;
-  /** is it one of the N that need the user */
-  needsYou: boolean;
-  /** finished, and nobody has looked (#1219) */
-  finished: boolean;
-  /** the card the workspace is showing */
-  selected: boolean;
-  pinned: boolean;
-  /** messages other sessions have left there, and in what is folded away under it */
+/** What is out of sight while the project is folded, for its heading to say. */
+export interface ProjectHides {
+  approval: ApprovalWatch;
+  need?: NeedKind;
+  /** messages other sessions have left there */
   waiting: number;
-  /** the beat after a jump to it, or to a session folded away under it */
+  /** the beat after a jump to one of them */
   flash: boolean;
-  /** its card is not on screen until asked for */
-  away: boolean;
-  /** what the sessions folded away under it would say on their own rows */
-  hides?: { approval: ApprovalWatch; need?: NeedKind };
-  helpers: { open: boolean; onToggle: () => void };
-  onOpen: () => void;
-  onRename: (title: string) => void;
-  /** the PM's own menu items; `rename` opens the field for its session's name */
-  menuItems: (rename: () => void) => RailGroupMenuItem[];
-}
-
-/** The row of a project with several PMs. What is folded away under it is said on it, as on a PM's own row. */
-export interface ProjectAmong {
-  pms: readonly string[];
-  busy: boolean;
-  waiting: number;
-  flash: boolean;
-  hides?: { approval: ApprovalWatch; need?: NeedKind };
 }
 
 export interface ProjectCardProps {
   project: RailProject;
-  /** its only PM; absent with several, and with none */
-  pm?: ProjectPm;
-  /** what the row says for several PMs (`pm` absent): all of them together */
-  among?: ProjectAmong;
-  /** the user closed or changed them all: said under the row, with the way to a new one */
+  /** folded: what its rows would have said */
+  hides?: ProjectHides;
+  /** the user closed or changed them all: said under the row */
   noPm?: boolean;
   /** + PM… */
   onAddPm?: () => void;
-  /** a click on the row when it is no PM's */
+  /** bring up its workspace as it was left */
   onShow?: () => void;
-  /** the lines under it, drawn by the list; absent while folded or with none */
+  /** the rows under it, drawn by the list; absent while folded or with none */
   rows?: React.ReactNode;
   collapsed: boolean;
   onToggle: () => void;
@@ -145,46 +109,26 @@ const STEP_SHARE: Partial<Record<WorktreeJob['phase'], number>> = {
 };
 
 const SURFACE = 'var(--rail-card)';
-const NO_PMS: readonly string[] = [];
-
-/** A PM that is at work itself, whatever its items do. */
-export const isBusy = (status: string | undefined): boolean =>
-  status === 'working' || status === 'starting' || status === 'background';
+/** how much of the project's colour is in its heading, in percent */
+const WASH = 18;
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
   const { plain } = useListLook();
-  const { project, reorder, pm, among } = props;
-  const hides = pm?.hides ?? among?.hides;
-  const flash = pm?.flash ?? among?.flash;
+  const { project, reorder, hides } = props;
+  const flash = !!hides?.flash;
   // a project's colour is the user's choice: it follows Settings > Appearance >
   // Project colours (#1637 review)
   const color = drawnProjectColour(project.color, useProjectColours());
   const [menu, setMenu] = React.useState<{ x: number; y: number; label: string; items: RailGroupMenuItem[] } | null>(null);
-  /** which name is being typed: the project's, or its PM session's own */
-  const [editing, setEditing] = React.useState<'project' | 'pm' | null>(null);
+  const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(project.name);
   const bodyId = `project-body-${project.id}`;
-  const rowsId = `project-rows-${project.id}`;
   const summaryId = `project-summary-${project.id}`;
   const bodyRef = React.useRef<HTMLDivElement | null>(null);
 
-  // ── the PM, as its row ──
-  const status = useShownStatus(pm?.session.id, pm?.session.status);
-  const paint = attentionPaint(status, !!pm?.needsYou, pm?.finished);
-  const own = useApprovalWatch(pm && status === 'needs-permission' && paint.lit ? [pm.session.id] : NO_CARDS);
-  const pulse = own.active ? own : (hides?.approval ?? NO_APPROVAL);
-  const need = plain ? mostUrgent([needKind(paint), hides?.need]) : undefined;
-  const spoken = useSpokenRow(
-    { ...(pm?.session ?? { id: '', title: '' }), title: project.name, status },
-    { pinned: !!pm?.pinned, waiting: pm?.waiting ?? 0, folded: pm?.away }
-  );
-  // the PM's own state, where the counts beside it do not say it: its turn is
-  // over and nobody has read it, or it crashed. Not "waiting for you", which
-  // other rows say: the count beside it is of what needs the user, and this is
-  // not in it, nor in Needs you.
-  const says =
-    status === 'done' ? t('projects.stands.replied') : status === 'crashed' ? t(presentStatus(status).shortKey) : undefined;
+  const pulse = hides?.approval ?? NO_APPROVAL;
+  const need = plain ? hides?.need : undefined;
 
   // ── worktrees being built, and what was skipped on finished ones (issue 2175) ──
   const allJobs = useWorktreeJobs();
@@ -215,22 +159,22 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     const kb = e.clientX === 0 && e.clientY === 0;
     setMenu({ x: kb ? box.left : e.clientX, y: kb ? box.bottom : e.clientY, label, items });
   };
-  const edit = (what: 'project' | 'pm'): void => {
-    setDraft(what === 'pm' ? (pm?.session.title ?? '') : project.name);
-    setEditing(what);
+  const edit = (): void => {
+    setDraft(project.name);
+    setEditing(true);
   };
   const commitRename = (): void => {
-    const what = editing;
-    setEditing(null);
+    setEditing(false);
     const name = draft.trim();
-    if (!name) return;
-    if (what === 'project' && name !== project.name) props.onRename(name);
-    if (what === 'pm' && name !== pm?.session.title) pm?.onRename(name);
+    if (name && name !== project.name) props.onRename(name);
   };
 
-  /** the project's own, then its PM's under a heading, then what is done to the row */
+  /** the project's own, then what goes for all its PMs, then what is done to the row */
   const projectItems = (): RailGroupMenuItem[] => {
     const first: RailGroupMenuItem[] = [
+      ...(props.onShow
+        ? [{ id: 'show', label: t('projects.show'), title: t('projects.showHint'), can: true, run: props.onShow }]
+        : []),
       ...(props.onNewWorktree
         ? [{ id: 'new-worktree', label: t('worktrees.menu.new'), can: true, run: props.onNewWorktree }]
         : []),
@@ -246,27 +190,18 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       ...(props.onCleanupWorktrees
         ? [{ id: 'cleanup-worktrees', label: t('worktrees.menu.cleanup'), can: true, run: props.onCleanupWorktrees }]
         : []),
-      { id: 'rename', label: t('projects.rename'), can: true, run: () => edit('project') },
+      { id: 'rename', label: t('projects.rename'), can: true, run: edit },
     ];
-    // its own ids: `rename` and `settings` are the project's
-    const pmOwn = (pm?.menuItems(() => edit('pm')) ?? []).map((item, i) => ({
-      ...item,
-      id: `pm:${item.id}`,
-      ...(i === 0 ? { heading: t('projects.pmMenu') } : {}),
-    }));
     // what goes for all its PMs at once, when it has several (issue 2353)
     const all = projectWorkItems(project.id, t, bodyRef.current?.ownerDocument.defaultView ?? undefined);
     return [
       ...first,
       ...all.map((item, i) => (i === 0 ? { ...item, heading: t('projects.allPmsMenu') } : item)),
-      ...pmOwn,
       ...(props.moveItems ?? []).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
       { id: 'remove', label: t('projects.remove'), can: true, divider: true, run: props.onRemove },
     ];
   };
 
-  const open = pm ? pm.onOpen : (props.onShow ?? props.onToggle);
-  const wash = pm?.selected ? 24 : 9;
   return (
     <div
       data-project-card={project.id}
@@ -306,23 +241,18 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       )}
       <div
         data-project-header
-        data-pm={pm?.session.id}
-        data-needs-you={paint.lit && !paint.finished}
-        data-finished={paint.finished ? 'true' : undefined}
-        data-session-status={pm ? (status === 'background' ? 'background' : presentStatus(status).token) : undefined}
-        data-selected={pm?.selected ? 'true' : undefined}
-        data-pinned={pm ? pm.pinned : undefined}
+        // for the one mark it wears while folded: some row under it needs the user
+        data-need={need}
         data-flash={flash ? 'true' : undefined}
-        data-folded={pm?.away ? 'true' : undefined}
         {...approvalAttrs(pulse)}
         title={pulse.active ? approvalHint(t, pulse) : undefined}
-        draggable={!!reorder?.draggable && editing === null}
+        draggable={!!reorder?.draggable && !editing}
         onDragStart={reorder?.onDragStart}
         onDragEnd={reorder?.onDragEnd}
-        onClick={open}
+        onClick={props.onToggle}
         onContextMenu={(e) => openMenuAt(e, t('projects.menuLabel', { name: project.name }), projectItems())}
         style={{
-          background: `color-mix(in srgb, ${color} ${wash}%, ${SURFACE})`,
+          background: `color-mix(in srgb, ${color} ${WASH}%, ${SURFACE})`,
           borderBlockEnd: props.collapsed ? undefined : '1px solid var(--border)',
           // the card's 8px corner less its 2px end edge (issue 2062)
           borderStartEndRadius: 6,
@@ -331,23 +261,10 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           boxShadow: flash ? 'inset 0 0 0 2px var(--status-working-ink)' : undefined,
         }}
       >
-        <button
-          className="rail-x"
-          // where the keyboard lands after a Move up / Move down (#1714)
-          data-project-toggle={project.id}
-          aria-expanded={!props.collapsed}
-          aria-controls={bodyId}
-          aria-label={t('projects.work', { name: project.name })}
-          onClick={(e) => {
-            e.stopPropagation();
-            props.onToggle();
-          }}
-          // two folds, not a rename
-          onDoubleClick={(e) => e.stopPropagation()}
-          style={{ fontSize: 8, width: 12, transform: props.collapsed ? 'rotate(-90deg)' : undefined }}
-        >
+        {/* the heading's own button says it to a screen reader; this shows it */}
+        <span aria-hidden data-project-chevron data-folded={props.collapsed ? 'true' : undefined}>
           {t('projects.caret')}
-        </button>
+        </span>
         <button
           className="rail-x"
           data-project-colour
@@ -365,71 +282,81 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         >
           <span style={{ width: 9, height: 9, borderRadius: '50%', background: color }} />
         </button>
-        {editing !== null ? (
-          <input
-            autoFocus
-            data-project-rename={editing}
-            aria-label={t(editing === 'pm' ? 'projects.renamePm' : 'projects.rename')}
-            value={draft}
-            maxLength={editing === 'project' ? 60 : undefined}
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commitRename}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitRename();
-              if (e.key === 'Escape') setEditing(null);
-            }}
-            style={{ font: 'inherit', fontWeight: 600, minWidth: 0 }}
-          />
-        ) : (
-          <span
-            data-project-name-line
-            // hover shows the PM's last prompt, as on a session's row (#631)
-            data-last-prompt-for={pm?.session.id}
-          >
-            {pm && (
-              <span data-project-ai>
-                <AiBadge providerId={pm.session.providerId} status={status} needsYou={pm.needsYou} />
-              </span>
+        <div data-project-words>
+          {editing ? (
+            <input
+              autoFocus
+              data-project-rename
+              aria-label={t('projects.rename')}
+              value={draft}
+              maxLength={60}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename();
+                if (e.key === 'Escape') setEditing(false);
+              }}
+              style={{ font: 'inherit', fontWeight: 600, minWidth: 0, flex: 1 }}
+            />
+          ) : (
+            <span data-project-name-line role="heading" aria-level={3}>
+              <button
+                type="button"
+                className="rail-row-open"
+                data-project-name
+                // where the keyboard lands after a Move up / Move down (#1714)
+                data-project-toggle={project.id}
+                aria-expanded={!props.collapsed}
+                aria-controls={bodyId}
+                aria-describedby={summaryId}
+                title={t('projects.headingHint', { name: project.name })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onToggle();
+                }}
+                // the two clicks have folded it and opened it again
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  edit();
+                }}
+              >
+                {project.name}
+              </button>
+              <ShowingMark projects={[project.id]} />
+              {need && <NeedMark kind={need} />}
+            </span>
+          )}
+          <span data-project-line>
+            <ProjectSummary projectId={project.id} id={summaryId} folded={props.collapsed} />
+            {hides && hides.waiting > 0 && <WaitingCount cardId={project.id} count={hides.waiting} />}
+            {notes.length > 0 && (
+              <NotesBadge
+                label={notesLabel}
+                hint={notesHint(t, notes)}
+                open={notesOpen}
+                panelId={`${bodyId}-notes`}
+                onOpen={() => setNotesOpen((was) => !was)}
+              />
             )}
-            <button
-              type="button"
-              className="rail-row-open"
-              data-project-name
-              data-rail-open={pm?.session.id}
-              title={t(pm ? 'projects.renameHint' : 'projects.showHint', { name: project.name })}
-              aria-label={pm ? spoken : undefined}
-              aria-current={pm?.selected ? 'true' : undefined}
-              aria-describedby={pm ? summaryId : undefined}
-              onClick={(e) => {
-                e.stopPropagation();
-                open();
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                edit('project');
-              }}
-            >
-              {project.name}
-            </button>
-            {pm?.away && <AwayGlyph />}
-            {need && <NeedMark kind={need} />}
           </span>
-        )}
-        {props.onNewWorktree ? (
+        </div>
+        {props.onAddPm ? (
           <button
+            type="button"
             className="rail-x"
-            data-project-new-worktree
-            title={t('worktrees.newButtonHint')}
-            aria-label={t('worktrees.newButtonHint')}
+            data-project-add-pm
+            title={t('projects.addPmHint')}
+            aria-label={t('projects.addPmTo', { name: project.name })}
             onClick={(e) => {
               e.stopPropagation();
-              props.onNewWorktree?.();
+              props.onAddPm?.();
             }}
-            style={{ fontSize: 12 }}
+            // two clicks on it are not a rename, nor two folds
+            onDoubleClick={(e) => e.stopPropagation()}
           >
-            {t('worktrees.newButton')}
+            {t('projects.addPmButton')}
           </button>
         ) : (
           <span />
@@ -445,102 +372,16 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         >
           {t('projects.moreIcon')}
         </button>
-        {/* under the colour dot, where nothing else is: in the line of words it
-            would cost that line a second one in a narrow list (issue 2252) */}
-        <span data-project-showing>
-          <ShowingMark projects={[project.id]} />
-        </span>
-        <span data-project-line>
-          {says && pm && (
-            <button
-              type="button"
-              data-rail-state={pm.session.id}
-              data-tone={status === 'crashed' ? 'failed' : 'done'}
-              // only a finished turn can be dismissed (#1413); a crash is opened
-              data-dismiss-waiting={status === 'done' ? 'row' : undefined}
-              title={status === 'done' ? t('rail.dismissWaitingHint') : undefined}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (status === 'done') dismissWaiting(pm.session.id);
-                else open();
-              }}
-            >
-              {says}
-            </button>
-          )}
-          <ProjectSummary
-            projectId={project.id}
-            id={summaryId}
-          />
-          {among && among.waiting > 0 && (
-            <span data-project-marks>
-              <WaitingCount cardId={project.id} count={among.waiting} />
-            </span>
-          )}
-          {pm && (
-            <span data-project-marks>
-              <RowMarks cardId={pm.session.id} pinned={pm.pinned} />
-              <RemoteControlBadge cardId={pm.session.id} decorative />
-              <WaitingCount cardId={pm.session.id} count={pm.waiting} />
-            </span>
-          )}
-          {notes.length > 0 && (
-            <NotesBadge
-              label={notesLabel}
-              hint={notesHint(t, notes)}
-              open={notesOpen}
-              panelId={`${bodyId}-notes`}
-              onOpen={() => setNotesOpen((was) => !was)}
-            />
-          )}
-        </span>
-        {pm && (
-          <span data-project-helpers>
-            <HelpersLine cardId={pm.session.id} name={project.name} controls={rowsId} {...pm.helpers} />
-          </span>
-        )}
       </div>
 
       <div id={bodyId} ref={bodyRef} hidden={props.collapsed} data-project-body>
         {project.worktrees === null && (
           <div style={{ padding: '4px 7px', fontSize: 11, color: 'var(--muted)' }}>{t('projects.unreadable')}</div>
         )}
-        {pm && (
-          <div
-            id={rowsId}
-            hidden={!props.rows}
-            role="group"
-            aria-label={t('projects.work', { name: project.name })}
-            data-rail-children={pm.session.id}
-            data-pm-workers={pm.session.id}
-            data-tree-level={1}
-            data-project-rows
-          >
+        {props.noPm && <div data-project-no-pm>{t('projects.noPm')}</div>}
+        {props.rows && (
+          <div role="group" aria-label={t('projects.inside', { name: project.name })} data-project-rows>
             {props.rows}
-          </div>
-        )}
-        {among && (
-          <div
-            id={rowsId}
-            hidden={!props.rows}
-            role="group"
-            aria-label={t('projects.work', { name: project.name })}
-            data-rail-children={project.id}
-            data-project-pms={among.pms.length}
-            data-tree-level={1}
-            data-project-rows
-          >
-            {props.rows}
-          </div>
-        )}
-        {props.noPm && (
-          <div data-project-no-pm>
-            <span>{t('projects.noPm')}</span>
-            {props.onAddPm && (
-              <button type="button" data-project-add-pm title={t('projects.addPmHint')} onClick={props.onAddPm}>
-                {t('projects.addPm')}
-              </button>
-            )}
           </div>
         )}
         {cards.map((j) => (
