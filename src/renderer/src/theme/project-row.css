@@ -198,3 +198,23 @@
 [data-plain-list] [data-project-name-line] > .need-mark {
   position: static !important;
 }
+
+/* a project whose PMs the user closed or changed, every one (issue 2352) */
+[data-project-no-pm] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  font-size: 11px;
+  color: var(--muted);
+}
+[data-project-no-pm] > button {
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  padding: 1px 6px;
+  cursor: pointer;
+}

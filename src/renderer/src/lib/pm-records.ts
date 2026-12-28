@@ -97,6 +97,20 @@ export function usePmRecord(cardId: string | undefined): PmRecord | undefined {
   );
 }
 
+/** Several cards' records, in that order; one that is no PM has none. */
+export function usePmRecords(cardIds: readonly string[]): readonly PmRecord[] {
+  const held = React.useRef<readonly PmRecord[]>([]);
+  return React.useSyncExternalStore(
+    subscribe,
+    () => {
+      const now = cardIds.flatMap((id) => pmRecordFor(id) ?? []);
+      const same = now.length === held.current.length && now.every((r, i) => r === held.current[i]);
+      return same ? held.current : (held.current = now);
+    },
+    () => held.current
+  );
+}
+
 /** How many items this PM's jobs on the board have (0 = no job yet); undefined when it is not a PM. */
 export function usePmItemCount(cardId: string | undefined): number | undefined {
   const count = (): number | undefined => {
@@ -165,9 +179,9 @@ export function useWaiting(): WaitingOf {
 /**
  * The sessions of this project that need the user, for whatever reason: the ones
  * every "N need you" counts, and any that waits for an answer now. Those under
- * its PM, and the others of its workspace.
+ * its PMs, and the others of its workspace.
  */
-export function useNeedingIn(projectId: string, pm: string | undefined): readonly string[] {
+export function useNeedingIn(projectId: string, pms: readonly string[]): readonly string[] {
   const now = React.useSyncExternalStore(
     subscribeStore,
     () => {
@@ -175,7 +189,7 @@ export function useNeedingIn(projectId: string, pm: string | undefined): readonl
       const { listed, underPm } = sessionStore.getRailOrder();
       const here = (id: string): boolean => {
         const top = underPm.get(id)?.pm;
-        return top !== undefined && top === pm ? true : sessionStore.workspaceOf(top ?? id) === projectId;
+        return top !== undefined && pms.includes(top) ? true : sessionStore.workspaceOf(top ?? id) === projectId;
       };
       return listed
         .filter((s) => (needing.has(s.id) || waitOf(s.id, s.status)) && here(s.id))

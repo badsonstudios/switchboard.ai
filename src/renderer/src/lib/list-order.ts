@@ -1,6 +1,7 @@
 import { LineageMap, NO_LINEAGE } from './dispatch-lineage';
 import { NO_PINS, PinSet } from './pinning';
 import { drawnParents, isLineNode, lineNode, NO_PARENTS, NO_WORK, NONE_STAY, rootOf, type WorkByPm } from './session-tree';
+import { pmsOf } from '../../../shared/project-pms';
 import { pathKey, worktreeFor, type WorktreeInfo } from '../../../shared/projects';
 import { applyManualOrder, nestPinAware, NO_CARRIED, NO_PLAIN_ORDER, NO_PMS, sortFirst } from './rail-order';
 
@@ -56,7 +57,8 @@ export function worktreeOfSession(
 export interface ProjectForOrder {
   id: string;
   commonDir: string;
-  /** the card of its standing PM (issue 2254), which is the project's row */
+  /** its PMs (issue 2352), and what version 0.9.0 saved: read with `pmsOf` */
+  pms?: string[];
   pm?: string;
 }
 
@@ -89,11 +91,15 @@ export interface PmBody<T> {
 export interface RailOrderResult<T> {
   /**
    * Projects (E42, #1637), in their stored order. Drawn FIRST, and counted
-   * first by Ctrl+1..9. A project's row is its PM (issue 2256): `members` is
-   * the PM and all that is drawn under it. The user's own sessions are not in
-   * it, whichever folder they are in.
+   * first by Ctrl+1..9. `pms` are its PMs that are in the list, and `members`
+   * is each of them with all that is drawn under it. The user's own sessions
+   * are not in it, whichever folder they are in.
+   *
+   * `pm`: it has one PM and no more, and that one is the project's row (issue
+   * 2256). With several each has a row of its own under the project's (issue
+   * 2352); how that looks is step 3's (issue 2354).
    */
-  projects: Array<{ id: string; pm?: T; members: T[] }>;
+  projects: Array<{ id: string; pm?: T; pms: T[]; members: T[] }>;
   /** every PM in the list -> what stands under it */
   bodyOf: ReadonlyMap<string, PmBody<T>>;
   /** the worker sessions whose row IS their item's line: number, title, stage */
@@ -164,8 +170,8 @@ export function railOrder<T extends Listable>(
    */
   lineage: LineageMap = NO_LINEAGE,
   /**
-   * Projects (E42, #1637), the FIFTH input: which PM is a
-   * project's row. The user's own session in a project's folder is a plain
+   * Projects (E42, #1637), the FIFTH input: which PMs are a
+   * project's. The user's own session in a project's folder is a plain
    * session like any other (issue 2256).
    */
   projects: readonly ProjectForOrder[] = [],
@@ -199,7 +205,7 @@ export function railOrder<T extends Listable>(
   }
   const shown = offList.size === 0 ? sessions : sessions.filter((s) => !offList.has(s.id));
   const openIds = offList.size === 0 ? every : new Set(shown.map((s) => s.id));
-  const standing = new Set(projects.flatMap((p) => (p.pm !== undefined ? [p.pm] : [])));
+  const standing = new Set(projects.flatMap(pmsOf));
   const pmIds = standing.size === 0 ? pms : new Set([...pms, ...standing]);
   const parents = drawnParents(openIds, starters, reviews, pmIds, lineage, work);
   const projectOf = new Map<string, ProjectForOrder>();
@@ -207,8 +213,8 @@ export function railOrder<T extends Listable>(
     const k = pathKey(p.commonDir);
     if (!projectOf.has(k)) projectOf.set(k, p);
   }
-  // a second record of one repository has no row, so its PM stands with the others
-  const rowPms = new Set([...projectOf.values()].flatMap((p) => (p.pm !== undefined ? [p.pm] : [])));
+  // a second record of one repository has no row, so its PMs stand with the others
+  const rowPms = new Set([...projectOf.values()].flatMap(pmsOf));
   const byAnyId = new Map(sessions.map((s) => [s.id, s] as const));
   // the user's own sessions, and what was started for one of them: that stands
   // where the session it was started for does
@@ -303,8 +309,9 @@ export function railOrder<T extends Listable>(
   const orderedProjects = projects
     .filter((p) => projectOf.get(pathKey(p.commonDir)) === p)
     .map((p) => {
-      const pm = p.pm !== undefined && openIds.has(p.pm) ? byAnyId.get(p.pm) : undefined;
-      return { id: p.id, ...(pm ? { pm } : {}), members: pm ? withTree(pm) : [] };
+      const its = pmsOf(p).flatMap((id) => (openIds.has(id) ? [byAnyId.get(id)!] : []));
+      const only = pmsOf(p).length === 1 ? its[0] : undefined;
+      return { id: p.id, ...(only ? { pm: only } : {}), pms: its, members: its.flatMap(withTree) };
     });
   const plain = placed.flatMap((s) => (pmIds.has(s.id) ? withTree(s) : [s]));
   const listed = [...orderedProjects.flatMap((p) => p.members), ...plain];

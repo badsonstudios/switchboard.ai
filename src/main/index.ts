@@ -4046,6 +4046,7 @@ app
     registerPmIpc({
       broker,
       pm: pmSessions,
+      pms: projectPms,
       texts: pmTexts,
       rules: pmRules,
       handOver: {

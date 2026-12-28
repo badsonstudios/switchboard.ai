@@ -631,6 +631,18 @@ describe("a project with nothing in it shows its PM's card (issue 2254)", () => 
     expect(api.getPanel('session-pm')!.params).toMatchObject({ cardId: 'pm', folder: '/code/p' });
   });
 
+  it('with several it is the first one that is there; with none the project stays empty (issue 2352)', () => {
+    sessionStore.setSessions([...S, session('two', '/code/p'), session('pm', '/code/p')]);
+    sessionStore.setProjects([{ ...P[0], pms: ['closed', 'pm', 'two'] }, { ...P[1], pms: [] }]);
+    showWorkspace(api, 'p');
+    settle();
+    expect(onScreen()).toEqual(['pm']);
+    for (const id of ['b1', 'b2']) sessionStore.setPresentation(id, { ladder: 'hidden' });
+    showWorkspace(api, 'q');
+    settle();
+    expect(onScreen()).toEqual([]);
+  });
+
   it('Home has no PM, and neither has a project whose record names none', () => {
     checkStartView(api);
     settle();

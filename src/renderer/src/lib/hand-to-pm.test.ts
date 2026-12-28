@@ -7,7 +7,8 @@ import { JOB_TEXT_MAX, type HandOver } from '../../../shared/pm';
 import { sessionStore } from '../store/session-store';
 import { MAX_DRAFT_CHARS, clearDraft, loadDraft, loadDraftPastes, saveDraft } from './composer-draft';
 import { registerDraftBox } from './draft-port';
-import { handToPm, handToPmMenuItems, isPmCard, keepPmClosed, openPmOnly, pmToHandTo, setPmKeeper } from './hand-to-pm';
+import { handToPm, handToPmMenuItems, isPmCard, keepPmClosed, openPmOnly, pmsToHandTo, setPmKeeper } from './hand-to-pm';
+import { answerWhichPm, askWhichPm, getPmQuestion } from './pm-picker';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { sessionTabMenuItems } from './session-menu';
@@ -73,17 +74,17 @@ afterEach(() => {
 
 describe('who can be handed to the PM', () => {
   it('a plain session in the project, its worktrees too; not one in no project', () => {
-    expect(pmToHandTo('plain')).toBe('pm');
-    expect(pmToHandTo('tree')).toBe('pm');
-    expect(pmToHandTo('loose')).toBeUndefined();
-    expect(pmToHandTo('nobody')).toBeUndefined();
+    expect(pmsToHandTo('plain')).toEqual(['pm']);
+    expect(pmsToHandTo('tree')).toEqual(['pm']);
+    expect(pmsToHandTo('loose')).toEqual([]);
+    expect(pmsToHandTo('nobody')).toEqual([]);
   });
 
   it('no PM, an older version’s own included; no worker session and no dispatched one', () => {
     setPmRecord({ cardId: 'old-pm', record: { cardId: 'old-pm', past: [] } });
     setStartedBy({ cardId: 'worker', startedBy: { cardId: 'pm', name: 'pm', at: 'x' } });
     sessionStore.initLineage(new Map([['reviewer', 'plain']]));
-    for (const id of ['pm', 'old-pm', 'worker', 'reviewer']) expect(pmToHandTo(id), id).toBeUndefined();
+    for (const id of ['pm', 'old-pm', 'worker', 'reviewer']) expect(pmsToHandTo(id), id).toEqual([]);
     // known as a PM before any record of one was read
     expect(['pm', 'old-pm', 'plain', null].map(isPmCard)).toEqual([true, true, false, false]);
   });
@@ -159,6 +160,61 @@ describe('a click on the project’s row (issue 2256)', () => {
     sessionStore.setPresentation('pm', { keptClosed: true });
     openPmOnly('pm');
     expect(shut()).toBe(true);
+  });
+});
+
+describe('in a project with several PMs, or none (issue 2352)', () => {
+  const pms = (list: string[]): void =>
+    sessionStore.setProjects([
+      { id: 'p', name: 'Repo', color: 'red', commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], pms: list, worktrees: null },
+    ] as never);
+
+  it('asks which one, in the window of the menu, and the briefing goes to that one', async () => {
+    pms(['pm', 'old-pm']);
+    const going = handToPm('plain');
+    expect(getPmQuestion()).toMatchObject({ pms: ['pm', 'old-pm'], doc: document });
+    // nothing is read before the user has picked
+    expect(handOver).not.toHaveBeenCalled();
+    answerWhichPm(getPmQuestion()!.id, 'old-pm');
+    await going;
+    expect(getPmQuestion()).toBeNull();
+    expect([loadDraft('old-pm'), loadDraft('pm')]).toEqual([BRIEFING, '']);
+    expect(steps).toEqual(['open old-pm hand-to-pm']);
+    clearDraft('old-pm');
+  });
+
+  it('picking none does nothing, and says nothing', async () => {
+    pms(['pm', 'old-pm']);
+    const going = handToPm('plain');
+    answerWhichPm(getPmQuestion()!.id, undefined);
+    await going;
+    expect([handOver.mock.calls, alerts, steps, loadDraft('pm')]).toEqual([[], [], [], '']);
+  });
+
+  it('a newer question takes the place of one that still stands', async () => {
+    const first = askWhichPm(['a', 'b']);
+    const second = askWhichPm(['c', 'd']);
+    expect(await first).toBeUndefined();
+    answerWhichPm(getPmQuestion()!.id, 'c');
+    expect(await second).toBe('c');
+  });
+
+  it('a PM that is gone by the time the briefing is there gets nothing', async () => {
+    pms(['pm', 'old-pm']);
+    handOver.mockImplementationOnce(() => {
+      pms(['pm']);
+      return Promise.resolve({ ok: true, text: BRIEFING });
+    });
+    const going = handToPm('plain');
+    answerWhichPm(getPmQuestion()!.id, 'old-pm');
+    await going;
+    expect(alerts[0]?.[0]).toBe(t('pm.hand.refused.noPm'));
+    expect([loadDraft('pm'), loadDraft('old-pm')]).toEqual(['', '']);
+  });
+
+  it('is not offered where there is no PM', () => {
+    pms([]);
+    expect(handToPmMenuItems('plain', t)).toEqual([]);
   });
 });
 

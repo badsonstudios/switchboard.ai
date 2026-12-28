@@ -70,7 +70,7 @@ describe('a closed PM with an unsent message', () => {
 describe('a PM that has not started', () => {
   it('says so, asks nothing of main by itself, and cannot send nothing', async () => {
     await show();
-    expect(host.textContent).toContain('This project’s PM has not started');
+    expect(host.textContent).toContain('This PM has not started');
     expect(host.textContent).toContain('uses none of your plan');
     expect(button().disabled).toBe(true);
     await type('   ');
