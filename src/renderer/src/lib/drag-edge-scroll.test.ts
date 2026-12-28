@@ -333,6 +333,37 @@ describe('attachDragEdgeScroll — the list scrolls while a drag rests near its 
       expect(clock.pending()).toBe(1);
     });
 
+    // issue 2325: the line stayed on the last row, with the pointer below it
+    it('when the browser’s own scroll takes the list to its end between two frames, the feedback is brought up to date there', () => {
+      pos.y = max.y - 100;
+      window.dispatchEvent(new MouseEvent('dragstart'));
+      list.dispatchEvent(drag('dragover', 100, 499));
+      clock.advance(16);
+      expect(delivered.length).toBe(1);
+      expect(pos.y).toBeLessThan(max.y);
+      const end = document.createElement('div');
+      list.appendChild(end);
+      const seen = record();
+      pos.y = max.y; // not by us
+      document.elementFromPoint = () => end;
+      end.addEventListener('dragover', (e) => delivered.push(e));
+      clock.advance(16);
+      expect(seen).toEqual(['dragenter:other', 'dragleave:target', 'dragover:other']);
+      expect(delivered.length).toBe(2);
+      // and that is the end of it
+      expect(clock.pending()).toBe(0);
+    });
+
+    it('at the end of the list by our own step, the feedback is not sent a second time', () => {
+      pos.y = max.y - 3;
+      window.dispatchEvent(new MouseEvent('dragstart'));
+      list.dispatchEvent(drag('dragover', 100, 499));
+      clock.advance(200);
+      expect(pos.y).toBe(max.y);
+      expect(delivered.length).toBe(1);
+      expect(clock.pending()).toBe(0);
+    });
+
     // the browser still thinks the pointer is over the list: its own leave of
     // the window comes from there, and must still be read as one
     it('after an echo, the browser’s own "left the window" still stops it, and the echoed element is left', () => {
