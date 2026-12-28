@@ -65,7 +65,9 @@ test.describe('a project’s PM (issue 2254)', () => {
     // ── the ways in to a job form are gone ───────────────────────────────────
     await expect(w.locator('[data-rail-add-buttons]')).not.toContainText('PM');
     await pmMenu(w, 'shop');
-    await expect(w.locator('[data-group-menu-item*="pm-"]')).toHaveCount(0);
+    // of the PM's own there is one: nobody has written to it, so it can be taken away (issue 2352)
+    const ofThePm = w.locator('[data-group-menu-item*="pm-"]');
+    await expect.poll(() => ofThePm.evaluateAll((els) => els.map((e) => e.getAttribute('data-group-menu-item')))).toEqual(['pm:pm-remove']);
     await w.keyboard.press('Escape');
 
     // ── looking at its card starts none ──────────────────────────────────────

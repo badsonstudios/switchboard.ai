@@ -282,6 +282,8 @@ PM](26-projects.md#the-projects-pm), which can split it up and have it done.
    Sessions list or on its tab.
 2. Choose **Hand to the PM…**.
 
+3. If the project has [several PMs](26-projects.md#more-than-one-pm), pick the one it is for.
+
 You are taken to the PM's card. Its message box holds a **briefing** of your
 conversation, written as a message from you: what you asked for last, how the talk began,
 what you decided in between, and the files touched. The PM is told that the job is what
@@ -307,7 +309,8 @@ it is a message to the PM like any other, and the PM starts a job for it.
 
 **You don't see Hand to the PM… on:**
 
-- a session whose folder is in no project. There is no PM to hand it to;
+- a session whose folder is in no project, or in a project without a PM. There is nobody to
+  hand it to;
 - a PM;
 - a session that another session started or dispatched. What it finds already goes back to
   the session that asked for it, so hand that one over.

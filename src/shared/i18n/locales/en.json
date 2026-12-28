@@ -649,7 +649,7 @@
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, leave this unticked. Switchboard does not remove the command’s worktrees when an item ends.",
       "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item needs you and nothing is closed.",
       "wrapUpCommand": "When every item of a job has ended, the PM runs this once, before it writes its report.",
-      "playbook": "This project’s PM reads this after the playbook.",
+      "playbook": "The PMs of this project read this after the playbook.",
       "workerBrief": "Every worker session in this project reads this, with a start command too."
     },
     "templateDefault": "Default template: {name}",
@@ -3678,7 +3678,7 @@
     },
     "atOnce": {
       "title": "Worker sessions at once",
-      "blurb": "How many worker sessions one project may have running at the same time, for all its jobs together. A project uses this number until you set another one on its board."
+      "blurb": "How many worker sessions one PM may have running at the same time, for all its jobs together. A PM uses this number until you set another one on its board."
     },
     "model": "Model",
     "modelOf": "Model: {name}",
@@ -3690,7 +3690,7 @@
     "noEfforts": "This model has no effort levels.",
     "models": {
       "pm": "The PM’s model and effort",
-      "pmBlurb": "What a project’s PM starts on. One that has already started keeps the model it has. You change that under its own message box.",
+      "pmBlurb": "What a PM starts on. One that has already started keeps the model it has. You change that under its own message box.",
       "worker": "Worker session model and effort",
       "workerBlurb": "What a worker session runs on, unless the PM picks the light option for its item.",
       "light": "Light option for easy items",
@@ -3800,7 +3800,7 @@
     "text": {
       "unread": "The two files could not be read. The log has the reason.",
       "playbook": "Playbook",
-      "playbookBlurb": "What every project’s PM is told: how to split a job into items, what to run side by side, how to check and finish an item. A PM that has already started keeps the text it was given, until you ask it to read its playbook again.",
+      "playbookBlurb": "What every PM is told: how to split a job into items, what to run side by side, how to check and finish an item. A PM that has already started keeps the text it was given, until you ask it to read its playbook again.",
       "workerBrief": "Worker brief",
       "workerBriefBlurb": "What every worker session is told: how to work on its item, what never to do, and how to report back.",
       "state": {
@@ -4428,7 +4428,7 @@
     },
     "row": {
       "tag": "PM",
-      "tagHint": "This is the project's PM: it runs jobs by handing their items to worker sessions",
+      "tagHint": "This is a PM of the project: it runs jobs by handing their items to worker sessions",
       "fold": "Worker sessions of {name}",
       "join": " · ",
       "noJob": "No job yet",

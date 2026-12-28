@@ -24,7 +24,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 
 | Setting | What it does | To begin with |
 |---|---|---|
-| **Worker sessions at once** | How many worker sessions one project may have running, for all its jobs together, 1 to 20 | 5 |
+| **Worker sessions at once** | How many worker sessions one PM may have running, for all its jobs together, 1 to 20. Two PMs in a project count each for itself | 5 |
 | **The PM's model and effort** | What a project's PM runs on when it starts for the first time | Opus, high |
 | **Worker session model and effort** | What a worker session runs on | Opus, high |
 | **Light option for easy items** | A cheaper choice, which the PM may use for a routine item | Sonnet, medium |
@@ -34,7 +34,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 - **Most changes on this page reach a running job too.** These don't: its stages, what the
   project's own rules decided when it began, and the model of a PM that has started. You
   change that one under the PM's message box.
-- **A project with a number of its own** for the worker sessions at once, typed on its board,
+- **A PM with a number of its own** for the worker sessions at once, typed on its board,
   keeps that number.
 - **The lists of models** come from a Claude session that is running. If none is, the
   page says so: start one, then press **Look again**.
@@ -126,7 +126,7 @@ How the board of a PM is first drawn: **List**, with a row for each item, or
 Under **Instructions** are the two texts that tell the sessions what to do. You can read
 both here, and change them.
 
-- **Playbook**: what every project's PM is told. How to split a job, what to run side by
+- **Playbook**: what every PM is told. How to split a job, what to run side by
   side, how to check and finish an item.
 - **Worker brief**: what every worker session is told. How to work on its item, what
   never to do, and how to report back.

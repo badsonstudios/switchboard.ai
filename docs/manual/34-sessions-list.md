@@ -31,6 +31,11 @@ after a restart. One that has not started waits for your first message. A PM tha
 when you closed Switchboard comes back like your other sessions: by itself, or when you click
 it. That goes for one whose card you had hidden or collapsed too.
 
+**With [several PMs](26-projects.md#more-than-one-pm)** the project's row stands for all of them, and
+each PM has a row of its own under it, with its own work under that. Click a PM's row for its
+conversation and its board. A click on the project's row shows the project's cards. **With no PM**
+the row says so, and has a **+ PM…** button.
+
 Beside the project's name are the icon of its AI, a **＋** for a new worktree, and **⋯** (or a
 right-click) for everything else: the project's settings, the PM's own entries such as **Show
 the board**, **Pause the work** and **Close session**, moving it up and down, and its
@@ -128,7 +133,8 @@ on your plain sessions in that project's folders. See
 ## With the keyboard
 
 - `Ctrl+1` to `Ctrl+9` go to the first nine sessions of what is on screen, from top to bottom.
-  In a project that is its PM first, then its work, then your plain sessions. Pinned sessions
+  In a project that is its PM first, then its work, then your plain sessions. With several PMs
+  each one is followed by its own work. Pinned sessions
   come before all of them. A folded project's sessions count too, so the numbers don't change
   when you fold something.
 - `Tab` goes through the rows, their arrows and their menus. `Enter` opens a row or folds it.
