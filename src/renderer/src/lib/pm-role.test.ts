@@ -10,6 +10,7 @@ import { sessionStore } from '../store/session-store';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { setPmKeeper } from './hand-to-pm';
+import { subscribeAnnouncements } from './live-region';
 import { PM_REFUSALS, controlProject, pmMenuItems, pmRefusalWords, pmRoleMenuItems, projectWorkItems } from './pm-role';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { resetStartedForTest, setStartedBy } from './started-sessions';
@@ -275,6 +276,49 @@ describe('all PMs of a project at once (issue 2353)', () => {
     project(['a', 'b']);
     expect(board()).toBe('Show the board of PM: Shop');
     expect(await pause()).toMatch(/^PM: Shop: Switchboard did not answer/);
+  });
+
+  it('Resume all says on screen, and to a screen reader, which PM stays paused; and nothing when none does', async () => {
+    const view = {} as Window;
+    const heard: string[] = [];
+    const off = subscribeAnnouncements((words) => heard.push(words));
+    controlAll.mockResolvedValueOnce({ ok: true, done: ['b'], left: ['a'], refused: [], asked: 0 });
+    await controlProject('p', 'resume', view);
+    const words = 'The work of 1 PM goes on. PM: Shop stays paused, because you paused it by itself.';
+    expect(alerts).toEqual([[words, view]]);
+    expect(heard).toEqual([words]);
+    controlAll.mockResolvedValueOnce({ ok: true, done: ['a', 'b'], left: [], refused: [], asked: 0 });
+    await controlProject('p', 'resume', view);
+    expect(alerts).toHaveLength(1);
+    // one that stays and one that could not: one box with both
+    controlAll.mockResolvedValueOnce({ ok: true, done: [], left: ['a'], refused: [{ cardId: 'b', reason: 'folder-gone', message: 'x' }], asked: 0 });
+    await controlProject('p', 'resume', view);
+    expect(alerts).toHaveLength(2);
+    expect(String(alerts[1][0])).toMatch(/PM: Shop stays paused[^]*PM: Till: The work is still paused/);
+    off();
+  });
+
+  it('Resume all that has to open a closed PM first says so, and only then', async () => {
+    vi.useFakeTimers();
+    const heard: string[] = [];
+    const off = subscribeAnnouncements((words) => heard.push(words));
+    try {
+      const ok = { ok: true, done: ['a', 'b'], left: [], refused: [], asked: 0 };
+      controlAll.mockResolvedValueOnce(ok);
+      await controlProject('p', 'resume');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(heard).toEqual(['The work of 2 PMs goes on.']);
+      controlAll.mockReturnValueOnce(new Promise((r) => setTimeout(() => r(ok), 4_000)));
+      const answer = controlProject('p', 'resume');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(heard.slice(1)).toEqual(['The PMs that are open go on. The closed ones are being opened.']);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await answer;
+      expect(heard.slice(2)).toEqual(['The work of 2 PMs goes on.']);
+    } finally {
+      off();
+      vi.useRealTimers();
+    }
   });
 
   it('asks main once for the project, and a PM that could not go on is named', async () => {

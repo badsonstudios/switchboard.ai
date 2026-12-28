@@ -401,6 +401,10 @@ The project's heading says how the work stands, all jobs of all its PMs together
 those words for the rest of the numbers, with several PMs for each of them by name. If some of
 them are paused and others are not, the heading says so: **1 PM paused · 3 working**.
 
+**The heading can say one more than the foot of the list.** The foot counts sessions that need you.
+The heading also counts an item that its PM marked as needing you and that has no such session, for
+example when the PM waits for a decision before it starts. The PM's board shows which item it is.
+
 The items that are still going are under their PM,
 one line each: number, title and stage. Click a line to open the worker session. An item
 with no session yet, or whose session was closed after it reported, is listed as well; clicking
@@ -563,9 +567,10 @@ is left. It still answers you while the job is stopped.
 
 Pausing one PM leaves the others at work. To hold all of them at once, open the menu of the
 project (**⋯** on its heading) and choose **Pause all** or **Stop all**, and later **Resume all**.
-They are there when the project has more than one PM, and only while they would do something.
+With the list across the top, right-click the project there. They are there when the project has
+more than one PM, and only while they would do something.
 
-**Resume all does not start a PM you had paused by itself.** It says which one stays paused,
+**Resume all does not start a PM you had paused by itself.** A message says which one stays paused,
 and that PM goes on when you press **Resume** on its own board or in its own menu. If those are
 the only paused ones, **Resume all** is dimmed.
 

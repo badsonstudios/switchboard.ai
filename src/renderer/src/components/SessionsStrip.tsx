@@ -52,6 +52,7 @@ import type { SessionsPlacement } from '../lib/sessions-placement';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
+import { projectWorkItems } from '../lib/pm-role';
 import { SessionRow } from './SessionRow';
 import { LAST_CHORD, StripProjectEntry } from './StripProjectEntry';
 import { StripPill } from './StripPill';
@@ -776,6 +777,15 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
           ...(props.onAddPm
             ? [{ id: 'add-pm', label: t('projects.addPm'), title: t('projects.addPmHint'), can: true, run: () => props.onAddPm?.(e.id) }]
             : []),
+          // what goes for all its PMs at once, as in the list's menu (issue 2353)
+          ...projectWorkItems(e.id, t).map((item, i) => ({
+            ...item,
+            ...(i === 0 ? { heading: t('projects.allPmsMenu') } : {}),
+            run: () => {
+              ran('project', e.id);
+              item.run();
+            },
+          })),
         ],
       };
     }

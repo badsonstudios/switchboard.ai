@@ -528,6 +528,7 @@
       "paused": "{n, plural, =0 {No PM had work to pause.} one {The work of # PM is paused. It starts nothing new.} other {The work of # PMs is paused. They start nothing new.}}",
       "stopped": "{n, plural, =0 {No PM had work to stop.} one {The work of # PM is stopped. It starts nothing new.} other {The work of # PMs is stopped. They start nothing new.}}",
       "resumed": "{n, plural, =0 {No PM went on.} one {The work of # PM goes on.} other {The work of # PMs goes on.}}",
+      "opening": "The PMs that are open go on. The closed ones are being opened.",
       "left": "{name} stays paused, because you paused it by itself.",
       "unnamed": "A PM",
       "noAnswer": "Switchboard did not answer. Look at the boards of the PMs before you try again."
