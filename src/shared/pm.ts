@@ -489,6 +489,8 @@ export interface ItemSession {
   youAt?: string;
   /** where it was started: a fresh one carries on there, with what is there */
   folder?: string;
+  /** the branch switchboard built a worktree for: another PM of the project keeps off it (issue 2352) */
+  branch?: string;
   /**
    * Switchboard built the worktree at `folder` for this start. Only such a
    * worktree is ever removed with nobody watching: any other is somebody's own.
@@ -759,8 +761,14 @@ export interface PmRecord {
   past: Job[];
   /** worker sessions at once in this project, set on its board; absent = as Settings says */
   atOnce?: number;
-  /** its conversation began with the standing PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
+  /** its conversation began with a PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
   standing?: true;
+  /**
+   * The user made it a plain session (issue 2352), and what it was told as a PM is
+   * still in its conversation: it is told beside their next message. Its jobs stay
+   * here, for when it is made a PM again.
+   */
+  plain?: true;
 }
 
 type HasJobs = Pick<PmRecord, 'job' | 'also'>;
@@ -773,6 +781,11 @@ export function currentJobs(r: HasJobs | undefined): Job[] {
 /** ...the ones that are not over. A paused one is not. */
 export function openJobs(r: HasJobs | undefined): Job[] {
   return currentJobs(r).filter((j) => j.state !== 'finished');
+}
+
+/** Is one of the project's own commands under way for a job on the board: an item's finish command, or the job's wrap-up? */
+export function commandsRun(r: HasJobs | undefined): boolean {
+  return currentJobs(r).some((j) => j.report === 'wrap-up' || j.items.some((i) => i.after?.step === 'finish'));
 }
 
 /** Every job of the record, the past ones first. */
@@ -1017,6 +1030,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
   const sessions: ItemSession[] = [];
   for (const s of Array.isArray(r.sessions) ? (r.sessions as unknown[]) : []) {
     const e = recordOf(s);
+    const branch = typeof e?.branch === 'string' ? lineOf(e.branch, 300) : '';
     if (!e || typeof e.cardId !== 'string' || e.cardId === '' || e.cardId.length > 200 || !isTime(e.at)) continue;
     sessions.push({
       cardId: e.cardId,
@@ -1025,6 +1039,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
       ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
       ...(folderOf(e.folder) ? { folder: folderOf(e.folder), ...(e.built === true ? { built: true as const } : {}) } : {}),
+      ...(branch ? { branch } : {}),
       ...(e.ownTree === true && !folderOf(e.folder) ? { ownTree: true as const } : {}),
       ...(e.wrapUp === true ? { wrapUp: true as const } : {}),
       ...(e.asking === true ? { asking: true as const } : {}),
@@ -1154,8 +1169,20 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
     const atOnce = atOnceOf(r.atOnce);
     const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_READ_MAX);
     const standing = r.standing === true;
-    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing) {
-      out.push(withJobs({ cardId, past, ...(atOnce !== undefined ? { atOnce } : {}), ...(standing ? { standing } : {}) }, jobs));
+    const plain = r.plain === true;
+    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing || plain) {
+      out.push(
+        withJobs(
+          {
+            cardId,
+            past,
+            ...(atOnce !== undefined ? { atOnce } : {}),
+            ...(standing ? { standing } : {}),
+            ...(plain ? { plain } : {}),
+          },
+          jobs
+        )
+      );
     }
   }
   return out;
@@ -1177,7 +1204,22 @@ export type PmRefusal =
   | 'folder-gone'
   | 'not-opened'
   | 'paused-again'
-  | 'job-finished';
+  | 'job-finished'
+  // ── a project's PMs (issue 2352) ──
+  /** the saved file is from a newer version */
+  | 'read-only'
+  | 'no-session'
+  | 'no-project'
+  | 'no-worktree'
+  | 'already-a-pm'
+  /** a PM runs on Claude alone, until issue 2345 */
+  | 'other-ai'
+  /** another session started or dispatched it */
+  | 'not-yours'
+  | 'job-open'
+  /** a finish or wrap-up command of the project is under way in its name */
+  | 'commands-run'
+  | 'not-started';
 
 /** `pm:control`: the three buttons on a board. */
 export const JOB_CONTROLS = ['pause', 'resume', 'stop'] as const;

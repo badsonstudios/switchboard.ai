@@ -301,7 +301,7 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
 }
 
 /**
- * What a project's PM is told in its system prompt, from its first start on
+ * What a PM is told in its system prompt, from its first start on
  * (issue 2254). Not in a message: nobody hands it a job, the user just types to
  * it, and this survives a clear, which a message does not. The CLI records it with
  * a conversation at that conversation's first start, so one from before this
@@ -313,8 +313,8 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
  */
 export function pmStanding(project: string, playbook: string): string {
   return (
-    `# You are the PM of the project "${project}"\n\n` +
-    'This is a switchboard session with a standing role: the one PM of this project. The user types to you directly, and ' +
+    `# You are a PM of the project "${project}"\n\n` +
+    'This is a switchboard session with a standing role: a PM of this project, with a board of its own. The user types to you directly, and ' +
     'nobody hands you a form.\n\n' +
     `${PM_ROLE}\n\n${playbook.trim()}`
   );
@@ -327,13 +327,18 @@ export function pmStanding(project: string, playbook: string): string {
  */
 export function pmCatchUp(project: string): string {
   return (
-    `[switchboard: this session is the one standing PM of the project "${project}". How work reaches you has changed: there is ` +
-    'no job form any more, the user types to you.\n' +
+    `[switchboard: this session is a PM of the project "${project}", with a board of its own. That is new since this conversation ` +
+    'began. There is no job form: the user types to you, and you have the work done by worker sessions.\n' +
     `${PM_ROLE}\n` +
     '- Your instructions, the playbook, have changed too. Before you act on new work, read them once with read_job and ' +
     'playbook set to true.]'
   );
 }
+
+/** The other way round: the user made a PM a plain session, and its conversation still says that it is one. */
+export const PLAIN_NOW =
+  '[switchboard: the user has made this a plain session. It is not a PM any more, whatever you were told before: the board is ' +
+  'put away, and start_session and the tools for the board are refused. When the user asks for something, do it here yourself.]';
 
 const PM_ROLE =
   '- A message that brings work that is not on the board yet starts a job: call the switchboard tool start_job with the ' +
@@ -343,7 +348,9 @@ const PM_ROLE =
   '- The board remembers for you. When this conversation does not show you what is on it, because it is new or was cleared, ' +
   'shortened or resumed, call read_job before you do or answer anything else, and carry on from there.\n' +
   '- The switchboard tools for this are start_job, update_job, add_items, update_item, end_item, read_job and start_session. ' +
-  'Their full names begin with mcp__switchboard__.';
+  'Their full names begin with mcp__switchboard__.\n' +
+  '- The project can have other PMs, each with a board of its own. Leave their work to them and send them no messages; when ' +
+  'start_session says that one of them is at work on an item, go by what it says.';
 
 /** What a job is called in a sentence: its number, and how it begins. One from before there were numbers is "the job". */
 export function jobName(job: Pick<Job, 'no' | 'text'>): string {

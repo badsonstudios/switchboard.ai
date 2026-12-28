@@ -17,6 +17,7 @@
 //
 // Plain class + useSyncExternalStore. No new dependency: what we need is a
 // synchronous read and a subscription, and that is the whole of it.
+import { projectOfPm } from '../../../shared/project-pms';
 import { EventDto, RailProject, RailSession } from '../model/types';
 import type { BackgroundTask } from '../../../shared/background-tasks';
 import {
@@ -984,9 +985,9 @@ export class SessionStore {
   getWorkspaces(): ReadonlyMap<string, WorkspaceId> {
     return this.derivedWorkspaces;
   }
-  /** Is this card the one PM of a project (issue 2254)? It is there for as long as the project is. */
+  /** Is this card a PM of a project in the list (issues 2254 and 2352)? */
   isProjectPm(cardId: string | undefined): boolean {
-    return cardId !== undefined && this.state.projects.some((p) => p.pm === cardId);
+    return projectOfPm(this.state.projects, cardId) !== undefined;
   }
   /** Undefined for a card no list has named yet: one that was made a moment ago. */
   workspaceOf(cardId: string): WorkspaceId | undefined {

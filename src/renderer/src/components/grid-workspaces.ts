@@ -13,6 +13,7 @@
 // NEVER `api.fromJSON`: it closes every popped-out window on the way in, and a
 // pop-out stays put through a switch. The panes are built with the dock's
 // ordinary calls instead, as `grid-presets.ts` does.
+import { pmsOf } from '../../../shared/project-pms';
 import type { DockviewApi, IDockviewPanel } from 'dockview-react';
 import type { SlotRef } from '../lib/dock-slot';
 import { isDocumentPanelId, renameDocumentPanel } from '../lib/document-panels';
@@ -637,19 +638,19 @@ const pms = new Set<string>();
 
 /**
  * What is on screen may have changed. A project that shows nothing shows its
- * PM's card, alone and so at full size (issue 2254): one that was never
- * arranged, and one where the user put away the last card. Showing it does not
- * start the PM.
+ * PM's card, alone and so at full size (issue 2254), the first one's when it has
+ * several: one that was never arranged, and one where the user put away the last
+ * card. Showing it does not start the PM. With no PM (issue 2352) it stays empty.
  */
 export function checkStartView(api: DockviewApi | null): void {
   // at once, and not when the screen has settled: a project can be gone by then
-  for (const p of sessionStore.getState().projects) if (p.pm) pms.add(p.pm);
+  for (const id of sessionStore.getState().projects.flatMap(pmsOf)) pms.add(id);
   clearTimeout(viewTimer);
   viewTimer = setTimeout(() => startView(api), START_VIEW_AFTER_MS);
 }
 
 /**
- * A card was closed or folded away here. When it is the PM's own, it does not
+ * A card was closed or folded away here. When it is a PM's own, that one does not
  * come straight back. Any other had arrived, however short it was here, so
  * nobody is on the way in any more.
  */
@@ -670,13 +671,14 @@ function startView(api: DockviewApi | null): void {
     noView = null;
     return;
   }
-  const cardId = projects.find((p) => p.id === showing)?.pm;
+  const here = projects.find((p) => p.id === showing);
+  const cardId = here && pmsOf(here).find((id) => sessions.some((s) => s.id === id));
   if (cardId === undefined || noView === showing) return;
   // a Queue with nothing waiting is empty on purpose
   if (sessionStore.getLayout().mode === 'queue') return;
   // one of its cards is in a window of its own: that is where the user has it
   const apart = [...sessionStore.getWorkspaces()].some(([id, ws]) => ws === showing && api.getPanel(sessionPanelId(id)));
-  if (apart || !sessions.some((s) => s.id === cardId)) return;
+  if (apart) return;
   sessionStore.setPresentation(cardId, { ladder: 'expanded', unopened: false });
   addStored(api, sessionPanelId(cardId), undefined, anyPane(api))?.api.setActive();
 }
@@ -688,8 +690,8 @@ function startView(api: DockviewApi | null): void {
  */
 function putNewPmsAway(api: DockviewApi): void {
   const { projects, sessions } = sessionStore.getState();
-  for (const { pm } of projects) {
-    if (pm === undefined || sessions.find((s) => s.id === pm)?.status !== 'not-started') continue;
+  for (const pm of projects.flatMap(pmsOf)) {
+    if (sessions.find((s) => s.id === pm)?.status !== 'not-started') continue;
     if (sessionStore.getPresentation(pm).ladder !== 'expanded') continue;
     const id = sessionPanelId(pm);
     if (api.getPanel(id) || [...kept.values()].some((a) => panelsIn(a).includes(id))) continue;
@@ -697,7 +699,7 @@ function putNewPmsAway(api: DockviewApi): void {
   }
 }
 
-/** A project was taken out of the list, and main took its PM with it because nobody had written to it. */
+/** A project was taken out of the list, and main took its PMs with it that nobody had written to; or the user removed one. */
 function dropGonePms(): void {
   const { sessions } = sessionStore.getState();
   for (const cardId of pms) {

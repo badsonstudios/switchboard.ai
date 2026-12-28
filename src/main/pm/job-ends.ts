@@ -47,6 +47,8 @@ export interface JobEndsDeps {
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void): boolean;
   /** is the PM in a turn now, or still starting (`pmInTurn`)? */
   inTurn(cardId: string): boolean;
+  /** the user made it a plain session (issue 2352): what it owes waits until it is a PM again */
+  isPlain(cardId: string): boolean;
   /** worker sessions the user closed that this PM session has not been told of (issue 2223) */
   closed?(cardId: string): { names: string[]; said(): void } | undefined;
   stamp(): string;
@@ -186,6 +188,11 @@ export class JobEnds {
     if (READY.has(to)) for (const job of jobs) if (job.report === 'owed') this.report(cardId, job.id, false);
   }
 
+  /** A plain session is a PM again: the reports it owes are asked for now, or when it is ready. */
+  back(cardId: string): void {
+    for (const job of currentJobs(this.deps.book.record(cardId))) if (job.report === 'owed') this.report(cardId, job.id, false);
+  }
+
   /** A PM session's process is gone: a report it was in the middle of was not written. */
   gone(cardId: string): void {
     if (this.stopped) return;
@@ -280,7 +287,7 @@ export class JobEnds {
    * then the report's own, and not one that was about another job.
    */
   private ask(cardId: string, jobId: string): void {
-    if (this.asking.has(jobId) || this.deps.inTurn(cardId)) return;
+    if (this.asking.has(jobId) || this.deps.inTurn(cardId) || this.deps.isPlain(cardId)) return;
     const job = this.current(cardId, jobId);
     if (!job) return;
     this.asking.add(jobId);
@@ -290,7 +297,7 @@ export class JobEnds {
     const told = this.deps.tell(
       cardId,
       // it may have waited behind the user's own first words after a start
-      () => (this.deps.inTurn(cardId) ? undefined : words),
+      () => (this.deps.inTurn(cardId) || this.deps.isPlain(cardId) ? undefined : words),
       () => {
         this.asking.delete(jobId);
         closed?.said();

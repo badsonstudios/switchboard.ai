@@ -1,10 +1,11 @@
-// The PMs (issue 2143; one standing PM per project since issue 2254): the jobs,
+// The PMs (issue 2143; standing ones of a project since issues 2254 and 2352): the jobs,
 // the tools that move them, and what a PM's `start_session` may do.
 //
 // THE RULES THIS MODULE KEEPS
 //
-//  * A PM IS ITS PROJECT'S, and nothing here makes one: `project-pm.ts` does,
-//    when a project is there and has none. No session is turned into one.
+//  * WHO IS A PM is not decided here but in `project-pm.ts`: a project has any
+//    number of them. Each has its own board, its own number at once and its own
+//    pause; `item-clash.ts` keeps two of them off the same work.
 //  * A JOB IS A MESSAGE. The user types to the PM, and the PM puts what is new
 //    work on the board with `start_job`, in the user's words. Several can be
 //    open at once (`PmRecord`); they share one number at once and one pause.
@@ -78,6 +79,7 @@ import {
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { commandName, fillCommand, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
+import { pmsBeside, pmsOf, projectOfPm } from '../../shared/project-pms';
 import { pathKey } from '../../shared/projects';
 import type { AutonomyMode } from '../../shared/sessions';
 import { hasUnsafeControl, normalizeNewlines } from '../../shared/sibling-message';
@@ -88,6 +90,7 @@ import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from '../sessions/queries';
 import { nativeFolder, type NoticeText } from '../sessions/started-sessions';
+import { clashWith } from './item-clash';
 import { ItemCloser, afterFor, closeLater, type ItemClose, type ItemRef } from './item-close';
 import { sameSettings, settingsTold, withSettings } from './job-edit';
 import { JobEditNews } from './job-edit-news';
@@ -124,6 +127,7 @@ import {
 } from './job-record';
 import {
   EMPTY_BOARD,
+  PLAIN_NOW,
   commandInstructions,
   describeBoard,
   jobName,
@@ -304,6 +308,8 @@ export class PmSessions {
   private readonly pending = new Map<string, PendingFirst>();
   /** conversations from before the standing PM that have not read the board yet: each prompt tells them (`context`) */
   private readonly caughtUp = new Set<string>();
+  /** sessions that were a PM and have heard that they are none any more */
+  private readonly toldPlain = new Set<string>();
   private readonly book: JobBook;
   private readonly ends: JobEnds;
   private readonly closer: ItemCloser;
@@ -336,8 +342,9 @@ export class PmSessions {
       key: (folder) => this.key(folder),
       isPmFolder: (ref, folder) => {
         const own = allJobs(this.recordOf(ref.pmCard)).find((j) => j.id === ref.jobId)?.folder;
-        const now = this.deps.store.card(ref.pmCard)?.folder;
-        return [own, now].some((f) => f !== undefined && this.key(f) === this.key(folder));
+        // any PM's: another one of the project can have been put in this worktree
+        const now = this.deps.store.pmCards().map((id) => this.deps.store.card(id)?.folder);
+        return [own, ...now].some((f) => f !== undefined && this.key(f) === this.key(folder));
       },
       isFolder: (folder) => this.deps.isFolder(folder),
       built: (ref, folder) => {
@@ -359,6 +366,7 @@ export class PmSessions {
       policy: (job) => effectivePolicy(this.deps.store.settings(), job),
       tell: (cardId, text, onSent, onLost) => this.deps.tell(cardId, text, onSent, onLost),
       inTurn: (cardId) => this.deps.inTurn(cardId),
+      isPlain: (cardId) => !this.deps.store.pmCards().includes(cardId),
       closed: (cardId) => this.deps.resume?.closedForReport(cardId),
       stamp: () => this.stamp(),
       log,
@@ -430,9 +438,10 @@ export class PmSessions {
   phoneName(cardId: string): string | undefined {
     try {
       if (this.isPm(cardId)) {
-        const r = this.recordOf(cardId);
-        const folder = this.deps.store.card(cardId)?.folder ?? '';
-        return pmPhoneName(this.projectName(folder, allJobs(r).at(-1)));
+        const card = this.deps.store.card(cardId);
+        const own = projectOfPm(this.deps.projects(), cardId);
+        if (own) return pmPhoneName(own.name, pmsOf(own).length > 1 ? card?.name : undefined);
+        return pmPhoneName(this.projectName(card?.folder ?? '', allJobs(this.recordOf(cardId)).at(-1)));
       }
       const job = this.jobOfSession(cardId)?.job;
       const item = itemOfSession(job, cardId);
@@ -487,11 +496,17 @@ export class PmSessions {
 
   /**
    * What goes along with the user's next message to a PM, unseen by them. The CLI
-   * keeps the system prompt a conversation began with, so one from before there
-   * was a standing PM hears of the change this way, until it has read the playbook.
+   * keeps the system prompt a conversation began with, so one that began before it
+   * was a PM hears of the change this way, until it has read the playbook. One the
+   * user made a plain session hears that once.
    */
   context(cardId: string): string | undefined {
     try {
+      if (this.recordOf(cardId).plain && !this.deps.store.pmCards().includes(cardId)) {
+        if (this.toldPlain.has(cardId)) return undefined;
+        this.toldPlain.add(cardId);
+        return PLAIN_NOW;
+      }
       if (!this.isPm(cardId) || this.caughtUp.has(cardId) || this.recordOf(cardId).standing) return undefined;
       return pmCatchUp(this.project(cardId).name);
     } catch (err) {
@@ -502,21 +517,47 @@ export class PmSessions {
 
   /**
    * The user has cleared this conversation, and with it what the PM read about
-   * how work reaches it. One from before the standing PM is told again.
+   * how work reaches it. One that began as something else is told again.
    */
   cleared(cardId: string): void {
     this.caughtUp.delete(cardId);
+    this.toldPlain.delete(cardId);
+  }
+
+  /**
+   * The user made this session a PM, or a plain session again (`ProjectPms`, which
+   * has written it down). Its board stays as it is; only what its conversation
+   * still has to be told changes.
+   */
+  roleMoved(cardId: string, on: boolean): void {
+    this.quietly('a role that moved', () => {
+      this.cleared(cardId);
+      const { standing, plain, ...r } = this.recordOf(cardId);
+      // a card that is gone has nobody to tell, and one with no conversation knows nothing yet
+      const tell = !on && this.deps.store.card(cardId)?.begun === true;
+      if (standing || plain || tell) this.deps.store.setRecord({ ...r, ...(tell ? { plain: true } : {}) });
+    });
+    if (on) this.quietly('a report that is owed', () => this.ends.back(cardId));
+    this.push(cardId);
   }
 
   /** A PM's session has begun. `resumed`: in the conversation it had, which knows only what it was told then. */
   private hasStanding(cardId: string, resumed: boolean): void {
-    if (resumed || !this.isPm(cardId)) return;
-    const r = this.recordOf(cardId);
+    if (resumed) return;
+    const { plain, ...r } = this.recordOf(cardId);
+    if (!this.isPm(cardId)) {
+      // a new conversation, which was never told it is a PM
+      if (plain) this.deps.store.setRecord(r);
+      return;
+    }
     if (!r.standing) this.deps.store.setRecord({ ...r, standing: true });
   }
 
   /** The project as its PM is told of it. */
   private project(cardId: string): { name: string; playbook: string } {
+    const own = projectOfPm(this.deps.projects(), cardId);
+    if (own) return { name: own.name, playbook: this.playbook(own.id) };
+    // a PM of no project in the list: by its last job, or by its folder
     const folder = this.deps.store.card(cardId)?.folder ?? '';
     const known = allJobs(this.recordOf(cardId)).at(-1)?.project;
     const held = projectFor(this.deps.projects(), folder, known);
@@ -537,6 +578,12 @@ export class PmSessions {
   }
 
   // ── its first start ───────────────────────────────────────────────────────
+
+  /** Its first message is on its way in. */
+  isStarting(cardId: string): boolean {
+    this.sweep();
+    return [...this.pending.values()].some((p) => p.cardId === cardId);
+  }
 
   /**
    * Has this PM never been written to? Then it has no process, and nothing starts
@@ -573,7 +620,7 @@ export class PmSessions {
     if (!this.isIdle(cardId)) return no('already-started', 'This PM has started already. Type in its own message box.');
     this.sweep();
     // one conversation has one first message, whatever the window sends
-    if ([...this.pending.values()].some((p) => p.cardId === cardId)) return no('starting', 'This PM is being started with another message.');
+    if (this.isStarting(cardId)) return no('starting', 'This PM is being started with another message.');
     const { model, effort } = this.deps.store.settings().pm;
     const startId = crypto.randomUUID();
     this.pending.set(startId, {
@@ -1014,14 +1061,16 @@ export class PmSessions {
         const wrong = this.retryInPlace(cardId, item, args.folder, job.start?.ownBranch === true);
         if (wrong) return refuse(wrong);
       }
+      const taken = this.clash(cardId, item, args);
+      if (taken) return refuse(taken);
     } else if (named) {
       return refuse('no job is open, so there is no item to start a worker session for. Put the work on the board first, with start_job and add_items');
     }
     const atOnce = projectAtOnce(r, settings);
     if (running >= atOnce) {
       return refuse(
-        `you have ${running} worker session${running === 1 ? '' : 's'} running, and this project may have ${atOnce} at ` +
-          'once, for all its jobs together. Wait until one has reported, then start this one. The user can change the number'
+        `you have ${running} worker session${running === 1 ? '' : 's'} running, and you may have ${atOnce} at ` +
+          'once, for all your jobs together. Wait until one has reported, then start this one. The user can change the number'
       );
     }
     const p = effectivePolicy(settings, job);
@@ -1045,6 +1094,24 @@ export class PmSessions {
         ...(command ? { command, ...(start?.ownBranch ? { inMain: true as const } : {}) } : {}),
       },
     };
+  }
+
+  /** Another PM of the project is at work on this: the ticket, the branch or the worktree (issue 2352). */
+  private clash(cardId: string, item: JobItem, args: Record<string, unknown>): string | undefined {
+    const projects = this.deps.projects();
+    const others = pmsBeside(projects, cardId);
+    if (others.length === 0) return undefined;
+    const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+    const branch = text(args.branch);
+    const folder = text(args.folder);
+    // work that changes nothing may be done by several in the main folder
+    const main = projectOfPm(projects, cardId)?.primaryPath;
+    const tree = folder === undefined ? undefined : nativeFolder(folder);
+    return clashWith(
+      others.map((id) => ({ name: this.deps.store.card(id)?.name ?? '', record: this.recordOf(id) })),
+      { item, ...(branch ? { branch } : {}), ...(tree && !(main && this.key(main) === this.key(tree)) ? { folder: tree } : {}) },
+      (f) => this.key(f)
+    );
   }
 
   /** Why this item gets no further worker session, or not in that folder; undefined when it does. */
@@ -1114,6 +1181,7 @@ export class PmSessions {
     // written down as one: nothing is then removed there, no retry is sent back to
     // it, and another item's finish command does not hold this session open.
     const folder = start.inMain ? undefined : this.deps.store.card(workerCard)?.folder;
+    const branch = start.inMain ? undefined : itemIn(job, start.item.id)?.starting?.branch;
     const linked = linkSession(
       job,
       start.item.id,
@@ -1123,6 +1191,7 @@ export class PmSessions {
         at: this.stamp(),
         purpose: start.item.purpose,
         ...(folder ? { folder, ...(built ? { built: true as const } : {}) } : {}),
+        ...(branch ? { branch } : {}),
         ...(start.inMain && noCommand === undefined ? { ownTree: true as const } : {}),
       },
       noCommand
@@ -1508,7 +1577,7 @@ export class PmSessions {
       sessionId: callerId,
       ...(cardId ? { cardId } : {}),
     });
-    return refuse(`this session is not its project's PM, and only a PM can use ${tool}. Carry on without it`);
+    return refuse(`this session is not a PM, and only a PM can use ${tool}. Carry on without it`);
   }
 
   /** Run a PM tool on the caller's own board, or say in a sentence why it cannot. */

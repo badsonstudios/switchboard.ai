@@ -93,8 +93,8 @@ after the screen has changed. Then the outline goes away by itself. See
 | `Ctrl+PageUp` | Previous session, in the same order |
 
 The numbers follow the **Sessions list, top to bottom** (left to right if your
-sessions are listed across the top): in a project its PM first, then its work, then your
-own sessions there. Items that have no session yet are not counted. **Only the sessions of the
+sessions are listed across the top): in a project its PM first, then its work (with several PMs, each PM
+followed by its own work), then your own sessions there. Items that have no session yet are not counted. **Only the sessions of the
 [project on screen](07-workspace.md#a-workspace-for-each-project) count**, so these
 shortcuts never take you to another project.
 **[Pinned sessions](02-sessions.md#pinning-a-session-you-always-want-to-find) are
@@ -402,7 +402,7 @@ clicking would do.
 | What you're on | What the keys do |
 |---|---|
 | The arrow in front of a project | `Enter` shows or hides the work running in it |
-| A project's name | `Enter` opens its PM, with its board |
+| A project's name | `Enter` opens its PM, with its board. With several PMs, or none, it shows the project |
 | The words under a session, such as **3 helpers** | `Enter` shows or hides a line for each helper |
 | A line of a project's work | `Enter` opens the worker session, or the board when it has none |
 | The colored dot beside it | `Enter` changes the project's color, one step per press |

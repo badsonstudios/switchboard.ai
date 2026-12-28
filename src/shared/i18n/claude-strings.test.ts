@@ -152,6 +152,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // Settings > PM sessions (issue 2143): a PM session and its worker sessions
   // run on Claude Code whatever the default AI is, so the models are Claude's.
   'pmRules.problem.settings-command': "PM sessions only ever run on Claude, and it is Claude's command",
+  'pm.refused.otherAi': 'a PM only ever runs on Claude, until issue 2345',
   'pmSettings.modelDefault': 'PM sessions and their worker sessions only ever run on Claude',
   'pmSettings.unlisted': 'PM sessions and their worker sessions only ever run on Claude',
   'pmSettings.models.asking': 'only a running Claude session is asked for the list',

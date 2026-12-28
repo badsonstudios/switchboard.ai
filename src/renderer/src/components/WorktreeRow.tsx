@@ -1,6 +1,7 @@
 // One worktree of a project: its branch, how it stands, and what can be done with
 // it (issue 2257). In the Manage worktrees window, and in the details of the item that is
 // worked on in it. The Sessions list has none.
+import { pmsOf } from '../../../shared/project-pms';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Trans, useTranslation } from 'react-i18next';
@@ -153,8 +154,9 @@ export function WorktreeRow(props: { project: RailProject; info: WorktreeInfo })
   const branches = facts.prs.get(project.id)?.branches;
   const name = worktreeName(t, info);
   const going = facts.removing.has(pathKey(info.path));
-  // its PM is always in the main folder, and says nothing about it
-  const inIt = sessionsInWorktree(sessions, project.worktrees, info.path).filter((s) => s.id !== project.pm);
+  // a PM in the main folder says nothing about it; one that was put in a worktree is in there
+  const pms = info.primary ? pmsOf(project) : [];
+  const inIt = sessionsInWorktree(sessions, project.worktrees, info.path).filter((s) => !pms.includes(s.id));
   const openMenu = (e: React.MouseEvent<HTMLElement>, from: HTMLElement): void => {
     e.preventDefault();
     e.stopPropagation();

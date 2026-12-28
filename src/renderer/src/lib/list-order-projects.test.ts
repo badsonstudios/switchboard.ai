@@ -109,6 +109,25 @@ describe('railOrder with projects', () => {
     expect(ids(r.plain)).toEqual(['old', 'w', 'mine']);
   });
 
+  it('with several PMs the row is the project’s, and each PM has one under it with its own work (issue 2352)', () => {
+    const r = order(
+      [inRepo('w2', WT2), inRepo('two', REPO), inRepo('mine', REPO), inRepo('w1', WT1), inRepo('one', REPO)],
+      [project({ pms: ['one', 'two'], pm: 'old field' })],
+      { pms: ['one', 'two'], starters: { w1: 'one', w2: 'two' } }
+    );
+    expect(r.projects[0].pm).toBeUndefined();
+    expect(ids(r.projects[0].pms)).toEqual(['one', 'two']);
+    expect(drawn(r)).toEqual(['0 one', '1 w1', '0 two', '1 w2', '0 mine']);
+    expect(ids(r.plain)).toEqual(['mine']);
+    // counted, once each, in the order they are drawn
+    expect(ids(r.flat)).toEqual(['one', 'w1', 'two', 'w2', 'mine']);
+  });
+
+  it('one of several that is not in the list yet does not make the other the project’s row', () => {
+    const r = order([inRepo('one', REPO)], [project({ pms: ['one', 'two'] })], { pms: ['one'] });
+    expect([r.projects[0].pm, ids(r.projects[0].pms)]).toEqual([undefined, ['one']]);
+  });
+
   it('draws one row for two records of the same repo (the first wins), and nobody is lost', () => {
     const r = order(
       [inRepo('pm', REPO), inRepo('pm2', REPO)],

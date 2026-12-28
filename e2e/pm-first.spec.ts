@@ -65,13 +65,15 @@ test.describe('a project’s PM (issue 2254)', () => {
     // ── the ways in to a job form are gone ───────────────────────────────────
     await expect(w.locator('[data-rail-add-buttons]')).not.toContainText('PM');
     await pmMenu(w, 'shop');
-    await expect(w.locator('[data-group-menu-item*="pm-"]')).toHaveCount(0);
+    // of the PM's own there is one: nobody has written to it, so it can be taken away (issue 2352)
+    const ofThePm = w.locator('[data-group-menu-item*="pm-"]');
+    await expect.poll(() => ofThePm.evaluateAll((els) => els.map((e) => e.getAttribute('data-group-menu-item')))).toEqual(['pm:pm-remove']);
     await w.keyboard.press('Escape');
 
     // ── looking at its card starts none ──────────────────────────────────────
     await openPm(w, 'shop');
     await expect(first(w)).toBeVisible({ timeout: 15_000 });
-    await expect(first(w)).toContainText('This project’s PM has not started');
+    await expect(first(w)).toContainText('This PM has not started');
     expect(await tabsOn(w)).toEqual(['PM: shop*']);
     expect((await named(w, 'PM: shop'))?.liveId).toBeUndefined();
     await expect(first(w).locator('[data-pm-first-send]')).toBeDisabled();
@@ -92,7 +94,7 @@ test.describe('a project’s PM (issue 2254)', () => {
     expect((await named(w, 'PM: shop'))?.notStarted).toBeUndefined();
     // it knows it is the PM without a word of it in the conversation
     await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!system-prompt'), pm.liveId);
-    await expect(says(w, 'PM: shop').getByText(/FAKE-SYSTEM:/).last()).toContainText('You are the PM of the project', { timeout: 25_000 });
+    await expect(says(w, 'PM: shop').getByText(/FAKE-SYSTEM:/).last()).toContainText('You are a PM of the project', { timeout: 25_000 });
     await expect(says(w, 'PM: shop')).toContainText('start_job');
     // a message is no job by itself
     expect((await records(w)).filter((r) => r.job)).toEqual([]);

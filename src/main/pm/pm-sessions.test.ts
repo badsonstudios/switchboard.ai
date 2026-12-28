@@ -132,7 +132,7 @@ describe('the role', () => {
     const w = world();
     w.rules = { ...NO_RULES, playbook: 'OUR PLAYS' };
     const said = w.pm.standingFor('pm')!;
-    expect(said).toContain('the PM of the project "Repo"');
+    expect(said).toContain('a PM of the project "Repo"');
     expect(said.indexOf('THE PLAYBOOK')).toBeLessThan(said.indexOf('OUR PLAYS'));
     w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
     expect(w.pm.standingFor('plain')).toBeUndefined();
@@ -155,6 +155,61 @@ describe('the role', () => {
     expect(fresh.pm.context('nobody')).toBeUndefined();
   });
 
+  it('one the user made a plain session hears that once, and again after a clear; its jobs stay (issue 2352)', () => {
+    const w = world();
+    w.records.set('pm', { cardId: 'pm', past: [], atOnce: 3, standing: true });
+    w.roles.delete('pm');
+    w.pm.roleMoved('pm', false);
+    // the window is told that it is none any more
+    expect(w.pushed.at(-1)).toEqual({ cardId: 'pm' });
+    expect(w.records.get('pm')).toMatchObject({ atOnce: 3, plain: true });
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    expect(w.pm.context('pm')).toBeUndefined();
+    w.pm.cleared('pm');
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    // a new conversation was never told it is one
+    w.pm.cardOpened('pm', false);
+    w.pm.cleared('pm');
+    expect(w.pm.context('pm')).toBeUndefined();
+    expect(w.records.get('pm')).toEqual({ cardId: 'pm', past: [], atOnce: 3 });
+  });
+
+  it('one that is made a PM is told how that works, also when it was one before (issue 2352)', () => {
+    const w = world();
+    w.records.set('pm', { cardId: 'pm', past: [], standing: true });
+    w.pm.roleMoved('pm', false);
+    w.pm.roleMoved('pm', true);
+    expect(w.pushed.at(-1)?.record).toEqual({ cardId: 'pm', past: [] });
+    expect(w.pm.context('pm')).toContain('read_job');
+    read(w, { playbook: true });
+    expect(w.pm.context('pm')).toBeUndefined();
+  });
+
+  it('a PM that is removed before it had a conversation leaves nothing to tell (issue 2352)', () => {
+    const w = world();
+    w.cards.delete('pm');
+    w.roles.delete('pm');
+    w.pm.roleMoved('pm', false);
+    expect(w.records.size).toBe(0);
+    expect(w.pushed).toEqual([{ cardId: 'pm' }]);
+  });
+
+  it('is the PM of the project that lists it, whatever its folder says, and goes by its own name among several (issue 2352)', () => {
+    const w = world();
+    w.projects = [
+      { id: 'q', name: 'Other', primaryPath: '/repo' },
+      { id: 'p', name: 'Repo', primaryPath: '/main', pms: ['pm'] },
+    ];
+    expect(w.pm.standingFor('pm')).toContain('project "Repo"');
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo');
+    w.projects[1].pms = ['pm', 'two'];
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo · Runner');
+    w.cards.get('pm')!.name = 'PM: Repo 2';
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo 2');
+    w.cards.get('pm')!.name = 'PM: Repo';
+    expect(w.pm.phoneName('pm')).toBe('PM: Repo');
+  });
+
   it('...and again once the user has cleared it: what it had read is gone with the rest', () => {
     const w = world();
     read(w, { playbook: true });
@@ -166,11 +221,11 @@ describe('the role', () => {
   it('a tool that is refused says in the log which of its two checks failed, and whose session it was (issue 2302)', async () => {
     const warn = vi.fn();
     const w = world({ log: { ...log, warn } as unknown as Logger });
-    expect(reason(await begin(w, JOB, 's-gone'))).toContain("not its project's PM");
+    expect(reason(await begin(w, JOB, 's-gone'))).toContain('this session is not a PM');
     expect(warn).toHaveBeenLastCalledWith('pm: start_job was refused, because no card has that session', { sessionId: 's-gone' });
     w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
     w.live.set('s-plain', 'plain');
-    expect(reason(await begin(w, JOB, 's-plain'))).toContain("not its project's PM");
+    expect(reason(await begin(w, JOB, 's-plain'))).toContain('this session is not a PM');
     expect(warn).toHaveBeenLastCalledWith('pm: start_job was refused, because the card of that session is not a PM', { sessionId: 's-plain', cardId: 'plain' });
     expect(warn).toHaveBeenCalledTimes(2);
     expect((await begin(w)).ok).toBe(true);
@@ -347,9 +402,9 @@ describe('a job is a message (issue 2254)', () => {
       [() => {}, { words: 'x'.repeat(20_001) }, 'too long'],
       [() => {}, { words: `a${String.fromCharCode(27)}[2J` }, 'control characters'],
       [() => {}, { ...JOB, instruction: 7 }, 'one line'],
-      [(w) => w.live.clear(), JOB, 'not its project'],
-      [(w) => w.roles.clear(), JOB, 'not its project'],
-      [(w) => (w.cards.get('pm')!.providerId = 'x'), JOB, 'not its project'],
+      [(w) => w.live.clear(), JOB, 'this session is not a PM'],
+      [(w) => w.roles.clear(), JOB, 'this session is not a PM'],
+      [(w) => (w.cards.get('pm')!.providerId = 'x'), JOB, 'this session is not a PM'],
     ];
     for (const [arrange, args, want] of cases) {
       const w = world();
@@ -487,7 +542,7 @@ describe('what a PM session may start', () => {
     const w = await running({}, 2);
     expect(w.pm.admit('pm', { item: '12' }, 1, none)).toMatchObject({ ok: true, value: { atOnce: 2, item: { id: '12', purpose: 'work' } } });
     expect(reason(w.pm.admit('pm', { item: '12' }, 2, none))).toBe(
-      'you have 2 worker sessions running, and this project may have 2 at once, for all its jobs together. Wait until one ' +
+      'you have 2 worker sessions running, and you may have 2 at once, for all your jobs together. Wait until one ' +
         'has reported, then start this one. The user can change the number'
     );
     expect(w.pm.setAtOnce('pm', 3)).toEqual({ ok: true });
@@ -630,9 +685,9 @@ describe('the tools', () => {
     w.cards.set('plain', { providerId: 'claude-code', name: 'P', folder: '/repo' });
     w.live.set('s-plain', 'plain');
     for (const tool of ['addItems', 'updateItem', 'endItem', 'readJob'] as const) {
-      expect(reason(w.pm[tool]('s-plain', {}))).toContain('not its project’s PM'.replace('’', "'"));
-      expect(reason(w.pm[tool]('s-w1', {}))).toContain('not its project’s PM'.replace('’', "'"));
-      expect(reason(w.pm[tool]('nobody', {}))).toContain('not its project’s PM'.replace('’', "'"));
+      expect(reason(w.pm[tool]('s-plain', {}))).toContain('this session is not a PM');
+      expect(reason(w.pm[tool]('s-w1', {}))).toContain('this session is not a PM');
+      expect(reason(w.pm[tool]('nobody', {}))).toContain('this session is not a PM');
     }
     expect(reason(w.pm.setItemStage('s-pm', { stage: 'QA' }))).toContain('update_item');
     expect(reason(w.pm.setItemStage('s-plain', { stage: 'QA' }))).toContain('not started by a PM');

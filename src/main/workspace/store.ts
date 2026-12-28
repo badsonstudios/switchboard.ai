@@ -110,6 +110,7 @@ import {
   type ProjectRecord,
 } from '../../shared/projects';
 import { worktreeOrderOf } from '../../shared/worktree-order';
+import { pmsFrom } from '../../shared/project-pms';
 import {
   MAX_PIN_FOLDER_CHARS,
   MAX_PINNED_FOLDERS,
@@ -3236,8 +3237,11 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     purposes: rawPurposes,
     worktreeOrder: rawOrder,
     template: rawTemplate,
+    pms: rawPms,
     ...rest
   } = p;
+  // issue 2352: an empty list is the user's doing, and is not the same as none
+  const pms = pmsFrom(rawPms);
   const made = stringList(rawMade, (s) => s.length > 0 && s.length <= 1024);
   const copyFiles = stringList(rawCopy, isInsideRelative)?.map(cleanRelative);
   const sharedDirs = stringList(rawShared, isInsideRelative)?.map(cleanRelative);
@@ -3259,6 +3263,7 @@ function saneProjectSettings(p: ProjectRecord): ProjectRecord {
     ...(purposes ? { purposes } : {}),
     ...(worktreeOrder ? { worktreeOrder } : {}),
     ...(typeof rawTemplate === 'string' && rawTemplate !== '' ? { template: rawTemplate } : {}),
+    ...(pms ? { pms } : {}),
   };
 }
 
@@ -3282,6 +3287,7 @@ function copyProject(p: ProjectRecord): ProjectRecord {
     ...(p.sharedDirs ? { sharedDirs: [...p.sharedDirs] } : {}),
     ...(p.purposes ? { purposes: { ...p.purposes } } : {}),
     ...(p.worktreeOrder ? { worktreeOrder: [...p.worktreeOrder] } : {}),
+    ...(p.pms ? { pms: [...p.pms] } : {}),
   };
 }
 

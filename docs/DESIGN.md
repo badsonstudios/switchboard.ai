@@ -7325,14 +7325,24 @@ time, thirteen in all. Each part below names the ticket that holds the full
 answer, with what was rejected and why. Where it contradicts
 §5.38 and §5.39, this section describes the app and those are history.
 
+**Changed on 2026-12-27, after a day with 0.9.0: a project can have any number of PMs**
+(issues 2350 and 2352). The owner took back "one standing PM per project" and what
+followed from it: one PM holds one conversation, and work that has nothing to do with each
+other did not belong in one. Two projects for one repository, the way around it, would have
+split the project's settings, workspace and list. Parts A, C, D and F say below what changed;
+sentences there that still say "the project's PM" mean each PM of the project. The boards, the
+branches and the look of the list follow in issues 2353 to 2355, the saved file of old
+versions in issue 2356.
+
 **Why.** The agents now work mostly unattended. What costs the user time is the
 steps: making a PM session, filling in a job form, minding groups and worktree
 boxes. The nouns were less of a problem than the steps, but concepts may be
 removed, not only hidden. The user is one person on two machines, so a removal
 is cheap.
 
-**The shape.** One **Operator** sits above every project. Each project has one
-standing **PM**. Under each PM is the work: **jobs**, their **items**, and the
+**The shape.** One **Operator** sits above every project. Each project has its
+standing **PMs**: one when it is added, and as many or few as the user wants after that
+(2026-12-27; it was exactly one). Under each PM is the work: **jobs**, their **items**, and the
 **worker sessions** on them. Beside all of that are **plain sessions**, which
 the user starts by hand and nobody manages. The words are in `GLOSSARY.md`.
 
@@ -7348,16 +7358,16 @@ Tickets: "Does the CTO sit above the PMs, or do PMs talk as peers?" (2212) and
 "Can a hand-made session still start other sessions?" (2220).
 
 - **One level per step.** The Operator talks to PMs. A PM starts and steers its
-  worker sessions. PMs never message each other; a PM that needs something from
-  another project says so to the Operator or to the user.
+  worker sessions. PMs never message each other, those of one project neither
+  (2026-12-27); a PM that needs something from another PM says so to the Operator or to the user.
 - **Only a PM starts worker sessions.** A plain session cannot start another
   session. Neither can a worker session, and neither can the Operator. Reviews
   are started by the PM.
 - **The user still starts sessions himself:** a plain session, and a Dispatch
   from a session's menu.
 - **The setting "Let sessions start other sessions" goes**, and so does the word
-  "orchestrator". A session that tries to start another is told that only the
-  project's PM does that.
+  "orchestrator". A session that tries to start another is told that only a
+  PM does that, and which PMs its project has.
 - **Claude's own helpers stay.** Any session can use Claude's in-process helpers
   (Claude calls them subagents); Switchboard only shows them. The app calls them
   **helpers**. "Worker" only ever appears as part of "worker session". A
@@ -7394,6 +7404,7 @@ the first thing `start_session` asks is that. What this left open was settled so
   project it names nobody and says how there could be a PM.
 - **Role, not place.** A second PM in a project and one outside every project, as
   0.8.167 could have, still start worker sessions until the migration (step 15).
+  *(2026-12-27, issue 2352: a second one is nothing special any more.)*
 - **A session that started some before** keeps the link to them. A link alone decides
   who hears a report, whose messages go straight in and who may close: none of that
   asks about the role. The migration drops the link (section J).
@@ -7404,6 +7415,23 @@ the first thing `start_session` asks is that. What this left open was settled so
   a worker brief the user made their own. A brief is corrected in what is sent, never in
   its file. The window shows the new name for both. `blackboard_*` keep their names; what
   they say to a session is "shared notes".
+
+**As built (several PMs, issue 2352, 2026-12-27).** Two PMs work in one repository and do not
+know of each other's boards, so Switchboard looks for them:
+
+- **One piece of work is at work with one PM.** `start_session` refuses an item whose ticket,
+  branch or worktree an item of another PM of the project has at work, and names that PM and
+  its item (`main/pm/item-clash.ts`). At work is an item that has or had a session, or is being
+  given one, and has not ended.
+- **What makes two tickets the same** is their address when both items have one, and else their
+  id. An id alone can be a coincidence, so that refusal also says how to add the item under another.
+- **A branch is known however the session began**: the one switchboard built the worktree for, or the
+  one that was in the worktree it was started in. For a session from before this, only its folder is.
+- **The project's main folder is nobody's.** Two PMs may both have an item there, as two items of
+  one PM could.
+- **Nobody is asked by Switchboard.** The PM is told to leave the item, to mark it as needing the
+  user, and to tell them.
+- **The refusal to a session that is no PM names every PM** of its project, or says that it has none.
 
 #### B. The Operator
 
@@ -7463,11 +7491,12 @@ things called?" (2214).
 Almost all of the PM machinery stays. It moves from the job to the project, and
 the steps around it go.
 
-**One standing PM per project.**
+**Any number of standing PMs in a project** *(2026-12-27; until then: "One standing PM per
+project", "No other session can become one")*.
 
-- A project gets its PM when the user adds the project. No other session can
-  become one.
-- The PM wakes when the user types to it or the Operator sends it something. It
+- A project gets a PM when the user adds the project. The user can add more, make a session
+  a PM, make a PM a plain session, and have none at all.
+- A PM wakes when the user types to it or the Operator sends it something. It
   starts on first use.
 - **A job is a message, not a form.** A message that brings new work starts a
   job. A message that only steers ("do 14 first") is just a message.
@@ -7478,7 +7507,7 @@ the steps around it go.
   When the conversation gets too long the user clears it like any session, and
   the PM reads the board back and carries on.
 
-**One board per project, and it never ends.**
+**One board per PM, and it never ends** *(2026-12-27; it was one per project)*.
 
 - Every job adds its items to the board. Each item carries a small label saying
   which job it came from. List and Columns stay as they are.
@@ -7497,7 +7526,9 @@ the steps around it go.
 **What goes.**
 
 - The job form, including **Choices for this job only**.
-- **+ PM**, **Make this a PM session…** and **Turn off the PM role**.
+- ~~**+ PM**, **Make this a PM session…** and **Turn off the PM role**.~~ Back since
+  2026-12-27 in another form: **+ PM…** is in the project's menu, asks a name and a folder and no
+  job, and starts nothing; the other two are **Make this a PM** and **Make this a plain session**.
 - "One job at a time", and starting a second PM session to run two jobs side by
   side.
 
@@ -7533,9 +7564,10 @@ the steps around it go.
 - Project rules and the start, finish and wrap-up commands. The wrap-up command
   now runs when one job's items have all ended, just before the PM reports on
   that job.
-- **Pause**, **Stop** and **Resume**, now per project.
-- "How many at once", per project, 5 unless changed. There is no overall limit
-  across projects. The pause at 90% of the weekly plan stays as the brake on
+- **Pause**, **Stop** and **Resume**, now per PM.
+- "How many at once", per PM, 5 unless changed *(2026-12-27; both were per project, which was the
+  same thing with one PM)*. There is no overall limit
+  across PMs or projects. The pause at 90% of the weekly plan stays as the brake on
   everything.
 
 **As built (step 9, issue 2254).** A project has one PM, a job is a message, and
@@ -7606,6 +7638,26 @@ field. What this left open was settled so:
 - **The PM's row in the Sessions list** speaks for the jobs on the board, and with none for
   the one that finished last.
 
+**As built (several PMs, issue 2352, 2026-12-27).** What this left open was settled so:
+
+- **The project's record lists its PMs** (`pms`, in the order they were added), and a session that is
+  one is marked (`pm: true`) and has its board (`PmRecord`). `shared/project-pms.ts` has what they
+  mean, `main/pm/project-pm.ts` the rules. No list at all is a record from before, and an EMPTY list
+  is the user's doing: Switchboard makes a PM for a project once, when it is added, and never again.
+- **An older record is read, not rewritten.** One that names one PM (`pm`) is a list of one, and every
+  session in the project that has the mark is added to it. The one it names counts wherever its folder is by now. The one-time update of old files is issue 2356's.
+- **Added** in the main folder or in one of the project's worktrees. Making a worktree for it on the
+  way is left out: **＋** does that. Which AI a new PM runs on is issue 2345's.
+- **Made a PM**: the session keeps its conversation, which began without the playbook. So Switchboard puts
+  it beside the next message, as context the user does not see in their own words. The session has to be in the
+  project and on Claude, the only AI the PM's tools reach.
+- **Made a plain session**: it keeps its conversation and is told, the same way, that it is no PM any
+  more. Its record stays with a mark (`plain`), so its finished jobs are back when it is made a PM again. A
+  PM with a job open is refused, because its worker sessions would report to nobody, and so is one while the
+  project's finish or wrap-up command runs in its name. A report it still owes is asked for when it is a PM again.
+- **Removed** can be only a PM nobody ever wrote to. Closing one that has started keeps it, as before.
+- **The empty project** shows the first PM of the list, and with none it stays empty.
+
 #### D. The Sessions list
 
 Ticket: "What does the Sessions list look like with CTO, project PM and work?"
@@ -7619,6 +7671,8 @@ From top to bottom:
 3. **Projects**: one row per project, and **that row is the project's PM**.
    Clicking it opens the PM's conversation and its board. The row carries a
    short summary ("1 needs you · 3 working", "calm", "idle").
+   *(2026-12-27: that is so while the project has one PM. With several, the row speaks for all
+   of them and a click shows the project's workspace, and each PM is a row of its own under it.)*
    - The row folds. Unfolded, it lists that project's work still running, one
      line each (item number, title, stage). Each line opens its worker session.
    - Finished work is not in the list. It lives on the board.
@@ -7695,6 +7749,14 @@ sessions, and nothing else. What this left open was settled so:
   They are read, kept and written back as they were, for step 15 and for going back a version. New
   sessions get no `groupId`. Hiding still works on its old field.
 
+**As built (several PMs, issue 2352, 2026-12-27).** This is the plain form; how it should look is
+issue 2354.
+
+- **With one PM nothing changed.** With several, each has a row under the project with its own work
+  under that, its own summary and its own fold, drawn as a session with sessions under it was.
+- **With none** the row says so and has **+ PM…**.
+- **Folded, the project speaks for all**: its summary counts the jobs of every PM once.
+
 Rejected: one flat list by state with no tree, and no list at all (an Operator
 home screen with a project rail).
 
@@ -7763,7 +7825,7 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
   nothing of theirs to review.
 - **A plain session gets one menu item, Hand to the PM…** It puts a briefing
   (the goal, the decisions, the files touched) into the project PM's message
-  box, unsent. The user reads it, edits it if he likes, and sends it. It
+  box, unsent. *(2026-12-27: with several PMs it asks which one.)* The user reads it, edits it if he likes, and sends it. It
   replaces what was lost when "Make this a PM session" was removed, and reuses
   the briefing Dispatch already writes for the Doc Writer role.
 
@@ -8091,7 +8153,7 @@ replaces each.
   mark and the block), Awaiting PRs, Jobs, Finished jobs, default template,
   project rules, Operator brief, product, workspace, Home workspace, pinned
   area.
-- **Retired:** PM session, PM role, + PM, Past jobs, Choices for this job only,
+- **Retired:** PM session, PM role, + PM *(back on 2026-12-27: section C)*, Past jobs, Choices for this job only,
   session group, project group, ordinary session, orchestrator, a bare "worker"
   for a helper, and "inbox" for the Needs you block.
 - **"Operator" only ever means the agent.** This document's older uses of the

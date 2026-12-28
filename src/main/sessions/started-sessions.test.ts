@@ -45,7 +45,7 @@ interface World {
   /** the cards that are PMs: nobody else may start a session (issue 2258) */
   pms: Set<string>;
   /** what the project of a refused caller is said to be */
-  project: { pm?: string } | null;
+  project: { pms: string[] } | null;
   submitted: { liveId: string; text: string }[];
   pushed: StartCardRequest[];
   changes: StartedByChange[];
@@ -88,7 +88,7 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
     kept: new Map<string, KeptNews[]>(),
     gone: new Set<string>(),
     pms: new Set<string>(['card-orch']),
-    project: { pm: 'PM: Repo' },
+    project: { pms: ['PM: Repo'] },
     submitted: [] as { liveId: string; text: string }[],
     pushed: [] as StartCardRequest[],
     changes: [] as StartedByChange[],
@@ -123,7 +123,7 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
       },
     },
     pm: anyPm(w.pms),
-    projectPm: () => Promise.resolve(w.project),
+    projectPms: () => Promise.resolve(w.project),
     worktrees: () => Promise.resolve([{ path: '/repo' }, { path: '/wt/orch-1' }, { path: '/wt/orch-2' }]),
     projectFor: () => Promise.resolve({ id: 'proj-1' }),
     branches: () => Promise.resolve({ local: ['main', 'feature/old'], remote: [], defaultBase: 'origin/main' }),
@@ -2013,7 +2013,7 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
   it('a plain session is told who does, by name, and what to do instead', async () => {
     const w = plain();
     expect(await refusal(w)).toBe(
-      'only a project\'s PM starts worker sessions, and this session is not a PM. This project\'s PM is "PM: Repo". ' +
+      'only a PM starts worker sessions, and this session is not a PM. This project\'s PM is "PM: Repo". ' +
         'Do the work here, or tell the user what needs a session of its own. The user can give it to the PM, start a ' +
         "session, or use Dispatch in this session's menu."
     );
@@ -2033,7 +2033,7 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
     );
     expect(await refusal(on('claude-code', { dispatched: (cardId) => cardId === 'card-plain' }))).not.toContain(item);
     expect(await refusal(on('codex-acp'))).not.toContain(item);
-    for (const project of [null, {}]) {
+    for (const project of [null, { pms: [] }]) {
       const w = on('claude-code');
       w.project = project;
       expect(await refusal(w)).not.toContain(item);
@@ -2047,7 +2047,7 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
   it('whatever it asks for, right or wrong: the first thing it hears is that it may not', async () => {
     const w = plain();
     for (const args of [{}, { prompt: 'x', branch: 'b' }, { ...TASK, item: '1' }, { ...TASK, purpose: 'review' }]) {
-      expect(await refusal(w, 'sb-plain', args)).toContain("only a project's PM starts worker sessions");
+      expect(await refusal(w, 'sb-plain', args)).toContain("only a PM starts worker sessions");
     }
   });
 
@@ -2056,7 +2056,7 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
     await w.starts.start('sb-orch', TASK);
     open(w, 'sb-w1', 'card-w1');
     expect(await refusal(w, 'sb-w1')).toBe(
-      "only a project's PM starts worker sessions, and this session was started by another one itself. This project's PM " +
+      "only a PM starts worker sessions, and this session was started by another one itself. This project's PM " +
         'is "PM: Repo". Do the work here, or say at the end what else needs a session of its own.'
     );
     expect(w.pushed).toHaveLength(1);
@@ -2071,17 +2071,30 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
     expect(said).not.toContain('give it to the PM');
   });
 
+  it('of several PMs it names every one, and with none it says how to add one (issue 2352)', async () => {
+    const w = plain();
+    w.project = { pms: ['PM: Repo', 'Docs', 'Site'] };
+    const several = await refusal(w);
+    expect(several).toContain('This project\'s PMs are "PM: Repo", "Docs" and "Site".');
+    expect(several).toContain('give it to one of them');
+    w.project = { pms: [] };
+    const none = await refusal(w);
+    expect(none).toContain('This project has no PM now.');
+    expect(none).toContain('"+ PM…"');
+    expect(none).not.toContain('Hand to the PM');
+  });
+
   it('still refuses, naming nobody, when the project cannot be read', async () => {
-    for (const projectPm of [undefined, () => Promise.reject(new Error('no'))]) {
-      const said = await refusal(plain({ projectPm }));
-      expect(said).toContain("only a project's PM starts worker sessions");
+    for (const projectPms of [undefined, () => Promise.reject(new Error('no'))]) {
+      const said = await refusal(plain({ projectPms }));
+      expect(said).toContain("only a PM starts worker sessions");
       expect(said).not.toContain('PM is "');
     }
   });
 
   it('a PM that is on another AI for now is told that, its project’s or not, and in no project too', async () => {
     const w = plain({ hasPmMark: (cardId) => cardId === 'card-plain' });
-    for (const project of [{ pm: 'PM: Repo' }, null]) {
+    for (const project of [{ pms: ['PM: Repo'] }, null]) {
       w.project = project;
       expect(await refusal(w)).toBe(
         'only a PM that runs on Claude starts worker sessions, and this PM is on another AI now. Tell the user: once it ' +
