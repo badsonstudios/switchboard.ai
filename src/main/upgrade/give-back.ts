@@ -166,7 +166,7 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
       (repo?.kind === 'repo' ? state.projects.find((p) => pathKey(p.commonDir) === pathKey(repo.commonDir)) : undefined)
     );
   };
-  const drawn = old ? pmsAsDrawn(old as WorkspaceState) : [];
+  const drawn = old ? pmsAsDrawn(old) : [];
   const place = (id: string): number => (drawn.includes(id) ? drawn.indexOf(id) : drawn.length);
   const pms = state.sessions.filter((s) => s.pm === true);
   const listed = new Map(state.projects.flatMap((p) => (p.pms ?? (p.pm === undefined ? [] : [p.pm])).map((id) => [id, p.id] as const)));

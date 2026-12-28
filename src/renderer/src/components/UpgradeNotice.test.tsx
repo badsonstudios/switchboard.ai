@@ -25,7 +25,7 @@ async function start(answer: unknown, fails = false): Promise<void> {
 const summary = (more: Partial<UpgradeSummary> = {}): UpgradeSummary => ({
   at: '2026-12-27T08:00:00.000Z',
   backup: 'C:/data/backup-before-0.9.0-1',
-  counts: { pms: 2, pmsPlain: 1, groups: 3 },
+  counts: { pms: 2, jobsPast: 1, groups: 3 },
   ...more,
 });
 
@@ -43,12 +43,18 @@ afterEach(async () => act(async () => root.unmount()));
 describe('the summary of the upgrade', () => {
   it('says each kind there is something of, in its order, and where the backup is', async () => {
     await start(summary());
-    expect(lines()).toEqual(['pms', 'pmsPlain', 'groups']);
+    expect(lines()).toEqual(['pms', 'jobsPast', 'groups']);
     const text = q('[data-testid="upgrade-notice"]')!.textContent;
-    expect(text).toContain('2 PM sessions are the PM of their project now');
+    expect(text).toContain('2 PM sessions are PMs of their projects, as they were');
     expect(text).toContain('3 session groups are gone');
     expect(text).toContain('C:/data/backup-before-0.9.0-1');
     expect(text).toContain('HOW TO GO BACK');
+  });
+
+  it('from 0.9.0 it says that, and not what the update before it said', async () => {
+    await start(summary({ from: '0.9.0', counts: { pmsBack: 2, pmsPlain: 2 } }));
+    expect(q('[data-testid="upgrade-notice"]')!.textContent).toContain('A project can have several PMs again.');
+    expect(lines()).toEqual(['pmsBack']);
   });
 
   it('has words for every kind, for one and for more, with the number in them', async () => {

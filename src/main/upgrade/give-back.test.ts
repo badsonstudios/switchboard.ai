@@ -81,6 +81,7 @@ const close = (now: File, id: string): void => void (now.sessions = now.sessions
 
 describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
   /** who is a PM of what, what each has, and who reports to whom; not what a restart in between ended */
+  const without = (j: Job, ...keys: (keyof Job)[]): Partial<Job> => Object.fromEntries(Object.entries(j).filter(([k]) => !keys.includes(k as keyof Job)));
   const asIs = (d: Upgraded): unknown => {
     const { state } = d;
     // the PM on Claude that is made beside one on another AI has another id each time
@@ -93,8 +94,8 @@ describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
           id(r.cardId),
           {
             atOnce: projectAtOnce(r, state.pmSettings),
-            jobs: currentJobs(r).map(({ no: _no, turn: _turn, ...j }) => j),
-            past: r.past.map(({ no: _no, ...j }) => j),
+            jobs: currentJobs(r).map((j) => without(j, 'no', 'turn')),
+            past: r.past.map((j) => without(j, 'no')),
           },
         ])
       ),

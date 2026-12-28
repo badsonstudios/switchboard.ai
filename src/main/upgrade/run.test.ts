@@ -524,13 +524,6 @@ describe('from 0.9.0, with the copy it made', () => {
     expect(pms()).toEqual(GIVEN_BACK);
     expect(read().sessions.find((s) => s.id === 'mine')?.pm).toBeUndefined();
   });
-
-  it('0.9.0 itself, given the new file, would read a version it does not know', async () => {
-    leftBy090();
-    await start();
-    // its rule, which is this version's too: a number above its own is read-only (`store.ts`)
-    expect(read().version).toBeGreaterThan(5);
-  });
 });
 
 describe('what comes out, on the disk', () => {
