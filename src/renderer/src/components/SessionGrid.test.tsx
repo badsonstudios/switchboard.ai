@@ -45,7 +45,8 @@ import { documentPanels, planDocumentOpen, resetDocumentPanels } from '../lib/do
 import { DEFAULT_LAYOUT, withMaximized, withMode } from '../lib/layout-mode';
 import type { SweepRequest } from '../lib/layout-sweep';
 import type { Ladder } from '../lib/presentation';
-import type { RailSession } from '../model/types';
+import type { RailProject, RailSession } from '../model/types';
+import { HOME } from '../lib/workspaces';
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
 import type { PmRecord } from '../../../shared/pm';
 import { resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
@@ -281,6 +282,42 @@ describe('layoutSweepPort.plan — computed over the store', () => {
     expect(layoutSweepPort.plan(sweep({ trigger: 'switch' }))).toEqual([
       { cardId: 'a', rung: 'expanded' },
     ]);
+  });
+
+  // issue 2326: Focus folded it as if it were open, and Grid then gave it a card
+  it("leaves a project's PM alone that nobody has opened, also before it is put away", () => {
+    const grid = fakeGrid();
+    const planned = (mode: 'focus' | 'grid'): string[] => {
+      sessionStore.setLayout(withMode(mode));
+      return layoutSweepPort.plan({ ...sweep({ trigger: 'switch' }), api: grid.api }).map((m) => m.cardId);
+    };
+    sessionStore.setProjects([
+      { id: 'p', name: 'p', commonDir: '/code/p/.git', primaryPath: '/code/p', worktrees: null, hiddenWorktrees: [], worktreeOrder: [], pms: ['pm'] } as unknown as RailProject,
+    ]);
+    try {
+      sessionStore.setShowing('p');
+      seed([
+        { id: 'pm', folder: '/code/p', status: 'not-started' },
+        { id: 'a', folder: '/code/p', status: 'working' },
+      ]);
+      grid.addGroups({ id: 'g' }, { id: 'h' });
+      grid.addPanel('session-a', 'g');
+      place('a', 'expanded');
+      sessionStore.setActiveCard('a');
+      // nothing is written about it yet, so it counts as expanded
+      expect(sessionStore.getPresentation('pm')).toMatchObject({ ladder: 'expanded', unopened: false });
+      expect(planned('focus')).toEqual([]);
+      expect(planned('grid')).toEqual([]);
+      sessionStore.setPresentation('pm', { ladder: 'hidden', unopened: true });
+      expect(planned('grid')).toEqual([]);
+      // opened by the user it is a card like any other, started or not
+      sessionStore.setPresentation('pm', { ladder: 'expanded', unopened: false });
+      grid.addPanel('session-pm', 'h');
+      expect(planned('focus')).toEqual(['pm']);
+    } finally {
+      sessionStore.setProjects([]);
+      sessionStore.setShowing(HOME);
+    }
   });
 
   it('maps a status into `needsAttention` with the rail’s own vocabulary', () => {

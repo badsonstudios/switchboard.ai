@@ -684,17 +684,29 @@ function startView(api: DockviewApi | null): void {
 }
 
 /**
+ * A PM that has not started and that the user never opened. Either it is put
+ * away already, or nobody has put its card anywhere yet: it counts as on screen
+ * and has no card in any workspace. `putNewPmsAway` waits for a screen that is
+ * still, and a layout mode picked before that must not take it for an open card
+ * (issue 2326).
+ */
+export function isNewPm(api: DockviewApi | null, cardId: string): boolean {
+  const { sessions } = sessionStore.getState();
+  if (!sessionStore.isProjectPm(cardId) || sessions.find((s) => s.id === cardId)?.status !== 'not-started') return false;
+  const { ladder, unopened } = sessionStore.getPresentation(cardId);
+  if (unopened) return true;
+  const id = sessionPanelId(cardId);
+  return ladder === 'expanded' && !api?.getPanel(id) && ![...kept.values()].some((a) => panelsIn(a).includes(id));
+}
+
+/**
  * A PM that main made has a row and no card. A card nobody has put anywhere
- * counts as on screen, so the layout modes would give it one: it is put away
- * until the user opens it, as a session another session starts is (issue 1892).
+ * counts as on screen: it is put away until the user opens it, as a session
+ * another session starts is (issue 1892).
  */
 function putNewPmsAway(api: DockviewApi): void {
-  const { projects, sessions } = sessionStore.getState();
-  for (const pm of projects.flatMap(pmsOf)) {
-    if (sessions.find((s) => s.id === pm)?.status !== 'not-started') continue;
-    if (sessionStore.getPresentation(pm).ladder !== 'expanded') continue;
-    const id = sessionPanelId(pm);
-    if (api.getPanel(id) || [...kept.values()].some((a) => panelsIn(a).includes(id))) continue;
+  for (const pm of sessionStore.getState().projects.flatMap(pmsOf)) {
+    if (sessionStore.isUnopened(pm) || !isNewPm(api, pm)) continue;
     sessionStore.setPresentation(pm, { ladder: 'hidden', slot: null, unopened: true });
   }
 }
