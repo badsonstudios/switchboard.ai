@@ -478,6 +478,22 @@ two machines (**#1810**).
 
 ---
 
+### E46 — Several PMs in a project *(approved 2026-12-27; issue #2350, in the epic #2333)*
+
+Takes back one decision of E45: "one standing PM per project". The project's row
+is only a heading; each PM has its own row, board, Pause and Stop, with its work
+indented under it. Overall control is the Operator's job, later.
+
+| Step | Issue | What | After |
+|---|---|---|---|
+| 1 | #2352 | A project can have more than one PM | |
+| 2 | #2353 | A board, Pause and Stop for each PM | 1 |
+| 3 | #2354 | The Sessions list (takes in #2330 and #2331) | 1, 2 |
+| 4 | #2355 | A PM works on the branch it is on (settles #2328) | 1 |
+| 5 | #2356 | The upgrade keeps every PM, and gives 0.9.0 its merged PMs back | all |
+
+No release between step 1 and step 5.
+
 ## Order
 
 **Before any epic: the owner's dogfood sitting.** 116 untested features, all of

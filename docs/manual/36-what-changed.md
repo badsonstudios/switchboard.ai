@@ -24,6 +24,10 @@ touched.**
 
 There is no list when there was nothing to change.
 
+This page is about the update to 0.9.0, which left each project with one PM. Since 0.9.1 a project can
+have [as many as you like](26-projects.md#more-than-one-pm), so a session that was made a plain
+one can be made a PM again.
+
 ## What became of what
 
 | You had | Now |

@@ -142,12 +142,31 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **A project can have more than one PM.** Choose **+ PM…** in the project's menu, give it a
+  name, and pick where it works. Each PM has its own conversation, its own board and its own
+  worker sessions, and they work at the same time. Like the first one, it costs nothing until
+  you write to it. With several, each PM has a row under the project. (Issue 2352)
+- **Make this a PM** in a session's menu turns a session of yours into one, and **Make this a
+  plain session** turns it back. The conversation stays both times, and the board is there
+  again when you change your mind. A PM with a job open stays a PM until that has finished.
+  (Issue 2352)
+- **A project can have no PM.** Take away one you never wrote to with **Remove this PM**.
+  Switchboard doesn't put another in its place. (Issue 2352)
+- **Two PMs don't do the same work twice.** When a PM starts an item whose ticket, branch or
+  worktree another PM of the project has at work, Switchboard doesn't start it, and says which PM
+  has it. (Issue 2352)
 - **A PM can work on a branch of its own.** Put a PM in a worktree, and its worker sessions
   start from that worktree's branch and send their pull requests to it. **+ PM** makes the
   worktree for you: pick **A new worktree for a branch…**. An item's **Details** say from which
   branch it started and where its pull request goes. If the branch is switched, renamed or
   deleted under the PM, it is told, and nothing starts from a branch that is not there.
   (Issue 2355)
+
+### Changed
+
+- **Hand to the PM…** asks which PM when the project has several. (Issue 2352)
+- **At once**, **Pause**, **Stop** and **Resume** count for one PM and all of its jobs. With one PM in
+  a project that is what they did already. (Issue 2352)
 
 ## 0.9.0 — 2026-12-27
 

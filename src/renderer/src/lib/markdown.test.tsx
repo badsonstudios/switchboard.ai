@@ -2337,7 +2337,6 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
       // which sits at the renderer root (and draws into popouts) like
       // `popout-surfaces` below, for the same reason.
       'components/AppLinkPrompt.tsx: id="app-link-prompt"',
-      'components/PmPicker.tsx: id="pm-picker"',
       // All three of these are a React PROP called `id`, not a DOM attribute —
       // `ContributionBoundary` uses it to name a contribution point in its error
       // messages, and nothing it is given reaches the document. Content cannot
@@ -2349,6 +2348,8 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
       // Issues 2203 and 2216: the same boundary prop around the window with all
       // of a request. A throw in it must not take the card that opened it along.
       'components/ApprovalReader.tsx: id="approval-reader"',
+      // Issue 2352: the boundary around "which PM?", at the renderer root too.
+      'components/PmPicker.tsx: id="pm-picker"',
       // #1022: the boundary around what is drawn into popped-out windows. It
       // sits at the renderer root, so a throw there would blank every session.
       'components/PopoutSurfaces.tsx: id="popout-surfaces"',
