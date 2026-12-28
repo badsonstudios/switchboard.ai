@@ -165,7 +165,7 @@ const notice = (w: Page) => w.getByTestId('upgrade-notice-text');
 const lines = (w: Page): Promise<string[]> => w.locator('[data-upgrade-line]').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.upgradeLine!));
 /** The PMs under a project's row, as they stand there. */
 const pmsIn = (w: Page, name: string): Promise<string[]> =>
-  project(w, name).locator('[data-pm-block]').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.pmBlock!));
+  project(w, name).locator('.rail-row[data-pm="true"] [data-rail-open]').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.railOpen!));
 const drafts = async (w: Page): Promise<string> =>
   (await w.locator('textarea').filter({ visible: true }).evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))).join('\n');
 const titles = (w: Page): Promise<string[]> => w.locator('nav .rail-row [data-rail-title]').allTextContents();
@@ -362,7 +362,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     a = await launchApp({ home, env: ENV });
     const w = a.window;
     await expect(notice(w)).toBeVisible({ timeout: 25_000 });
-    expect(await lines(w)).toEqual(['pms', 'pmsBack', 'jobsBack', 'jobsPastBack', 'itemsBack', 'pmsOtherAi', 'jobsOpen', 'jobsWaiting', 'jobsPast']);
+    expect(await lines(w)).toEqual(['pmsBack', 'jobsBack', 'jobsPastBack', 'itemsBack', 'jobsWaiting']);
     expect(backups(home)).toHaveLength(1);
     expect(fs.readFileSync(path.join(dataDir(home), backups(home)[0], 'workspace.json'), 'utf8')).toBe(body);
 
@@ -371,7 +371,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     const under = (pm: string) => w.locator(`[data-pm-block="${pm}"] [data-rail-open]`).evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.railOpen!));
     expect(await under('build')).toEqual(['build', 'w-build']);
     expect((await under('design')).sort()).toEqual(['design', 'r-design', 'w-design', 'w-extra']);
-    expect(await under('labels')).toEqual(['labels']);
+    expect(await under('labels')).toEqual([]);
 
     // ── the item that 0.9.0 had made 12.2 is 12 again, on its own board ──────
     await row(w, 'Design work').locator('[data-rail-title]').click();
@@ -380,10 +380,12 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     const board = w.locator('[data-pm-board="design"]').filter({ visible: true });
     await expect(board.locator('[data-pm-row="12"]')).toContainText('Draw the door', { timeout: 15_000 });
     await expect(board).not.toContainText('Fit the door');
-    // ── and the one that had the work of all three knows that it went back ───
+    // ── what 0.9.0 told the one that had the work of all three was never sent, and is not true any more ──
+    expect(body).toContain('A project has one PM now, and this session is the one of');
     await row(w, 'Labels').locator('[data-rail-title]').click();
-    await expect.poll(() => drafts(w), { timeout: 25_000 }).toContain('went back');
+    await expect(w.getByRole('region', { name: 'Conversation — Labels' })).toBeVisible({ timeout: 15_000 });
     expect(await drafts(w)).not.toContain('A project has one PM now');
+    expect(read(home).ui['composerDraft.labels']).toBeUndefined();
     await expect(w.getByRole('region', { name: /^Conversation/ }).getByText('Written by the update to Switchboard')).toHaveCount(0);
 
     // ── and nothing changes in a second start ────────────────────────────────
