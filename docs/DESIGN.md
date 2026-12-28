@@ -7621,8 +7621,9 @@ open was settled so:
 - **The weekly limit holds every PM** and each goes on by itself at the reset. **Resume all**
   ends that pause too. **Pause all** over it makes it the user's, so the reset starts nothing.
 - **All** is every PM of the project that runs on Claude and has a job open. Main does it in
-  one call (`pm:controlProject`), one PM after the other. One that can't go on, because its
-  folder is gone for example, is named, stays paused, and holds up none of the others.
+  one call (`pm:controlProject`), which asks every PM before it waits for any. One that can't
+  go on, because its folder is gone for example, is named, stays paused, and holds up none of
+  the others.
 - **One place counts.** `pmStands` says how one PM stands, and `projectStands` adds those up
   and puts the user's own sessions in the project that need them on top. The project's row,
   and whatever says it of one PM, read those (`usePmStands`, `useProjectStands`), so they
