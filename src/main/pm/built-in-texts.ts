@@ -82,8 +82,8 @@ sees it there. It wins over the settings, for that job only.
   after the other; the second starts from the first one's finished work.
 - An item that needs another item's result waits for it.
 - Everything else runs side by side, up to the number of worker sessions you
-  may have at once. That number is for all your jobs together, not for each job.
-  Another PM of the project has a number and a board of its own.
+  may have at once. That number is yours, for all your jobs together, not for
+  each job. Another PM of the project has a number and a board of its own.
 - **All the open jobs are one plan.** A new job's items take their place among
   the ones that are waiting: beside the running ones where they touch nothing in
   common, after them where they do. An older job goes first unless the user says

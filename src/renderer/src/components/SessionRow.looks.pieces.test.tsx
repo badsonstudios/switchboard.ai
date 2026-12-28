@@ -100,7 +100,7 @@ describe.each(LIST_LOOKS)('a PM session in the %s look (issue 2354)', (look) => 
     worktrees: [{ path: '/p', branch: 'develop', primary: true, head: 'a', detached: false }],
   };
   const pm = async (status: string, over: Partial<RailSession> = {}, props: Partial<RowProps> = {}): Promise<HTMLElement> => {
-    const s = session(status, { id: 'pm', title: 'Builds', folder: '/p', repoKey: pathKey('/p/.git'), conversation: 'c', ...over });
+    const s = session(status, { id: 'pm', title: 'Builds', folder: '/p', repoKey: pathKey('/p/.git'), conversation: { id: 'c' }, ...over });
     sessionStore.setProjects([project]);
     sessionStore.setSessions([s]);
     return row(look, { isPm: true, session: s, ...props });

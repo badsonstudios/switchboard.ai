@@ -85,7 +85,7 @@ export function changedLines(settings: PmSettings, was: JobSettings, job: Job, a
 
 /**
  * What the PM is told, without the brackets around it; undefined when nothing it
- * goes by is different. `atOnce`: the project's number of worker sessions.
+ * goes by is different. `atOnce`: the PM's number of worker sessions.
  */
 export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce): string | undefined {
   const changed = changedLines(settings, was, job, atOnce);

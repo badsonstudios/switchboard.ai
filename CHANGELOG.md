@@ -140,6 +140,20 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.9.1 — unreleased
 
+### Added
+
+- **Each PM has its own board, Pause and Stop.** In a project with several PMs, a board shows
+  the jobs of its own PM and nothing of the others. Pausing or stopping one PM leaves the others
+  at work, also after a restart, and each has its own number of worker sessions at once.
+  (Issue 2353)
+- **Pause all, Stop all and Resume all** are in the menu of a project with more than one PM.
+  Resume all leaves a PM you had paused by itself as it is, and tells you which one. (Issue 2353)
+
+### Changed
+
+- **A project's row adds up all its PMs.** Point at it for the numbers of each PM by name. If
+  some are paused and others are not, it says how many. (Issue 2353)
+
 ## 0.9.0 — 2026-12-27
 
 ### Added

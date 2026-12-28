@@ -11,8 +11,8 @@ import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { setPmKeeper } from './hand-to-pm';
 import { PM_REFUSALS, controlProject, pmMenuItems, pmRefusalWords, pmRoleMenuItems, projectWorkItems } from './pm-role';
-import { resetStartedForTest, setStartedBy } from './started-sessions';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
+import { resetStartedForTest, setStartedBy } from './started-sessions';
 
 const alerts = vi.hoisted(() => [] as unknown[][]);
 vi.mock('./native-dialog', () => ({ nativeAlert: (...a: unknown[]) => void alerts.push(a) }));
