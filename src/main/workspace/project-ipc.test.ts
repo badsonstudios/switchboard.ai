@@ -350,4 +350,11 @@ describe("a project's PM", () => {
     await h.call('projects:remove', p.id);
     expect(h.said).toEqual([['removed', p.id, 'card-pm']]);
   });
+
+  it('takes a new order of the PMs, and nothing that is not one (issue 2354)', () => {
+    const h = withPms();
+    expect(h.call('projects:orderPms', 'p', ['b', 'a'])).toBe(true);
+    for (const bad of [['p'], ['p', 'a'], ['p', ['a', 7]], [3, ['a']]]) expect(h.call('projects:orderPms', ...bad)).toBe(false);
+    expect(h.said).toEqual([['arrange', 'p', ['b', 'a']]]);
+  });
 });
