@@ -118,7 +118,8 @@ function toInfo(x: unknown): PullRequestInfo | null {
   if (typeof o.number !== 'number' || typeof o.url !== 'string' || !state) return null;
   if (!/^https:\/\//.test(o.url)) return null;
   const sha = typeof o.headRefOid === 'string' && /^[0-9a-f]{40,64}$/.test(o.headRefOid) ? o.headRefOid : null;
-  return { number: o.number, url: o.url, state, draft: o.isDraft === true, ...(sha ? { headSha: sha } : {}) };
+  const into = typeof o.baseRefName === 'string' ? o.baseRefName : '';
+  return { number: o.number, url: o.url, state, draft: o.isDraft === true, ...(sha ? { headSha: sha } : {}), ...(into ? { into } : {}) };
 }
 
 /**
@@ -132,7 +133,7 @@ export async function prsForBranch(
   budgetMs?: number
 ): Promise<{ prs: PullRequestInfo[] } | { failure: GhFailure; detail: string }> {
   const r = await gh(
-    ['pr', 'list', `--head=${branch}`, '--state', 'all', '--limit', '20', '--json', 'number,url,state,isDraft,headRefOid'],
+    ['pr', 'list', `--head=${branch}`, '--state', 'all', '--limit', '20', '--json', 'number,url,state,isDraft,headRefOid,baseRefName'],
     cwd,
     ...(budgetMs !== undefined ? [{ budgetMs }] : [])
   );
@@ -178,7 +179,7 @@ export async function prsForRepo(
       '--limit',
       String(REPO_PR_LIMIT),
       '--json',
-      'number,url,state,isDraft,headRefOid,headRefName,isCrossRepository',
+      'number,url,state,isDraft,headRefOid,baseRefName,headRefName,isCrossRepository',
     ],
     cwd,
     { budgetMs }

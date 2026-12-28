@@ -71,6 +71,8 @@ function anyPm(pms: Set<string>): PmGate {
     userIsIn: () => false,
     isAsking: () => false,
     onHold: () => undefined,
+    startsFrom: () => ({ ok: true, value: {} }),
+    ownBranch: () => undefined,
     finishing: () => false,
     diedByItself: () => false,
     catchUp: () => false,

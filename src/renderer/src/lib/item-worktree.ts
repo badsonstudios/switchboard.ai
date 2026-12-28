@@ -85,6 +85,17 @@ export function itemPr(item: Pick<JobItem, 'pr'>, info: WorktreeInfo | undefined
   return { ...(isPullRequestUrl(pr.url) ? { url: pr.url } : {}), pr };
 }
 
+/**
+ * The branch an item's work started from, and the one its pull request goes into
+ * (issue 2355). GitHub's own word goes first: a PM can be told to open it against
+ * another branch, and only the pull request says so.
+ */
+export function itemBranches(item: Pick<JobItem, 'from'>, pr: ItemPr['pr']): { base?: string; into?: string; landed?: true } {
+  const base = item.from?.base;
+  const into = pr?.into ?? item.from?.into;
+  return { ...(base ? { base } : {}), ...(into ? { into } : {}), ...(into && pr?.state === 'MERGED' ? { landed: true as const } : {}) };
+}
+
 export type PrState = 'none' | 'draft' | 'open' | 'merged' | 'closed';
 export const prStateOf = (pr: PullRequestInfo | null): PrState =>
   !pr ? 'none' : pr.state === 'OPEN' ? (pr.draft ? 'draft' : 'open') : pr.state === 'MERGED' ? 'merged' : 'closed';

@@ -38,7 +38,7 @@ import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
 import type { PmAway } from '../extensibility/contributions';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
-import { itemPr, prStateOf, useBoardProject, useItemPlace, type ItemPlace, type ItemPr } from '../lib/item-worktree';
+import { itemBranches, itemPr, prStateOf, useBoardProject, useItemPlace, type ItemPlace, type ItemPr } from '../lib/item-worktree';
 import { nowOf, sessionOnItem } from '../lib/pm-now';
 import { chipSaysStage, prLabel, stageAndRound, weekWords } from '../lib/pm-view';
 import { asPlanLimitReport, resetWhen } from '../lib/plan-limit-view';
@@ -607,7 +607,8 @@ function BranchAndPr(props: { where: Where; worded?: boolean }): React.JSX.Eleme
 /** The item's worktree, with what can be done with it. */
 function Details(props: { row: BoardRow; project: RailProject | undefined; where: Where }): React.JSX.Element {
   const { t } = useTranslation();
-  const { place, info, id } = props.where;
+  const { place, info, id, pr } = props.where;
+  const { base, into, landed } = itemBranches(props.row.item, pr.pr);
   return (
     <div
       id={id}
@@ -618,6 +619,13 @@ function Details(props: { row: BoardRow; project: RailProject | undefined; where
       // reading, copying and pressing in here is not "open its worker session"
       onClick={(e) => e.stopPropagation()}
     >
+      {(base || into) && (
+        <>
+          <h4>{t('pmBoard.details.branch')}</h4>
+          {base && <p data-pm-details-from={base}>{t('pmBoard.details.startedFrom', { base })}</p>}
+          {into && <p data-pm-details-into={into}>{t(landed ? 'pmBoard.details.wentInto' : 'pmBoard.details.goesInto', { into })}</p>}
+        </>
+      )}
       <h4>{t('pmBoard.details.worktree')}</h4>
       {props.project && info ? (
         <WorktreeRow project={props.project} info={info} />

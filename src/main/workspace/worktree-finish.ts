@@ -155,6 +155,11 @@ export interface WorktreeFinishDeps {
   store: FinishStore;
   log: Logger;
   /**
+   * The branch the work in a worktree started from, when that is not the project's
+   * base: an item of a PM that works on a branch of its own (issue 2355).
+   */
+  ownBase?: (folder: string) => string | undefined;
+  /**
    * The per-repository queue for git worktree steps (issue 1770): the SAME one
    * `WorktreeJobs` adds through, so a removal here and a build there cannot
    * write `.git/worktrees/` at once. Absent, this finisher makes its own.
@@ -255,16 +260,17 @@ export class WorktreeFinisher {
     const repo = await repoFolder(project);
     const list = await this.deps.git.worktreeList(repo, STATS_BUDGET_MS);
     if (!list) return null;
-    const base = await this.baseOf(project, repo);
+    const projectBase = await this.baseOf(project, repo);
     const remotes = await this.deps.git.remoteNames(repo).catch(() => null);
     const live = list.filter((w) => !w.bare && !w.prunable && isAbsoluteLocal(w.path));
     // not pushed (issue 1667): ONE read for every branch, only in a repo that can push
     const ups =
-      base && remotes && remotes.length > 0
+      projectBase && remotes && remotes.length > 0
         ? await this.deps.git.upstreams(repo, STATS_BUDGET_MS).catch(() => null)
         : null;
     const worktrees = await Promise.all(
       live.map(async (w): Promise<WorktreeStats> => {
+        const base = (await this.ownBase(repo, w.path)) ?? projectBase;
         // how long an empty box has stood (issue 1884): three stats, no git
         const touched = lastWorkedIn(w.path).catch(() => null);
         if (!base) {
@@ -288,7 +294,7 @@ export class WorktreeFinisher {
         };
       })
     );
-    return { projectId: project.id, hasRemote: remotes === null ? null : remotes.length > 0, base, worktrees };
+    return { projectId: project.id, hasRemote: remotes === null ? null : remotes.length > 0, base: projectBase, worktrees };
   }
 
   // ── each worktree's pull request, for the card's label (issue 1667) ────────
@@ -371,7 +377,7 @@ export class WorktreeFinisher {
       const dirty = await this.dirtyFiles(wt.path, project);
       if (dirty === null) return refused('git-failed', 'git could not read what is changed in that folder');
       if (dirty.length > 0) return refused('dirty', undefined, dirty);
-      const base = await this.baseOf(project, repo, true);
+      const base = await this.baseFor(project, repo, wt.path, true);
       if (!base) return refused('no-base');
       // bring the remote's base up to date first, when the base is a remote's:
       // THAT remote and THAT branch (#1723), so `upstream/develop` is fetched
@@ -414,7 +420,7 @@ export class WorktreeFinisher {
     const at = await this.locate(projectId, folder);
     if ('code' in at || !at.wt.branch) return null;
     const { repo, wt, project } = at;
-    const base = await this.baseOf(project, repo);
+    const base = await this.baseFor(project, repo, wt.path);
     const remotes = (await this.deps.git.remoteNames(repo)) ?? [];
     const hasRemote = remotes.length > 0;
     const ctx: PullRequestContext = {
@@ -441,7 +447,7 @@ export class WorktreeFinisher {
       if (!wt.branch) return refused('detached');
       const remotes = (await git.remoteNames(repo)) ?? [];
       if (remotes.length === 0) return refused('no-remote');
-      const base = await this.baseOf(project, repo, true);
+      const base = await this.baseFor(project, repo, wt.path, true);
       if (!base) return refused('no-base');
       // gh first: missing or signed out means nothing is pushed either
       const found = await prsForBranch(gh, wt.path, wt.branch);
@@ -478,7 +484,7 @@ export class WorktreeFinisher {
       const remotes = await git.remoteNames(repo);
       if (remotes === null) return refused('git-failed', 'git could not list the remotes');
       if (remotes.length > 0) return refused('has-remote');
-      const base = await this.baseOf(project, repo, true);
+      const base = await this.baseFor(project, repo, wt.path, true);
       if (!base) return refused('no-base');
       const target = baseBranchName(base);
       const primary = all.find((w) => w.primary && !w.bare);
@@ -532,7 +538,7 @@ export class WorktreeFinisher {
     if ('code' in at || at.wt.primary) return null;
     const { project, repo, wt } = at;
     const exists = await isDirectory(wt.path);
-    const base = await this.baseOf(project, repo);
+    const base = await this.baseFor(project, repo, wt.path);
     const half = exists ? await halfRemoved(project.commonDir, wt.path) : null;
     const [dirty, merged, links, loose] = await Promise.all([
       // git can't be asked in a folder with no `.git`: it would answer for whatever is around it
@@ -623,8 +629,9 @@ export class WorktreeFinisher {
     project: ProjectRecord,
     repo: string,
     wt: WorktreeInfo,
-    base: string | null
+    projectBase: string | null
   ): Promise<CleanupWorktree> {
+    const base = (await this.ownBase(repo, wt.path)) ?? projectBase;
     const exists = await isDirectory(wt.path);
     const [dirty, merged, links, touched] = await Promise.all([
       // a folder that is gone has nothing uncommitted in it
@@ -706,7 +713,7 @@ export class WorktreeFinisher {
     }
     // the window asks this first, before it closes any session (#1638 review)
     if (req.dryRun === true) return { kind: 'ready' as const };
-    const base = await this.baseOf(project, repo);
+    const base = await this.baseFor(project, repo, wt.path);
     const { unmerged } = await this.mergedState(repo, wt, base, false);
     let left: string | undefined;
     // unlink first, then git, then a plain check that nothing is left
@@ -904,6 +911,16 @@ export class WorktreeFinisher {
     const base = b ? (b.projectBase ?? b.defaultBase) : (setting ?? null);
     this.bases.set(project.id, { base, at: Date.now(), setting });
     return base;
+  }
+
+  /** ...and of this one worktree: the branch its own work started from goes first (issue 2355), while git still has it. */
+  private async baseFor(project: ProjectRecord, repo: string, folder: string, fresh = false): Promise<string | null> {
+    return (await this.ownBase(repo, folder)) ?? this.baseOf(project, repo, fresh);
+  }
+
+  private async ownBase(repo: string, folder: string): Promise<string | undefined> {
+    const own = this.deps.ownBase?.(folder);
+    return own !== undefined && (await this.deps.git.revParse(repo, own).catch(() => null)) ? own : undefined;
   }
 
   /** What a removal would lose: files changed and not committed, the ones git was told not to look at too (issue 2184). */

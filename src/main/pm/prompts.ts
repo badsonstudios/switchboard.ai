@@ -36,7 +36,9 @@ import {
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
 import { OLD_REPORT_TOOL, REPORT_TOOL, commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
+import type { ItemFrom } from '../../shared/pm-branch';
 import { pausedWords, retryOf } from './job-record';
+import { itemBranchLine } from './pm-branch';
 
 export const choice = (c: ModelChoice): string =>
   c.model || c.effort
@@ -276,6 +278,7 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
       ...(review ? [`reviewer "${review.name}" (${doing(review)})`] : []),
       ...(yours.at(-1) ?? []),
       ...(i.pr ? [`PR ${i.pr}`] : []),
+      ...(i.from?.own && !i.ending ? [`belongs on the branch "${i.from.own}"`] : []),
       ...(i.needsYou ? [`NEEDS THE USER: ${i.needsYou.reason}`] : []),
       ...(i.after?.step === 'finish' ? ['the finish command is running, and nothing is closed before it is over'] : []),
       ...(i.after?.step === 'stuck' ? ['nothing is closed until you clear needs_you'] : []),
@@ -311,12 +314,14 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
  * on is said here too: a message with new work opens a job, and a conversation
  * that knows nothing reads the board first.
  */
-export function pmStanding(project: string, playbook: string): string {
+export function pmStanding(project: string, playbook: string, branch?: string): string {
   return (
     `# You are the PM of the project "${project}"\n\n` +
     'This is a switchboard session with a standing role: the one PM of this project. The user types to you directly, and ' +
     'nobody hands you a form.\n\n' +
-    `${PM_ROLE}\n\n${playbook.trim()}`
+    `${PM_ROLE}\n` +
+    (branch ? `\n## The branch you work on\n\n${branch}\nThis is how it was when this conversation began; read_job says how it is now.\n` : '') +
+    `\n${playbook.trim()}`
   );
 }
 
@@ -436,6 +441,8 @@ export interface WorkerPromptInput {
   settings: PmSettings;
   job?: Job;
   item?: JobItem;
+  /** where its work starts from and goes back to (issue 2355) */
+  from?: ItemFrom;
   purpose: WorkerPurpose;
 }
 
@@ -456,6 +463,7 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
         ? 'You were started to REVIEW this item: read, check and report. Change nothing.'
         : 'You were started to do this item.',
       stagesLine(w.job, w.item, w.purpose, p.qa.mode === 'reviewer'),
+      ...branchLines(w, p),
       mergeLine(p),
       reviewLine(p)
     );
@@ -486,13 +494,20 @@ export function commandInstructions(w: WorkerPromptInput & { command: string }):
   if (w.item && w.job) {
     const p = effectivePolicy(w.settings, w.job);
     const reviewer = p.qa.mode === 'reviewer' && !p.qaByStartCommand;
-    parts.push(`## Your item\n\n- ${itemLine(w.item)}\n- ${stagesLine(w.job, w.item, w.purpose, reviewer)}`);
+    const facts = [itemLine(w.item), stagesLine(w.job, w.item, w.purpose, reviewer), ...branchLines(w, p, true)];
+    parts.push(`## Your item\n\n${facts.map((f) => `- ${f}`).join('\n')}`);
   }
   const project = (w.rules ?? NO_RULES).workerBrief.trim();
   if (project !== '') parts.push(`## What this project tells every worker session\n\n${project}`);
   if (w.task.trim() !== '') parts.push(`## A note from the session that started you\n\n${w.task.trim()}`);
   parts.push(commandPreamble(w.pmName));
   return parts.join('\n\n');
+}
+
+function branchLines(w: Pick<WorkerPromptInput, 'from' | 'purpose'>, p: JobPolicy, command = false): string[] {
+  // how a start command finishes an item is its own; it is still told where the item belongs
+  const line = itemBranchLine(w.from, { purpose: w.purpose, prs: p.mergePolicy !== 'leave-branch', command });
+  return line ? [line] : [];
 }
 
 function itemLine(item: JobItem): string {

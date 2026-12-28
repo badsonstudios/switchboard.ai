@@ -34,6 +34,7 @@ import {
   isItemEnding,
 } from '../../shared/pm-tools';
 
+import type { ItemFrom } from '../../shared/pm-branch';
 import { ITEM_SLOT, itemIdFits } from '../../shared/pm-rules';
 
 export type Changed = { ok: true; job: Job; item: JobItem } | { ok: false; reason: string };
@@ -571,6 +572,15 @@ export function linkSession(job: Job, itemId: string, session: ItemSession, noCo
     settled(item);
   }
   return { ok: true, job: next, item };
+}
+
+/**
+ * The branch an item's work started from and goes back to (issue 2355). A session
+ * that goes on in the worktree that is there changes nothing about that; one with a
+ * new branch does.
+ */
+export function cameFrom(job: Job, itemId: string, from: ItemFrom): Job {
+  return { ...job, items: job.items.map((i) => (i.id === itemId && (from.base !== undefined || !i.from) ? { ...i, from } : i)) };
 }
 
 /** The start command ran after all: what the item said it needed is no longer so. True when that changed it. */

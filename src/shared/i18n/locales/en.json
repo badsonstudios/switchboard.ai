@@ -4432,6 +4432,10 @@
       "label": "Details",
       "hint": "Show or hide the worktree this item is worked on in",
       "of": "Details of {item}",
+      "branch": "Branch",
+      "startedFrom": "Started from {base}",
+      "goesInto": "Its pull request goes into {into}",
+      "wentInto": "Its pull request went into {into}",
       "worktree": "Worktree",
       "gone": "Its worktree is gone: {folder}",
       "unknown": "Its worktree could not be found among this project’s."

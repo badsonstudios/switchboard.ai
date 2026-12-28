@@ -201,6 +201,8 @@ export interface PullRequestInfo {
   draft: boolean;
   /** the commit the PR's branch pointed at (gh's `headRefOid`), when gh said */
   headSha?: string;
+  /** the branch it goes into, when gh said (issue 2355) */
+  into?: string;
 }
 
 /**

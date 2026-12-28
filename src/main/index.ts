@@ -94,6 +94,7 @@ import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { pmInTurn } from './pm/job-ends';
 import { PmSessions } from './pm/pm-sessions';
+import { checkoutAt } from './pm/checkout';
 import { ProjectPms } from './pm/project-pm';
 import { projectHolding } from './pm/phone-name';
 import { ProjectCommands } from './pm/project-commands';
@@ -3583,6 +3584,8 @@ app
       git: gitService,
       gh,
       store: workspace,
+      // `pmSessions` is made below, and nothing asks before then
+      ownBase: (folder) => pmSessions.baseOfFolder(folder),
       log: projectLog,
     });
     // the PMs of every project (issue 2352); `pmSessions` is made below, and nothing
@@ -3961,6 +3964,7 @@ app
           return false;
         }
       },
+      checkout: checkoutAt,
       treeMadeAt: (folder) => {
         try {
           return fs.statSync(path.join(folder, '.git')).birthtimeMs;
@@ -3995,6 +3999,8 @@ app
           lookAtFolder(folder, {
             status: (f) => gitService.status(f),
             base: async (f) => {
+              const own = pmSessions.baseOfFolder(f);
+              if (own && (await gitService.revParse(f, own, 5_000))) return own;
               const b = await gitService.branches(f, 5_000, (await projectOfFolder(f))?.baseRef);
               return b ? (b.projectBase ?? b.defaultBase) : null;
             },
@@ -4111,6 +4117,8 @@ app
         return { pms: projectPms.namesIn(p.id) };
       },
       branches: async (folder) => gitService.branches(folder, 5_000, (await projectOfFolder(folder))?.baseRef),
+      remotes: (folder) => gitService.remoteNames(folder, 5_000),
+      countNotOn: (folder, rev, base) => gitService.countNotOn(folder, rev, base, 5_000),
       startJob: (req) => worktreeJobs.start(req),
       pushCard: (req) => {
         const win = currentWindow;
