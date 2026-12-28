@@ -18,6 +18,7 @@ import {
   forgetInWorkspaces,
   goToWorkspaceOf,
   isDocked,
+  isNewPm,
   isSwapping,
   joinElsewhere,
   movedElsewhere,
@@ -702,6 +703,26 @@ describe("a project with nothing in it shows its PM's card (issue 2254)", () => 
     showWorkspace(api, HOME);
     settle();
     expect(rung()).toEqual({ ladder: 'expanded', unopened: false });
+  });
+
+  it('while the screen is never still nothing puts it away, and it is known as new all the same (issue 2326)', () => {
+    sessionStore.setSessions([...S, { ...session('pm', '/code/p'), status: 'not-started' as const }]);
+    for (let i = 0; i < 20; i++) {
+      checkStartView(api);
+      vi.advanceTimersByTime(START_VIEW_AFTER_MS - 1);
+    }
+    expect(sessionStore.getPresentation('pm')).toMatchObject({ ladder: 'expanded', unopened: false });
+    expect(isNewPm(api, 'pm')).toBe(true);
+    settle();
+    expect(sessionStore.getPresentation('pm')).toMatchObject({ ladder: 'hidden', unopened: true });
+    expect(isNewPm(api, 'pm')).toBe(true);
+    showWorkspace(api, 'p');
+    settle();
+    expect(isNewPm(api, 'pm')).toBe(false);
+    // open there, with another project on the screen
+    showWorkspace(api, HOME);
+    expect(api.getPanel('session-pm')).toBeUndefined();
+    expect(isNewPm(api, 'pm')).toBe(false);
   });
 
   it('a session gone to in it comes alone: the PM does not stand beside it', () => {
