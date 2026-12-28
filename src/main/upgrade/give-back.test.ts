@@ -115,7 +115,7 @@ describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
 
   it('and the summary says what went back', () => {
     const d = from090();
-    expect(d.counts).toEqual({ pmsBack: 3, jobsBack: 3, jobsPastBack: 2, itemsBack: 1, jobsWaiting: 2 });
+    expect(d.counts).toEqual({ pmsBack: 3, jobsBack: 3, jobsPastBack: 2, itemsBack: 1, jobsWaiting: 1 });
     expect(d.summary).toMatchObject({ from: '0.9.0', backup: HOW.backup });
   });
 
@@ -364,10 +364,23 @@ describe('the message boxes', () => {
   it('a PM that has its jobs back is told how they stand, behind what the user had typed there', () => {
     const d = from090();
     expect(d.box('build').startsWith('half a sentence\n\nWritten by the update to Switchboard 0.9.1, and not sent.')).toBe(true);
-    for (const words of ['It is a PM of "Shop" again', 'given its work to "Labels"', '- Job 3 ("Build the front"): 2 items, 2 not ended.', '12, "Fit the door", is with the worker session', '1 report that nobody', 'It waits until this message is sent'])
+    for (const words of ['It is a PM of "Shop" again', 'given its work to "Labels"', '- Job 3 ("Build the front"): 2 items, 2 not ended.', '12, "Fit the door", is with the worker session', '1 report that nobody'])
       expect(d.box('build')).toContain(words);
-    // a worker session of this one is brought back by the start, so its job does not wait
-    expect(d.box('design')).not.toContain('Nobody is at work');
+    // a worker session of Design is brought back by the start, and Build is given its report by
+    // it: a PM that hears anything then is told to go on with its board, so neither job waits
+    for (const id of ['design', 'build']) expect(d.box(id)).not.toContain('Nobody is at work');
+    expect(d.box('blog-pm')).toContain('It waits until this message is sent');
+  });
+
+  it('a PM that gets no news from the start is told that its job waits, and one closed worker without a report is no report', () => {
+    const d = from090((now) => {
+      const news = now.sessions.find((s) => s.id === KEPT)!.keptNews![0];
+      delete news.untold;
+      delete news.reported;
+    });
+    expect(d.box('build')).toContain('It waits until this message is sent');
+    expect(d.box('build')).not.toContain('that nobody had been given');
+    expect(d.counts).toMatchObject({ jobsWaiting: 2 });
   });
 });
 

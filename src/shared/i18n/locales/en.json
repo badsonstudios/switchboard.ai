@@ -3889,7 +3889,7 @@
       "unread": "{count, plural, one {1 saved record could not be read. It is kept as it was, and not used.} other {# saved records could not be read. They are kept as they were, and not used.}}"
     },
     "backup": "To go back, follow the page \"HOW TO GO BACK\" in the folder with what was saved before:",
-    "again": "The page \"What changed\" in the user manual says it all in more words. This list is under Help, What the Update Changed."
+    "again": "The page \"What the update changed\" in the user manual says it all in more words. This list is under Help, What the Update Changed."
   },
   "pinnedCards": {
     "title": "Where pinned cards sit",

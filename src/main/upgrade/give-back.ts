@@ -60,25 +60,29 @@ function leaving(job: Job): Job {
 }
 
 /**
- * Nobody goes on with this job before its PM does: a restart (`pm/resume-plan`)
- * brings back a worker session that was cut off, and gives a PM the reports, the
- * failures, the quiet sessions and the cut-off starts nobody has heard of. With none
- * of those the job stands still, one without items too.
+ * What the restart does by itself for a job that is running (`pm/resume-plan`).
+ * `news`: its PM is given a report, a failure, a quiet session or a cut-off start
+ * that nobody has heard of, and is told then to go on with ALL of its board.
+ * `goes-on`: a worker session that was cut off is brought back, and nobody is told.
+ * `stands-still`: neither, so nobody goes on with it before its PM does. One
+ * without items does too.
  */
-function waitsForThePm(job: Job, card: (id: string) => PersistedSession | undefined): boolean {
-  if (job.state !== 'running') return false;
-  return !job.items.some((i) => {
-    if (i.ending) return false;
-    if (i.starting) return true;
-    return (['work', 'review'] as const).some((purpose) => {
+function afterTheRestart(job: Job, card: (id: string) => PersistedSession | undefined): 'news' | 'goes-on' | 'stands-still' {
+  let found: 'goes-on' | 'stands-still' = 'stands-still';
+  for (const i of job.items) {
+    if (i.ending) continue;
+    if (i.starting) return 'news';
+    for (const purpose of ['work', 'review'] as const) {
       const s = i.sessions.filter((x) => x.purpose === purpose).at(-1);
       const link = s && card(s.cardId)?.startedBy;
-      if (!link) return false;
-      if (link.reported) return link.untold !== undefined;
-      if (s.failed === 'died' || link.toldEnded) return !link.toldEnded;
-      return s.youAt === undefined && (s.working === true || !link.toldIdle);
-    });
-  });
+      if (!link) continue;
+      if (link.reported ? link.untold !== undefined : !link.toldEnded && s.failed === 'died') return 'news';
+      if (link.reported || link.toldEnded || s.youAt !== undefined) continue;
+      if (s.working) found = 'goes-on';
+      else if (!link.toldIdle) return 'news';
+    }
+  }
+  return found;
 }
 
 /** What goes back to one session. */
@@ -218,7 +222,7 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
       if (!to) return true;
       to.by.add(s.id);
       to.card.keptNews = [...(to.card.keptNews ?? []), k].slice(-MAX_KEPT_NEWS);
-      to.reports++;
+      if (k.untold !== undefined) to.reports++;
       return false;
     });
     if (stays.length > 0) s.keptNews = stays;
@@ -230,7 +234,9 @@ export function giveBack(from: WorkspaceState, copy: OldCopy | undefined, repos:
   const card = (id: string): PersistedSession | undefined => byId.get(id);
   for (const [cardId, b] of back) {
     const open = b.jobs.filter((j) => !isOver(j));
-    const waiting = open.filter((j) => waitsForThePm(j, card));
+    const running = open.filter((j) => j.state === 'running').map((job) => ({ job, how: afterTheRestart(job, card) }));
+    const told = b.reports > 0 || running.some(({ how }) => how === 'news');
+    const waiting = told ? [] : running.filter(({ how }) => how === 'stands-still').map(({ job }) => job);
     add('jobsWaiting', waiting.length);
     for (const j of open) if (j.state === 'paused') add(j.paused?.why === 'week' ? 'jobsPausedWeek' : 'jobsPaused');
     if (open.length + b.reports === 0) continue;
