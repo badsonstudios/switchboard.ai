@@ -42,7 +42,7 @@ import { DEFAULT_PANEL_ID, PanelContext, PanelId, type PmAway } from '../extensi
 import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
 import { usePmItemCount } from '../lib/pm-records';
 import { firstStartOver } from '../lib/pm-first';
-import { handToPm, isPmCard, pmToHandTo, setPmKeeper } from '../lib/hand-to-pm';
+import { handToPm, isPmCard, pmsToHandTo, setPmKeeper } from '../lib/hand-to-pm';
 import { BOARD_PANEL_ID, PmAwayTabs } from './PmAwayTabs';
 import { PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
 import { sessionExited } from '../lib/session-link';
@@ -4240,7 +4240,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                             {t('dispatch.menu')}
                           </button>
                         )}
-                        {cardId && live?.id && pmToHandTo(cardId) && (
+                        {cardId && live?.id && pmsToHandTo(cardId).length > 0 && (
                           <button
                             data-testid="card-hand-to-pm"
                             onClick={(e) => {

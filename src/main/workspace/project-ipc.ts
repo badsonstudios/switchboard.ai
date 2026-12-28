@@ -70,7 +70,7 @@ export interface ProjectIpcExtras {
   };
   /** "Open folder in editor" on a worktree, after main checked it is one */
   openInEditor?: (folder: string) => 'opened' | 'no-editor';
-  /** every project's one PM (issue 2254) */
+  /** the PMs of every project (issues 2254 and 2352) */
   pms?: {
     ensure(projectId: string): Promise<string | undefined>;
     renamed(before: ProjectRecord, after: ProjectRecord): void;

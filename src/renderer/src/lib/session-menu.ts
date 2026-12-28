@@ -30,7 +30,7 @@ import {
   starterIsOpen,
 } from './started-sessions';
 import { handToPmMenuItems } from './hand-to-pm';
-import { pmMenuItems } from './pm-role';
+import { pmMenuItems, pmRoleMenuItems } from './pm-role';
 import React from 'react';
 import type { DockviewApi } from 'dockview-react';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
@@ -182,8 +182,9 @@ export function sessionMenuItems(
           },
         ]
       : []),
-    // the PM's own item, and a plain session's way to its project's PM (issue 2259)
-    ...[...pmMenuItems(s, t, f.view), ...handToPmMenuItems(s.id, t, f.view)].map((item) => ({
+    // the PM's own items, a plain session's way to a PM of its project (issue
+    // 2259), and from the one to the other (issue 2352)
+    ...[...pmMenuItems(s, t, f.view), ...handToPmMenuItems(s.id, t, f.view), ...pmRoleMenuItems(s, t, f.view)].map((item) => ({
       ...item,
       run: () => {
         run.back?.();

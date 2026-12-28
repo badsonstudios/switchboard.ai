@@ -45,6 +45,7 @@ import type {
   PmTextOpened,
   PmTextSave,
 } from '../shared/pm';
+import type { NewPm } from '../shared/project-pms';
 import type { PmRulesFile, PmRulesSave, ProjectRules } from '../shared/pm-rules';
 import type { RemoteControlChange, RemoteControlView } from '../shared/remote-control';
 import type { KeepAwakeState } from '../shared/keep-awake';
@@ -1542,11 +1543,18 @@ const api = {
     all: (): Promise<PmRecord[]> => ipcRenderer.invoke('pm:all'),
     /** what the user typed to a PM that has not started: start its card with this `startId` */
     firstMessage: (cardId: string, text: string): Promise<PmAnswer<FirstMessage>> => ipcRenderer.invoke('pm:firstMessage', cardId, text),
-    /** a plain session's conversation as a message for its project's PM; nothing is sent */
+    /** a plain session's conversation as a message for a PM of its project; nothing is sent */
     handOver: (sessionId: string): Promise<HandOver> => ipcRenderer.invoke('pm:handOver', sessionId),
-    /** worker sessions at once, for the whole project */
+    /** + PM: another one for this project, not started */
+    add: (projectId: string, ask: NewPm): Promise<PmAnswer<{ cardId: string }>> => ipcRenderer.invoke('pm:add', projectId, ask),
+    /** Make this a PM, and Make this a plain session: the conversation and the board stay with the session */
+    make: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:make', cardId),
+    unmake: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:unmake', cardId),
+    /** Remove this PM: only one nobody has written to */
+    remove: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:remove', cardId),
+    /** worker sessions at once, for this PM */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
-    /** Pause, Resume or Stop the project's work; `asked`: worker sessions that were asked to wrap up */
+    /** Pause, Resume or Stop this PM's work; `asked`: worker sessions that were asked to wrap up */
     control: (cardId: string, what: JobControl): Promise<PmAnswer<{ asked?: number }>> =>
       ipcRenderer.invoke('pm:control', cardId, what),
     /** one card's role or record moved; no `record` = it is not a PM session (any more) */

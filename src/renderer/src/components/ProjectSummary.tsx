@@ -8,23 +8,24 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { countedJobs, countsOf, needingOf, projectStands } from '../../../shared/pm-board';
-import { usePmRecord, useNeedingIn, useWaiting } from '../lib/pm-records';
+import { usePmRecords, useNeedingIn, useWaiting } from '../lib/pm-records';
 import { summaryWords } from '../lib/pm-view';
 import '../theme/pm-board.css';
 import '../theme/project-row.css';
 
 export function ProjectSummary(props: {
   projectId: string;
-  pm: string | undefined;
-  /** the PM's own session is at work */
+  /** its PMs: what it says is of all of them together */
+  pms: readonly string[];
+  /** a PM's own session is at work */
   busy: boolean;
   id: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const record = usePmRecord(props.pm);
+  const records = usePmRecords(props.pms);
   const waiting = useWaiting();
-  const needy = useNeedingIn(props.projectId, props.pm);
-  const s = projectStands(record, waiting, needy, props.busy);
+  const needy = useNeedingIn(props.projectId, props.pms);
+  const s = projectStands(records, waiting, needy, props.busy);
   const words: Array<{ key: string; tone?: string; text: string }> = [
     ...(s.needs > 0 ? [{ key: 'needs', tone: 'needs', text: t('projects.stands.needs', { n: s.needs }) }] : []),
     ...(s.paused ? [{ key: 'paused', text: t('projects.stands.paused') }] : []),
@@ -32,7 +33,7 @@ export function ProjectSummary(props: {
     ...(s.word ? [{ key: s.word, ...(s.word === 'working' ? { tone: 'working' } : {}), text: t(`projects.stands.${s.word === 'working' ? 'busy' : s.word}`) }] : []),
   ];
   // in full, by the stages, and what the jobs are
-  const jobs = countedJobs(record);
+  const jobs = records.flatMap((r) => countedJobs(r));
   const hint = [
     ...(jobs.length > 0 ? [summaryWords(t, countsOf(jobs, needingOf(waiting, needy))).map((w) => w.text).join(t('pmBoard.row.join'))] : []),
     ...jobs.map((j) => j.text),
