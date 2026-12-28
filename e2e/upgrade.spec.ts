@@ -8,7 +8,7 @@
 // the window does there (the workspace split, the pins); that the list, the
 // boards and the message boxes say it; that no session was started for it and
 // nothing was sent; and that the summary is there once, and again when asked for.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -171,6 +171,14 @@ const pmsIn = (w: Page, name: string): Promise<string[]> =>
   project(w, name).locator('.rail-row[data-pm="true"] [data-rail-open]').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.railOpen!));
 const drafts = async (w: Page): Promise<string> =>
   (await w.locator('textarea').filter({ visible: true }).evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))).join('\n');
+/** A PM's own board, from the menu on its row. Never "the first Board tab": a PM beside it has one too, as soon as its session runs. */
+async function boardOf(w: Page, title: string, cardId: string): Promise<Locator> {
+  await row(w, title).click({ button: 'right' });
+  await w.getByRole('menuitem', { name: `Show the board of ${title}`, exact: true }).click();
+  const board = w.locator(`[data-pm-board="${cardId}"]:visible`);
+  await expect(board).toBeVisible({ timeout: 15_000 });
+  return board;
+}
 const titles = (w: Page): Promise<string[]> => w.locator('nav .rail-row [data-rail-title]').allTextContents();
 
 test.describe('a data folder of an older version (issues 2260 and 2356)', () => {
@@ -205,7 +213,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     expect(fs.existsSync(path.join(backup, 'HOW TO GO BACK.txt'))).toBe(true);
 
     // ── the list: every PM is one still, and everyone else is there once, where they stood ──
-    expect(await pmsIn(w, 'alpha')).toEqual([id('one'), id('two')]);
+    await expect.poll(() => pmsIn(w, 'alpha'), { timeout: 25_000 }).toEqual([id('one'), id('two')]);
     expect(read(home).projects.map((p) => [p.name, p.pms?.length])).toEqual([['alpha', 2], ['beta', 1], ['gamma', 1]]);
     expect(read(home).projects.find((p) => p.name === 'gamma')!.pms).toEqual([id('solo')]);
     await expect(w.locator('nav')).not.toContainText(/Shop floor|Storefront/);
@@ -217,17 +225,15 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     await row(w, 'three').locator('[data-rail-title]').click();
     await expect.poll(async () => (await tabsOn(w)).join(' | ')).toMatch(/three.*four|four.*three/);
     await row(w, 'two').locator('[data-rail-title]').click();
-    await expect.poll(async () => (await tabsOn(w)).join(' | ')).toContain('four');
-    expect((await tabsOn(w)).join(' | ')).not.toContain('three');
+    await expect.poll(async () => (await tabsOn(w)).join(' | ')).toMatch(/^(?!.*three).*four/);
 
     // ── each PM has its own board, with its own job and the item numbers it had ──
-    const atOnce = w.locator('input[data-pm-at-once], [data-pm-at-once] input').filter({ visible: true });
     const shown = (sel: string) => w.locator(sel).filter({ visible: true });
-    await w.locator('[data-vtab="pm-board"]').filter({ visible: true }).first().click();
-    await expect(shown('[data-pm-row="12"]')).toContainText('Fit the tills', { timeout: 15_000 });
-    await expect(shown('[data-pm-row]')).toHaveCount(1);
-    await expect(atOnce).toHaveValue('3');
-    await expect(w.locator('.pmb').filter({ visible: true })).not.toContainText('The spring work');
+    const second = await boardOf(w, 'two', id('two'));
+    await expect(second.locator('[data-pm-row="12"]')).toContainText('Fit the tills', { timeout: 15_000 });
+    await expect(second.locator('[data-pm-row]')).toHaveCount(1);
+    await expect(second.locator('[data-pm-at-once]')).toHaveValue('3');
+    await expect(second).not.toContainText('The spring work');
     await row(w, 'one').locator('[data-rail-title]').click();
     // it was left on its board, and is there again
     await expect(shown(`[data-pm-board="${id('one')}"]`)).toBeVisible({ timeout: 15_000 });
@@ -282,7 +288,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     await expect(row(again, 'one')).toBeVisible({ timeout: 25_000 });
     await expect(notice(again)).toHaveCount(0);
     await expect(again.getByTestId('pins-notice')).toHaveText('');
-    expect(await titles(again)).toEqual(list);
+    await expect.poll(() => titles(again), { timeout: 25_000 }).toEqual(list);
     expect(backups(home)).toHaveLength(1);
     await palette(again, 'What the update changed');
     await expect(notice(again)).toBeVisible();
@@ -296,9 +302,9 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     expect(help).toBe(true);
     await expect(notice(again)).toBeVisible();
     await a.close();
-    const second = read(home);
-    for (const key of ['version', 'projects', 'pmRecords', 'upgrade', 'unread']) expect(second[key], key).toEqual(first[key]);
-    expect(second.sessions.map((s) => [s.id, s.pm, s.startedBy])).toEqual(first.sessions.map((s) => [s.id, s.pm, s.startedBy]));
+    const after = read(home);
+    for (const key of ['version', 'projects', 'pmRecords', 'upgrade', 'unread']) expect(after[key], key).toEqual(first[key]);
+    expect(after.sessions.map((s) => [s.id, s.pm, s.startedBy])).toEqual(first.sessions.map((s) => [s.id, s.pm, s.startedBy]));
   });
 
   // The upgrade waits while somebody has the workspace file open, and until it is done
@@ -371,7 +377,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     expect(fs.readFileSync(path.join(dataDir(home), backups(home)[0], 'workspace.json'), 'utf8')).toBe(body);
 
     // ── the list: Shop's three, each with its own worker sessions ────────────
-    expect([...(await pmsIn(w, 'Shop'))].sort()).toEqual(['build', 'design', 'labels']);
+    await expect.poll(async () => (await pmsIn(w, 'Shop')).sort(), { timeout: 25_000 }).toEqual(['build', 'design', 'labels']);
     const under = (pm: string) => w.locator(`[data-pm-block="${pm}"] [data-rail-open]`).evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.railOpen!));
     expect(await under('build')).toEqual(['build', 'w-build']);
     expect((await under('design')).sort()).toEqual(['design', 'r-design', 'w-design', 'w-extra']);
@@ -380,8 +386,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     // ── the item that 0.9.0 had made 12.2 is 12 again, on its own board ──────
     await row(w, 'Design work').locator('[data-rail-title]').click();
     await expect.poll(() => drafts(w), { timeout: 25_000 }).toContain('had made this session a plain one');
-    await w.locator('[data-vtab="pm-board"]').filter({ visible: true }).first().click();
-    const board = w.locator('[data-pm-board="design"]').filter({ visible: true });
+    const board = await boardOf(w, 'Design work', 'design');
     await expect(board.locator('[data-pm-row="12"]')).toContainText('Draw the door', { timeout: 15_000 });
     await expect(board).not.toContainText('Fit the door');
     // ── what 0.9.0 told the one that had the work of all three was never sent, and is not true any more ──
@@ -401,7 +406,7 @@ test.describe('a data folder of an older version (issues 2260 and 2356)', () => 
     a = await launchApp({ home, env: ENV });
     await expect(row(a.window, 'Labels')).toBeVisible({ timeout: 25_000 });
     await expect(notice(a.window)).toHaveCount(0);
-    expect(await titles(a.window)).toEqual(list);
+    await expect.poll(() => titles(a!.window), { timeout: 25_000 }).toEqual(list);
     expect(backups(home)).toHaveLength(1);
     await a.close();
     const second = read(home);
