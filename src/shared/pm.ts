@@ -791,6 +791,11 @@ export function openJobs(r: HasJobs | undefined): Job[] {
   return currentJobs(r).filter((j) => j.state !== 'finished');
 }
 
+/** Is one of the project's own commands under way for a job on the board: an item's finish command, or the job's wrap-up? */
+export function commandsRun(r: HasJobs | undefined): boolean {
+  return currentJobs(r).some((j) => j.report === 'wrap-up' || j.items.some((i) => i.after?.step === 'finish'));
+}
+
 /** Every job of the record, the past ones first. */
 export function allJobs(r: Pick<PmRecord, 'job' | 'also' | 'past'> | undefined): Job[] {
   return r ? [...r.past, ...currentJobs(r)] : [];
@@ -1221,6 +1226,8 @@ export type PmRefusal =
   /** another session started or dispatched it */
   | 'not-yours'
   | 'job-open'
+  /** a finish or wrap-up command of the project is under way in its name */
+  | 'commands-run'
   | 'not-started';
 
 /** `pm:control`: the three buttons on a board. */

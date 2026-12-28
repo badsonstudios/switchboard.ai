@@ -183,6 +183,13 @@ describe('a project that had PM sessions in version 0.8.167', () => {
     expect(w.projects[0].pm).toBe('one');
   });
 
+  it('...also when its folder is gone, so that nobody can say which project it is in', async () => {
+    const w = world([project('a', { pm: 'far' })], [session('far', '/gone/tree'), session('stray', '/gone/other')]);
+    expect(await w.pms.ensure('a')).toBe('far');
+    expect(pmsOf(w)).toEqual(['far']);
+    expect(w.sessions).toHaveLength(2);
+  });
+
   it('one in a worktree is, and git is asked only about a folder the app does not know', async () => {
     const w = world([project('a', { made: ['/wt/a1'] })], [session('in-tree', '/wt/a1')]);
     expect(await w.pms.ensure('a')).toBe('in-tree');
@@ -222,6 +229,15 @@ describe('what happens to the project later', () => {
     w.sessions[0].identity.title = 'Boss';
     w.pms.renamed({ ...before, name: 'New' }, { ...before, name: 'Newer' });
     expect(w.sessions.find((s) => s.id === id)?.identity.title).toBe('Boss');
+  });
+
+  it('...and to the numbered ones + PM suggests', async () => {
+    const w = world([project('a')]);
+    await w.pms.ensure('a');
+    await w.pms.add('a', { name: '' });
+    await w.pms.add('a', { name: 'PM: A 2 tickets' });
+    w.pms.renamed(w.projects[0], { ...w.projects[0], name: 'New' });
+    expect(w.sessions.map((s) => s.identity.title).sort()).toEqual(['PM: A 2 tickets', 'PM: New', 'PM: New 2']);
   });
 
   it('removed: a PM nobody has written to goes with it, one that has worked stays', async () => {
@@ -369,6 +385,29 @@ describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
     w.readOnly = true;
     expect(why(w.pms.unmake('one'))).toBe('read-only');
     expect(pmsOf(w)).toEqual(['one', 'two']);
+  });
+
+  it('one with a job behind it and no conversation is unmade, and not removed: each has one way out', () => {
+    const w = world(
+      [project('a', { pms: ['old', 'done'] })],
+      [session('old', '/a'), session('done', '/a')],
+      [{ cardId: 'old', past: [job('2026-12-20')] }, { cardId: 'done', job: job('2026-12-20'), past: [] }]
+    );
+    w.idle.add('old').add('done');
+    for (const id of ['old', 'done']) {
+      expect(why(w.pms.remove(id))).toBe('already-started');
+      expect(w.pms.unmake(id)).toEqual({ ok: true });
+    }
+    expect(w.sessions.map((s) => s.id).sort()).toEqual(['done', 'old']);
+    expect(pmsOf(w)).toEqual([]);
+  });
+
+  it('nor one while a command of the project runs for a job that is over', () => {
+    const over = job('2026-12-20');
+    const w = world([project('a', { pms: ['one'] })], [session('one', '/a')], [{ cardId: 'one', job: { ...over, report: 'wrap-up' }, past: [] }]);
+    expect(why(w.pms.unmake('one'))).toBe('commands-run');
+    w.records.set('one', { cardId: 'one', job: { ...over, report: 'owed' }, past: [] });
+    expect(w.pms.unmake('one')).toEqual({ ok: true });
   });
 });
 
