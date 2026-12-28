@@ -439,7 +439,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
           type: 'string',
           description:
             'What a new branch starts from, such as "origin/main". Only read with "branch", and only when ' +
-            "that branch does not exist yet. Defaults to the project's own base.",
+            "that branch does not exist yet. Defaults to the branch you work on when your folder is a worktree with a branch of its " +
+            "own, else to the project's own base.",
         },
         [START_NAME_ARG]: {
           type: 'string',
@@ -1146,6 +1147,7 @@ export function renderStart(payload: unknown): string {
         "and its branch, so they can overwrite each other's changes. If that is not what you meant, start the " +
         'next one with "branch" to give it a worktree of its own.'
       : '';
+  const from = renderFrom(asRecord(p.from));
   switch (p.state) {
     case 'started': {
       const s = asRecord(p.session);
@@ -1158,12 +1160,12 @@ export function renderStart(payload: unknown): string {
           `idle and will not report by itself.${runsOn}${inMode}${sharing} Send it the task with send_to_session.${count}`
         );
       }
-      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${runsOn}${inMode}${sharing}${count}${wait}`;
+      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${from}${runsOn}${inMode}${sharing}${count}${wait}`;
     }
     case 'starting':
       return (
         `switchboard asked its window to open "${name}" in ${folder}, but the session had not started when ` +
-        `this answer was written. It normally starts within seconds; list_sessions will show it.${willRunOn}${willBeIn}${sharing}${count}` +
+        `this answer was written. It normally starts within seconds; list_sessions will show it.${from}${willRunOn}${willBeIn}${sharing}${count}` +
         ' Do not start it again.' +
         wait
       );
@@ -1172,11 +1174,32 @@ export function renderStart(payload: unknown): string {
         `switchboard is building a worktree for branch ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
         'NOT running yet: it starts by itself, with your prompt, when the worktree is ready, which can take ' +
         'minutes if the project has a setup command. You will be told if the build fails.' +
-        `${willRunOn}${willBeIn}${count} Do not start it again.${wait}`
+        `${from}${willRunOn}${willBeIn}${count} Do not start it again.${wait}`
       );
     default:
       return 'switchboard could not tell whether the session was started. Check list_sessions before trying again.';
   }
+}
+
+/** The branch a PM in a worktree works on, and what its worker session has of it (issue 2355). */
+function renderFrom(from: Record<string, unknown>): string {
+  if (typeof from.own !== 'string') return '';
+  const own = flat(from.own);
+  if (from.gone === true) {
+    return (
+      ` NOTE: the item began on the branch "${own}", and that branch is not there any more: it was renamed or deleted. The worker ` +
+      'session is told to open no pull request until it knows which branch the work goes into now. Ask the user, and send it the answer.'
+    );
+  }
+  const unpushed = typeof from.unpushed === 'number' ? from.unpushed : 0;
+  return (
+    ` ${typeof from.base === 'string' ? `Its work starts from ${flat(from.base)}. ` : ''}It belongs on your branch, "${own}".` +
+    (unpushed > 0
+      ? ` NOTE: ${unpushed} commit${unpushed === 1 ? '' : 's'} on "${own}" ${unpushed === 1 ? 'is' : 'are'} not pushed, so the new worktree does not have ` +
+        `${unpushed === 1 ? 'it' : 'them'}. If the work needs ${unpushed === 1 ? 'it' : 'them'}, push, and tell the worker session to merge ${flat(from.base)}.`
+      : '') +
+    (from.notOnRemote === true ? ` NOTE: no remote has a branch "${own}" yet. Push it before a pull request is opened against it.` : '')
+  );
 }
 
 /** What became of a `report_to_pm` (#1800), for the worker session. */

@@ -80,6 +80,9 @@ import type { ItemClose } from '../pm/item-close';
 import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import type { CardStart, PmGate, PmStart, WorkerWords } from '../pm/pm-sessions';
+import { refOfBranch, remoteRefOf, spelledAs, type ItemFrom } from '../../shared/pm-branch';
+import { isRev } from '../git/git-log';
+import { prTarget } from '../workspace/worktree-finish';
 import { notAPmWords } from './start-refusal';
 
 /** How long `start_session` waits for the window to start the session. */
@@ -134,6 +137,8 @@ export interface PendingStart extends CardStart {
   byCard: string;
   byName: string;
   title: string;
+  /** what its starter wrote; `prompt` has it with everything around it */
+  task: string;
   /** set while a worktree is being built for it */
   jobId?: string;
   folder: string;
@@ -275,6 +280,22 @@ export async function applyStartSettings(
   return problems;
 }
 
+/**
+ * Where a worker session of a PM with a branch of its own came from (issue 2355).
+ * Absent for a PM in the main folder.
+ */
+export interface StartFrom {
+  own: string;
+  /** what the new branch started from; absent = its branch or folder was there already */
+  base?: string;
+  /** commits on the PM's branch that the remote does not have, and so neither does the new worktree */
+  unpushed?: number;
+  /** no remote has such a branch, so no pull request can go against it yet */
+  notOnRemote?: true;
+  /** `own` is the branch the item began with, and it is not there any more */
+  gone?: true;
+}
+
 export type StartReceipt =
   /** `tasked` false: it is open but would not take its first prompt */
   | {
@@ -292,6 +313,8 @@ export type StartReceipt =
       mode?: AutonomyMode;
       /** it has the starter's allow-all */
       allowAll?: boolean;
+      /** the PM's own branch, which its work started from (issue 2355) */
+      from?: StartFrom;
       /** sessions that were already running in that folder (issue 1821); absent when none were */
       sharing?: string[];
       /** the start command that does not exist there, so nothing was sent (issue 2145) */
@@ -307,6 +330,7 @@ export type StartReceipt =
       mode?: AutonomyMode;
       allowAll?: boolean;
       sharing?: string[];
+      from?: StartFrom;
     }
   /** a worktree is being built; the session starts when it is ready */
   | {
@@ -318,6 +342,7 @@ export type StartReceipt =
       settings?: StartSettings;
       mode?: AutonomyMode;
       allowAll?: boolean;
+      from?: StartFrom;
     };
 
 /** What a PM session's receipt says besides (issue 2143). */
@@ -376,6 +401,10 @@ export interface StartedSessionsDeps {
   /** the project this folder's repository is open as, or null */
   projectFor(folder: string): Promise<{ id: string; primaryPath?: string } | null>;
   branches(folder: string): Promise<ProjectBranches | null>;
+  /** the repository's remotes, by name; null = git could not say. Absent: not asked, and no pull request's target is written down */
+  remotes?(folder: string): Promise<readonly string[] | null>;
+  /** how many commits `rev` has that `base` lacks (issue 2355); null = not known */
+  countNotOn?(folder: string, rev: string, base: string): Promise<number | null>;
   startJob(req: NewWorktreeRequest): Promise<WorktreeJob | null>;
   /** ask the window for a card; FALSE when there is no window */
   pushCard(req: StartCardRequest): boolean;
@@ -581,6 +610,12 @@ interface Notice {
   wanted?: () => boolean;
 }
 
+/** A PM on a branch switchboard cannot name to git, and that did not name it itself (issue 2355). */
+const unusableOwn = (own: string): string =>
+  `nothing was started: your own branch is called "${cleanSenderName(own)}", and switchboard starts a new worktree only from a name of ` +
+  'plain letters, digits and . _ / + @ -. Tell the user, who can rename the branch (git branch -m), or pass another branch, a tag or a ' +
+  'commit as "base"; the commit your folder is on is one';
+
 export class StartedSessions {
   private readonly pending = new Map<string, PendingStart>();
   /** startId → the `start` call waiting to hear the session began */
@@ -755,6 +790,7 @@ export class StartedSessions {
       startId,
       byCard,
       byName,
+      task,
       title: named || (hasBranch ? (args.branch as string).trim() : 'worker session'),
       ...words,
       folder: '',
@@ -868,6 +904,7 @@ export class StartedSessions {
       ...(allowAll ? { allowAll: true } : {}),
     };
 
+    const baseArg = typeof args.base === 'string' ? args.base.trim() : '';
     // Asked right before something is opened or built: Pause may have been pressed
     // while this start was being checked. From there on it is under way (issue 2147).
     const onHold = (): string | undefined => (held.pm.item ? this.deps.pm?.onHold(byCard) : undefined);
@@ -893,6 +930,10 @@ export class StartedSessions {
             : "switchboard could not tell which folder is the project's main one, and this job's start command has to start there",
         };
       }
+      // a start command makes the branch itself, and is told which one to start from
+      const came = await this.cameFrom(held, caller.folder, inMain ? { command: true } : {});
+      if (!came.ok) return came;
+      const from = came.value.said ? { from: came.value.said } : {};
       if (!hit) {
         const have = trees.map((t) => t.path).join(', ');
         return {
@@ -934,13 +975,14 @@ export class StartedSessions {
             session: { id: began.liveId, name: s.ok ? s.value.name : title },
             running: count,
             ...asked,
+            ...from,
             ...shared,
             ...(began.problems.length > 0 ? { settingsProblems: began.problems } : {}),
             ...(began.noCommand !== undefined ? { noCommand: began.noCommand } : {}),
           },
         };
       }
-      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, ...asked, ...shared } };
+      return { ok: true, value: { state: 'starting', name: title, folder: hit.path, running: count, ...asked, ...from, ...shared } };
     }
 
     // ── a new worktree ──
@@ -956,10 +998,10 @@ export class StartedSessions {
     }
     const branches = await this.deps.branches(caller.folder).catch(() => null);
     const exists = branches?.local.includes(branch) === true;
-    const base =
-      typeof args.base === 'string' && args.base.trim() !== ''
-        ? args.base.trim()
-        : (branches?.projectBase ?? branches?.defaultBase ?? undefined);
+    const came = await this.cameFrom(held, caller.folder, { branch, isNew: !exists, base: baseArg, branches });
+    if (!came.ok) return came;
+    const { base } = came.value;
+    const from = came.value.said ? { from: came.value.said } : {};
     const title = named || branch;
     const wait = onHold();
     if (wait) return { ok: false, reason: wait };
@@ -1007,6 +1049,124 @@ export class StartedSessions {
         branch,
         running: this.runningFor(byCard),
         ...asked,
+        ...from,
+      },
+    };
+  }
+
+  /**
+   * Which branch the work comes from and goes back to (issue 2355), written on the
+   * held start: its worker is told, and its item keeps it.
+   *
+   * A PM in the project's MAIN folder: the base the project has, as ever. A PM in a
+   * WORKTREE: the branch it is on, as origin has it (a pull request goes against
+   * that one, and what was merged since is only there), else its own copy. A
+   * `base` the PM names goes first for the START; the item belongs on the PM's
+   * branch all the same, and goes back there. It is refused when the PM does not
+   * know that its branch was switched, and when that branch is not there any more:
+   * a new worktree from the project's base instead would be the wrong work, unseen.
+   *
+   * `branch`: a worktree is to be made for it. Neither that nor `command`: the
+   * session opens in a worktree that is there, so nothing starts from anything.
+   */
+  private async cameFrom(
+    held: PendingStart,
+    folder: string,
+    at: { command?: boolean; branch?: string; isNew?: boolean; base?: string; branches?: ProjectBranches | null }
+  ): Promise<QueryResult<{ base?: string; said?: StartFrom }>> {
+    const { pm, byCard } = held;
+    const work = pm.item !== undefined && pm.item.purpose === 'work';
+    const makes = at.command === true || at.isNew === true;
+    // the build runs in the project's main folder, where "HEAD" is another commit than in the PM's
+    const here = at.base === 'HEAD' || at.base === '@';
+    let named = here ? undefined : at.base || undefined;
+    let own: string | undefined;
+    try {
+      const start = makes && !named ? this.deps.pm?.startsFrom(byCard) : undefined;
+      if (start && !start.ok) return start;
+      own = start ? start.value.own : this.deps.pm?.ownBranch(byCard);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading the branch of a PM threw', { error: errorText(err) });
+    }
+    // in the project's main folder that word is right as it is
+    if (here && !own) named = at.base;
+    // the item goes on where an earlier worker session began it
+    const began = at.isNew ? undefined : pm.had?.own;
+    // for a session in a worktree that is there, only what its item will say depends on this
+    const branches =
+      at.branches !== undefined
+        ? at.branches
+        : own || began || (work && !at.command)
+          ? await this.deps.branches(folder).catch(() => null)
+          : null;
+    if (own && branches) own = spelledAs(own, branches.local, process.platform);
+    if (own && at.branch === own) {
+      return {
+        ok: false,
+        reason: `"${own}" is the branch you work on yourself, and git checks a branch out in one worktree at a time. Give the item a branch of its own`,
+      };
+    }
+    if (own && makes && !named) {
+      if (!branches) {
+        return { ok: false, reason: `git could not list the branches, so switchboard cannot tell whether "${own}" is still there. Try again shortly` };
+      }
+      if (!branches.local.includes(own)) {
+        return {
+          ok: false,
+          reason:
+            `the branch your folder is on, "${own}", is not there any more: it was deleted. Nothing was started. Tell the user; ` +
+            'if they say what to start from instead, pass that as "base"',
+        };
+      }
+      if (!at.command && !isRev(own)) return { ok: false, reason: unusableOwn(own) };
+    }
+    if (own && named?.includes('@{')) {
+      return {
+        ok: false,
+        reason: `"${cleanSenderName(named)}" is another commit from one day to the next. Pass a branch, a tag or a commit as "base", or leave it out to start from "${own}"`,
+      };
+    }
+    const there = own ? remoteRefOf(own, branches?.remote ?? []) : undefined;
+    const mine = (here ? undefined : there) ?? own;
+    const base = !makes
+      ? undefined
+      : named || (mine ?? (at.command ? undefined : (branches?.projectBase ?? branches?.defaultBase ?? undefined)));
+    const remotes =
+      own || began || (work && !at.command) ? ((await this.deps.remotes?.(folder).catch(() => null)) ?? null) : null;
+    const canPush = remotes !== null && remotes.length > 0;
+    // a PM's own branch is where its items go, whatever they started from. For one in the
+    // main folder, a base that somebody chose says nothing of where the pull request goes.
+    const target =
+      own ?? (named ? undefined : ((d) => (d ? prTarget(d, remotes ?? []) : undefined))(branches?.projectBase ?? branches?.defaultBase));
+    const into = pm.prs && canPush ? target : undefined;
+    const from: ItemFrom = {
+      // a start command makes its branch itself: that it did as it was told is not known
+      ...(base && !at.command ? { base } : {}),
+      ...(into && !at.command ? { into } : {}),
+      ...(own ? { own } : {}),
+    };
+    const gone = began !== undefined && branches !== null && refOfBranch(began, branches) === undefined;
+    if (gone) pm.gone = true;
+    if (remotes?.length === 0) pm.noRemote = true;
+    if (Object.keys(from).length > 0 || began) {
+      if (Object.keys(from).length > 0) pm.from = from;
+      const words = own || began ? this.workerWords(byCard, pm, held.byName, held.task) : undefined;
+      if (words === null) return { ok: false, reason: 'switchboard could not put the start command of this job together' };
+      Object.assign(held, words);
+    }
+    if (gone) return { ok: true, value: { ...(base ? { base } : {}), said: { own: began, gone } } };
+    if (!own) return { ok: true, value: base ? { base } : {} };
+    const unpushed = makes && there && base === there ? await this.deps.countNotOn?.(folder, own, there).catch(() => null) : null;
+    return {
+      ok: true,
+      value: {
+        ...(base ? { base } : {}),
+        said: {
+          own,
+          ...(base ? { base } : {}),
+          ...(unpushed ? { unpushed } : {}),
+          ...(canPush && branches && !there ? { notOnRemote: true as const } : {}),
+        },
       },
     };
   }

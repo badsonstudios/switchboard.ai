@@ -16,8 +16,8 @@ export interface FolderLook {
 
 export interface FolderLookDeps {
   status(folder: string): Promise<{ isRepo: boolean; unreadable?: unknown; branch?: string; files: readonly unknown[] }>;
-  /** the branch new work starts from */
-  base(folder: string): Promise<string | null>;
+  /** the branch the work goes into; null = the project has none; undefined = it is not there any more */
+  base(folder: string): Promise<string | null | undefined>;
   countNotOn(folder: string, rev: string, base: string): Promise<number | null>;
   prs(folder: string, branch: string): Promise<{ prs: PullRequestInfo[] } | { failure: unknown }>;
 }
@@ -33,9 +33,10 @@ export async function lookAtFolder(folder: string, deps: FolderLookDeps): Promis
   look.branch = branch;
   const base = await deps.base(folder).catch(() => null);
   // the base branch itself has no work of an item's on it, and no pull request
-  if (!base || base === branch || base.endsWith(`/${branch}`)) return look;
+  if (base === null || base === branch || base?.endsWith(`/${branch}`)) return look;
   const [ahead, found] = await Promise.all([
-    deps.countNotOn(folder, 'HEAD', base).catch(() => null),
+    // counted against no other branch in its place
+    base === undefined ? null : deps.countNotOn(folder, 'HEAD', base).catch(() => null),
     deps.prs(folder, branch).catch(() => ({ failure: 'failed' })),
   ]);
   if (ahead !== null) Object.assign(look, { ahead, base });
