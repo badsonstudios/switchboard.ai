@@ -6,6 +6,8 @@
 //   pm:setAtOnce        IN   worker sessions at once, for this PM
 //   pm:control          IN   Pause, Resume or Stop one PM's work: (cardId, JobControl)
 //   pm:controlProject   IN   the same for every PM of a project: (projectId, JobControl)
+//   pm:add              IN   + PM (issue 2352): (projectId, NewPm)
+//   pm:make / pm:unmake / pm:remove   IN   a session's role, or a PM nobody has written to: (cardId)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
 //
 //   pm:getSettings / pm:setSettings / pm:resetSettings   IN   Settings > PM sessions
@@ -41,12 +43,14 @@ import type { IpcBroker } from '../ipc/broker';
 import type { Logger } from '../log/logger';
 import { handOver, type HandOverDeps } from './hand-over';
 import type { PmSessions } from './pm-sessions';
+import type { ProjectPms } from './project-pm';
 import type { PmRulesFiles } from './pm-rules-file';
 import type { PmTexts } from './pm-texts';
 
 export interface PmIpcDeps {
   broker: IpcBroker;
   pm: PmSessions;
+  pms: Pick<ProjectPms, 'add' | 'make' | 'unmake' | 'remove'>;
   texts: PmTexts;
   rules: PmRulesFiles;
   handOver: HandOverDeps;
@@ -77,6 +81,10 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
   broker.handle('pm:control', (_e, cardId: unknown, what: unknown) => pm.control(cardId, what));
   broker.handle('pm:controlProject', (_e, projectId: unknown, what: unknown) => pm.controlProject(projectId, what));
+  broker.handle('pm:add', (_e, projectId: unknown, ask: unknown): Promise<PmAnswer<{ cardId: string }>> => deps.pms.add(projectId, ask));
+  broker.handle('pm:make', (_e, cardId: unknown): Promise<PmAnswer> => deps.pms.make(cardId));
+  broker.handle('pm:unmake', (_e, cardId: unknown): PmAnswer => deps.pms.unmake(cardId));
+  broker.handle('pm:remove', (_e, cardId: unknown): PmAnswer => deps.pms.remove(cardId));
 
   const save = (next: PmSettings): PmSettings => {
     const held = store.setPmSettings(next);

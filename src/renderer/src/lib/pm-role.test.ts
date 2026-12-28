@@ -10,7 +10,8 @@ import { sessionStore } from '../store/session-store';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { setPmKeeper } from './hand-to-pm';
-import { PM_REFUSALS, controlProject, pmMenuItems, pmRefusalWords, projectWorkItems } from './pm-role';
+import { PM_REFUSALS, controlProject, pmMenuItems, pmRefusalWords, pmRoleMenuItems, projectWorkItems } from './pm-role';
+import { resetStartedForTest, setStartedBy } from './started-sessions';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 
 const alerts = vi.hoisted(() => [] as unknown[][]);
@@ -42,8 +43,87 @@ beforeEach(() => {
 });
 afterEach(() => void delete (window as unknown as { switchboard?: unknown }).switchboard);
 
+describe('Make this a PM, Make this a plain session, Remove this PM (issue 2352)', () => {
+  const make = vi.fn<(id: string) => Promise<unknown>>();
+  const unmake = vi.fn<(id: string) => Promise<unknown>>();
+  const lay = (): void => {
+    sessionStore.setProjects([
+      { id: 'p', name: 'Repo', color: 'red', commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], pms: [], worktrees: null },
+    ] as never);
+    sessionStore.setSessions([
+      { id: 'a', title: 'Talk', folder: '/r', repoKey: '/r/.git', status: 'idle' },
+      { id: 'loose', title: 'Loose', folder: '/x', status: 'idle' },
+    ] as never);
+  };
+  const role = (s: Partial<typeof S> = {}) => pmRoleMenuItems({ ...S, ...s }, t);
+  const names = (s: Partial<typeof S> = {}): string[] => role(s).map((i) => i.id);
+  beforeEach(() => {
+    lay();
+    sessionStore.initLineage(new Map());
+    resetStartedForTest();
+    make.mockReset().mockResolvedValue({ ok: true });
+    unmake.mockReset().mockResolvedValue({ ok: false, reason: 'job-open', message: 'x' });
+    (window as unknown as { switchboard: unknown }).switchboard = { pm: { make, unmake } };
+  });
+  afterEach(() => {
+    sessionStore.setProjects([]);
+    sessionStore.setSessions([]);
+  });
+
+  it('a session of the user’s in a project can be made one; not one in no project, on another AI, not started, or somebody else’s', () => {
+    expect(names()).toEqual(['pm-make']);
+    expect(names({ id: 'loose' })).toEqual([]);
+    expect(names({ providerId: 'codex-acp' })).toEqual([]);
+    expect(names({ status: 'not-started' })).toEqual([]);
+    setStartedBy({ cardId: 'a', startedBy: { cardId: 'pm', name: 'pm', at: 'x' } });
+    expect(names()).toEqual([]);
+    resetStartedForTest();
+    sessionStore.initLineage(new Map([['a', 'loose']]));
+    expect(names()).toEqual([]);
+  });
+
+  it('a PM can be made a plain session, dimmed with the reason while it has a job open; one nobody wrote to is removed instead', () => {
+    hold({ past: [job('finished')] });
+    expect(role()).toMatchObject([{ id: 'pm-unmake', can: true }]);
+    for (const state of ['running', 'paused'] as const) {
+      hold({ job: job(state) });
+      expect(role()).toMatchObject([{ id: 'pm-unmake', can: false, title: t('pm.menu.unmakeJobOpen') }]);
+    }
+    hold({});
+    expect(names({ status: 'not-started' })).toEqual(['pm-remove']);
+    // one with a past has worked, whatever became of its conversation
+    hold({ past: [job('finished')] });
+    expect(names({ status: 'not-started' })).toEqual([]);
+  });
+
+  it('asks main, and says main’s refusal in the window’s words', async () => {
+    role()[0].run();
+    await vi.waitFor(() => expect(make).toHaveBeenCalledWith('a'));
+    expect(alerts).toEqual([]);
+    hold({});
+    role()[0].run();
+    await vi.waitFor(() => expect(alerts).toHaveLength(1));
+    expect(alerts[0][0]).toBe(t('pm.refused.jobOpen'));
+    // no answer at all
+    unmake.mockRejectedValueOnce(new Error('gone'));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+    role()[0].run();
+    await vi.waitFor(() => expect(alerts).toHaveLength(2));
+    expect(alerts[1][0]).toBe(t('pm.role.noAnswer'));
+  });
+
+  it('is in the lists’ menu and in the tab’s', () => {
+    const noop = (): void => {};
+    const run: SessionMenuRuns = { diff: noop, rename: noop, pin: noop, close: noop, seen: noop, copy: noop };
+    const facts = { session: { ...S, title: 'Talk' }, pinned: false, finished: false };
+    expect(sessionMenuItems(facts, run, t).map((i) => i.id)).toContain('pm-make');
+    const tab = sessionTabMenuItems(facts, run, { popOut: { poppedOut: false, run: noop }, closeOthers: { can: false, run: noop } }, t);
+    expect(tab.map((i) => i.id)).toContain('pm-make');
+  });
+});
+
 describe('the PM item on a session menu', () => {
-  it('an ordinary session is offered no role, and a PM its board with the board’s buttons: neither a job form nor a way out of its role (issues 2254 and 2256)', () => {
+  it('an ordinary session has none, and a PM its board with the board’s buttons (issues 2254 and 2256)', () => {
     expect(ids()).toEqual([]);
     for (const over of [{}, { job: job('finished') }]) {
       hold(over);

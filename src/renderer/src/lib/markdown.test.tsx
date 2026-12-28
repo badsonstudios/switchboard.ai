@@ -2337,6 +2337,7 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
       // which sits at the renderer root (and draws into popouts) like
       // `popout-surfaces` below, for the same reason.
       'components/AppLinkPrompt.tsx: id="app-link-prompt"',
+      'components/PmPicker.tsx: id="pm-picker"',
       // All three of these are a React PROP called `id`, not a DOM attribute —
       // `ContributionBoundary` uses it to name a contribution point in its error
       // messages, and nothing it is given reaches the document. Content cannot

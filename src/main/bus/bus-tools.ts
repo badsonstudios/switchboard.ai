@@ -401,7 +401,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
     description:
       "Only for a project's PM in switchboard: start a WORKER SESSION, a real AI coding session with its own tab the " +
       'user can watch, in a worktree of this repository, and hand it a task. In any other session it is refused, and ' +
-      "the answer names the project's PM: do the work yourself, or tell the user what needs a session of its own. " +
+      "the answer names the project's PMs: do the work yourself, or tell the user what needs a session of its own. " +
       'Every session you start uses the user\'s subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
       '(switchboard builds a new worktree for that branch and starts the session when it is ready). ' +
       'The prompt is the whole task: the new session knows nothing else, so say what to do, where, ' +

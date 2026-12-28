@@ -179,7 +179,7 @@ export interface PmStands {
   working: number;
   /** nothing new is started, until the user says so or the week is over. Of a project: for none of its PMs */
   paused: boolean;
-  /** only when nothing is counted: the PM itself is busy; there is work and none of it moves; there is none */
+  /** only when nothing is counted: a PM itself is busy; there is work and none of it moves; there is none */
   word?: 'working' | 'calm' | 'idle';
 }
 

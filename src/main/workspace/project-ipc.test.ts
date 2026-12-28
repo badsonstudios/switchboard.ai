@@ -321,6 +321,7 @@ describe("a project's PM", () => {
       },
       renamed: (before, after) => void said.push(['renamed', before.name, after.name]),
       removed: (p) => void said.push(['removed', p.id, p.pm]),
+      arrange: (projectId, ids) => (said.push(['arrange', projectId, ids]), true),
     };
     const broker = { handle: (c: string, fn: Handler) => handlers.set(c, fn) } as unknown as IpcBroker;
     registerProjectIpc(store, git, broker, log, { pms } as ProjectIpcExtras);

@@ -110,6 +110,20 @@ export function usePmRecord(cardId: string | undefined): PmRecord | undefined {
   );
 }
 
+/** Several cards' records, in that order; one that is no PM has none. */
+export function usePmRecords(cardIds: readonly string[]): readonly PmRecord[] {
+  const held = React.useRef<readonly PmRecord[]>([]);
+  return React.useSyncExternalStore(
+    subscribe,
+    () => {
+      const now = cardIds.flatMap((id) => pmRecordFor(id) ?? []);
+      const same = now.length === held.current.length && now.every((r, i) => r === held.current[i]);
+      return same ? held.current : (held.current = now);
+    },
+    () => held.current
+  );
+}
+
 /** How many items this PM's jobs on the board have (0 = no job yet); undefined when it is not a PM. */
 export function usePmItemCount(cardId: string | undefined): number | undefined {
   const count = (): number | undefined => {

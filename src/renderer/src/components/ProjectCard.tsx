@@ -1,10 +1,16 @@
 // A project's row in the Sessions list, and what folds out under it (issue
 // 2256, DESIGN 5.40 part D).
 //
-// THE ROW IS THE PROJECT'S PM. A click opens the PM's card, its conversation and
-// its board, and never starts a PM that is not running (`App.focusSession`). The
-// row says how the project stands, by the board's own counting
-// (`ProjectSummary`); its menu is the project's and the PM's in one.
+// WITH ONE PM THE ROW IS THAT PM. A click opens the PM's card, its conversation
+// and its board, and never starts a PM that is not running (`App.focusSession`).
+// Its menu is the project's and the PM's in one.
+//
+// WITH SEVERAL, OR NONE (issue 2352), the row is the project alone: a click shows
+// the project as it was left, and each PM has a row of its own under it, with its
+// menu. How that is to look is step 3 (issue 2354).
+//
+// Either way the row says how the project stands, by the board's own counting
+// (`ProjectSummary`).
 //
 // Under it is the project's work that is still running, one line for each item,
 // drawn by the list itself (`rows`), and nothing else: the user's own sessions
@@ -67,10 +73,27 @@ export interface ProjectPm {
   menuItems: (rename: () => void) => RailGroupMenuItem[];
 }
 
+/** The row of a project with several PMs. What is folded away under it is said on it, as on a PM's own row. */
+export interface ProjectAmong {
+  pms: readonly string[];
+  busy: boolean;
+  waiting: number;
+  flash: boolean;
+  hides?: { approval: ApprovalWatch; need?: NeedKind };
+}
+
 export interface ProjectCardProps {
   project: RailProject;
-  /** absent only while main has none for it */
+  /** its only PM; absent with several, and with none */
   pm?: ProjectPm;
+  /** what the row says for several PMs (`pm` absent): all of them together */
+  among?: ProjectAmong;
+  /** the user closed or changed them all: said under the row, with the way to a new one */
+  noPm?: boolean;
+  /** + PM… */
+  onAddPm?: () => void;
+  /** a click on the row when it is no PM's */
+  onShow?: () => void;
   /** the lines under it, drawn by the list; absent while folded or with none */
   rows?: React.ReactNode;
   collapsed: boolean;
@@ -122,11 +145,18 @@ const STEP_SHARE: Partial<Record<WorktreeJob['phase'], number>> = {
 };
 
 const SURFACE = 'var(--rail-card)';
+const NO_PMS: readonly string[] = [];
+
+/** A PM that is at work itself, whatever its items do. */
+export const isBusy = (status: string | undefined): boolean =>
+  status === 'working' || status === 'starting' || status === 'background';
 
 export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const { t } = useTranslation();
   const { plain } = useListLook();
-  const { project, reorder, pm } = props;
+  const { project, reorder, pm, among } = props;
+  const hides = pm?.hides ?? among?.hides;
+  const flash = pm?.flash ?? among?.flash;
   // a project's colour is the user's choice: it follows Settings > Appearance >
   // Project colours (#1637 review)
   const color = drawnProjectColour(project.color, useProjectColours());
@@ -143,8 +173,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   const status = useShownStatus(pm?.session.id, pm?.session.status);
   const paint = attentionPaint(status, !!pm?.needsYou, pm?.finished);
   const own = useApprovalWatch(pm && status === 'needs-permission' && paint.lit ? [pm.session.id] : NO_CARDS);
-  const pulse = own.active ? own : (pm?.hides?.approval ?? NO_APPROVAL);
-  const need = plain ? mostUrgent([needKind(paint), pm?.hides?.need]) : undefined;
+  const pulse = own.active ? own : (hides?.approval ?? NO_APPROVAL);
+  const need = plain ? mostUrgent([needKind(paint), hides?.need]) : undefined;
   const spoken = useSpokenRow(
     { ...(pm?.session ?? { id: '', title: '' }), title: project.name, status },
     { pinned: !!pm?.pinned, waiting: pm?.waiting ?? 0, folded: pm?.away }
@@ -204,6 +234,9 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
       ...(props.onNewWorktree
         ? [{ id: 'new-worktree', label: t('worktrees.menu.new'), can: true, run: props.onNewWorktree }]
         : []),
+      ...(props.onAddPm
+        ? [{ id: 'add-pm', label: t('projects.addPm'), title: t('projects.addPmHint'), can: true, run: props.onAddPm }]
+        : []),
       ...(props.onSettings
         ? [{ id: 'settings', label: t('worktrees.menu.settings'), title: t('worktrees.menu.settingsHint'), can: true, run: props.onSettings }]
         : []),
@@ -232,7 +265,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     ];
   };
 
-  const open = pm ? pm.onOpen : props.onToggle;
+  const open = pm ? pm.onOpen : (props.onShow ?? props.onToggle);
   const wash = pm?.selected ? 24 : 9;
   return (
     <div
@@ -279,7 +312,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
         data-session-status={pm ? (status === 'background' ? 'background' : presentStatus(status).token) : undefined}
         data-selected={pm?.selected ? 'true' : undefined}
         data-pinned={pm ? pm.pinned : undefined}
-        data-flash={pm?.flash ? 'true' : undefined}
+        data-flash={flash ? 'true' : undefined}
         data-folded={pm?.away ? 'true' : undefined}
         {...approvalAttrs(pulse)}
         title={pulse.active ? approvalHint(t, pulse) : undefined}
@@ -295,7 +328,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           borderStartEndRadius: 6,
           borderEndEndRadius: props.collapsed ? 6 : 0,
           // the post-jump beat (§5.8), drawn inside, as on a session's row
-          boxShadow: pm?.flash ? 'inset 0 0 0 2px var(--status-working-ink)' : undefined,
+          boxShadow: flash ? 'inset 0 0 0 2px var(--status-working-ink)' : undefined,
         }}
       >
         <button
@@ -365,7 +398,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
               className="rail-row-open"
               data-project-name
               data-rail-open={pm?.session.id}
-              title={t('projects.renameHint', { name: project.name })}
+              title={t(pm ? 'projects.renameHint' : 'projects.showHint', { name: project.name })}
               aria-label={pm ? spoken : undefined}
               aria-current={pm?.selected ? 'true' : undefined}
               aria-describedby={pm ? summaryId : undefined}
@@ -439,6 +472,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             projectId={project.id}
             id={summaryId}
           />
+          {among && among.waiting > 0 && (
+            <span data-project-marks>
+              <WaitingCount cardId={project.id} count={among.waiting} />
+            </span>
+          )}
           {pm && (
             <span data-project-marks>
               <RowMarks cardId={pm.session.id} pinned={pm.pinned} />
@@ -479,6 +517,30 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             data-project-rows
           >
             {props.rows}
+          </div>
+        )}
+        {among && (
+          <div
+            id={rowsId}
+            hidden={!props.rows}
+            role="group"
+            aria-label={t('projects.work', { name: project.name })}
+            data-rail-children={project.id}
+            data-project-pms={among.pms.length}
+            data-tree-level={1}
+            data-project-rows
+          >
+            {props.rows}
+          </div>
+        )}
+        {props.noPm && (
+          <div data-project-no-pm>
+            <span>{t('projects.noPm')}</span>
+            {props.onAddPm && (
+              <button type="button" data-project-add-pm title={t('projects.addPmHint')} onClick={props.onAddPm}>
+                {t('projects.addPm')}
+              </button>
+            )}
           </div>
         )}
         {cards.map((j) => (

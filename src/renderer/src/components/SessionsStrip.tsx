@@ -34,7 +34,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { RailProject, RailSession } from '../model/types';
-import { RailOrderResult } from '../lib/list-order';
+import type { RailOrderResult, RowPlace } from '../lib/list-order';
 import { sortPinnedFirst } from '../lib/pinning';
 import { planReorder } from '../lib/rail-order';
 import { getDraggedCard } from '../lib/drag-context';

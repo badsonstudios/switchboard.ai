@@ -1,5 +1,5 @@
 // Hand to the PM… (issue 2259, DESIGN 5.40 part F): a plain session's
-// conversation, as the message its user sends to the project's PM.
+// conversation, as the message its user sends to a PM of the project.
 //
 // THE DOCUMENT IS THE ONE DISPATCH HANDS A DOC WRITER (`renderPackage`), with
 // two differences. What stands above it is in the user's voice, because the

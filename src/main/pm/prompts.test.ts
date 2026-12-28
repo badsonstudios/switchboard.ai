@@ -115,16 +115,18 @@ describe('the settings, as a PM session reads them', () => {
 describe('what a PM is told (issue 2254)', () => {
   it('in its system prompt: who it is, what a message is, to read the board back, and then the playbook', () => {
     const out = pmStanding('Repo', '# Playbook\n\nWords\n');
-    expect(out).toContain('the one PM of this project');
+    expect(out).toContain('a PM of this project, with a board of its own');
     expect(out).toContain('call the switchboard tool start_job');
     expect(out).toContain('asks something, starts no job');
     expect(out).toContain('call read_job before you do or answer anything else');
+    expect(out).toContain('The project can have other PMs');
     expect(out.endsWith('# Playbook\n\nWords')).toBe(true);
   });
 
   it('a conversation from before that hears the same rules, and where the new playbook is', () => {
     const out = pmCatchUp('Repo');
-    expect(out).toContain('there is no job form any more');
+    expect(out).toContain('this session is a PM of the project "Repo"');
+    expect(out).toContain('There is no job form');
     expect(out).toContain('call the switchboard tool start_job');
     expect(out).toContain('playbook set to true');
   });

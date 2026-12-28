@@ -1,5 +1,6 @@
 // Hand to the PM… (issue 2259, DESIGN 5.40 part F): a plain session's
-// conversation, put in short into the message box of its project's PM.
+// conversation, put in short into the message box of a PM of its project. With
+// several PMs it asks which (issue 2352).
 //
 // NOTHING IS SENT AND NOTHING IS STARTED. The user reads it there, changes it,
 // and sends it as any other message, which is what makes it a job.
@@ -8,6 +9,7 @@ import i18next from 'i18next';
 import { JOB_TEXT_MAX, type HandOver } from '../../../shared/pm';
 import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
+import { pmsOf } from '../../../shared/project-pms';
 import { sessionStore } from '../store/session-store';
 import { HANDED_PREFIX, MAX_DRAFT_CHARS, draftSize, hasDraft, loadDraft } from './composer-draft';
 import { changeDraft, subscribeClosedDrafts } from './draft-port';
@@ -15,6 +17,7 @@ import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
 import { announce } from './live-region';
 import { nativeAlert } from './native-dialog';
 import { hashText } from './paste-fold';
+import { askWhichPm } from './pm-picker';
 import { openSessionLink } from './session-link';
 import { startedByFor } from './started-sessions';
 import { uiGet, uiSet } from './ui-state';
@@ -31,22 +34,24 @@ export function isPmCard(cardId: string | null | undefined): boolean {
 }
 
 /**
- * The PM a session can be handed to. None for one in no project, for a PM, for
+ * The PMs a session can be handed to. None for one in no project, for a PM, for
  * a session another one started and for a dispatched one: what those two did
  * goes back to the session that asked for it.
  */
-export function pmToHandTo(cardId: string | undefined): string | undefined {
-  if (!cardId || isPmCard(cardId) || startedByFor(cardId) || sessionStore.getLineage().has(cardId)) return undefined;
+export function pmsToHandTo(cardId: string | undefined): readonly string[] {
+  if (!cardId || isPmCard(cardId) || startedByFor(cardId) || sessionStore.getLineage().has(cardId)) return [];
   // its worktrees are in the project's workspace too
-  const project = sessionStore.workspaceOf(cardId);
-  return sessionStore.getState().projects.find((p) => p.id === project)?.pm;
+  const id = sessionStore.workspaceOf(cardId);
+  const { projects, sessions } = sessionStore.getState();
+  const project = projects.find((p) => p.id === id);
+  return project ? pmsOf(project).filter((pm) => sessions.some((s) => s.id === pm)) : [];
 }
 
 const rowOf = (cardId: string) => sessionStore.getState().sessions.find((s) => s.id === cardId);
 
 /** For the one menu builder: nothing for a session with no PM to hand it to. */
 export function handToPmMenuItems(cardId: string, t: Translate, view?: Window): RailGroupMenuItem[] {
-  if (!pmToHandTo(cardId)) return [];
+  if (pmsToHandTo(cardId).length === 0) return [];
   const can = !!rowOf(cardId)?.liveId;
   return [
     {
@@ -104,6 +109,11 @@ export function openPmOnly(cardId: string): void {
 export async function handToPm(cardId: string, view?: Window): Promise<void> {
   const t: Translate = (key, vars) => String(i18next.t(key, vars));
   const no = (key: string, vars?: Record<string, unknown>): void => nativeAlert(t(`pm.hand.refused.${key}`, vars), view);
+  const pms = pmsToHandTo(cardId);
+  if (pms.length === 0) return no('noPm');
+  const pm = pms.length === 1 ? pms[0] : await askWhichPm(pms, view);
+  if (pm === undefined) return;
+  // read now: the question can have stood there for a while
   const liveId = rowOf(cardId)?.liveId;
   if (!liveId) return no('gone');
   let made: HandOver | null | undefined;
@@ -114,9 +124,8 @@ export async function handToPm(cardId: string, view?: Window): Promise<void> {
   }
   if (!made) return no('noAnswer');
   if (!made.ok) return made.reason === 'other-ai' ? no('otherAi', { ai: made.ai }) : no(made.reason);
-  // read again: main took a moment, and the project can have gone meanwhile
-  const pm = pmToHandTo(cardId);
-  if (!pm) return no('noPm');
+  // read again: main took a moment, and the project or that PM can have gone meanwhile
+  if (!pmsToHandTo(cardId).includes(pm)) return no('noPm');
   if (!putInBox(pm, cardId, made.text)) return no('full');
   if (sessionStore.getPresentation(pm).view !== DEFAULT_PANEL_ID) sessionStore.setPresentation(pm, { view: DEFAULT_PANEL_ID });
   keepPmClosed(pm);

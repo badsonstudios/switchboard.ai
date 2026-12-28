@@ -16,6 +16,11 @@ import { SessionsRail, RailSession } from './components/SessionsRail';
 import { OpenProjectDialog } from './components/OpenProjectDialog';
 import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
+import type { PmAnswer } from '../../shared/pm';
+import { pmsOf, type NewPm } from '../../shared/project-pms';
+import { pmRefusalWords } from './lib/pm-role';
+import { NewPmDialog } from './components/NewPmDialog';
+import { PmPickerHost } from './components/PmPicker';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
 import { newWorktreeProject, useLastClicked } from './lib/clicked-place';
@@ -381,6 +386,8 @@ export function App(): React.JSX.Element {
   /** the project whose Manage worktrees window is open (issue 2257) */
   const [worktreesFor, setWorktreesFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  /** the project + PM… was asked on (issue 2352) */
+  const [newPmFor, setNewPmFor] = useState<string | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
   const [projectStats, setProjectStats] = useState<ReadonlyMap<string, ProjectStats>>(() => new Map());
@@ -1785,6 +1792,14 @@ export function App(): React.JSX.Element {
         .then(() => refreshProjects());
     });
   }, [projectEdits, refreshProjects]);
+  // a session became a PM, or is none any more: its project's list says so too
+  // (issue 2352). Not for what is known already, as after a start.
+  useEffect(() => {
+    const st = sessionStore.getState();
+    const listed = new Set(st.projects.flatMap(pmsOf));
+    const moved = [...listed].some((id) => !pmCards.has(id)) || [...pmCards].some((id) => !listed.has(id));
+    if (st.projectsRead && moved) void refreshProjects();
+  }, [pmCards, refreshProjects]);
   // a card was taken to its new folder, and its project with it (issue 2190)
   useEffect(() => {
     return onFoldersMoved(() => void refreshProjects());
@@ -3626,6 +3641,8 @@ export function App(): React.JSX.Element {
     ...(bridge.projects?.cleanupList ? { cleanupWorktrees: (id: string) => setCleanupFor(id) } : {}),
     settings: openProjectSettings,
     worktrees: (id: string) => setWorktreesFor(id),
+    show: goToProject,
+    ...(bridge.pm?.add ? { addPm: (id: string) => setNewPmFor(id) } : {}),
     // Start it anyway, pressed on its project: going there on purpose (issue 2252)
     startJob: (jobId: string) => {
       const j = getJobs().find((x) => x.id === jobId);
@@ -3673,6 +3690,24 @@ export function App(): React.JSX.Element {
       });
     },
   };
+  /** + PM: it is added, shown, and not started. Answers what stood in the way. */
+  const addPm = async (projectId: string, ask: NewPm): Promise<string | null> => {
+    const t = (key: string, vars?: Record<string, unknown>): string => String(i18next.t(key, vars));
+    let a: PmAnswer<{ cardId: string }> | null | undefined;
+    try {
+      a = answered(await bridge.pm?.add?.(projectId, ask));
+    } catch (err) {
+      console.error('[pm] a PM was not added', err);
+    }
+    if (!a) return t('pm.role.noAnswer');
+    if (!a.ok) return pmRefusalWords(t, a);
+    const { cardId } = a;
+    await Promise.all([refreshSessions(), refreshProjects()]);
+    setNewPmFor(null);
+    announce(t('pm.role.added', { name: ask.name }));
+    void focusSession(cardId, { via: 'rail' });
+    return null;
+  };
   const confirmOpenProject = (folder: string, name: string): void => {
     setOpeningProject(false);
     void bridge.projects?.open?.({ folder, name }).then(() => refreshProjects());
@@ -3690,6 +3725,7 @@ export function App(): React.JSX.Element {
       {/* "Open this link in another app?" (#1658), drawn in whichever window
           the link was clicked in */}
       <AppLinkPromptHost />
+      <PmPickerHost />
       <TitleBar
         version={bridge.appVersion}
         identity={BUILD_IDENTITY}
@@ -4227,6 +4263,18 @@ export function App(): React.JSX.Element {
               onNewWorktree={leavingWorktrees(() => setNewWorktreeFor({ project: p.id }))}
               onShowHidden={() => hideWorktrees(p.id, [])}
               onClose={() => setWorktreesFor(null)}
+            />
+          ) : null;
+        })()}
+        {(() => {
+          const p = newPmFor ? projects.find((x) => x.id === newPmFor) : undefined;
+          return p ? (
+            <NewPmDialog
+              key={p.id}
+              project={p}
+              names={sessions.map((s) => s.title)}
+              onAdd={(ask) => addPm(p.id, ask)}
+              onCancel={() => setNewPmFor(null)}
             />
           ) : null;
         })()}
