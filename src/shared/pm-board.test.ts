@@ -312,6 +312,15 @@ describe('several PMs in a project (issue 2353)', () => {
     expect(projectStands([a], nobody)).toEqual({ ...pmStands(a, nobody), pausedPms: 0 });
   });
 
+  it('a session that stands under another PM than its item is counted once', () => {
+    // the item of a, and its session in the list under b, or as the user's own
+    const mine = { ...a, needy: [] };
+    expect(projectStands([mine, { ...none, needy: ['w1'] }], nobody)).toMatchObject({ needs: 1, working: 1 });
+    expect(projectStands([mine], nobody, ['w1'])).toMatchObject({ needs: 1, working: 1 });
+    const says = { ...mine, record: rec('a', [item('1', 'Working', { sessions: [work('w1')], needsYou: { reason: 'Look', at: AT } })]) };
+    expect(projectStands([says, { ...none, needy: ['w1'] }], nobody).needs).toBe(1);
+  });
+
   it('is paused when nothing goes on in it, and else says how many PMs are', () => {
     const [held, idle] = [{ ...none, record: rec('h', [item('9', 'Queued')], paused()) }, none];
     expect(projectStands([held, idle], nobody)).toEqual({ needs: 0, working: 0, paused: true, pausedPms: 0 });

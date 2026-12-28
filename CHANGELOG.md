@@ -160,7 +160,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   at work, also after a restart, and each has its own number of worker sessions at once.
   With one PM in a project nothing changes. (Issue 2353)
 - **Pause all, Stop all and Resume all** are in the menu of a project with more than one PM.
-  Resume all leaves a PM you had paused by itself as it is, and tells you which one. (Issue 2353)
+  Resume all leaves a PM you had paused by itself as it is, and a message tells you which one.
+  (Issue 2353)
 
 ### Changed
 

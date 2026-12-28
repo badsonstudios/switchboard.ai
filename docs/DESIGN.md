@@ -7667,7 +7667,8 @@ open was settled so:
   A pause that came from **Pause all** or **Stop all** is marked so (`JobPause.all`, a new
   field beside the others). One without the mark is the user's own for that PM, as is every
   pause saved before this, and it keeps that when **Stop all** follows it: only that PM's own
-  Resume ends it. When there is no other pause, **Resume all** is dimmed and says why.
+  Resume ends it. The name of the PM that stays is said in a message box and to a screen reader.
+  When there is no other pause, **Resume all** is dimmed and says why.
 - **The weekly limit holds every PM** and each goes on by itself at the reset. **Resume all**
   ends that pause too. **Pause all** over it makes it the user's, so the reset starts nothing.
 - **All** is every PM of the project that runs on Claude and has a job open. Main does it in
@@ -7679,6 +7680,11 @@ open was settled so:
   and whatever says it of one PM, read those (`usePmStands`, `useProjectStands`), so they
   can't disagree. The row says **paused** when nothing in the project goes on, and otherwise
   how many PMs are paused.
+- **The row and the foot of the list agree on sessions, and differ on one thing.** An item its PM
+  marks as needing the user, with no session that does, is on the row and on that PM's board, and
+  not at the foot (as step 11 has it, part D). The foot is one number with the total and the boxes
+  of the list across the top, the badge on the app's icon and the rows that are lit. All of
+  those count sessions, so the item would have to be in every one of them.
 - **Which PM it is** is said wherever it could be another: with several in the project the
   menu says **Show the board of** and the PM's name, what comes of its buttons begins with the
   name, and the PM is told to say in the report on a job whose it is.
