@@ -83,7 +83,7 @@ import {
   type ProjectMove,
 } from '../lib/project-order';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
-import { ProjectCard, isBusy, type ProjectCardProps } from './ProjectCard';
+import { ProjectCard, type ProjectCardProps } from './ProjectCard';
 import { placeClicked, type Clicked } from '../lib/clicked-place';
 import { hasNoPm } from '../../../shared/project-pms';
 import type { ProjectPullRequests } from '../../../shared/projects';
@@ -1530,7 +1530,6 @@ export function SessionsRail(props: {
                     ? {
                         among: {
                           pms: op.pms.map((m) => m.id),
-                          busy: op.pms.some((m) => isBusy(m.status)),
                           waiting: folded ? count(under) : 0,
                           flash: folded && lit(under),
                           ...foldedAway,

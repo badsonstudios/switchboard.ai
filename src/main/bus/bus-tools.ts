@@ -546,7 +546,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
     // (issue 2143). Every session is offered all of them and the role decides, so
     // each says whose it is in its first words.
     description:
-      "Only for a project's PM in switchboard: put a new job on the project's board. Call it whenever the user gives you " +
+      "Only for a project's PM in switchboard: put a new job on your board. Call it whenever the user gives you " +
       'work that is not on the board yet, also while other jobs are running: several can be open at once. Not for a ' +
       'message that only steers work that is there already ("do 14 first"), and not for a question. The answer gives the ' +
       "job's number and the settings that apply to it; add its items with add_items next.",

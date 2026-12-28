@@ -28,6 +28,7 @@ function harness(dir = tempDir('sb-pm-')) {
     firstMessage: vi.fn(() => ({ ok: true, startId: 's' })),
     setAtOnce: vi.fn(() => ({ ok: true })),
     control: vi.fn(() => ({ ok: true })),
+    controlProject: vi.fn(() => Promise.resolve({ ok: true, done: [], left: [], refused: [], asked: 0 })),
   };
   const pms = {
     add: vi.fn(() => Promise.resolve({ ok: true as const, cardId: 'c' })),

@@ -62,7 +62,7 @@ Switchboard's own account of a **job**: its **items**, their **stages** and what
 _Avoid_: progress file, PROGRESS.md
 
 **Board**:
-The view of a **project**'s work: one row or card per **item**, showing its **stage**, its **worker session** and what it is working on. There is one per project and it never ends; every **job** adds its items to it. It can be drawn as a list or as columns, one per **stage**.
+The view of a **PM**'s work: one row or card per **item**, showing its **stage**, its **worker session** and what it is working on. Each PM has its own and it never ends; every **job** of that PM adds its items to it. It can be drawn as a list or as columns, one per **stage**.
 _Avoid_: dashboard, kanban, mission control, shared board
 
 **Jobs**:

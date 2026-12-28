@@ -73,7 +73,7 @@ You don't have to use it. Your own sessions in the project work as they always d
 | **Item** | One piece of a job, such as one ticket |
 | **Worker session** | A session the PM started to work on one item |
 | **Stage** | Where an item is, such as *Working*, *QA* (being checked) or *PR* (pull request) |
-| **Board** | The page with all the items of the project's jobs, and their stages. A project has one |
+| **Board** | The page with all the items of a PM's jobs, and their stages. Each PM has its own |
 | **Needs you** | The mark on an item that is stuck until you do something |
 | **To report** | What a worker session does when it has finished, or can't: it tells the PM |
 
@@ -317,7 +317,8 @@ The setting **Let sessions start other sessions** is gone, whatever you had chos
 ### The board
 
 Each PM has one board, for all of its jobs. It never ends: when a job is finished, the
-board stays for the next one.
+board stays for the next one. If the project has several PMs, each board shows the jobs of its
+own PM and nothing of the others.
 
 **It is there whether or not the PM is running:**
 
@@ -441,10 +442,18 @@ Done, so trust **Now** over the stage when the two don't fit.
 
 #### In the Sessions list
 
-The project's row is the PM, so `Ctrl+1` goes to it unless you have
+With one PM, the project's row is that PM, so `Ctrl+1` goes to it unless you have
 pinned sessions, which count first. The row says how the work stands, all jobs together:
 **1 needs you · 3 working**. A session that crashed counts as one that needs you there. Point at
 those words for the rest of the numbers.
+
+With several PMs, the project's row adds all of them up, and the numbers you see when you
+point at it are for each PM by name. If some of them are paused and others are not, the row
+says so: **1 PM paused · 3 working**.
+
+**The row can say one more than the foot of the list.** The foot counts sessions that need you.
+The row also counts an item that its PM marked as needing you and that has no such session, for
+example when the PM waits for a decision before it starts. The PM's board shows which item it is.
 
 Unfold the row with the small arrow in front, and the items that are still going are under it,
 one line each: number, title and stage. Click a line to open the worker session. An item
@@ -586,10 +595,10 @@ it is for an answer or for which tool, as before.
 
 ### Pause, Resume and Stop
 
-The buttons are at the top of the board, and they count for the whole project: every job on
-the board. They are also in the project's menu: right-click the project in the Sessions list
-and choose **Pause the work**, **Stop the work** or **Resume the work**. **Resume the work**
-works when the PM is closed too, and opens
+The buttons are at the top of the board, and they count for that PM: every job on its board.
+They are also in the PM's menu: right-click its row in the Sessions list (with one PM, that is
+the project's row) and choose **Pause the work**, **Stop the work** or **Resume the work**.
+**Resume the work** works when the PM is closed too, and opens
 it. If it can't be opened, for example because its folder is gone, the work stays paused and
 Switchboard says why.
 
@@ -606,12 +615,23 @@ work is ready, and that includes merging it. If you don't want that either, tell
 **To end a job for good**, press **Stop**, and then tell the PM to cancel what
 is left. It still answers you while the job is stopped.
 
+#### All the PMs of a project
+
+Pausing one PM leaves the others at work. To hold all of them at once, open the menu of the
+project (**⋯** on its row) and choose **Pause all** or **Stop all**, and later **Resume all**.
+With the list across the top, right-click the project there. They are there when the project has
+more than one PM, and only while they would do something.
+
+**Resume all does not start a PM you had paused by itself.** A message says which one stays paused,
+and that PM goes on when you press **Resume** on its own board or in its own menu. If those are
+the only paused ones, **Resume all** is dimmed.
+
 #### Near your weekly limit
 
-The work also pauses by itself when 90% of your plan's weekly limit is used, so that
+The work of every PM also pauses by itself when 90% of your plan's weekly limit is used, so that
 some is left for you. The board says how much is used and when the limit resets. The
 work goes on by itself at the reset. To go on sooner, press **Resume**: it is not paused
-for the limit again before then.
+for the limit again before then. With several PMs, **Resume all** does that for all of them.
 
 You can change the number, or turn this off, in
 [the settings](32-pm-session-settings.md#running-a-job). If Claude has not said how
@@ -728,7 +748,8 @@ If there is news, the PM gets one message with all of it, and then carries on.
 
 Some jobs wait:
 
-- **Paused work** stays paused. Right-click the project in the Sessions list and choose
+- **Paused work** stays paused, of the PMs you paused and no others. Right-click the PM's row
+  in the Sessions list (with one PM, that is the project's row) and choose
   **Resume the work**. You don't have to open the PM first. Work that paused for the
   weekly limit goes on by itself after the reset.
 - **A job with no worker session open** waits until you open the PM. So does a final

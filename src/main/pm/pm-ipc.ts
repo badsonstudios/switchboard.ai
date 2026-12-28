@@ -4,7 +4,8 @@
 //   pm:firstMessage     IN   what the user typed to a PM that has not started: (cardId, text)
 //   pm:handOver         IN   a plain session's conversation as a message for the PM: (live session id)
 //   pm:setAtOnce        IN   worker sessions at once, for this PM
-//   pm:control          IN   Pause, Resume or Stop this PM's work: (cardId, JobControl)
+//   pm:control          IN   Pause, Resume or Stop one PM's work: (cardId, JobControl)
+//   pm:controlProject   IN   the same for every PM of a project: (projectId, JobControl)
 //   pm:add              IN   + PM (issue 2352): (projectId, NewPm)
 //   pm:make / pm:unmake / pm:remove   IN   a session's role, or a PM nobody has written to: (cardId)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
@@ -79,6 +80,7 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   });
   broker.handle('pm:setAtOnce', (_e, cardId: unknown, n: unknown): PmAnswer => pm.setAtOnce(cardId, n));
   broker.handle('pm:control', (_e, cardId: unknown, what: unknown) => pm.control(cardId, what));
+  broker.handle('pm:controlProject', (_e, projectId: unknown, what: unknown) => pm.controlProject(projectId, what));
   broker.handle('pm:add', (_e, projectId: unknown, ask: unknown): Promise<PmAnswer<{ cardId: string }>> => deps.pms.add(projectId, ask));
   broker.handle('pm:make', (_e, cardId: unknown): Promise<PmAnswer> => deps.pms.make(cardId));
   broker.handle('pm:unmake', (_e, cardId: unknown): PmAnswer => deps.pms.unmake(cardId));

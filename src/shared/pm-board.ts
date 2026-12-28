@@ -7,7 +7,7 @@
 // the stage it stands at. So the parts always add up to "of N".
 //
 // Pure: no window, no words for a person (the drawing side has those).
-import { currentJobs, jobRunning, openJobs, workerOf, type ItemSession, type Job, type JobControl, type JobItem, type PmRecord } from './pm';
+import { currentJobs, jobRunning, openJobs, pausedAlone, workerOf, type ItemSession, type Job, type JobControl, type JobItem, type PmRecord } from './pm';
 
 /** What a worker session's own state adds to the record's "needs you". */
 export type WorkerWait = 'question' | 'approval';
@@ -171,16 +171,22 @@ export function jobCounts(job: Job, waiting: WaitingOf): JobCounts {
   };
 }
 
-/** How a project stands, for its row in the Sessions list (issue 2256): "1 needs you · 3 working", else one word. */
-export interface ProjectStands {
-  /** the sessions of the project that need the user, and the items the PM says so of with no such session */
+/** How one PM stands, for its row (issues 2256 and 2353): "1 needs you · 3 working", else one word. */
+export interface PmStands {
+  /** the sessions that need the user, and the items the PM says so of with no such session */
   needs: number;
   /** the items at a stage where something is being done (every stage but Queued), and that do not need the user */
   working: number;
-  /** nothing new is started, until the user says so or the week is over */
+  /** nothing new is started, until the user says so or the week is over. Of a project: for none of its PMs */
   paused: boolean;
   /** only when nothing is counted: a PM itself is busy; there is work and none of it moves; there is none */
   word?: 'working' | 'calm' | 'idle';
+}
+
+/** ...and all of a project's PMs together, with the user's own sessions there (issue 2353). */
+export interface ProjectStands extends PmStands {
+  /** how many of its PMs are paused, when others go on; 0 when `paused` says it of all */
+  pausedPms: number;
 }
 
 /**
@@ -194,30 +200,64 @@ export const needingOf =
   (cardId) =>
     waiting(cardId) ?? (needy.includes(cardId) ? 'question' : undefined);
 
+/** One PM, and what of the list is its own. */
+export interface PmFacts {
+  record: PmRecord | undefined;
+  /**
+   * The PM itself and the sessions under it that need the user, for whatever
+   * reason. Counted one by one, as the list's own total and Needs you count
+   * them, so two on one item are two.
+   */
+  needy: readonly string[];
+  /** its own session is at work */
+  busy: boolean;
+}
+
+interface Tally extends Pick<PmStands, 'needs' | 'working' | 'paused'> {
+  /** a job of it goes on */
+  going: boolean;
+  /** an item of it has not ended */
+  open: boolean;
+}
+
 /**
  * The stages are COUNTED BY `countsOf`, as the board and the Jobs strip are.
- * `needy`: every session of the project that needs the user, for whatever
- * reason. Those are counted one by one, as the list's own total and Needs you
- * count them, so two on one item are two.
+ * `counted`: every session that is counted by itself, whichever PM it is under,
+ * so an item it is on is not counted once more.
  */
-export function projectStands(
-  /** of each of its PMs */
-  records: readonly PmRecord[],
-  waiting: WaitingOf,
-  needy: readonly string[],
-  pmBusy: boolean
-): ProjectStands {
-  const jobs = records.flatMap((r) => currentJobs(r));
-  const asks = needingOf(waiting, needy);
+function tallyOf({ record, needy }: PmFacts, waiting: WaitingOf, counted: readonly string[] = needy): Tally {
+  const jobs = currentJobs(record);
+  const asks = needingOf(waiting, counted);
   const parts = jobs.length > 0 ? countsOf(jobs, asks).parts : [];
   const items = jobs.flatMap((j) => j.items);
-  const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => needy.includes(s.cardId)));
+  const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => counted.includes(s.cardId)));
   const needs = needy.length + said.length;
   const working = parts.reduce((n, p) => n + (p.stage !== undefined && !isQueued(p.stage) ? p.count : 0), 0);
-  const open = records.flatMap((r) => openJobs(r));
+  const open = openJobs(record);
   const paused = open.length > 0 && open.every((j) => j.state === 'paused');
-  if (needs + working > 0 || paused) return { needs, working, paused };
-  return { needs, working, paused, word: pmBusy ? 'working' : items.some(isItemOpen) ? 'calm' : 'idle' };
+  return { needs, working, paused, going: open.length > 0 && !paused, open: items.some(isItemOpen) };
+}
+
+/** What is said when there is nothing to count. */
+const wordOf = (busy: boolean, open: boolean): NonNullable<PmStands['word']> => (busy ? 'working' : open ? 'calm' : 'idle');
+
+/** THE ONE COUNT of a PM's work. A project's is the sum of these (`projectStands`). */
+export function pmStands(pm: PmFacts, waiting: WaitingOf): PmStands {
+  const { needs, working, paused, open } = tallyOf(pm, waiting);
+  return { needs, working, paused, ...(needs + working > 0 || paused ? {} : { word: wordOf(pm.busy, open) }) };
+}
+
+/** Every PM of a project added up. `ownNeedy`: the user's own sessions in it that need them. */
+export function projectStands(pms: readonly PmFacts[], waiting: WaitingOf, ownNeedy: readonly string[] = []): ProjectStands {
+  const counted = [...ownNeedy, ...pms.flatMap((pm) => pm.needy)];
+  const all = pms.map((pm) => tallyOf(pm, waiting, counted));
+  const needs = all.reduce((n, x) => n + x.needs, ownNeedy.length);
+  const working = all.reduce((n, x) => n + x.working, 0);
+  const held = all.filter((x) => x.paused).length;
+  // one with no job open has nothing that could go on
+  const paused = held > 0 && !all.some((x) => x.going);
+  const word = wordOf(pms.some((pm) => pm.busy), all.some((x) => x.open));
+  return { needs, working, paused, pausedPms: paused ? 0 : held, ...(needs + working + held > 0 ? {} : { word }) };
 }
 
 /** What the user can do with this PM's work now: the board's buttons, and the PM's menu. */
@@ -227,6 +267,26 @@ export function jobControls(record: PmRecord | undefined): JobControl[] {
   // the pause is the PM's: its jobs are paused together
   if (!open.every((j) => j.state === 'paused')) return ['pause', 'stop'];
   return open.every((j) => j.paused?.why === 'stop') ? ['resume'] : ['resume', 'stop'];
+}
+
+/** What can be done with all PMs of a project at once (issue 2353). */
+export interface ProjectControls {
+  /** Pause all, Resume all, Stop all: those that would change something */
+  can: JobControl[];
+  /** how many the user has paused by themselves: Resume all leaves those as they are */
+  alone: number;
+}
+
+/** ...for the project's menu. `records`: its PMs. One PM has its own three, and there is no "all". */
+export function projectControls(records: readonly (PmRecord | undefined)[]): ProjectControls {
+  if (records.length < 2) return { can: [], alone: 0 };
+  const each = records.map(jobControls);
+  const pauses = records.map((r) => openJobs(r).find((j) => j.state === 'paused')?.paused);
+  const can: JobControl[] = [];
+  if (each.some((c) => c.includes('pause'))) can.push('pause');
+  if (pauses.some((p) => p !== undefined && !pausedAlone(p))) can.push('resume');
+  if (each.some((c) => c.includes('stop'))) can.push('stop');
+  return { can, alone: pauses.filter(pausedAlone).length };
 }
 
 /** ...of several jobs together, for the PM's one row: two jobs with a stage of the same name count it once. */

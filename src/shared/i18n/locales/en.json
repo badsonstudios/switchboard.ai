@@ -526,13 +526,34 @@
     "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}."
   },
   "pm": {
+    "of": "{name}: {words}",
+    "all": {
+      "menu": {
+        "pause": "Pause all",
+        "pauseHint": "Every PM of this project starts nothing new. Worker sessions that are running carry on.",
+        "resume": "Resume all",
+        "resumeHint": "The paused work of every PM of this project goes on. A PM that is closed is opened.",
+        "resumeLeavesHint": "The work that Pause all, Stop all or the weekly limit held goes on. {n, plural, one {The PM you paused by itself stays} other {The # PMs you paused by themselves stay}} paused.",
+        "resumeNoneHint": "You paused {n, plural, one {this PM by itself. Resume it from its} other {these PMs one by one. Resume each from its}} own menu or board.",
+        "stop": "Stop all",
+        "stopHint": "Every PM of this project starts nothing new, and the running worker sessions are asked to save their work, stop and report. No session is ended or closed."
+      },
+      "paused": "{n, plural, =0 {No PM had work to pause.} one {The work of # PM is paused. It starts nothing new.} other {The work of # PMs is paused. They start nothing new.}}",
+      "stopped": "{n, plural, =0 {No PM had work to stop.} one {The work of # PM is stopped. It starts nothing new.} other {The work of # PMs is stopped. They start nothing new.}}",
+      "resumed": "{n, plural, =0 {No PM went on.} one {The work of # PM goes on.} other {The work of # PMs goes on.}}",
+      "opening": "The PMs that are open go on. The closed ones are being opened.",
+      "left": "{name} stays paused, because you paused it by itself.",
+      "unnamed": "A PM",
+      "noAnswer": "Switchboard did not answer. Look at the boards of the PMs before you try again."
+    },
     "paused": "The work is paused. Nothing new is started.",
     "stopped": "The work is stopped. Nothing new is started.",
     "resumed": "The work goes on.",
     "resumeNoAnswer": "Switchboard did not answer, so the work may still be paused. Try again.",
     "menu": {
       "board": "Show the board",
-      "boardHint": "The board of this PM. A PM that is not running stays that way.",
+      "boardOf": "Show the board of {name}",
+      "boardHint": "The board of this PM, with its own jobs. A PM that is not running stays that way.",
       "pause": "Pause the work",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "stop": "Stop the work",
@@ -724,6 +745,7 @@
       "needs": "{n, plural, one {# needs you} other {# need you}}",
       "working": "{n} working",
       "paused": "paused",
+      "pausedPms": "{n, plural, one {# PM paused} other {# PMs paused}}",
       "busy": "working",
       "replied": "PM replied",
       "calm": "calm",
@@ -731,6 +753,7 @@
     },
     "work": "Running in {name}",
     "pmMenu": "PM",
+    "allPmsMenu": "All PMs",
     "addPm": "+ PM…",
     "addPmHint": "Another PM for this project, with a board and worker sessions of its own",
     "noPm": "This project has no PM.",
@@ -4503,7 +4526,7 @@
     "template": "Template",
     "atOnce": {
       "label": "At once",
-      "hint": "Worker sessions running now, and how many this project may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
+      "hint": "Worker sessions running now, and how many this PM may have at once, for all its jobs together. Changing the number starts or stops nothing by itself.",
       "running": "{n} of",
       "input": "Worker sessions at once"
     },
@@ -4527,7 +4550,7 @@
       "reached": "limit reached"
     },
     "control": {
-      "label": "The work in this project",
+      "label": "The work of this PM",
       "pause": "Pause",
       "pauseHint": "Start nothing new. Worker sessions that are running carry on.",
       "resume": "Resume",

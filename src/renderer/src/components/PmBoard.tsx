@@ -1,12 +1,13 @@
-// The board of a project (issue 2144): what the items of its jobs are doing, one
-// row or one card each. ONE board for every job (issue 2255): the strip at the
+// The board of a PM (issue 2144): what the items of its jobs are doing, one row or
+// one card each. A project has one for each of its PMs (issue 2353), and each shows
+// that PM's jobs and nothing of another's. ONE board for every job (issue 2255): the strip at the
 // top has the jobs, each item says which one it came from, and a click on a job
 // leaves only its items. A job goes to Finished jobs, under the items, when it
 // has been reported. Read-only for the items: the PM moves them, and the user
 // talks to a worker session by opening it, which is what a click does. What the
-// user does decide here is whether the work goes on, for the whole project.
+// user does decide here is whether this PM's work goes on.
 //
-// It is the PROJECT'S: it is drawn whether or not the PM is running.
+// It is drawn whether or not the PM is running.
 //
 // Two drawings of ONE record. `shared/pm-board` decides the order, what needs
 // the user and what each item counts as; the list and the columns only place
@@ -183,7 +184,7 @@ export function PmBoard(props: {
 
 // ── the header ──────────────────────────────────────────────────────────────
 
-/** What goes for the whole project: Pause and Stop, how many at once, and the plan's week. */
+/** What goes for every job of this PM: Pause and Stop, how many at once, and the plan's week. */
 function Head(props: {
   record: PmRecord;
   layout: BoardLayout;
@@ -219,7 +220,7 @@ function Head(props: {
   );
 }
 
-/** "3 of [5]": how many worker sessions are running, and how many may be, in the project. */
+/** "3 of [5]": how many worker sessions of this PM are running, and how many may be. */
 function AtOnce(props: { record: PmRecord }): React.JSX.Element {
   const { t } = useTranslation();
   const { cardId } = props.record;
