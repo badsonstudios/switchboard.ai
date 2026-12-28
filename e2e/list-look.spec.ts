@@ -419,7 +419,8 @@ test.describe('the look of the Sessions list (issue 2198)', () => {
       const before = await scrolls();
       await expect.poll(scrolls).toBeGreaterThan(before + 5);
       await expect(hint).toBeVisible();
-      if (look === 'column') await expect(hint.locator('[data-last-prompt-says]')).toHaveText('working');
+      // the row's name first, which it may have cut (issue 2354)
+      if (look === 'column') await expect(hint.locator('[data-last-prompt-says]')).toHaveText(`${title} working`);
       expect(await r.getAttribute('title')).toBeNull();
       await expect(r.locator('.rail-row-open')).toHaveAttribute('aria-label', /working/);
     });

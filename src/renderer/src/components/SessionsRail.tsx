@@ -97,6 +97,7 @@ import { useColumnWidth } from '../lib/use-column-width';
 import { ColumnResizeEdge } from './ColumnResizeEdge';
 import { srOnly } from './sr-only';
 import { ListLookContext, useStoredListLook } from '../lib/list-look';
+import { keepKeyboardAt, useKeyboardStays } from '../lib/list-keyboard';
 import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 import {
   AWAITING_PRS_KEY,
@@ -393,6 +394,7 @@ export function SessionsRail(props: {
   // document. #197's blocker was a `document.activeElement` read that answered
   // for the wrong window; a container ref makes that class of bug unavailable.
   const navRef = React.useRef<HTMLElement | null>(null);
+  useKeyboardStays(navRef);
   // the left column's width, shared with whatever else can fill it (E43)
   const column = useColumnWidth(navRef);
   const lookHere = React.useMemo(() => ({ look: listLook }), [listLook]);
@@ -897,7 +899,10 @@ export function SessionsRail(props: {
       // after a row with a list under it is after all of that: the block's line
       dropEdge={dropAt?.rowId === s.id && !(dropAt.edge === 'after' && isBlock(s.id)) ? dropAt.edge : undefined}
       onFocus={() => props.onFocus(s.id)}
-      onClose={() => props.onClose(s.id)}
+      onClose={() => {
+        keepKeyboardAt(s.id);
+        props.onClose(s.id);
+      }}
       onRename={(name) => props.onRename(s.id, name)}
       onStartRename={() => {
         setEditing(s.id);
@@ -1216,7 +1221,9 @@ export function SessionsRail(props: {
           props.onTogglePin(of.id);
         },
         close: () => {
-          close(false);
+          // back on the row first: that is where it stays when the user says no
+          close(true);
+          keepKeyboardAt(of.id);
           props.onClose(of.id);
         },
         seen: () => {

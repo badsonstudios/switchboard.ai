@@ -159,9 +159,15 @@
 .rail-row[data-pm] [data-row-tail] {
   flex: 0 0 auto;
 }
+.rail-row[data-pm] [data-pm-words] {
+  color: var(--muted);
+}
+/* its turn is over, which is quiet for a PM; what it asks has its colour, as on every row */
+[data-plain-list] .rail-row[data-pm][data-wait-state='waiting']:not([data-selected='true'], [data-flash='true']) [data-rail-state] {
+  color: var(--muted);
+}
 .rail-row[data-pm] :is([data-rail-state], [data-pm-words]) {
   flex-shrink: 0;
-  color: var(--muted);
   font-family: var(--font-ui);
   font-size: 10px !important;
   font-weight: 600;
@@ -201,6 +207,15 @@
    the icon. A beat late, as in the other two looks (list-look.css) */
 [data-list-look='boxed'] .rail-row[data-pm] {
   column-gap: 7px !important;
+}
+@container rail-list (max-width: 215px) {
+  /* "not started" under the name, in the widest letters */
+  [data-list-look='boxed'] .rail-row[data-pm] {
+    column-gap: 5px !important;
+  }
+  [data-list-look='boxed'] .rail-row[data-pm] > .pm-tag {
+    margin-inline-end: 0;
+  }
 }
 @media (hover: hover) {
   [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
@@ -351,6 +366,11 @@
 }
 [data-plain-list] .rail-row[data-pm] > .need-mark {
   margin-block: -2px;
+}
+/* ...so the ✕ comes up in the place of that icon, and leaves the mark beside it alone */
+[data-list-look][data-plain-list] .rail-row[data-pm][data-need] > [data-row-actions] {
+  inset-inline-end: 0;
+  box-shadow: none;
 }
 [data-plain-list] .rail-row[data-pm] > .pm-tag {
   margin-inline-end: 7px;

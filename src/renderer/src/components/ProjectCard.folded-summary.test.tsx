@@ -219,6 +219,30 @@ describe('the row is a heading', () => {
     expect(props.onToggle).not.toHaveBeenCalled();
   });
 
+  it('its menu gives the keyboard back to what opened it: by Escape, and before what was chosen is done', () => {
+    let from: Element | null = null;
+    draw({ onShow: () => void (from = document.activeElement), onAddPm: vi.fn() });
+    const escape = (): void => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    const inMenu = (): boolean => !!document.activeElement?.closest('[role="menu"]');
+    const dots = $('[data-project-menu]')!;
+    // the ⋯ button, and Shift+F10 on the name
+    for (const [el, open] of [
+      [dots, () => click(dots)],
+      [name(), () => act(() => void name().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))],
+    ] as const) {
+      el.focus();
+      open();
+      expect(inMenu()).toBe(true);
+      escape();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(el);
+    }
+    click(dots);
+    expect(inMenu()).toBe(true);
+    click(document.querySelector('[data-group-menu-item="show"]')!);
+    expect(from).toBe(dots);
+  });
+
   it('+ PM is on the heading itself, and does only that', () => {
     draw({ onAddPm: vi.fn() });
     const add = $<HTMLButtonElement>('button[data-project-add-pm]')!;

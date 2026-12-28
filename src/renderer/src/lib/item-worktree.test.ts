@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { ItemSession } from '../../../shared/pm';
 import type { ProjectPullRequests, PullRequestInfo, WorktreeInfo } from '../../../shared/projects';
 import type { RailSession } from '../model/types';
-import { itemPlace, itemPr, prStateOf } from './item-worktree';
+import { itemBranches, itemPlace, itemPr, prStateOf } from './item-worktree';
 
 const wt = (path: string, branch: string | null = path.split('/').at(-1)!, primary = false): WorktreeInfo => ({ path, primary, branch, head: 'a', detached: branch === null });
 const MAIN = wt('/app', 'main', true);
@@ -111,5 +111,22 @@ describe('itemPr', () => {
       'merged',
       'closed',
     ]);
+  });
+});
+
+describe('itemBranches (issue 2355)', () => {
+  const from = { base: 'origin/docs', into: 'docs', own: 'docs' };
+  const gh = (over: Partial<PullRequestInfo>): PullRequestInfo => ({ number: 1, url: 'https://github.com/o/r/pull/1', state: 'OPEN', draft: false, ...over });
+
+  it('says what was written down when the work began, and nothing for an item from before', () => {
+    expect(itemBranches({ from }, undefined)).toEqual({ base: 'origin/docs', into: 'docs' });
+    expect(itemBranches({ from: { own: 'docs' } }, null)).toEqual({});
+    expect(itemBranches({}, undefined)).toEqual({});
+  });
+
+  it('what GitHub says of the pull request goes first, and one that is merged went there', () => {
+    expect(itemBranches({ from }, gh({ into: 'release' }))).toEqual({ base: 'origin/docs', into: 'release' });
+    expect(itemBranches({}, gh({ into: 'docs', state: 'MERGED' }))).toEqual({ into: 'docs', landed: true });
+    expect(itemBranches({ from }, gh({ state: 'CLOSED' }))).toEqual({ base: 'origin/docs', into: 'docs' });
   });
 });

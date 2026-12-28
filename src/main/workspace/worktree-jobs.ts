@@ -8,7 +8,8 @@
 //   copying   the project's "copy" files from the primary checkout
 //   linking   the project's "share" folders, as links (git-ignored only)
 //   setup     the project's setup command, in the new folder
-//   ready     the window claims the job and starts the session there
+//   ready     the window claims the job and starts the session there, or adds
+//             the PM it was made for (issue 2355)
 //
 // Fail-open throughout (P6): a fetch, copy or share entry that cannot be done
 // is a warning and the build carries on (a failed fetch builds from the copy of
@@ -333,6 +334,7 @@ export class WorktreeJobs {
         ...(fetch && base ? { detail: base } : {}),
         warnings: [],
         ...(typeof req.startId === 'string' && req.startId !== '' ? { startId: req.startId } : {}),
+        ...(req.for === 'pm' ? { for: 'pm' as const } : {}),
       },
       repo,
       primary,
@@ -556,7 +558,8 @@ export class WorktreeJobs {
     s.madeKey = pathKey(top ? path.normalize(top) : s.job.path);
     s.job.key = s.madeKey;
     // what it is for (#1638): the dialog's "What's it for?", which prefills the PR title
-    const purpose = typeof req.title === 'string' ? clipCodeUnits(req.title.trim(), 200) : '';
+    // (a PM's own worktree is for many pieces of work: its name is no title for a PR)
+    const purpose = typeof req.title === 'string' && req.for !== 'pm' ? clipCodeUnits(req.title.trim(), 200) : '';
     this.remember(project.id, s.madeKey, purpose);
 
     // ── copy ──

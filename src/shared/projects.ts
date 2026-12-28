@@ -113,6 +113,10 @@ export interface WorktreeStats {
   path: string;
   /** the ref it is compared with, e.g. `origin/main` */
   base: string | null;
+  /** the branch it belongs on, when that is its PM's own and not the project's base (issue 2355), also when it is gone */
+  into?: string;
+  /** no remote: why it cannot be merged into that one now */
+  mergeBlocked?: FinishRefusal;
   ahead: number | null;
   behind: number | null;
   added: number | null;
@@ -166,6 +170,18 @@ export type FinishRefusal =
   | 'has-remote'
   | 'primary-not-on-base'
   | 'primary-dirty'
+  /** the branch of the PM it belongs on (issue 2355) is not there any more; `detail` is its name, in all of these */
+  | 'target-gone'
+  /** ...has a name switchboard cannot give to git */
+  | 'target-unusable'
+  /** ...is on no remote, so no pull request can go into it */
+  | 'target-not-pushed'
+  /** ...is checked out nowhere, so there is no folder to merge in (no remote) */
+  | 'target-not-out'
+  /** ...has changes that are not committed where it is checked out; or a merge would overwrite files git ignores there */
+  | 'target-dirty'
+  | 'target-overwrites'
+  | 'target-merging'
   | 'detached'
   | 'conflicts'
   | 'other-checkout'
@@ -201,6 +217,8 @@ export interface PullRequestInfo {
   draft: boolean;
   /** the commit the PR's branch pointed at (gh's `headRefOid`), when gh said */
   headSha?: string;
+  /** the branch it goes into, when gh said (issue 2355) */
+  into?: string;
 }
 
 /**
@@ -250,6 +268,8 @@ export interface PullRequestContext {
   branch: string;
   /** the branch the PR goes into, e.g. `main` */
   base: string | null;
+  /** why no new one can go there, when that is the branch of a PM (issue 2355) */
+  blocked?: FinishRefusal;
   /** an open PR that already exists for this branch (shown, never a second one) */
   existing: PullRequestInfo | null;
   /** the repo has a remote to push to */
@@ -430,6 +450,11 @@ export type RemoveOutcome =
   | { kind: 'removed'; branchDeleted: boolean; branchKept?: string; detail?: string }
   | { kind: 'refused'; code: FinishRefusal; detail?: string; files?: string[] };
 
+/** The branch a worktree belongs on when that is its PM's own (issue 2355); undefined = the project's base. */
+export function intoOf(stats: ProjectStats | undefined, folder: string): string | undefined {
+  return stats?.worktrees.find((w) => pathKey(w.path) === pathKey(folder))?.into;
+}
+
 /** `origin/main` → `main`: the branch name a PR targets and the menu says. */
 export function baseBranchName(base: string): string {
   const slash = base.indexOf('/');
@@ -501,6 +526,8 @@ export interface NewWorktreeRequest {
   title?: string;
   /** run the project's setup command (copy and share always run) */
   runSetup: boolean;
+  /** + PM asked for it (issue 2355): a PM called `title` is added in it, not started, instead of a session */
+  for?: 'pm';
   /**
    * Set only by main, for a worktree another session asked for (#1800): the
    * start main is holding for the session this worktree gets. The window's
@@ -560,6 +587,8 @@ export interface WorktreeJob {
   warnings: WorktreeWarning[];
   /** another session asked for this worktree (#1800): passed on to the card that starts in it */
   startId?: string;
+  /** it is for a new PM (issue 2355), called `title`: added when this is ready, and not started */
+  for?: 'pm';
 }
 
 export type WorktreeWarningCode =

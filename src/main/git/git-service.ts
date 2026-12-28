@@ -847,6 +847,21 @@ export type RepoAt =
   | { kind: 'none' }
   | { kind: 'unread'; reason: string; command?: string };
 
+/** Names on one command line, which Windows ends at 32,000 characters. */
+const OVERWRITES_AT_ONCE = 100;
+
+/** `readme.md` where the folder has it as `Readme.md`: what is there, in its own letters. */
+async function asOnDisk(folder: string, rel: string): Promise<string> {
+  const fold = (n: string): string => n.normalize('NFC').toLowerCase();
+  let at = '';
+  for (const part of rel.split('/')) {
+    const names = await fs.promises.readdir(path.join(folder, at)).catch(() => [] as string[]);
+    const name = names.includes(part) ? part : (names.find((n) => fold(n) === fold(part)) ?? part);
+    at = at ? `${at}/${name}` : name;
+  }
+  return at;
+}
+
 export class GitService {
   constructor(private readonly command: GitCommand = SYSTEM_GIT) {}
 
@@ -1377,17 +1392,69 @@ export class GitService {
     return [...new Set(r.out.split('\0').filter((l) => l !== ''))];
   }
 
-  /** Merge `ref` into this checkout's branch. Stops (and stays stopped) on conflicts. */
+  /**
+   * Merge `ref` into this checkout's branch. Stops (and stays stopped) on conflicts.
+   * `asNamed`: every file lands under the name it has on its own branch. Git otherwise
+   * moves what `ref` added in a folder that this branch renamed, and there it can write
+   * over a file nobody looked for (issue 2355): `mergeOverwrites` goes by those names.
+   */
   async mergeRef(
     folder: string,
     ref: unknown,
-    opts: { noFf?: boolean } = {},
+    opts: { noFf?: boolean; asNamed?: boolean } = {},
     budgetMs = WRITE_BUDGET_MS
   ): Promise<GitWriteResult> {
     if (!isRev(ref)) return refusedBranch();
-    return this.network(folder, ['merge', '--no-edit', ...(opts.noFf ? ['--no-ff'] : []), ref], budgetMs, {
+    const args = ['merge', '--no-edit', ...(opts.noFf ? ['--no-ff'] : []), ref];
+    return this.network(folder, [...(opts.asNamed ? ['-c', 'merge.directoryRenames=false'] : []), ...args], budgetMs, {
       network: false,
     });
+  }
+
+  /**
+   * What merging `ref` here (`asNamed`) would write over without a word (issue 2355):
+   * files it brings that this branch does not have, where the folder has something by
+   * that name that git does not track. In a clean checkout that is a file git ignores,
+   * and git counts those as expendable. Null when git could not say.
+   */
+  async mergeOverwrites(folder: string, ref: unknown, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
+    if (!isRev(ref)) return null;
+    const deadline = Date.now() + budgetMs;
+    const left = (): number => Math.max(1, deadline - Date.now());
+    const r = await this.run(folder, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', 'HEAD', ref, '--'], left());
+    if (!r.ok) return null;
+    const there = (rel: string): Promise<fs.Stats | null> => fs.promises.lstat(path.join(folder, rel)).catch(() => null);
+    const inTheWay = new Set<string>();
+    for (const file of r.out.split('\0').filter((l) => l !== '')) {
+      const parts = file.split('/');
+      // a file, or a link, where a folder has to be is replaced as well
+      for (let i = 1; i <= parts.length; i++) {
+        const rel = parts.slice(0, i).join('/');
+        const s = await there(rel);
+        if (!s) break;
+        if (i === parts.length || !s.isDirectory()) {
+          inTheWay.add(rel);
+          break;
+        }
+      }
+    }
+    // What git tracks is no loss: it is in this branch. So a name that changed only its
+    // letters, and a file that became a folder or the other way round, are left out. Asked by
+    // the names on the disk: git compares letters, and one of the user's in others would be missed.
+    const names = await Promise.all([...inTheWay].map((rel) => asOnDisk(folder, rel)));
+    const out = new Set<string>();
+    for (let i = 0; i < names.length; i += OVERWRITES_AT_ONCE) {
+      const some = names.slice(i, i + OVERWRITES_AT_ONCE);
+      const u = await this.guardedRead(folder, ['ls-files', '--others', '-z', '--', ...some], left());
+      if (!u) return null;
+      for (const f of u.out.split('\0')) if (f !== '') out.add(f);
+      // for a file in a repository of its own git lists nothing, which is not the same as tracked
+      const k = await this.guardedRead(folder, ['ls-files', '-z', '--', ...some], left());
+      if (!k) return null;
+      const has = k.out.split('\0');
+      for (const f of some) if (!has.some((t) => t === f || t.startsWith(`${f}/`))) out.add(f);
+    }
+    return [...out];
   }
 
   /** Put a stopped merge back the way it was before it started. */

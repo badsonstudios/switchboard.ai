@@ -232,6 +232,9 @@ describe("a project's running work", () => {
     expect(says('101')[2]).toMatch(/review/i);
     expect(says('103').slice(0, 2)).toEqual(['103', 'Refunds']);
     expect(says('103')[2]).toMatch(/queued/i);
+    // all of the title is on hover, where the list is too narrow for it (issue 2354)
+    expect(line('103').title).toMatch(/^Refunds\n./);
+    expect(line('101').title).toMatch(/^Cards at the till\n/);
     // the session's own name is one step away
     expect($('[data-rail-open="w1"]')!.getAttribute('aria-label')).toMatch(/101.*Cards at the till/);
   });

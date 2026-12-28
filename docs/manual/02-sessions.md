@@ -1033,7 +1033,7 @@ A pinned session:
 - **doesn't scroll away.** Once you have more sessions than fit, the list
   scrolls — and a pinned session stays parked at the top of it while the others in
   its part of the list slide underneath. Pin two and they park as a pair, in the order
-  they're in.
+  they're in. (A pinned **PM** is the first of its project's PMs, but it scrolls with its work.)
 - **survives Close all sessions.** See below.
 
 [Grid, Focus and Queue](07-workspace.md#arranging-the-whole-workspace) leave pinned cards alone.

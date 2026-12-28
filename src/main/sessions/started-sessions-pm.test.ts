@@ -477,6 +477,8 @@ it('a PM feature that breaks leaves a start behind, once it is known that this i
       userIsIn: bad,
       isAsking: bad,
       onHold: bad,
+      startsFrom: bad,
+      ownBranch: bad,
       finishing: bad,
       diedByItself: bad,
       catchUp: bad,

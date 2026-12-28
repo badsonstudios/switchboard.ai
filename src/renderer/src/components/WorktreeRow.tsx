@@ -23,6 +23,7 @@ import { useWorktreeClaims } from '../lib/worktree-claims';
 import { useWorktreeFacts, worktreeActions, type WorktreeFacts } from '../lib/worktree-facts';
 import { sessionsInWorktree } from '../lib/worktree-finish';
 import { sessionStore } from '../store/session-store';
+import { refusalWords } from './FinishWorktreeDialogs';
 import { RailGroupMenu, type RailGroupMenuItem } from './RailGroupMenu';
 import '../theme/worktrees.css';
 
@@ -57,9 +58,10 @@ export function worktreeItems(
   const stats = facts.stats.get(project.id);
   const going = facts.removing.has(pathKey(info.path));
   const onBranch = !!info.branch && !info.prunable && !going;
-  const behind = statsFor(stats, info.path)?.behind;
+  const its = statsFor(stats, info.path);
+  const behind = its?.behind;
   const noRemote = stats?.hasRemote === false;
-  const base = baseOf(project, stats);
+  const base = its?.into ?? baseOf(project, stats);
   const main = (run: ((projectId: string, folder: string) => void) | undefined): (() => void) =>
     inMainWindow(from, () => run?.(project.id, info.path));
   return [
@@ -113,7 +115,8 @@ export function worktreeItems(
             id: 'merge-local',
             label: t('worktrees.finish.menu.mergeLocal', { base }),
             hint: t('worktrees.finish.menu.mergeLocalHint'),
-            can: onBranch && !info.primary,
+            can: onBranch && !info.primary && !its?.mergeBlocked,
+            ...(its?.mergeBlocked ? { title: refusalWords(t, its.mergeBlocked, its.into) } : {}),
             run: main(does.mergeLocal),
           },
         ]
@@ -178,7 +181,7 @@ export function WorktreeRow(props: { project: RailProject; info: WorktreeInfo })
         <span className="wt-branch" data-worktree-branch>
           {name}
         </span>
-        <WorktreeNumbers stats={statsFor(stats, info.path)} base={stats?.base ?? null} />
+        <WorktreeNumbers stats={statsFor(stats, info.path)} base={statsFor(stats, info.path)?.into ?? stats?.base ?? null} />
         {info.branch && branches && (
           <WorktreePrLabel
             branch={info.branch}

@@ -94,6 +94,7 @@ import { StartedSessions } from './sessions/started-sessions';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { pmInTurn } from './pm/job-ends';
 import { PmSessions } from './pm/pm-sessions';
+import { checkoutAt } from './pm/checkout';
 import { ProjectPms } from './pm/project-pm';
 import { projectHolding } from './pm/phone-name';
 import { ProjectCommands } from './pm/project-commands';
@@ -109,6 +110,7 @@ import { CardWaker } from './sessions/card-waker';
 import { limitReachedUntil } from '../shared/plan-limit';
 import { registerPmIpc } from './pm/pm-ipc';
 import type { WorktreeJob } from '../shared/projects';
+import { refOfBranch } from '../shared/pm-branch';
 import { WorktreeFinisher } from './workspace/worktree-finish';
 import { RepoGitQueue } from './workspace/repo-git-queue';
 import { MovedFolders, registerMovedFolderIpc } from './sessions/moved-folder';
@@ -3578,6 +3580,8 @@ app
       git: gitService,
       gh,
       store: workspace,
+      // `pmSessions` is made below, and nothing asks before then
+      ownBase: (folder) => pmSessions.baseOfFolder(folder),
       log: projectLog,
     });
     // the PMs of every project (issue 2352); `pmSessions` is made below, and nothing
@@ -3935,6 +3939,7 @@ app
             : undefined;
         },
         pmCards: () => workspace.pmCards(),
+        boards: () => workspace.pmRecordCards(),
         record: (cardId) => workspace.pmRecord(cardId),
         setRecord: (record) => workspace.setPmRecord(record),
         settings: () => workspace.getPmSettings(),
@@ -3956,6 +3961,7 @@ app
           return false;
         }
       },
+      checkout: checkoutAt,
       treeMadeAt: (folder) => {
         try {
           return fs.statSync(path.join(folder, '.git')).birthtimeMs;
@@ -3990,7 +3996,9 @@ app
           lookAtFolder(folder, {
             status: (f) => gitService.status(f),
             base: async (f) => {
+              const own = pmSessions.baseOfFolder(f);
               const b = await gitService.branches(f, 5_000, (await projectOfFolder(f))?.baseRef);
+              if (own !== undefined) return b ? refOfBranch(own, b) : undefined;
               return b ? (b.projectBase ?? b.defaultBase) : null;
             },
             countNotOn: (f, rev, base) => gitService.countNotOn(f, rev, base, 5_000),
@@ -4107,6 +4115,8 @@ app
         return { pms: projectPms.namesIn(p.id) };
       },
       branches: async (folder) => gitService.branches(folder, 5_000, (await projectOfFolder(folder))?.baseRef),
+      remotes: (folder) => gitService.remoteNames(folder, 5_000),
+      countNotOn: (folder, rev, base) => gitService.countNotOn(folder, rev, base, 5_000),
       startJob: (req) => worktreeJobs.start(req),
       pushCard: (req) => {
         const win = currentWindow;

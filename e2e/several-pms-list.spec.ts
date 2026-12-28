@@ -316,6 +316,140 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
     expect((readWorkspaceFile(saved.home) as unknown as { pmRecords: unknown[] }).pmRecords).toHaveLength(2);
   });
 
+  test('a PM that asks or has crashed looks it as every row does, its ✕ leaves the mark alone, and what is cut is on hover', async () => {
+    test.setTimeout(240_000);
+    const saved = await savedSeveralPms();
+    const w = await launch(saved);
+    const say = streamPrompter(a!);
+    // a PM and a session of the user's own that ask, and one of each that has crashed
+    const pairs = [
+      { pm: PMS.builds, own: OWN[0], words: '!perm x.sh', is: 'needs-permission' },
+      { pm: PMS.release, own: OWN[1], words: '!exit 3', is: 'crashed' },
+    ];
+    for (const { pm, own, words, is } of pairs) {
+      for (const name of [pm, own]) {
+        await goTo(w, saved.id(name));
+        // (it is in the middle of something when it stops: after a turn, that is no crash)
+        if (is === 'crashed') {
+          await say(name, '!hang');
+          await expect(rowOf(w, saved.id(name))).toHaveAttribute('data-session-status', 'working', { timeout: 20_000 });
+        }
+        await say(name, words);
+        await expect(rowOf(w, saved.id(name))).toHaveAttribute('data-session-status', is, { timeout: 20_000 });
+      }
+    }
+    // none of them is the open one, or under the pointer
+    const away = async (): Promise<void> => w.mouse.move(700, 400);
+    await goTo(w, saved.id(LOOSE));
+    await away();
+
+    const colour = (name: string): Promise<string> =>
+      rowOf(w, saved.id(name))
+        .locator('[data-rail-state]')
+        .evaluate((el) => getComputedStyle(el).color);
+    /** what the ✕ of this row is over, once it is there to press: empty, or a line for each */
+    const under = (name: string): Promise<string[]> =>
+      rowOf(w, saved.id(name)).evaluate((row) => {
+        const x = row.querySelector('[data-row-actions] .rail-x')!.getBoundingClientRect();
+        const out: string[] = [];
+        const hit = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2);
+        if (!hit?.closest('[data-row-actions]')) out.push(`it is not there: ${hit?.outerHTML.slice(0, 80)}`);
+        const shape = row.querySelector('.need-mark .need-shape')?.getBoundingClientRect();
+        if (!shape || shape.width < 4) out.push('no mark');
+        else if (x.left < shape.right && x.right > shape.left && x.top < shape.bottom && x.bottom > shape.top) out.push(`the mark: ${JSON.stringify([x, shape])}`);
+        else if (!document.elementFromPoint(shape.left + shape.width / 2, shape.top + shape.height / 2)?.closest('.need-mark')) out.push('something is over the mark');
+        return out;
+      });
+    for (const look of LOOKS) {
+      await choose(w, 'list-look-option', look);
+      await widen(w, 286);
+      await away();
+      for (const { pm, own, is } of pairs) {
+        // (a colour that has just been changed may still be on its way)
+        await expect(async () => expect(await colour(pm), `${look}, ${is}`).toBe(await colour(own))).toPass({ timeout: 10_000 });
+        // ...which is none of the quiet ones
+        expect(await colour(pm), `${look}, ${is}`).not.toBe(await colour(LOOSE));
+        // the marks are the looks' that have no boxes
+        if (look === 'boxed') continue;
+        for (const px of [200, 286]) {
+          await widen(w, px);
+          await rowOf(w, saved.id(pm)).locator('[data-rail-title]').hover();
+          await expect.poll(() => under(pm), { message: `${look}, ${is}, ${px} px, the pointer on it` }).toEqual([]);
+          await away();
+          await rowOf(w, saved.id(pm)).locator('[data-row-actions] .rail-x').focus();
+          await expect.poll(() => under(pm), { message: `${look}, ${is}, ${px} px, the keyboard on it` }).toEqual([]);
+          await rail(w).locator(`[data-rail-open="${saved.id(LOOSE)}"]`).focus();
+        }
+      }
+      // ── what a narrow list cuts, hover has ─────────────────────────────────
+      await widen(w, 200);
+      const cut = await rail(w).evaluate((list) =>
+        [...list.querySelectorAll<HTMLElement>('.rail-row')].map((row) => {
+          const name = row.querySelector<HTMLElement>('[data-rail-title]')!;
+          const hint = row.title || row.dataset.lastPromptHint || '';
+          return { name: name.textContent, has: hint.split('\n').some((l) => l.includes(name.textContent)) };
+        })
+      );
+      expect(cut).toHaveLength(BUILDS.length + RELEASE.length + OWN.length + 2);
+      expect(cut.filter((c) => !c.has), look).toEqual([]);
+    }
+  });
+
+  test('the keyboard stays in the list: after a menu, a new PM, and a PM or a session that is closed', async () => {
+    test.setTimeout(180_000);
+    const saved = await savedSeveralPms();
+    const w = await launch(saved);
+    // (it asks before it closes one)
+    w.on('dialog', (d) => void d.accept());
+    /** where the keyboard is: a row, by its name, or a control of a heading */
+    const on = (): Promise<string> =>
+      w.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        if (!el.closest('nav')) return `not in the list: ${el.outerHTML.slice(0, 80)}`;
+        if (el.hasAttribute('data-project-menu')) return '⋯';
+        return el.closest('.rail-row')?.querySelector('[data-rail-title]')?.textContent ?? el.outerHTML.slice(0, 80);
+      });
+    /** ...and that it is still there when all that follows has happened */
+    const staysOn = async (what: string, after: string): Promise<void> => {
+      await expect.poll(on, { message: after, timeout: 15_000 }).toBe(what);
+      await w.waitForTimeout(700);
+      expect(await on(), `${after}, a moment later`).toBe(what);
+    };
+    await goTo(w, saved.id(LOOSE));
+
+    // ── the heading's menu ───────────────────────────────────────────────────
+    const dots = project(w, SHOP).locator('[data-project-menu]');
+    for (const by of ['Escape', 'Enter']) {
+      await dots.focus();
+      await w.keyboard.press('Enter');
+      await expect(w.locator('[data-group-menu-item="show"]')).toBeFocused();
+      await w.keyboard.press(by);
+      await expect(w.getByTestId('project-menu')).toHaveCount(0);
+      await staysOn('⋯', by === 'Escape' ? 'Escape in the menu' : '"Show project"');
+    }
+
+    // ── a new PM ─────────────────────────────────────────────────────────────
+    await project(w, SHOP).locator('[data-project-add-pm]').focus();
+    await w.keyboard.press('Enter');
+    await expect(w.locator('[data-new-pm-name]')).toBeFocused();
+    await w.keyboard.press(`${MOD}+a`);
+    await w.keyboard.type('Docs');
+    await w.keyboard.press('Enter');
+    await expect(w.locator('[data-new-pm-name]')).toHaveCount(0, { timeout: 15_000 });
+    await staysOn('Docs', 'a new PM');
+
+    // ── closed by its ✕: a session's place is the next one's; a PM keeps its row ─
+    const close = async (name: string): Promise<void> => {
+      await rowOf(w, saved.id(name)).locator('[data-row-actions] .rail-x').focus();
+      await w.keyboard.press('Enter');
+    };
+    await close(OWN[0]);
+    await expect(rowOf(w, saved.id(OWN[0]))).toHaveCount(0, { timeout: 15_000 });
+    await staysOn(OWN[1], 'a session closed');
+    await close(PMS.release);
+    await staysOn(PMS.release, 'a PM closed');
+  });
+
   test('a click on the heading folds, a click on a PM opens that PM and starts none, and the strip has the same order', async () => {
     test.setTimeout(180_000);
     const saved = await savedSeveralPms();

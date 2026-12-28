@@ -101,7 +101,10 @@ test.describe('a board, Pause and Stop for each PM (issue 2353)', () => {
     await openPm(w, 'shop');
     let one = await firstMessage(w, 'PM: shop');
 
-    // with one PM there is nothing "all" could mean
+    // with one PM there is nothing "all" could mean, and its board needs no name
+    await row(w, 'PM: shop').locator('[data-rail-title]').click({ button: 'right' });
+    await expect(w.locator('[data-rail-menu-item="board"]')).toHaveText('Show the board');
+    await w.keyboard.press('Escape');
     await project(w, 'shop').locator('[data-project-menu]').click();
     await expect(w.locator('[data-group-menu-item="add-pm"]')).toBeVisible();
     await expect(w.locator('[data-group-menu-item^="all-"]')).toHaveCount(0);

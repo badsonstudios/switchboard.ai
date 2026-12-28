@@ -153,6 +153,28 @@ describe.each(['list', 'columns'])('the board as %s', (layout) => {
     expect(says('101')[2]).toBe('draft');
   });
 
+  it('its details say which branch it started from and where its pull request goes (issue 2355)', async () => {
+    const was = job.items;
+    job.items = [
+      { ...was[0], from: { base: 'origin/docs', into: 'docs', own: 'docs' } },
+      was[1],
+      was[2],
+      { ...was[3], from: { base: 'origin/docs', into: 'docs', own: 'docs' } },
+    ];
+    try {
+      await look();
+      for (const id of ['101', '102', '104']) await click(rowOf(id).querySelector('[data-pm-details]')!);
+      const lines = (id: string): (string | null)[] =>
+        ['from', 'into'].map((k) => details(id)!.querySelector(`[data-pm-details-${k}]`)?.textContent ?? null);
+      expect(lines('101')).toEqual(['Started from origin/docs', 'Its pull request goes into docs']);
+      // an item from before it was written down says nothing of it
+      expect(lines('102')).toEqual([null, null]);
+      expect(lines('104')).toEqual(['Started from origin/docs', 'Its pull request went into docs']);
+    } finally {
+      job.items = was;
+    }
+  });
+
   it('a press on the pull request opens its page, and not the worker session', async () => {
     await look();
     await click(rowOf('101').querySelector('.pmb-pr')!);

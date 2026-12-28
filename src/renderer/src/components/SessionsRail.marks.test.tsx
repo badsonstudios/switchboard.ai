@@ -138,7 +138,8 @@ describe('how many need you (issue 1164)', () => {
 describe('a dashed row explains itself to a mouse too (issue 1164)', () => {
   it('has the same hint the pill has', async () => {
     const host = await mountRail({ folded: new Set(['b']) });
-    expect(rowOf(host, 'b').title).not.toBe('');
-    expect(rowOf(host, 'a').title).toBe('');
+    // after its name, which is all the hint of a row with nothing to explain (issue 2354)
+    expect(rowOf(host, 'b').title).toMatch(/^beta\n./);
+    expect(rowOf(host, 'a').title).toBe('alpha');
   });
 });

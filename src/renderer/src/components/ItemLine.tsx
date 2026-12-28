@@ -60,7 +60,8 @@ export function ItemLine(props: { pm: string; /** `jobId/itemId` */ itemKey: str
       data-need={plain && row.needsYou ? 'other' : undefined}
       data-rail-depth={props.depth}
       onClick={() => showBoard(props.pm)}
-      title={why}
+      // its title first: the row may have cut it
+      title={`${title}\n${why}`}
       style={
         plain
           ? { ['--lvl' as string]: Math.min(props.depth, MAX_RAIL_DEPTH) }

@@ -19,7 +19,7 @@ import { NewWorktreeDialog } from './components/NewWorktreeDialog';
 import type { PmAnswer } from '../../shared/pm';
 import { pmsOf, type NewPm } from '../../shared/project-pms';
 import { pmRefusalWords } from './lib/pm-role';
-import { NewPmDialog } from './components/NewPmDialog';
+import { NewPmDialog, type NewPmStart } from './components/NewPmDialog';
 import { PmPickerHost } from './components/PmPicker';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
@@ -211,6 +211,7 @@ import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
 import { GuardedRefresh, latestWins } from './lib/latest-wins';
 import { TURN_END_REFRESH_MS, turnEndedInProject } from './lib/turn-ended-in-project';
+import { keepKeyboardAt } from './lib/list-keyboard';
 import { workFolderOf, type RowPlace } from './lib/list-order';
 import { movedProjects } from './lib/project-order';
 import { setWorktreeActions, setWorktreeFacts } from './lib/worktree-facts';
@@ -245,9 +246,11 @@ import {
   isInside,
   isPullRequestUrl,
   pathKey,
+  intoOf,
   prefillPullRequest,
   worktreeFor,
   type CheckoutInfo,
+  type NewWorktreeRequest,
   type ProjectPullRequests,
   type ProjectStats,
   type RemoveOutcome,
@@ -387,7 +390,7 @@ export function App(): React.JSX.Element {
   const [worktreesFor, setWorktreesFor] = useState<string | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   /** the project + PM… was asked on (issue 2352) */
-  const [newPmFor, setNewPmFor] = useState<string | null>(null);
+  const [newPmFor, setNewPmFor] = useState<{ project: string; from?: NewPmStart } | null>(null);
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   // step 3 (#1638): numbers per worktree, and the finish dialog that is open
   const [projectStats, setProjectStats] = useState<ReadonlyMap<string, ProjectStats>>(() => new Map());
@@ -3273,6 +3276,8 @@ export function App(): React.JSX.Element {
         // `done`, or `noted`: kept on the card for its warnings (#1709)
         applyJob(j);
         await refreshProjects();
+        // made for a new PM (issue 2355): it is added there, and not started
+        if (j.for === 'pm') return addPmInTree(j);
         // `startId`: another session asked for this worktree (#1800), and its
         // session takes the task main is holding
         await grid.current?.addNamedSessionCard(j.path, j.title, j.startId, j.projectId);
@@ -3349,9 +3354,13 @@ export function App(): React.JSX.Element {
   const tr = (k: string, o?: Record<string, unknown>): string => String(i18next.t(k, o));
   const hideWorktrees = (id: string, hiddenWorktrees: string[]): void =>
     void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects());
+  const baseFor = (projectId: string, folder: string): string => {
+    const stats = projectStats.get(projectId);
+    return intoOf(stats, folder) ?? stats?.base ?? 'main';
+  };
   const updateWorktree = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
-    announce(tr('worktrees.finish.update.working', { branch, base: projectStats.get(projectId)?.base ?? 'main' }));
+    announce(tr('worktrees.finish.update.working', { branch, base: baseFor(projectId, folder) }));
     void bridge.projects
       ?.updateWorktree?.(projectId, folder)
       .then((r) => {
@@ -3366,8 +3375,9 @@ export function App(): React.JSX.Element {
   };
   const mergeLocal = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
-    const base = projectStats.get(projectId)?.base ?? 'main';
-    if (!nativeConfirm(tr('worktrees.finish.merge.confirm', { branch, base }))) return;
+    const base = baseFor(projectId, folder);
+    const where = intoOf(projectStats.get(projectId), folder) === undefined ? 'confirm' : 'confirmThere';
+    if (!nativeConfirm(tr(`worktrees.finish.merge.${where}`, { branch, base }))) return;
     void bridge.projects
       ?.mergeLocal?.(projectId, folder)
       .then((r) => {
@@ -3642,7 +3652,7 @@ export function App(): React.JSX.Element {
     settings: openProjectSettings,
     worktrees: (id: string) => setWorktreesFor(id),
     show: goToProject,
-    ...(bridge.pm?.add ? { addPm: (id: string) => setNewPmFor(id) } : {}),
+    ...(bridge.pm?.add ? { addPm: (id: string) => setNewPmFor({ project: id }) } : {}),
     // Start it anyway, pressed on its project: going there on purpose (issue 2252)
     startJob: (jobId: string) => {
       const j = getJobs().find((x) => x.id === jobId);
@@ -3690,8 +3700,8 @@ export function App(): React.JSX.Element {
       });
     },
   };
-  /** + PM: it is added, shown, and not started. Answers what stood in the way. */
-  const addPm = async (projectId: string, ask: NewPm): Promise<string | null> => {
+  /** + PM: it is added, and not started. Answers its card, or what stood in the way. */
+  const addPmCard = async (projectId: string, ask: NewPm): Promise<{ cardId: string } | { wrong: string }> => {
     const t = (key: string, vars?: Record<string, unknown>): string => String(i18next.t(key, vars));
     let a: PmAnswer<{ cardId: string }> | null | undefined;
     try {
@@ -3699,15 +3709,40 @@ export function App(): React.JSX.Element {
     } catch (err) {
       console.error('[pm] a PM was not added', err);
     }
-    if (!a) return t('pm.role.noAnswer');
-    if (!a.ok) return pmRefusalWords(t, a);
-    const { cardId } = a;
+    if (!a) return { wrong: t('pm.role.noAnswer') };
+    if (!a.ok) return { wrong: pmRefusalWords(t, a) };
     await Promise.all([refreshSessions(), refreshProjects()]);
-    setNewPmFor(null);
     announce(t('pm.role.added', { name: ask.name }));
-    void focusSession(cardId, { via: 'rail' });
+    return { cardId: a.cardId };
+  };
+  const addPm = async (projectId: string, ask: NewPm): Promise<string | null> => {
+    const added = await addPmCard(projectId, ask);
+    if ('wrong' in added) return added.wrong;
+    // the window with the button goes: the keyboard goes to the new PM's row
+    keepKeyboardAt(added.cardId);
+    setNewPmFor(null);
+    void focusSession(added.cardId, { via: 'rail' });
     return null;
   };
+  /** + PM on a branch with no worktree yet (issue 2355): made as any other is, and the PM is added when it is ready. */
+  const makePmWorktree = async (projectId: string, req: Omit<NewWorktreeRequest, 'projectId'>): Promise<string | null> => {
+    const job = await bridge.projects?.createWorktree?.({ projectId, ...req })?.catch(() => null);
+    const j = answered(job);
+    if (!j) return String(i18next.t('worktrees.job.refused'));
+    applyJob(j);
+    setNewPmFor(null);
+    goToProject(projectId);
+    return null;
+  };
+  // Not shown when it is there: the user can be at other work by now (issue 2252).
+  // One that is refused asks again, with the folder that was made for it.
+  async function addPmInTree(j: WorktreeJob): Promise<void> {
+    const added = await addPmCard(j.projectId, { name: j.title, folder: j.key ?? j.path });
+    if (!('wrong' in added)) return;
+    announce(added.wrong);
+    // not over one the user is filling in
+    setNewPmFor((open) => open ?? { project: j.projectId, from: { name: j.title, branch: j.branch, said: added.wrong } });
+  }
   const confirmOpenProject = (folder: string, name: string): void => {
     setOpeningProject(false);
     void bridge.projects?.open?.({ folder, name }).then(() => refreshProjects());
@@ -4158,7 +4193,7 @@ export function App(): React.JSX.Element {
             }
           })();
         }}
-        {...(bridge.pm?.add ? { onAddPm: (id: string) => setNewPmFor(id) } : {})}
+        {...(bridge.pm?.add ? { onAddPm: (id: string) => setNewPmFor({ project: id }) } : {})}
         onPlace={(placement) => placeSessions(placement)}
         onReorder={arrangeRows}
       />
@@ -4268,13 +4303,16 @@ export function App(): React.JSX.Element {
           ) : null;
         })()}
         {(() => {
-          const p = newPmFor ? projects.find((x) => x.id === newPmFor) : undefined;
+          const p = newPmFor ? projects.find((x) => x.id === newPmFor.project) : undefined;
           return p ? (
             <NewPmDialog
               key={p.id}
               project={p}
               names={sessions.map((s) => s.title)}
+              start={newPmFor?.from}
+              loadBranches={async () => answered(await bridge.projects?.branches?.(p.id)) ?? null}
               onAdd={(ask) => addPm(p.id, ask)}
+              onMake={(req) => makePmWorktree(p.id, req)}
               onCancel={() => setNewPmFor(null)}
             />
           ) : null;
@@ -4367,7 +4405,7 @@ export function App(): React.JSX.Element {
                     projectId,
                     folder,
                     outcome.files ?? [],
-                    outcome.kind === 'conflicts' ? outcome.base : (projectStats.get(projectId)?.base ?? 'main')
+                    outcome.kind === 'conflicts' ? outcome.base : baseFor(projectId, folder)
                   )
                 }
                 onAbort={() => {

@@ -121,6 +121,8 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
   // Project colours (#1637 review)
   const color = drawnProjectColour(project.color, useProjectColours());
   const [menu, setMenu] = React.useState<{ x: number; y: number; label: string; items: RailGroupMenuItem[] } | null>(null);
+  /** what the menu was opened from, for the keyboard to go back to */
+  const menuFrom = React.useRef<HTMLElement | null>(null);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(project.name);
   const bodyId = `project-body-${project.id}`;
@@ -157,7 +159,11 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
     const box = e.currentTarget.getBoundingClientRect();
     // a keyboard-opened menu carries no pointer: anchor to the control
     const kb = e.clientX === 0 && e.clientY === 0;
-    setMenu({ x: kb ? box.left : e.clientX, y: kb ? box.bottom : e.clientY, label, items });
+    const from = (e.target as HTMLElement).closest?.<HTMLElement>('button') ?? cardEl()?.querySelector<HTMLElement>('[data-project-menu]') ?? null;
+    menuFrom.current = from;
+    // back there before anything is done, so a window an item opens knows where it came from
+    const back = items.map((item) => ({ ...item, run: () => (from?.focus(), item.run()) }));
+    setMenu({ x: kb ? box.left : e.clientX, y: kb ? box.bottom : e.clientY, label, items: back });
   };
   const edit = (): void => {
     setDraft(project.name);
@@ -404,7 +410,10 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           label={menu.label}
           items={menu.items}
           testId="project-menu"
-          onClose={() => setMenu(null)}
+          onClose={(restoreFocus) => {
+            setMenu(null);
+            if (restoreFocus) menuFrom.current?.focus();
+          }}
         />
       )}
       {notesOpen && notes.length > 0 && (
@@ -451,7 +460,7 @@ function JobRow(props: {
           ? t(job.folderLeft ? 'worktrees.job.folderLeft' : 'worktrees.job.failed', { detail: job.detail ?? '' })
           : job.phase === 'setup-failed'
             ? t(job.halfRemoved ? 'worktrees.job.halfRemoved' : 'worktrees.job.setupFailed', { detail: job.detail ?? '' })
-            : t(`worktrees.job.${job.phase}`);
+            : t(job.phase === 'ready' && job.for === 'pm' ? 'worktrees.job.pm.ready' : `worktrees.job.${job.phase}`);
   const warnings = job.warnings.map((w) => ({
     text: t(`worktrees.warning.${w.code}`, { entry: w.entry }),
     detail: w.detail,
@@ -522,11 +531,13 @@ function JobRow(props: {
         <div style={{ display: 'flex', gap: 5, marginBlockStart: 4, flexWrap: 'wrap' }}>
           {job.phase === 'setup-failed' && !job.halfRemoved && (
             <button type="button" data-worktree-job-start onClick={props.onStart} style={link}>
-              {t('worktrees.job.startAnyway')}
+              {t(job.for === 'pm' ? 'worktrees.job.pm.startAnyway' : 'worktrees.job.startAnyway')}
             </button>
           )}
           <button type="button" data-worktree-job-dismiss onClick={props.onDismiss} style={link}>
-            {job.phase === 'setup-failed' && !job.halfRemoved ? t('worktrees.job.keep') : t('worktrees.job.dismiss')}
+            {job.phase === 'setup-failed' && !job.halfRemoved
+              ? t(job.for === 'pm' ? 'worktrees.job.pm.keep' : 'worktrees.job.keep')
+              : t('worktrees.job.dismiss')}
           </button>
           {job.phase === 'setup-failed' && (
             <button type="button" data-worktree-job-discard onClick={props.onDiscard} style={link}>

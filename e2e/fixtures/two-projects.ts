@@ -50,6 +50,8 @@ export const sessionRow = (w: Page, name: string): Locator =>
 // (a project's own PM is called "PM: " and the project's name: not what a session of that name is asked for by)
 export const opener = (w: Page, name: string): Locator =>
   w.locator(`nav [data-rail-open][aria-label*="${name}"]${name.startsWith('PM: ') ? '' : ':not([aria-label^="PM: "])'}`).first();
+/** A click on its name. Not on the middle of the row: "waiting for you" can stand there, and a click on that only takes it away. */
+export const openByName = (w: Page, name: string): Promise<void> => opener(w, name).locator('[data-rail-title]').click();
 /** The PM's row, whether it is a project's or not. */
 export const pmOpener = (w: Page): Locator => w.locator('nav .rail-row[data-pm="true"] [data-rail-title]');
 
