@@ -295,29 +295,29 @@ describe('a virus scanner that opens every new file', () => {
   });
 });
 
+class Killed extends Error {}
+/** Kill it at the nth call that changes the disk, whatever that call is: nothing after it happens. */
+function killAt(n: number): { calls: () => number } {
+  let calls = 0;
+  for (const name of ['writeFileSync', 'renameSync', 'mkdirSync', 'linkSync', 'rmSync', 'copyFileSync'] as const) {
+    const real = fs[name] as (...args: unknown[]) => unknown;
+    vi.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
+      calls++;
+      if (calls === n && name === 'writeFileSync') real(args[0], String(args[1]).slice(0, 10)); // half a file
+      if (calls >= n) throw new Killed();
+      return real(...args);
+    }) as never);
+  }
+  return { calls: () => calls };
+}
+
 describe('stopped at any moment', () => {
-  class Killed extends Error {}
   /** everything but the ids of what was made and the backup's name, which may be others */
   const settled = (s: WorkspaceState): unknown => {
     const text = JSON.stringify(s);
     const ids = new Map<string, string>();
     return JSON.parse(text.replace(/new-\d+/g, (id) => ids.get(id) ?? (ids.set(id, `made-${ids.size}`), ids.get(id)!)));
   };
-
-  /** Kill it at the nth call that changes the disk, whatever that call is: nothing after it happens. */
-  function killAt(n: number): { calls: () => number } {
-    let calls = 0;
-    for (const name of ['writeFileSync', 'renameSync', 'mkdirSync', 'linkSync', 'rmSync', 'copyFileSync'] as const) {
-      const real = fs[name] as (...args: unknown[]) => unknown;
-      vi.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
-        calls++;
-        if (calls === n && name === 'writeFileSync') real(args[0], String(args[1]).slice(0, 10)); // half a file
-        if (calls >= n) throw new Killed();
-        return real(...args);
-      }) as never);
-    }
-    return { calls: () => calls };
-  }
 
   // every write there is, dealt out over twelve tests: all of them in one is too long for a slow disk
   const PARTS = 12;
@@ -390,6 +390,146 @@ describe('stopped at any moment', () => {
     await runUpgrade({ store, dataDir: dir, log });
     await vi.waitFor(() => expect(read().sessions.filter((s) => s.nativeSessionId === 'same')).toHaveLength(1), { timeout: 3000 });
     expect(backups()).toEqual([]);
+  });
+});
+
+// issue 2356: the file is of 0.9.0, and beside it is the copy that version made
+describe('from 0.9.0, with the copy it made', () => {
+  const invented = (version: string): Buffer => fs.readFileSync(path.join(__dirname, 'fixtures', `from-${version}.json`));
+  const NAME = 'backup-before-0.9.0-2026-11-01-085000';
+  const copy = (): string => path.join(dir, NAME, 'workspace.json');
+  /** `named`: the folder the file says the copy is in */
+  function leftBy090(named = path.join(dir, NAME)): string {
+    fs.mkdirSync(path.join(dir, NAME));
+    fs.writeFileSync(copy(), invented('0.8.167'));
+    fs.writeFileSync(path.join(dir, NAME, HOW_TO_GO_BACK), 'the page of 0.9.0');
+    const now = JSON.parse(invented('0.9.0').toString('utf8')) as WorkspaceState;
+    now.upgrade!.backup = named;
+    return write(now as never);
+  }
+  const pms = (): unknown => read().projects.map((p) => p.pms?.map((id) => (id.length > 30 ? 'made' : id)));
+  const GIVEN_BACK = [['labels', 'build', 'design'], ['blog-pm', 'made'], ['api-pm']];
+
+  it('makes a backup of its own first, that goes back to 0.9.0, and touches the old copy nowhere', async () => {
+    const body = leftBy090();
+    const { summary } = await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+    expect(read().version).toBe(6);
+    expect(backups()).toHaveLength(1);
+    expect(summary).toMatchObject({ from: '0.9.0', backup: path.join(dir, backups()[0]), counts: { pmsBack: 3, jobsBack: 3 } });
+    expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
+    expect(fs.readFileSync(path.join(dir, backups()[0], HOW_TO_GO_BACK), 'utf8')).toContain('Install the version you had before (0.9.0).');
+    expect(fs.readdirSync(path.join(dir, NAME)).sort()).toEqual([HOW_TO_GO_BACK, 'workspace.json'].sort());
+    expect(fs.readFileSync(copy()).equals(invented('0.8.167'))).toBe(true);
+  });
+
+  it('a second start changes nothing', async () => {
+    leftBy090();
+    await start();
+    const once = fs.readFileSync(ws(), 'utf8');
+    expect((await start()).summary).toBeUndefined();
+    expect(fs.readFileSync(ws(), 'utf8')).toBe(once);
+    expect(backups()).toHaveLength(1);
+  });
+
+  it('stopped at each write: the next start ends the same', async () => {
+    leftBy090();
+    const count = killAt(Infinity);
+    await start();
+    const writes = count.calls();
+    vi.restoreAllMocks();
+    const whole = read();
+    expect(writes).toBeGreaterThan(8);
+    for (let n = 1; n <= writes; n++) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(dir);
+      const body = leftBy090();
+      killAt(n);
+      await start();
+      vi.restoreAllMocks();
+      const held = fs.readFileSync(ws(), 'utf8');
+      if (held !== body) expect(JSON.parse(held), `killed at ${n}`).toEqual(whole);
+      expect((await start()).store.whyReadOnly(), `killed at ${n}`).toBeUndefined();
+      expect(read(), `killed at ${n}`).toEqual(whole);
+      expect(backups(), `killed at ${n}`).toHaveLength(1);
+      expect(fs.readFileSync(path.join(dir, backups()[0], 'workspace.json'), 'utf8')).toBe(body);
+    }
+  });
+
+  it.each([['20 ms', 20], ['5 s', 5_000]])('a scanner that holds each new file for %s is waited for', async (_, holds) => {
+    leftBy090();
+    const s = scanner(holds, true);
+    await start({ wait: s.wait });
+    s.gone();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  /** the old copy, open in another program for so long */
+  function heldCopy(ms: number): { wait: (ms: number) => Promise<void> } {
+    let now = 0;
+    const real = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((p: string, o: never) => {
+      if (now < ms && path.resolve(String(p)) === copy()) throw Object.assign(new Error('EBUSY: open in another program'), { code: 'EBUSY' });
+      return real(p, o);
+    }) as never);
+    return { wait: (n) => Promise.resolve(void (now += n)) };
+  }
+
+  it('the copy is open in another program: it is waited for', async () => {
+    leftBy090();
+    await start(heldCopy(5_000));
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it('...and stays open: that is not "no copy". Nothing changes, and the next start gives everything back', async () => {
+    const body = leftBy090();
+    const { store } = await start(heldCopy(Infinity));
+    expect(store.whyReadOnly()).toMatchObject({ why: 'not-upgraded', step: 'change' });
+    expect(fs.readFileSync(ws(), 'utf8')).toBe(body);
+    vi.restoreAllMocks();
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+    expect(backups()).toHaveLength(1);
+  });
+
+  it.each([
+    ['of this system', () => path.join(os.tmpdir(), 'not-here-any-more', NAME)],
+    ['of another one', () => `Z:\\old\\switchboard\\${NAME}`],
+  ])('the data folder was moved, and the file names a folder %s: the copy is found beside the file', async (_, named) => {
+    leftBy090(named());
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+  });
+
+  it.each([
+    ['is gone', () => fs.rmSync(path.join(dir, NAME), { recursive: true })],
+    ['is zeros', () => fs.writeFileSync(copy(), Buffer.alloc(500))],
+    ['is cut in half', () => fs.writeFileSync(copy(), invented('0.8.167').subarray(0, 900))],
+  ])('the copy %s: the app upgrades, moves nothing, and says it', async (_, spoil) => {
+    leftBy090();
+    spoil();
+    const { store, summary } = await start();
+    expect(store.whyReadOnly()).toBeUndefined();
+    expect(read().version).toBe(6);
+    expect(read().projects[0].pms).toEqual(['labels']);
+    expect(summary?.counts).toEqual({ pmsNoCopy: 3 });
+  });
+
+  it('there are two copies, because somebody went back and updated again: the one the file names counts', async () => {
+    leftBy090();
+    const other = path.join(dir, 'backup-before-0.9.0-2026-10-01-080000');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'workspace.json'), JSON.stringify(file({ sessions: [card('mine', '/work/shop', { pm: true })] })));
+    await start();
+    expect(pms()).toEqual(GIVEN_BACK);
+    expect(read().sessions.find((s) => s.id === 'mine')?.pm).toBeUndefined();
+  });
+
+  it('0.9.0 itself, given the new file, would read a version it does not know', async () => {
+    leftBy090();
+    await start();
+    // its rule, which is this version's too: a number above its own is read-only (`store.ts`)
+    expect(read().version).toBeGreaterThan(5);
   });
 });
 
