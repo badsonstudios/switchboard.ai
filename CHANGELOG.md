@@ -138,7 +138,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ---
 
-## 0.9.1 — unreleased
+## 0.9.2 — unreleased
+
+## 0.9.1 — 2026-12-28
 
 ### Added
 
@@ -167,7 +169,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   worktree for you: pick **A new worktree for a branch…**. An item's **Details** say from which
   branch it started and where its pull request goes. If the branch is switched, renamed or
   deleted under the PM, it is told, and nothing starts from a branch that is not there or goes
-  to main in its place. (Issue 2355)
+  to main in its place. **If a PM of yours already sits in a worktree, its new work goes to that
+  branch from now on.** Tell it so if you want it to go to main. (Issue 2355)
 - **Put a project's PMs in the order you want**, and your own sessions in it: drag them, or press
   `Ctrl+Alt+↑` and `Ctrl+Alt+↓`. (Issue 2354)
 
@@ -193,6 +196,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The lines in the Tree lines look no longer break** beside a session that is working or asks you
   something. (Issue 2330)
 - **You can see which row is the PM.** (Issue 2331)
+- **The line that shows where a dragged session lands** is right at the very end of the list too.
+  (Issue 2325)
 
 ## 0.9.0 — 2026-12-27
 
