@@ -142,15 +142,29 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **A project can have more than one PM.** Choose **+ PM…** in the project's menu, give it a
+  name, and pick where it works. Each PM has its own conversation, its own board and its own
+  worker sessions, and they work at the same time. Like the first one, it costs nothing until
+  you write to it. With several, each PM has a row under the project. (Issue 2352)
+- **Make this a PM** in a session's menu turns a session of yours into one, and **Make this a
+  plain session** turns it back. The conversation stays both times, and the board is there
+  again when you change your mind. A PM with a job open stays a PM until that has finished.
+  (Issue 2352)
+- **A project can have no PM.** Take away one you never wrote to with **Remove this PM**.
+  Switchboard doesn't put another in its place. (Issue 2352)
+- **Two PMs don't do the same work twice.** When a PM starts an item whose ticket, branch or
+  worktree another PM of the project has at work, Switchboard doesn't start it, and says which PM
+  has it. (Issue 2352)
 - **Each PM has its own board, Pause and Stop.** In a project with several PMs, a board shows
   the jobs of its own PM and nothing of the others. Pausing or stopping one PM leaves the others
   at work, also after a restart, and each has its own number of worker sessions at once.
-  (Issue 2353)
+  With one PM in a project nothing changes. (Issue 2353)
 - **Pause all, Stop all and Resume all** are in the menu of a project with more than one PM.
   Resume all leaves a PM you had paused by itself as it is, and tells you which one. (Issue 2353)
 
 ### Changed
 
+- **Hand to the PM…** asks which PM when the project has several. (Issue 2352)
 - **A project's row adds up all its PMs.** Point at it for the numbers of each PM by name. If
   some are paused and others are not, it says how many. (Issue 2353)
 
