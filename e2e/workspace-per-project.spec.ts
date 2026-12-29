@@ -17,6 +17,7 @@ import {
   openSettingsTab,
   permissionHolder,
   persistedLayout,
+  rungOf,
   skipPopoutOnLinux,
   streamPrompter,
 } from './fixtures/app';
@@ -25,6 +26,8 @@ import {
   row,
   focused,
   project,
+  addSession,
+  openPm,
   screen,
   tabsOn,
   palette,
@@ -219,6 +222,73 @@ test.describe('a workspace for each project (issue 2252)', () => {
     await line.locator('[data-event-open]').click();
     await expect.poll(async () => (await tabsOn(w)).map((t) => t.replace('*', '')).sort()).toEqual(['four', 'three']);
     await expect(focused(w)).toHaveText(/three/);
+  });
+
+  test('a maximized session is closed: what was folded for it is back, in this project and in one off screen (issue 2285)', async () => {
+    test.setTimeout(180_000);
+    const old = await savedBeforeTheUpdate();
+    a = await launchApp({ home: old.home });
+    let w = a.window;
+    const close = async (title: string): Promise<void> => {
+      w.once('dialog', (d) => void d.accept());
+      await row(w, title).getByTitle('Close session').click();
+      await expect(row(w, title)).toHaveCount(0, { timeout: 15_000 });
+    };
+    const maximize = (): Promise<void> => w.keyboard.press(`${MOD}+Shift+M`);
+    const restart = async (): Promise<void> => {
+      await a!.close();
+      a = await launchApp({ home: old.home });
+      w = a.window;
+      await expect.poll(() => tabsOn(w), { timeout: 25_000 }).toEqual(['three*', 'four*']);
+    };
+    await expect.poll(() => tabsOn(w), { timeout: 25_000 }).toEqual(['three*', 'four*']);
+
+    // alpha gets a third session, and its first one maximized
+    await row(w, 'one').click();
+    await expect.poll(() => tabsOn(w)).toEqual(['one*', 'two*']);
+    const one = (await w.evaluate(() => window.switchboard.sessions.cards())).find((c) => c.title === 'one')!;
+    const extra = path.join(path.dirname(one.folder), 'extra');
+    fs.mkdirSync(extra);
+    await addSession(a, extra, true);
+    await expect.poll(async () => (await tabsOn(w)).join(' ')).toContain('extra');
+    await row(w, 'one').click();
+    await expect(focused(w)).toHaveText(/one/);
+    await maximize();
+    await expect.poll(() => tabsOn(w)).toEqual(['one*']);
+
+    // a FOLDED one of it is closed from beta: the maximize stands, and its undo works
+    await row(w, 'three').click();
+    await expect.poll(() => tabsOn(w)).toEqual(['three*', 'four*']);
+    await close('extra');
+    await row(w, 'one').click();
+    await expect.poll(() => tabsOn(w)).toEqual(['one*']);
+    await maximize();
+    await expect.poll(() => tabsOn(w)).toEqual(['one*', 'two*']);
+    await maximize();
+    await expect.poll(() => tabsOn(w)).toEqual(['one*']);
+
+    // the MAXIMIZED one is closed from beta, with a restart before it and one after
+    await row(w, 'three').click();
+    await expect.poll(() => tabsOn(w)).toEqual(['three*', 'four*']);
+    await expectSaved(a.home, (ws) => JSON.stringify(workspacesOf(ws)?.kept).includes(`"maximized":"${one.cardId}"`), 'the maximize');
+    await restart();
+    expect(await rungOf(w, 'two')).toBe('collapsed');
+    await close('one');
+    await expect.poll(() => rungOf(w, 'two')).toBe('expanded');
+    expect(await tabsOn(w)).toEqual(['three*', 'four*']);
+    await expectSaved(a.home, (ws) => !JSON.stringify(workspacesOf(ws)?.kept).includes(one.cardId), 'alpha without it');
+    await restart();
+    // (to alpha by its PM: a click on two itself would bring it out whatever happened)
+    await openPm(w, 'alpha');
+    await expect.poll(async () => (await tabsOn(w)).join(' ')).toContain('two');
+
+    // and in the project on screen: the other one is back, and not the PM's card
+    await row(w, 'three').click();
+    await expect.poll(() => tabsOn(w)).toEqual(['three*', 'four*']);
+    await maximize();
+    await expect.poll(() => tabsOn(w)).toEqual(['three*']);
+    await close('three');
+    await expect.poll(() => tabsOn(w)).toEqual(['four*']);
   });
 
   test('unsaved text in a file is there after a switch and back', async () => {

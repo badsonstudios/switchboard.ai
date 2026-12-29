@@ -237,6 +237,7 @@ import { srOnly } from './sr-only';
 import { popoutWindowKey } from '../lib/popout-window-key';
 import {
   bringPanel,
+  endMaximizeElsewhere,
   forgetInWorkspaces,
   goToWorkspaceOf,
   addElsewhere,
@@ -7232,7 +7233,9 @@ function tabStackGroup(api: DockviewApi, exceptCardId: string): DockviewApi['gro
  * to be on both paths, or closing a hidden card is the one removal the log
  * cannot explain.
  */
-export function forgetClosedCard(cardId: string): void {
+export function forgetClosedCard(cardId: string, api: DockviewApi | null = null): void {
+  // first, while the card still has the rung that says whether it stands
+  if (api) endMaximizeOf(api, cardId);
   if (sessionStore.isProjectPm(cardId)) return putPmAway(cardId);
   // #813's breadcrumb, closing half: a hide says why in moveCardToRung, and
   // this is the removal that really is the card going away
@@ -7775,6 +7778,34 @@ function undoMaximize(api: DockviewApi, cur: LayoutState, cards: readonly Layout
   const restore = restorableRungs(cur, cards);
   sessionStore.setLayout(withoutMaximized(cur));
   applyLayout(api, 'switch', restore);
+}
+
+/** What a maximize that ended with its card brings back, in the tick that card was closed in. */
+let comingBack: Record<string, Ladder> | null = null;
+
+/**
+ * The maximized card is being closed (issue 2285). That ends the maximize, and
+ * the cards it folded away come back as they do when the user undoes it: in the
+ * project on screen, and in the record of one that is not.
+ */
+function endMaximizeOf(api: DockviewApi, cardId: string): void {
+  if (comingBack) delete comingBack[cardId];
+  endMaximizeElsewhere(api, cardId);
+  const cur = sessionStore.getLayout();
+  if (cur.maximized !== cardId) return;
+  const { ladder, poppedOut } = sessionStore.getPresentation(cardId);
+  const others = layoutCards(api).filter((c) => c.cardId !== cardId);
+  const back = restorableRungs(cur, [...others, { cardId, ladder, poppedOut, needsAttention: false }]);
+  delete back[cardId];
+  sessionStore.setLayout(withoutMaximized(cur));
+  if (Object.keys(back).length === 0) return;
+  comingBack = back;
+  // not at once: several can be closed in one go, and one of those is not to
+  // come back on its way out
+  queueMicrotask(() => {
+    if (comingBack === back) comingBack = null;
+    applyLayout(api, 'switch', back);
+  });
 }
 
 // ── a pin keeps a card on screen (issue 2253) ───────────────────────────────
@@ -9060,7 +9091,7 @@ export function SessionGrid(props: {
       api.removePanel(panel); // onDidRemovePanel -> the forgets below
       return;
     }
-    forgetClosedCard(cardId); // the same list onDidRemovePanel runs
+    forgetClosedCard(cardId, api); // the same list onDidRemovePanel runs
   }, []);
 
   /**
@@ -9871,7 +9902,7 @@ export function SessionGrid(props: {
         // hiding removes the panel too, and means the opposite: keep the record
         // AND the running session (P2-E15-08)
         if (sessionStore.isHiding(m[1])) return;
-        forgetClosedCard(m[1]);
+        forgetClosedCard(m[1], api);
       });
 
       // FAIL-OPEN, and specifically: whatever happens in here, layout sweeps

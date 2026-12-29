@@ -874,7 +874,7 @@ function patchPanels(patch: (id: string, p: StoredPanel) => StoredPanel): void {
 export function forgetPinnedSpots(api: DockviewApi, cardId: string): void {
   const own = placeOf(cardId);
   let changed = false;
-  for (const [ws, a] of [...kept]) if (a.maximized === cardId) undoMaximizeIn(api, ws, a);
+  endMaximizeElsewhere(api, cardId);
   for (const [ws, a] of [...kept]) {
     if (ws === own) continue;
     const next = withoutPanels(a, (id) => id === sessionPanelId(cardId));
@@ -884,11 +884,21 @@ export function forgetPinnedSpots(api: DockviewApi, cardId: string): void {
   if (changed) didChange();
 }
 
+/**
+ * This card is unpinned or closed. Where it was maximized in a project that is
+ * not on screen, the cards that were folded for it come back there. Asked while
+ * the card still has its rung: that says whether the maximize still stands.
+ */
+export function endMaximizeElsewhere(api: DockviewApi, cardId: string): void {
+  for (const [ws, a] of [...kept]) if (a.maximized === cardId) undoMaximizeIn(api, ws, a, cardId);
+}
+
 /** The undo of a maximize, for a project that is not on screen: done to its record. */
-function undoMaximizeIn(api: DockviewApi, ws: WorkspaceId, a: Arrangement): void {
-  const cards = [...sessionStore.getWorkspaces()]
-    .filter(([id, place]) => place === ws || id === a.maximized)
-    .map(([id]) => ({ cardId: id, ladder: sessionStore.getPresentation(id).ladder, needsAttention: false, poppedOut: false }));
+function undoMaximizeIn(api: DockviewApi, ws: WorkspaceId, a: Arrangement, maximized: string): void {
+  const mine = [...sessionStore.getWorkspaces()].filter(([, place]) => place === ws).map(([id]) => id);
+  // (the maximized one may be another project's, pinned, or in no list any more)
+  const cards = [...new Set([...mine, maximized])]
+    .map((id) => ({ cardId: id, ladder: sessionStore.getPresentation(id).ladder, needsAttention: false, poppedOut: false }));
   const back = restorableRungs({ mode: 'grid', maximized: a.maximized, restore: a.restore }, cards);
   kept.set(ws, { ...a, maximized: null, restore: {} });
   for (const [id, rung] of Object.entries(back)) {

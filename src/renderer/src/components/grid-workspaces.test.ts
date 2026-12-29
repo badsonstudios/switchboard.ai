@@ -37,6 +37,7 @@ import {
   startWorkspaces,
   stopWorkspaces,
 } from './grid-workspaces';
+import { forgetClosedCard } from './SessionGrid';
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -271,6 +272,73 @@ describe('switching', () => {
     expect(sessionStore.getLayout().maximized).toBeNull();
     showWorkspace(api, 'p');
     expect(sessionStore.getLayout()).toMatchObject({ maximized: 'a1', restore: { a3: 'expanded' } });
+  });
+
+  describe('a session is closed in a project that is not on screen, while one is maximized there (issue 2285)', () => {
+    const rung = (id: string): string => sessionStore.getPresentation(id).ladder;
+    /** a1 fills p: a2 was folded for it, and a3 was put away by hand before that. Then q is shown. */
+    beforeEach(() => {
+      vi.stubGlobal('switchboard', { sessions: { closeCard: () => Promise.resolve() } });
+      sessionStore.setPresentation('a2', { ladder: 'collapsed' });
+      sessionStore.setPresentation('a3', { ladder: 'hidden' });
+      showWorkspace(api, 'q');
+      showWorkspace(api, 'p');
+      expect(onScreen()).toEqual(['a1']);
+      sessionStore.setLayout({ mode: 'grid', maximized: 'a1', restore: { a1: 'expanded', a2: 'expanded', a3: 'hidden' } });
+      showWorkspace(api, 'q');
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('the maximized one: what was folded for it is back, and what the user put away is not', () => {
+      const before = picture();
+      forgetClosedCard('a1', api);
+      expect(picture()).toEqual(before);
+      expect([rung('a2'), rung('a3')]).toEqual(['expanded', 'hidden']);
+      // the same through the workspace file
+      openWorkspaces(loadWorkspaces(JSON.parse(JSON.stringify(savedWorkspaces())), (id) => id !== 'session-a1'));
+      showWorkspace(api, 'p');
+      expect(onScreen()).toEqual(['a2']);
+      expect(sessionStore.getLayout()).toMatchObject({ maximized: null, restore: {} });
+    });
+
+    it('a folded one: the maximize stays, and undoing it does not look for that one', () => {
+      forgetClosedCard('a2', api);
+      showWorkspace(api, 'p');
+      expect(onScreen()).toEqual(['a1']);
+      expect(sessionStore.getLayout()).toMatchObject({ maximized: 'a1', restore: { a1: 'expanded', a3: 'hidden' } });
+      expect(sessionStore.getLayout().restore).not.toHaveProperty('a2');
+    });
+
+    it('both in one go: neither comes back', () => {
+      forgetClosedCard('a1', api);
+      forgetClosedCard('a2', api);
+      showWorkspace(api, 'p');
+      expect(onScreen()).toEqual([]);
+    });
+
+    it('one that was folded away itself since: its maximize no longer stands, and nothing moves', () => {
+      sessionStore.setPresentation('a1', { ladder: 'collapsed' });
+      forgetClosedCard('a1', api);
+      expect(rung('a2')).toBe('collapsed');
+      showWorkspace(api, 'p');
+      expect(sessionStore.getLayout().maximized).toBeNull();
+    });
+
+    it("a project's PM, which is only put away, and a session the list has dropped already", () => {
+      sessionStore.setProjects([{ ...P[0], pms: ['a1'] }, P[1]]);
+      forgetClosedCard('a1', api);
+      expect([rung('a1'), rung('a2')]).toEqual(['hidden', 'expanded']);
+
+      showWorkspace(api, 'p');
+      sessionStore.setPresentation('a1', { ladder: 'expanded' });
+      sessionStore.setLayout({ mode: 'grid', maximized: 'a1', restore: { a1: 'expanded', a2: 'expanded' } });
+      showWorkspace(api, 'q');
+      sessionStore.setPresentation('a2', { ladder: 'collapsed' });
+      sessionStore.setProjects(P);
+      sessionStore.setSessions(S.filter((s) => s.id !== 'a1'));
+      forgetClosedCard('a1', api);
+      expect(rung('a2')).toBe('expanded');
+    });
   });
 
   it('a session that needs the user in another project changes nothing on screen, and is there next time', () => {
