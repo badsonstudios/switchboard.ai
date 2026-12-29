@@ -1718,7 +1718,8 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
 > calls the acknowledgement alone (`markSeen`), never `dismissWaiting`.
 > **Only `done` is dismissable:** an **approval** or a **question** is a
 > session that is really blocked, so its word is not a button, and the rule
-> above that a dismissed Events entry leaves such a word coloured stands. The
+> above that a dismissed Events entry leaves such a word coloured stands (since
+> issue 2341 it leaves the session counted as well). The
 > tab's word and the header pill are real buttons ("Dismiss waiting on
 > <session>"); on the list row and the strip pill the word sits inside the
 > row's own button, so it is marked `data-dismiss-waiting` and the row's click
@@ -7857,8 +7858,21 @@ the renderer's `lib/queue.ts`:
 | It finished its turn | waiting for you, as before |
 
 - **Only the words and the counts changed.** What beeps, flashes, pops up, is queued and comes forward
-  is what it was, and so is what is lit in the list. The number on the app's icon and "N need you"
-  count approvals and questions only.
+  is what it was. "N need you" counts approvals and questions only.
+- **The number on the app's icon counts every session that calls the user** (`badgeOf`): an approval or a
+  question, a crash, a loop, a returned review, as before this issue. A loop and a returned review make no
+  sound and no flash, so for a user who is away that number is their only sign. Its words, which a screen
+  reader hears, name each kind: "1 needs you, 1 crashed". A PM's mark and "stuck" were never in it and are not.
+  The cells at the ends of the strip count the same sessions with the same words (`edgesByCall`). *(The
+  owner left this choice to the PM, 2026-12-29.)*
+- **An open approval or question is counted until it is answered**, also when its entry in Events was
+  dismissed (`callingCards`, `asking`). Before, the board, the Jobs strip and the project's heading said
+  "needs you" and the foot, the strip and the icon did not. This changes the rule of issue 621 for these
+  two; dismissing a crash, a loop or a returned review still takes it out of the counts. One place does
+  not follow: a project's box on the strip reads the state, so it goes on saying a dismissed crash.
+- **A project's box on the strip says what its PMs left for the user** (`itemCalls`): "1 stuck · 1 waiting".
+  Its "waiting" goes on counting finished turns too; a finished turn of the PM that marked an item, or of a
+  session on it, is that item and is counted once.
 - **What calls the user and is not "needs you" is counted beside it, by its own word**, at the foot of
   the list, on the first line of the strip, on a project's heading and on a folded PM. All of it is
   `projectStands`; the foot is the same sum over every project. So a PM's mark on an item without a

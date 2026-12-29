@@ -3,7 +3,7 @@
 // it), in the band of a returned review, and it counts as "needs you" the way
 // that row does: a row with buttons on it, nothing blocked.
 import { describe, it, expect } from 'vitest';
-import { AttentionEvent, attentionQueue,callOf, callingCards, queueable } from './queue';
+import { AttentionEvent, attentionQueue, callOf, callingCards, queueable } from './queue';
 
 const ev = (kind: AttentionEvent['kind'], sessionId: string, minute: number, id: number): AttentionEvent => ({
   id,

@@ -1,9 +1,12 @@
-// The "N need you" count on the app icon (#1605): the setting, the picture,
-// and the one effect that keeps the icon in step with the window.
+// The count on the app icon (#1605): the setting, the picture, and the one
+// effect that keeps the icon in step with the window.
 //
-// The number is the window's own "N need you" total, the same `needCount` the
-// sessions list's footer and the strip show, so the icon cannot disagree with
-// the window. On by default (Dan approved the ticket as written); Settings ▸
+// IT COUNTS EVERY SESSION THAT CALLS THE USER (issue 2341), over the same map as
+// the window's counts: an approval or a question, a crash, a session that keeps
+// failing, a review that came back. For the last two it is the only sign while
+// the user is away: they make no sound. So the number can be more than "N need
+// you", and its words name each kind. Not in it: what a PM left on an item, and
+// one that is stuck, which never were. On by default (Dan approved the ticket as written); Settings ▸
 // Attention turns it off, which clears the badge. No sound, no animation, and
 // nothing at 0.
 //
@@ -11,7 +14,11 @@
 // attention yellow (`--status-needs-input`, the same in every theme) with the
 // near-black `--note-ink` on it. Windows shows it as the taskbar button's
 // overlay; macOS and Linux draw their own badge from the count alone.
+import type { TFunction } from 'i18next';
 import * as React from 'react';
+import { callsText } from './pm-view';
+import type { CallingCards } from './queue';
+import { callCounts, callTotal } from './rail-view';
 import { uiGet, uiSet } from './ui-state';
 
 /** the ui-blob key */
@@ -25,6 +32,12 @@ export function appBadgeOf(raw: unknown): boolean {
 /** What the badge says: up to 9, then "9+" (the overlay is 16 px across). */
 export function badgeText(count: number): string {
   return count > 9 ? '9+' : String(count);
+}
+
+/** The number on the icon, and what it is of, in words. */
+export function badgeOf(t: TFunction, sessions: ReadonlyArray<{ id: string }>, calls: CallingCards): { count: number; label: string } {
+  const counts = callCounts(sessions, calls);
+  return { count: callTotal(counts), label: callsText(t, counts) };
 }
 
 let current = true;

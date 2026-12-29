@@ -19,9 +19,10 @@ the session's name and task label, so you know what it is without decoding an
 ID.
 
 - **Click an entry** to jump straight to that session.
-- **✕** dismisses it. The entry goes, and so does its share of every
-  count: the tab's number, the total at the foot of the Sessions list and the one on the
-  heading of its project all drop by one, and a total that comes to zero disappears.
+- **✕** dismisses it. The entry goes, and the tab's number drops by one. For a session that
+  **crashed** or keeps failing, and for a review that came back, every other count drops too: at
+  the foot of the Sessions list, on the heading of its project, on the taskbar icon. An **approval** or a
+  **question** that is still open stays in those counts until you answer it.
 - Entries use the same words as the Sessions list: **approval** (Claude wants
   permission to run something), **question** (Claude has asked you something),
   **crashed**, or **waiting** (it finished its turn). A finished session relaxes
@@ -29,13 +30,14 @@ ID.
 - A session whose turn is over but which is still running something it
   started (it says **background**) has **no entry** until that job ends: it
   is not waiting for you yet.
-- When nothing is outstanding it says **Nothing needs you right now**.
+- When nothing is outstanding it says **Nothing to deal with right now**.
 
 **Dismissing is not answering.** It takes the item off your plate; it does not
 tell Claude anything. If the session is genuinely still waiting — a permission
 it's holding, a question it asked — its row in the Sessions list goes on saying
-so in the status color, and the session itself still shows the ask. Only the
-counts go quiet. If it asks again, it comes back.
+so in the status color, **N need you** still counts it, and the session itself still
+shows the ask. Only Events, `Ctrl+Space` and the number in the bar at the bottom of the window, which
+counts what `Ctrl+Space` walks through, leave it out. If it asks again, its entry comes back.
 
 Closing a session clears its entries. So does starting it again: a **crashed**
 entry goes as soon as a fresh session takes its place, whether you restarted it
@@ -445,12 +447,18 @@ A wake-up that Claude has set for itself is different: the session says **waitin
 you**, and you do hear about the turn. Only a session you had put away stays put away
 until Claude has woken up and finished.
 
-**The taskbar icon also shows how many sessions need you.** A small yellow
-circle with the number sits on switchboard's taskbar icon: the same number as
-**N need you** in the window, so you can see it with switchboard minimised or
-behind something else. It changes as sessions start and stop needing you, shows
-**9+** past nine, and goes away when nothing needs you. It counts approvals and questions
-only, not a session that crashed or an item that waits for you. It makes no sound and
+**The taskbar icon also shows how many sessions call you.** A small yellow
+circle with the number sits on switchboard's taskbar icon, so you can see it with
+switchboard minimised or behind something else. It counts:
+
+- sessions that ask for permission or ask you a question (**N need you** in the window),
+- sessions that **crashed**,
+- sessions that [keep failing](#when-a-session-keeps-hitting-the-same-failure), which make no sound,
+- sessions with a [review you sent for](20-dispatch.md) that came back, which make no sound either.
+
+So the number can be higher than **N need you**. A screen reader hears each kind by its own word, such as
+"1 needs you, 1 crashed". An item that a PM left for you, or one that is stuck, is not in the number.
+It shows **9+** past nine and goes away when there is nothing to count. It makes no sound and
 doesn't move. To turn it off, untick **Settings ▸ Attention ▸ Count on the app
 icon**. On a Mac the count is the Dock's red badge instead.
 

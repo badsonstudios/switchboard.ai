@@ -150,21 +150,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   item in the Sessions list. (Issue 2341)
 - **The counts are apart as well**, such as **1 needs you · 1 stuck · 2 waiting for you**. The foot of the
   Sessions list and the strip across the top now count what a PM left for you too, for all projects. The
-  number on the taskbar icon is approvals and questions only. What beeps, flashes or comes to the front is
-  as it was. (Issue 2341)
-
-### Added
-
-- **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
-  sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
-  viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and
-  a file that has been deleted since says so. (Issue 2358)
-- **Point at a count in the Sessions list to read what it counts, and click it to go there.** It names
-  each item with the reason, and opens the PM's board with the first one in view. With the keyboard, press
-  Tab from the project's heading. (Issue 2298)
-
-### Changed
-
+  number on the taskbar icon counts the same sessions as before, and a screen reader now hears what each of
+  them is, such as "1 needs you, 1 crashed". What beeps, flashes or comes to the front is as it was. (Issue 2341)
+- **An approval or a question is counted until you answer it.** Dismissing its entry in Events no longer
+  takes it out of **N need you**. Dismissing a crash still takes it out of the counts; only its project's
+  box in the strip across the top goes on saying **1 crashed**. (Issue 2341)
 - **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
   names of your projects, sessions, branches, folders, repositories and of yourself are replaced
   first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and
@@ -180,6 +170,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   20 minutes, and the card tells you what it is waiting for. (Issue 2155)
 - **The bottom bar shows the Codex your sessions run**, not the one you installed. Hover it to see
   the installed one too, when it is a different version. (Issue 2155)
+
+### Added
+
+- **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
+  sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
+  viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and
+  a file that has been deleted since says so. (Issue 2358)
+- **Point at a count in the Sessions list to read what it counts, and click it to go there.** It names
+  each item with the reason, and opens the PM's board with the first one in view. With the keyboard, press
+  Tab from the project's heading. (Issue 2298)
 
 ### Fixed
 

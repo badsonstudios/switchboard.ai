@@ -7,6 +7,7 @@
 // Everything here is read off the real store, as `App` reads it.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import i18next from 'i18next';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
@@ -17,7 +18,7 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { LIST_LOOKS, resetListLookForTests } from '../lib/list-look';
 import { needsYouLines } from '../lib/needs-you';
 import { pmRecordFor, resetPmRecordsForTest, setPmRecord } from '../lib/pm-records';
-import { needCount } from '../lib/rail-view';
+import { badgeOf } from '../lib/app-badge';
 import { uiDelete } from '../lib/ui-state';
 import type { EventDto, RailProject, RailSession } from '../model/types';
 import { sessionStore } from '../store/session-store';
@@ -93,6 +94,9 @@ const STATES: Record<string, State> = {
   'a background job runs on': { status: 'done', events: ['done'], background: true, stays: true },
   'waits for an approval': { status: 'needs-permission', events: ['needs-permission'], held: true, stays: true, call: 'needs' },
   'waits for an answer': { status: 'needs-input', events: ['needs-input'], held: true, stays: true, call: 'needs' },
+  // dismissed in Events, and still open: that is no answer
+  'waits for an approval whose entry was dismissed': { status: 'needs-permission', held: true, stays: true, call: 'needs' },
+  'waits for an answer, its entry dismissed': { status: 'needs-input', held: true, stays: true, call: 'needs' },
   crashed: { status: 'crashed', events: ['crashed'], stays: true, call: 'crashed' },
   'goes round in circles': { status: 'idle', events: ['looping'], stays: true, call: 'looping' },
   'a review came back': { status: 'idle', events: ['dispatch-result'], stays: true, call: 'waiting' },
@@ -167,22 +171,28 @@ async function draw(): Promise<void> {
     )
   );
 }
-/** what each place says of one kind of call: the five that count must say one number */
+/** the words of a project's box on the strip, for each kind of call */
+const IN_BOX: Record<Call, RegExp> = { needs: /(\d+) (?:approval|question)/, crashed: /(\d+) crashed/, stuck: /(\d+) stuck/, looping: /(\d+) keeps? failing/, waiting: /(\d+) waiting/ };
+/** what each place says of one kind of call: all that count must say one number */
 const places = (call: Call = 'needs'): Record<string, number> => {
   const calls = sessionStore.getCalls();
-  const { listed } = sessionStore.getRailOrder();
   const rows = [...host.querySelectorAll<HTMLElement>('nav [data-rail-open]')].map((r) => r.dataset.railOpen!);
   expect(new Set(rows).size).toBe(rows.length);
   const at = (sel: string): number => number($(sel)?.textContent);
   return {
     rows: rows.filter((id) => calls.get(id) === call).length,
     project: at(`[data-project-summary] [data-call-count="${call}"]`),
+    // the project's own box under the strip's line, and what a screen reader hears of it
+    box: Number(IN_BOX[call].exec($('[data-strip-project-summary]')!.textContent)?.[1] ?? 0),
+    heard: Number(IN_BOX[call].exec($('[data-strip-project-open]')!.getAttribute('aria-label')!)?.[1] ?? 0),
     ...(call === 'needs'
-      ? // `badge`: `useAttentionBadge` in App
-        { foot: at('nav [data-rail-need]'), strip: at('[data-strip-need]'), badge: needCount(listed, calls) }
+      ? { foot: at('nav [data-rail-need]'), strip: at('[data-strip-need]') }
       : { foot: at(`nav [data-other-calls] [data-call-count="${call}"]`), strip: at(`[data-strip-line] [data-other-calls] [data-call-count="${call}"]`) }),
   };
 };
+/** the number on the app's icon and its words, as `App` sends them */
+const badge = (): { count: number; label: string } => badgeOf(i18next.t, sessionStore.getRailOrder().listed, sessionStore.getCalls());
+const SAYS: Record<Call, string> = { needs: '1 needs you', crashed: '1 crashed', stuck: '1 stuck', looping: '1 keeps failing', waiting: '1 waiting for you' };
 /** the count of this call, and that every other is nothing, everywhere */
 const expectCounts = (call: Call | undefined, n = 1): void => {
   for (const c of CALLS) {
@@ -225,6 +235,8 @@ describe('a session whose item has ended', () => {
     await lay('end', state);
     expect(isListed('end')).toBe(state.stays);
     expectCounts(state.call);
+    // every session that calls is on the icon, in its own word
+    expect(badge()).toEqual(state.call ? { count: 1, label: SAYS[state.call] } : { count: 0, label: '' });
     // with no approval and no question open, the words are nowhere (issue 2341)
     if (state.call !== 'needs') {
       expect(allWords()).not.toMatch(/needs? you(?! on Claude)/i);
@@ -258,14 +270,13 @@ describe('a session whose item has ended', () => {
 
 describe('a folded project', () => {
   const calling = Object.entries(STATES).filter(([, x]) => x.call);
-  const SAYS: Partial<Record<SessionCall, string>> = { needs: '1 needs you', crashed: '1 crashed', looping: '1 keeps failing', waiting: '1 waiting for you' };
   const cases = LIST_LOOKS.flatMap((look) => calling.flatMap(([name, x]) => (['run', 'end'] as const).map((id) => ({ look, name, id, x }))));
   it.each(cases)('$look: $id, $name: the row says so in words, as the foot does', async ({ look, id, x }) => {
     resetListLookForTests(look);
     await lay(id, x);
     const says = (): string => $('[data-project-summary]')!.textContent;
     const open = says();
-    const words = SAYS[x.call!]!;
+    const words = SAYS[x.call!];
     // an item whose session calls the user is not said to be worked on as well
     expect(open).toBe(id === 'run' ? words : `${words} \u00b7 1 working`);
     await act(async () => $('[data-project-toggle="shop"]')!.click());
@@ -283,8 +294,9 @@ describe('a folded project', () => {
       sessionStore.setEvents([event('run', 'crashed'), event('end', 'crashed'), event('mine', 'needs-input')]);
     });
     await draw();
-    expect(places()).toEqual({ rows: 1, foot: 1, strip: 1, badge: 1, project: 1 });
-    expect(places('crashed')).toEqual({ rows: 2, foot: 2, strip: 2, project: 2 });
+    expect(places()).toEqual({ rows: 1, foot: 1, strip: 1, project: 1, box: 1, heard: 1 });
+    expect(places('crashed')).toEqual({ rows: 2, foot: 2, strip: 2, project: 2, box: 2, heard: 2 });
+    expect(badge()).toEqual({ count: 3, label: '1 needs you, 2 crashed' });
   });
 
   // no session stands for it, so no row does; every place that counts still says one number
@@ -297,11 +309,32 @@ describe('a folded project', () => {
     const record = pmRecordFor('pm')!;
     await act(async () => setPmRecord({ cardId: 'pm', record: { ...record, job: { ...record.job!, items: [...ITEMS, marked] } } }));
     await draw();
-    for (const c of CALLS) expect(places(c), c).toMatchObject({ rows: 0, foot: c === call ? 1 : 0, strip: c === call ? 1 : 0, project: c === call ? 1 : 0 });
-    expect(places().badge).toBe(0);
+    for (const c of CALLS) {
+      const n = c === call ? 1 : 0;
+      expect(places(c), c).toEqual({ rows: 0, foot: n, strip: n, project: n, box: n, heard: n });
+    }
+    // no session calls, so the icon has no number
+    expect(badge().count).toBe(0);
     expect(allWords()).not.toMatch(/needs? you/i);
     expect($('[data-item-line="3"] [data-rail-state]')!.textContent).toBe(call === 'stuck' ? 'stuck' : 'waiting for you');
     expect($('[data-item-line="3"]')!.title).toContain(marked.needsYou!.reason);
     expect($('[data-item-open="j/3"]')!.getAttribute('aria-label')).toContain(marked.needsYou!.reason);
+  });
+
+  it('a marked item and the finished turns that left it are one thing in the box, as in the line above it', async () => {
+    await lay('run', STATES.idle);
+    const record = pmRecordFor('pm')!;
+    const marked = item('3', [on('run')], { needsYou: { reason: 'Merge it.', at: AT } });
+    await act(async () => {
+      setPmRecord({ cardId: 'pm', record: { ...record, job: { ...record.job!, items: [marked] } } });
+      sessionStore.setSessions([s('pm', 'done'), s('run', 'done'), s('mine')]);
+    });
+    await draw();
+    expect(places('waiting')).toMatchObject({ foot: 1, strip: 1, project: 1, box: 1, heard: 1 });
+    // a worker that asks is counted for what it asks, and the item with it
+    await act(async () => sessionStore.setSessions([s('pm', 'done'), s('run', 'needs-permission'), s('mine')]));
+    await draw();
+    expect($('[data-strip-project-summary]')!.textContent).toBe('1 approval \u00b7 1 waiting');
+    expect(places()).toMatchObject({ foot: 1, strip: 1, project: 1, box: 1, heard: 1 });
   });
 });

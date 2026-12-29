@@ -3,17 +3,19 @@
 // The strip is one row that scrolls sideways, and a row that scrolls can hide
 // the one session that is waiting on you. So each end of it has a fixed cell
 // that says what is past that edge: nothing, something, or — in amber, with a
-// number — sessions that need you. This file is the arithmetic; the strip
+// number — sessions that call you. This file is the arithmetic; the strip
 // measures the boxes and draws the cells.
 //
 // Pure, and in physical pixels along one axis. Which end is "start" in a
 // right-to-left layout is the caller's question, not this function's.
 
+import { SESSION_CALLS, type SessionCall } from '../../../shared/pm-board';
+
 export interface StripItemBox {
   /** the item's near and far edges, in the same coordinates as the view's */
   from: number;
   to: number;
-  /** how many sessions this item stands for that need you: 0 or 1 for a
+  /** how many sessions this item stands for that call you: 0 or 1 for a
    *  session, the group's own count for a group */
   need: number;
 }
@@ -21,7 +23,7 @@ export interface StripItemBox {
 export interface EdgeState {
   /** something is cut off past this edge */
   cut: boolean;
-  /** how many sessions that need you are past it */
+  /** how many sessions that call you are past it */
   need: number;
 }
 
@@ -71,3 +73,26 @@ export function sameEdges(
     a.after.need === b.after.need
   );
 }
+
+/** What an entry on the strip says of itself for the measuring: how many of its sessions call the user, and for what. */
+export const stripCallAttrs = (
+  calls: Readonly<Record<SessionCall, number>>
+): { 'data-strip-item-need': number; 'data-strip-item-calls': string } => ({
+  'data-strip-item-need': SESSION_CALLS.reduce((n, c) => n + calls[c], 0),
+  'data-strip-item-calls': JSON.stringify(calls),
+});
+
+/** Both ends, for each kind of call by itself: a cell says "1 needs you, 1 crashed" (issue 2341). */
+export type EdgesByCall = Readonly<Record<SessionCall, { before: EdgeState; after: EdgeState }>>;
+
+export function edgesByCall(
+  items: readonly (Pick<StripItemBox, 'from' | 'to'> & { calls: Partial<Record<SessionCall, number>> })[],
+  viewFrom: number,
+  viewTo: number
+): EdgesByCall {
+  const of = (call: SessionCall): { before: EdgeState; after: EdgeState } =>
+    edgeOverflow(items.map(({ from, to, calls }) => ({ from, to, need: calls[call] ?? 0 })), viewFrom, viewTo);
+  return { needs: of('needs'), crashed: of('crashed'), looping: of('looping'), waiting: of('waiting') };
+}
+
+export const sameEdgesByCall = (a: EdgesByCall, b: EdgesByCall): boolean => SESSION_CALLS.every((c) => sameEdges(a[c], b[c]));

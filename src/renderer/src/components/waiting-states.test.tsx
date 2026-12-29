@@ -106,8 +106,8 @@ const STATES = [
 
 describe('the row in the left list', () => {
   it.each(STATES)('%s: no fill, an edge bar in its colour, and the word "%s"', async (status, state, word, _pill, token) => {
-    // NOT counted: a dismissed ask is still asking, a looked-at finished turn
-    // is still waiting — the mark is the state's, not the count's
+    // NOT counted: a looked-at finished turn is still waiting — the mark is
+    // the state's, not the count's
     const r = await mountRow(status, false);
     expect(r.dataset.waitState).toBe(state);
     // #1405: waiting is a word, not a fill

@@ -594,9 +594,8 @@ not two.
 count when you answer it, and not before: it stays in **N need you** for as
 long as it is waiting, whatever else it writes in the meantime. The
 counts sit side by side, **need you** first, and none takes the place of
-another. If you dismiss its entry in **Events** instead, the
-highlight and the count both drop, but the word on the row stays colored: it
-is still waiting.
+another. Dismissing its entry in **Events** takes it out of Events only: the
+highlight and the count stay, because it is still waiting.
 
 ### Three looks for the list
 

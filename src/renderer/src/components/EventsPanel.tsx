@@ -325,7 +325,7 @@ export function EventsPanel(props: EventsPanelProps): React.JSX.Element {
     },
     (sid) => holdingIds.has(sid)
   );
-  // "Nothing needs you" is only true of the WHOLE list. Under Needed with only
+  // "Nothing to deal with" is only true of the WHOLE list. Under Needed with only
   // reviewed rows left, the honest line is that this filter is empty.
   const filteredEmpty = events.length > 0 && ordered.length === 0;
 

@@ -36,7 +36,7 @@ async function mount(el: React.JSX.Element): Promise<HTMLElement> {
 const row = (
   <SessionRow
     session={SESSION}
-        selected={false}
+    selected={false}
     pinned={false}
     waiting={0}
     editing={false}
@@ -53,7 +53,7 @@ const row = (
 const pill = (
   <StripPill
     session={SESSION}
-        selected={false}
+    selected={false}
     pinned={false}
     waiting={0}
     nested={false}

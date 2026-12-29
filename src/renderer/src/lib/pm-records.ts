@@ -214,8 +214,7 @@ function callingNow(): { id: string; call: SessionCall; pm: string | undefined }
   const calls = sessionStore.getCalls();
   const { listed, underPm } = sessionStore.getRailOrder();
   return listed.flatMap((s) => {
-    // an approval that is still open counts here also when its event was dismissed
-    const call = waitOf(s.id, s.status) ? 'needs' : calls.get(s.id);
+    const call = calls.get(s.id);
     return call ? [{ id: s.id, call, pm: underPm.get(s.id)?.pm }] : [];
   });
 }

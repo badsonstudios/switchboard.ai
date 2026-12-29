@@ -136,8 +136,15 @@ export const NO_CALLS: CallingCards = new Map();
  * ── THE ROWS READ THIS TOO, SINCE #1137 ─────────────────────────────────────
  *
  * A lit row is lit for a count (`rail-view`'s `attentionPaint`), so a count of N
- * is N rows you can find. The WORD on the row is the session's own state: a
- * dismissal says "stop counting this", not "the session is no longer blocked".
+ * is N rows you can find.
+ *
+ * ── AN OPEN APPROVAL OR QUESTION IS COUNTED, DISMISSED OR NOT (issue 2341) ─────
+ *
+ * `asking`: the cards whose session holds one right now, by its status. The board
+ * and the Jobs strip read that, and it is what "needs you" means, so dismissing
+ * its entry empties the Events window and no count. What is counted by the feed
+ * alone is a crash, a loop and a returned review.
+ *
  * The one word that comes from here is a returned review's, which is filed on
  * its author, who is usually idle: that row says "waiting for you" as well
  * (`shownStatus`).
@@ -147,9 +154,12 @@ export const NO_CALLS: CallingCards = new Map();
  */
 export function callingCards(
   events: readonly AttentionEvent[],
-  cardIdFor: (sessionId: string) => string
+  cardIdFor: (sessionId: string) => string,
+  asking: Iterable<string> = []
 ): CallingCards {
   const cards = new Map<string, SessionCall>();
+  // the first of `SESSION_CALLS`: nothing below takes its place
+  for (const card of asking) cards.set(card, 'needs');
   for (const e of events) {
     const call = callOf(e);
     if (!call) continue;
@@ -176,9 +186,10 @@ export function callingCards(
  */
 export function finishedCards(
   events: readonly AttentionEvent[],
-  cardIdFor: (sessionId: string) => string
+  cardIdFor: (sessionId: string) => string,
+  asking: Iterable<string> = []
 ): ReadonlySet<string> {
-  const calling = callingCards(events, cardIdFor);
+  const calling = callingCards(events, cardIdFor, asking);
   const cards = new Set<string>();
   for (const e of events) {
     if (e.kind !== 'done') continue;

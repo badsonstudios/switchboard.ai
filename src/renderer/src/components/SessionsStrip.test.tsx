@@ -466,7 +466,38 @@ describe('the cell at each end of the row', () => {
     // a is on screen; d (480-630) and e (640-790) are past the 400px edge
     expect(cell(host, 'end')!.dataset.stripEdgeNeed).toBe('2');
     expect(text(cell(host, 'end'))).toContain('2');
-    expect(cell(host, 'end')!.getAttribute('aria-label')).toBe(i18next.t('strip.edgeNeed', { count: 2 }));
+    expect(cell(host, 'end')!.getAttribute('aria-label')).toBe('Past this end: 2 need you. Scroll there.');
+  });
+
+  // the strip's line says that one crashed; only this cell says where (issue 2341)
+  it.each([
+    ['crashed', '1 crashed'],
+    ['looping', '1 keeps failing'],
+    ['waiting', '1 waiting for you'],
+  ] as const)('says that a session that is %s is off that end, in its own words', async (call, words) => {
+    const world: World = { boxes: [backBox('api', 'worker')], sessions: ['api', 'worker', 'b', 'c', 'd', 'e'].map((id) => s(id)) };
+    const over = { calls: new Map([['e', call], ['worker', call]] as const) };
+    const host = await mount(world, over);
+    layOut(host);
+    await mount(world, over);
+    // the project (0-150) is on screen; e (640-790) is past the 400px edge
+    expect(cell(host, 'end')!.dataset.stripEdgeNeed).toBe('1');
+    expect(cell(host, 'end')!.getAttribute('aria-label')).toBe(`Past this end: ${words}. Scroll there.`);
+    // scrolled along, it is the project that is past the start
+    layOut(host, 300);
+    await mount(world, { calls: new Map(over.calls) });
+    expect(cell(host, 'start')!.getAttribute('aria-label')).toBe(`Past this end: ${words}. Scroll there.`);
+    expect(pill(host, 'e').dataset.needsYou).toBe('false');
+  });
+
+  it('names each kind apart', async () => {
+    const world: World = { sessions: ['a', 'b', 'c', 'd', 'e'].map((id) => s(id)) };
+    const over = { calls: new Map([['d', 'crashed'], ['e', 'needs']] as const) };
+    const host = await mount(world, over);
+    layOut(host);
+    await mount(world, over);
+    expect(text(cell(host, 'end'))).toContain('2');
+    expect(cell(host, 'end')!.getAttribute('aria-label')).toBe('Past this end: 1 needs you, 1 crashed. Scroll there.');
   });
 
   it('counts a project that is off the edge by its own number', async () => {

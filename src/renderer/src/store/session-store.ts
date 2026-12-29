@@ -385,6 +385,8 @@ export class SessionStore {
   // response, not the session's existence. Filtering here would make a held
   // permission invisible rather than quiet — §4's fail-open rule.
   private derivedCalls: CallingCards = NO_CALLS;
+  /** the cards whose session holds an approval or a question now: always in `derivedCalls` */
+  private asking: ReadonlySet<string> = new Set();
   private derivedStaying: ReadonlySet<string> = NONE_STAY;
   /** finished work nobody has looked at (#1219): never overlaps `derivedCalls` */
   private derivedFinished: ReadonlySet<string> = new Set();
@@ -676,6 +678,7 @@ export class SessionStore {
     // has to be recomputed when the focus book changes as well as when events
     // do: setting a session to `none` must take it off the to-do list the same
     // moment, not at the next event push.
+    const askingChanged = 'sessions' in patch && this.rederiveAsking();
     if ('events' in patch || 'focusPolicies' in patch) this.rederiveAttention();
     // ...and when a dismissed "waiting" comes or goes (#1413): a dismissed
     // card is out of "N finished" on the same click, not a round trip later.
@@ -693,6 +696,9 @@ export class SessionStore {
       if (('backgroundTasks' in patch || 'sessions' in patch) && this.relist()) this.rederiveQueue();
       this.refilterFinished();
     }
+    // an approval or a question opened or was answered: counted by the session's
+    // own status as well as by the feed (issue 2341)
+    if (askingChanged) this.rederiveCalls();
     // who of the ended items' sessions stays in the list (issue 2256): it asks
     // who needs the user, so it comes after that, and rail order after it
     const stayChanged =
@@ -799,14 +805,28 @@ export class SessionStore {
     // Same three inputs as above, so it belongs in the same recompute: a card
     // bound after its first event landed would otherwise be counted under the
     // live id `cardIdForLive` falls back to, which no rail row carries.
-    const calls = callingCards(this.state.events, (liveId) => this.cardIdForLive(liveId));
+    this.rederiveCalls();
+  }
+
+  /** Who calls the user: the feed, and the sessions that ask something now, whether their entry is still in it or not. */
+  private rederiveCalls(): void {
+    const cardOf = (liveId: string): string => this.cardIdForLive(liveId);
+    const calls = callingCards(this.state.events, cardOf, this.asking);
     if (!sameCalls(calls, this.derivedCalls)) this.derivedCalls = calls;
     // ...and its quieter sibling (#1219), from the same feed in the same
     // recompute, so "N need you" and "N finished" can never be a push apart
-    this.feedFinished = finishedCards(this.state.events, (liveId) =>
-      this.cardIdForLive(liveId)
-    );
+    this.feedFinished = finishedCards(this.state.events, cardOf, this.asking);
     this.refilterFinished();
+  }
+
+  /** The cards whose session holds an approval or a question. True when they changed. */
+  private rederiveAsking(): boolean {
+    const next = new Set(
+      this.state.sessions.filter((s) => s.status === 'needs-permission' || s.status === 'needs-input').map((s) => s.id)
+    );
+    if (sameSet(next, this.asking)) return false;
+    this.asking = next;
+    return true;
   }
 
   /**

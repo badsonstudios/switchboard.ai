@@ -3,7 +3,7 @@
 import type { TFunction } from 'i18next';
 import type { WeekUsed } from '../../../shared/plan-limit';
 import { roundOf, type JobItem } from '../../../shared/pm';
-import { CALLS, stageWord, type BoardRow, type Call, type CountPart, type JobCounts, type PmStands, type ProjectStands, type Tone } from '../../../shared/pm-board';
+import { CALLS, SESSION_CALLS, stageWord, type BoardRow, type Call, type CountPart, type JobCounts, type PmStands, type ProjectStands, type SessionCall, type Tone } from '../../../shared/pm-board';
 import { resetWhen } from './plan-limit-view';
 
 /** "3 working", "1 QA", "1 needs you", "2 done". */
@@ -31,6 +31,10 @@ export const CALL_TONE: Readonly<Record<Call, Tone>> = { needs: 'needs', crashed
 
 /** "1 needs you", "2 waiting for you", "1 stuck", "1 crashed", "1 keeps failing": the same words wherever they are counted. */
 export const callWords = (t: TFunction, call: Call, n: number): string => t(`projects.stands.${call}`, { n });
+
+/** "1 needs you, 1 crashed": sessions that call the user, each kind in its own words, for a hover or a screen reader. */
+export const callsText = (t: TFunction, counts: Readonly<Record<SessionCall, number>>): string =>
+  SESSION_CALLS.filter((c) => counts[c] > 0).map((c) => callWords(t, c, counts[c])).join(t('calls.join'));
 
 /** "1 needs you · 3 working": how a PM stands, or a project (issues 2256 and 2353). */
 export function standsWords(t: TFunction, s: PmStands & Partial<Pick<ProjectStands, 'pausedPms'>>): StandsWord[] {

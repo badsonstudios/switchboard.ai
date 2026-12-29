@@ -17,7 +17,8 @@ import React from 'react';
 import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { RailSession } from '../model/types';
-import { attentionPaint, presentStatus, waitPaint } from '../lib/rail-view';
+import { attentionPaint, callCounts, presentStatus, waitPaint } from '../lib/rail-view';
+import { stripCallAttrs } from '../lib/strip-overflow';
 import { approvalAttrs, approvalHint, NO_APPROVAL, NO_CARDS } from '../lib/approval-watch';
 import { useApprovalWatch } from '../lib/use-approval-watch';
 import { useShownStatus } from '../lib/use-shown-status';
@@ -107,7 +108,7 @@ export function StripPill(props: {
       data-finished={paint.finished ? 'true' : undefined}
       {...approvalAttrs(pulse)}
       // read back by the strip when it measures what is off each end
-      data-strip-item-need={paint.call === 'needs' ? 1 : 0}
+      {...stripCallAttrs(callCounts([s], new Map(props.call ? [[s.id, props.call]] : [])))}
       // background work is its own word, so the "working" looks leave it alone (#1752)
       data-session-status={s.status === 'background' ? 'background' : p.token}
       data-wait-state={wait.state}

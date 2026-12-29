@@ -111,14 +111,14 @@ describe('the count and the rows agree about who needs you (#1137)', () => {
     expect([rowOf('a').dataset.waitState, rowOf('b').dataset.waitState]).toEqual(['waiting', 'waiting']);
   });
 
-  // The #621 direction, held to the same rule: a dismissed ask leaves the count
-  // AND stops the row shouting — while the row still says the session is asking.
-  it('a dismissed permission ask: not counted, not lit, still labelled', async () => {
+  // The row goes by the count's map and by nothing else, whatever its status is.
+  // (An open ask is always in that map since issue 2341: `session-store.test`.)
+  it('a permission ask the map leaves out: not counted, not lit, still labelled', async () => {
     await mount([session('a', 'needs-permission'), session('b', 'needs-input')], ['b']);
     expect(host.querySelector<HTMLElement>('[data-rail-need]')!.dataset.railNeed).toBe('1');
     expect(litRows()).toEqual(['b']);
     expect(rowOf('b').dataset.waitState).toBe('question');
-    // the dismissed one still says what it is waiting for
+    // the other one still says what it is waiting for
     expect(rowOf('a').dataset.waitState).toBe('approval');
     expect(rowOf('a').dataset.sessionStatus).toBe('needs-permission');
     // off the count, but the word keeps its colour: it is still asking

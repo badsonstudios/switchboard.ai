@@ -27,7 +27,7 @@
 // Kept free of React and of colors: the component turns `token` into
 // var(--status-<token>) / var(--status-<token>-ink), which is the only place
 // the theme is allowed to matter (§5.20).
-import type { SessionCall } from '../../../shared/pm-board';
+import { SESSION_CALLS, type Call, type Called, type SessionCall } from '../../../shared/pm-board';
 import type { RailCardStatus } from '../../../shared/sessions';
 import type { CallingCards } from './queue';
 
@@ -545,6 +545,8 @@ export interface WaitRollup {
   crashed: number;
   /** at work, and hitting the same failure again and again (#1668) */
   looping: number;
+  /** items of its PMs on which something broke; only for a project (issue 2341) */
+  stuck?: number;
   waiting: number;
   /** busy and not waiting on you: the strip's "N working" (#1179) */
   working: number;
@@ -580,9 +582,12 @@ export function waitRollup(
   /** the store's `isInBackground` (#1752): not "waiting", its own count */
   background?: (id: string) => boolean,
   /** it goes round in circles (issue 2341): its own word, not "waiting" */
-  looping?: (id: string) => boolean
+  looping?: (id: string) => boolean,
+  /** what its PMs left for the user, on items no session calls for */
+  items?: ItemCalls
 ): WaitRollup {
-  const r: WaitRollup = { approval: 0, question: 0, crashed: 0, looping: 0, waiting: 0, working: 0, background: 0 };
+  const r: WaitRollup = { approval: 0, question: 0, crashed: 0, looping: 0, waiting: items?.waiting ?? 0, working: 0, background: 0 };
+  if (items && items.stuck > 0) r.stuck = items.stuck;
   for (const s of sessions) {
     const status = shownStatus(
       s.status,
@@ -607,29 +612,50 @@ export function waitRollup(
       waitState(status) ??
       (s.id !== undefined && looping?.(s.id) ? 'looping' : undefined) ??
       (s.id !== undefined && !QUIET.has(status ?? '') && lit?.(s.id) ? 'waiting' : undefined);
+    // its turn is over and its item is the user's move: one thing, said by the item
+    if (w === 'waiting' && s.id !== undefined && items?.by.has(s.id)) continue;
     if (w) r[w] += 1;
     else if (presentStatus(status).spinner) r.working += 1;
   }
   return r;
 }
 
-/** A roll-up's parts, most urgent first: the three waiting states, with a crash and a loop after a question. */
-export type RollupPart = 'approval' | 'question' | 'crashed' | 'looping' | 'waiting';
-const ROLLUP_ORDER: readonly RollupPart[] = ['approval', 'question', 'crashed', 'looping', 'waiting'];
+/** The marks a project's roll-up counts beside its sessions, so that its box says what the line above it says. */
+export interface ItemCalls {
+  stuck: number;
+  waiting: number;
+  /** the PMs that left them and the sessions on those items: a finished turn of one of these is not counted once more */
+  by: ReadonlySet<string>;
+}
+
+/** ...from what the project's counts count (`calledOf`): the items no session calls for. */
+export function itemCalls(called: readonly Called[], calls: CallingCards): ItemCalls {
+  const marked = called.filter((c) => c.cardId === undefined && c.row !== undefined);
+  const of = (call: Call): number => marked.filter((c) => c.call === call).length;
+  const by = marked.flatMap((c) => [c.pm ?? '', ...c.row!.item.sessions.map((s) => s.cardId)]);
+  // one that calls for a reason of its own is counted for that
+  return { stuck: of('stuck'), waiting: of('waiting'), by: new Set(by.filter((id) => !calls.has(id))) };
+}
+
+/** A roll-up's parts, most urgent first, in the order of `CALLS`: "needs you" is said as what is asked. */
+export type RollupPart = 'approval' | 'question' | 'crashed' | 'stuck' | 'looping' | 'waiting';
+const ROLLUP_ORDER: readonly RollupPart[] = ['approval', 'question', 'crashed', 'stuck', 'looping', 'waiting'];
+const partOf = (r: WaitRollup, part: RollupPart): number => r[part] ?? 0;
 
 /** The ramp position each part is painted in. */
 export const ROLLUP_TOKEN: Readonly<Record<RollupPart, StatusToken>> = {
   ...WAIT_TOKEN,
   crashed: 'crashed',
+  stuck: 'crashed',
   looping: 'waiting',
 };
 
 /**
- * The most urgent thing in a roll-up: approval > question > crashed > looping
- * > waiting > working. Undefined when the group is calm.
+ * The most urgent thing in a roll-up: approval > question > crashed > stuck
+ * > looping > waiting > working. Undefined when the group is calm.
  */
 export function rollupLead(r: WaitRollup): RollupPart | 'working' | undefined {
-  for (const w of ROLLUP_ORDER) if (r[w] > 0) return w;
+  for (const w of ROLLUP_ORDER) if (partOf(r, w) > 0) return w;
   return r.working > 0 ? 'working' : undefined;
 }
 
@@ -660,7 +686,7 @@ export interface RollupWordPart {
  * most urgent first ("1 approval · 2 waiting").
  */
 export function rollupWaitingParts(r: WaitRollup): RollupWordPart[] {
-  return ROLLUP_ORDER.filter((w) => r[w] > 0).map((w) => ({ key: `rail.rollup.${w}`, count: r[w], state: w }));
+  return ROLLUP_ORDER.filter((w) => partOf(r, w) > 0).map((w) => ({ key: `rail.rollup.${w}`, count: partOf(r, w), state: w }));
 }
 
 /**
@@ -679,10 +705,7 @@ export function rollupQuietParts(r: WaitRollup): RollupWordPart[] {
  * says of what is under it.
  *
  * `calls` is `lib/queue`'s `callingCards`: the cards the Events window still
- * lists something for. NOT `presentStatus(status).needsYou`, which is what this
- * used to count and what #621 was: dismissing an event took it out of the Events
- * window without moving the session's status, so the counters went on reporting a
- * demand nobody was still being shown.
+ * lists something for, and those that hold an approval or a question now.
  */
 export function callCounts(sessions: ReadonlyArray<{ id: string }>, calls: CallingCards): Record<SessionCall, number> {
   const n: Record<SessionCall, number> = { needs: 0, crashed: 0, looping: 0, waiting: 0 };
@@ -692,6 +715,9 @@ export function callCounts(sessions: ReadonlyArray<{ id: string }>, calls: Calli
   }
   return n;
 }
+
+/** ...of whatever kind: the number on the app's icon, and at the ends of the strip. */
+export const callTotal = (counts: Readonly<Record<SessionCall, number>>): number => SESSION_CALLS.reduce((n, c) => n + counts[c], 0);
 
 /** ...and how many NEED YOU, which is an approval or a question that is open now, and nothing else (issue 2341). */
 export function needCount(sessions: ReadonlyArray<{ id: string }>, calls: CallingCards): number {

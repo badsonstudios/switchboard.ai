@@ -36,7 +36,7 @@ async function mountRow(over: Partial<RowProps> = {}): Promise<HTMLElement> {
     root!.render(
       <SessionRow
         session={SESSION}
-                selected={false}
+        selected={false}
         pinned={false}
         waiting={0}
         editing={false}

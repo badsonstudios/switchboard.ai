@@ -217,17 +217,32 @@ describe('the calling cards — every count of them (#621)', () => {
     expect(store.unseenDoneFor('nobody')).toEqual([]);
   });
 
-  it('DISMISSING clears the card, though its status has not moved', () => {
+  it('DISMISSING clears a crash, a loop and a returned review, though the status has not moved', () => {
     store.mapLiveToCard('live-1', 'card-A');
-    store.setSessions([session('card-A', { status: 'needs-input' })]);
-    store.setEvents([event(1, 'live-1', 'needs-input')]);
-    expect(store.getCalls().has('card-A')).toBe(true);
+    store.setSessions([session('card-A', { status: 'crashed' })]);
+    for (const kind of ['crashed', 'looping', 'dispatch-result'] as const) {
+      store.setEvents([event(1, 'live-1', kind)]);
+      expect(store.getCalls().has('card-A')).toBe(true);
+      // main's `EventFeed.forget` pushes the list back without the item
+      store.setEvents([]);
+      expect(store.getCalls().has('card-A')).toBe(false);
+    }
+  });
 
-    // main's `EventFeed.forget` pushes the list back without the item; the
-    // session is still `needs-input`, because dismissing is not answering
+  it.each(['needs-permission', 'needs-input'] as const)('%s: still counted when its entry is dismissed, until it is answered (issue 2341)', (status) => {
+    store.mapLiveToCard('live-1', 'card-A');
+    store.setSessions([session('card-A', { status })]);
+    store.setEvents([event(1, 'live-1', status)]);
+    const calls = store.getCalls();
     store.setEvents([]);
-    expect(store.getCalls().has('card-A')).toBe(false);
-    expect(store.getState().sessions[0].status).toBe('needs-input');
+    // dismissing is not answering, and nothing moved: the same map
+    expect(store.getCalls()).toBe(calls);
+    expect([...calls]).toEqual([['card-A', 'needs']]);
+    expect(store.getFinishedCards().has('card-A')).toBe(false);
+    // off the to-do list all the same: `Ctrl+Space` does not go there again
+    expect(store.getQueue()).toEqual([]);
+    store.setSessions([session('card-A', { status: 'working' })]);
+    expect(store.getCalls().size).toBe(0);
   });
 
   it('ACKNOWLEDGING a done clears it too — `ready` is not a demand', () => {
@@ -1897,7 +1912,7 @@ describe('background work (#1752)', () => {
   });
 
   it('is never in "N need you" either, the number on the app icon (#1764)', () => {
-    // the taskbar badge is `needCount` over this set; a finished turn is not a
+    // the taskbar badge counts this set; a finished turn is not a
     // demand (#1219), with or without a background job
     store.setBackgroundTasks('a', [task('x')]);
     expect(store.getCalls().has('a')).toBe(false);

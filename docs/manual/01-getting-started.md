@@ -95,7 +95,7 @@ same result, without the folder picker.
 - **The grid** (middle) — the session cards themselves. Each has its own tabs:
   Session, Changes, History, Review map.
 - **Events** (right) — what needs you right now. Empty is good; it says
-  "Nothing needs you right now".
+  "Nothing to deal with right now".
 - **Status bar** (bottom) — how many sessions are open, total tokens and
   estimated cost, each AI on this computer with its version, and the current
   theme.

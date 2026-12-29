@@ -8,7 +8,7 @@
 // opens the right PM's board at the right item and starts nobody, by mouse and
 // by keyboard, and that none of it sticks out of a narrow list.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { closeSettings, launchApp, type LaunchedApp, openSettingsTab, streamPrompter } from './fixtures/app';
+import { closeSettings, launchApp, type LaunchedApp, openEventsDrawer, openSettingsTab, streamPrompter } from './fixtures/app';
 import { teardown } from './fixtures/stream-session';
 import { CALLED, HOLD, PMS, RED, savedSeveralPms, SEVERAL_ENV, SHOP, WORKERS } from './fixtures/several-pms';
 import { pmRow, project, rail } from './fixtures/two-projects';
@@ -78,6 +78,27 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
         await expect(rail(w).locator('[data-rail-need]')).toHaveCount(0);
         expect(await says(w)).not.toMatch(/needs? you\b/i);
       }
+      // nor in the Events window, with the PM's finished turn in it and then empty
+      await openEventsDrawer(w);
+      expect(await says(w)).not.toMatch(/needs? you\b/i);
+      const entries = w.getByTestId('events-drawer').locator('[data-event-kind]');
+      while ((await entries.count()) > 0) {
+        const left = await entries.count();
+        await entries.first().locator('.event-dismiss').click();
+        await expect(entries).toHaveCount(left - 1);
+      }
+      await expect(w.getByTestId('events-drawer')).toContainText('Nothing to deal with right now');
+      expect(await says(w)).not.toMatch(/needs? you\b/i);
+      await w.keyboard.press('Escape');
+      await expect(w.getByTestId('events-drawer')).toHaveCount(0);
+      // across the top, the line and the project's own box say the same two
+      await w.locator('[data-placement="top"]').click();
+      const box = w.locator('[data-strip-project]', { has: w.locator('[data-strip-project-name]', { hasText: SHOP }) });
+      await expect(w.locator('[data-strip-line] [data-other-calls]')).toHaveText('1 stuck \u00b7 1 waiting for you');
+      await expect(box.locator('[data-strip-project-summary]')).toHaveText('1 stuck \u00b7 1 waiting');
+      await expect(box.locator('[data-strip-project-open]')).toHaveAttribute('aria-label', /1 stuck \u00b7 1 waiting/);
+      expect(await says(w)).not.toMatch(/needs? you\b/i);
+      await w.locator('[data-placement="left"]').click();
       // ── the count opens that PM's board at the first one, and starts nobody ──
       const waits = summary(w).locator('[data-call-count="waiting"]');
       await expect(waits).toHaveAttribute('title', `${CALLED.hold.id} ${CALLED.hold.title}: ${HOLD}\nClick for the first one on its board.`);

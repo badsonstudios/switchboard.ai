@@ -71,9 +71,9 @@ marked as busy while one of them works, so you never have to open it to see that
 the bottom of the list totals **N need you** and **N finished** for the whole
 workspace, with what else calls you beside them (**1 stuck · 2 waiting for you**). When there is
 nothing to count, there is no total there at all. See [Which ones need you,
-and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished). Those counts count exactly what the [Events
-drawer](09-notifications.md#the-events-drawer) is listing, so dismissing an
-entry there drops them straight away.
+and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished). Dismissing an entry in the [Events
+drawer](09-notifications.md#the-events-drawer) takes it out of those counts straight away, except for an
+approval or a question that is still open: that is counted until you answer it.
 
 A row with a **dashed** edge is a session that is folded away: collapsed or
 hidden, still running, but not in the workspace. Click it and it comes back to
@@ -267,7 +267,7 @@ is one box:
 rows as in the list on the left: name, a word for what the session is doing,
 what it is working on, the AI's icon in its status ring and **✕** to close it, plus the
 shortcut number. When a project says **2 waiting**, two rows in its list are
-tinted gold. Click a row to go to that session; the list closes.
+tinted gold, or it has an item that its PM left for you. Click a row to go to that session; the list closes.
 Click the project again, click anywhere else, or press `Esc` to close the list
 without going anywhere. A double-click does not rename a row here, as it does
 in the list on the left: the first click already goes to the session. Use
@@ -301,12 +301,14 @@ colour. Which way that is, is your choice:
 [How a working session looks](10-settings.md#how-a-working-session-looks).
 If any session in the project is waiting on you, the box says what for
 instead (**1 approval · 1 waiting**), in that state's colour, with its edge in
-it too, and is not marked as working: waiting on you always wins.
+it too, and is not marked as working: waiting on you always wins. An item that its PM
+left for you counts as **waiting** there, and one that is stuck says **1 stuck**.
 
 **When there are too many to fit**, the strip scrolls sideways: use the mouse
 wheel over it, or the cell that appears at each end. A cell turns **amber and
-shows a number** when that many sessions that need you are off that end; it
-is plain when sessions are cut off but none is waiting. Click a cell to scroll
+shows a number** when that many sessions that call you are off that end: they need you, crashed,
+keep failing or have a review back for you. A screen reader hears which. It
+is plain when sessions are cut off but none calls you. Click a cell to scroll
 that way. The **N need you** total above never scrolls.
 
 #### Right-click menus on the strip

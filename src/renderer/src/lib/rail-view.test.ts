@@ -151,9 +151,8 @@ describe('needCount (#621)', () => {
   });
 
   it('is NOT presentStatus — that is the bug it was (#621)', () => {
-    // the whole point: a dismissed session still HAS a needy status (the CLI
-    // may still be blocked, and the row still says so), and the counter must
-    // not report it anyway
+    // one map says who is counted, and this reads no status beside it (an open
+    // ask is in that map also when its entry was dismissed: `callingCards`)
     expect(presentStatus('needs-input').needsYou).toBe(true);
     expect(needCount([{ id: 'a' }], new Map())).toBe(0);
   });

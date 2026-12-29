@@ -862,6 +862,7 @@
       "approval": "{count, plural, one {# approval} other {# approvals}}",
       "question": "{count, plural, one {# question} other {# questions}}",
       "crashed": "{count} crashed",
+      "stuck": "{count} stuck",
       "looping": "{count, plural, one {# keeps failing} other {# keep failing}}",
       "waiting": "{count} waiting"
     },
@@ -946,6 +947,7 @@
     "openBoard": "Click for the first one on its board.",
     "openSession": "Click to go to the first one.",
     "spoken": "{of}: {count}. {lines} {go}",
+    "join": ", ",
     "why": {
       "question": "asks you a question",
       "approval": "asks for your approval",
@@ -2279,7 +2281,7 @@
   },
   "events": {
     "eyebrow": "Events",
-    "empty": "Nothing needs you right now",
+    "empty": "Nothing to deal with right now",
     "unknownSession": "(closed session)",
     "reconnectOffer": "A saved monitor is back — restore its pop-out layout?",
     "restore": "Restore",
@@ -3545,7 +3547,7 @@
     "pillFoldedHint": "Folded away. Click to bring it back.",
     "edgeStartIcon": "‹",
     "edgeEndIcon": "›",
-    "edgeNeed": "{count, plural, one {# session that needs you is} other {# sessions that need you are}} past this end. Scroll there.",
+    "edgeCalls": "Past this end: {calls}. Scroll there.",
     "edgeMore": "More sessions past this end. Scroll there.",
     "edgeNone": "Nothing more past this end"
   },
@@ -3623,9 +3625,8 @@
   },
   "appBadge": {
     "title": "Count on the app icon",
-    "label": "{count, plural, one {# session needs you} other {# sessions need you}}",
-    "check": "Show how many sessions need you on switchboard's taskbar icon",
-    "note": "The same number as \"N need you\" in the window. It goes away when nothing needs you."
+    "check": "Show how many sessions call you on switchboard's taskbar icon",
+    "note": "It counts the sessions that need you, crashed or keep failing, and those with a review back for you. It goes away when there are none."
   },
   "keepAwake": {
     "title": "Keep the computer awake",

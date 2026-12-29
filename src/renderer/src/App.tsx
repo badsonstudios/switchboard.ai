@@ -149,9 +149,8 @@ import {
   type WorkingLook,
 } from './lib/working-look';
 import { initProjectColours } from './lib/project-colours';
-import { initAppBadge, useAttentionBadge } from './lib/app-badge';
+import { badgeOf, initAppBadge, useAttentionBadge } from './lib/app-badge';
 import { refreshEditor, useEditorState } from './lib/editor';
-import { needCount } from './lib/rail-view';
 import { initListLook } from './lib/list-look';
 import { initNoteColours } from './lib/note-colours';
 import { initQuickPhrases } from './lib/quick-phrases';
@@ -631,8 +630,7 @@ export function App(): React.JSX.Element {
   );
   // The cards that call the user, and why (#621, issue 2341): the ONE input
   // behind every count of them: the footer of the list, the strip's line, the
-  // badge on the app's icon, which is only for "needs you". Off the store's
-  // own memoized map rather than recomputed here, for the reason `attentionDepth` is: three readers compare
+  // badge on the app's icon. Off the store's own memoized map rather than recomputed here, for the reason `attentionDepth` is: three readers compare
   // it by identity, and it has to move on the same push the Events list does,
   // or a dismissal would clear the list and leave the counters behind — which
   // is exactly what it did before.
@@ -655,8 +653,9 @@ export function App(): React.JSX.Element {
   // what useSyncExternalStore requires.
   const railOrderNow = useSyncExternalStore(subscribeStore, () => sessionStore.getRailOrder());
   const railFlat = railOrderNow.flat;
-  // #1605: the window's own "N need you", on the app icon too, over the sessions the list has a row for
-  useAttentionBadge(needCount(railOrderNow.listed, calls), (n) => String(i18next.t('appBadge.label', { count: n })));
+  // #1605: the sessions that call the user, on the app icon too, over those the list has a row for
+  const badge = badgeOf(i18next.t, railOrderNow.listed, calls);
+  useAttentionBadge(badge.count, () => badge.label);
   const urgency = useSyncExternalStore(subscribeStore, () => sessionStore.getState().urgency);
   const expireUrgency = React.useCallback(() => sessionStore.expireUrgency(), []);
   // #320: the marks that have just been PAINTED — that is where their 1.5s
