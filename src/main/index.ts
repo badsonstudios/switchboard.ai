@@ -131,7 +131,10 @@ import { registerHtmlPreviewIpc } from './html-preview/ipc';
 import { HTML_PREVIEW_SCHEME } from '../shared/html-preview';
 import { feedPictures } from './feed/pictures';
 import { compactionSummaries, compactionSummaryAnswer } from './feed/compaction-summaries';
-import { createFeedPictureAnswer, emptyFeedPictureDir, openFeedPicture } from './feed/picture-serve';
+import { createFeedPictureAnswer, emptyFeedPictureDir, openFeedPicture, type DrawThumbnail } from './feed/picture-serve';
+import { sentFiles } from './feed/sent-files';
+import { createSentFiles } from './feed/sent-file-serve';
+import { SENT_PICTURE_MAX_HEIGHT, SENT_PICTURE_MAX_WIDTH } from '../shared/sent-file';
 import { FEED_THUMB_HEIGHT, FEED_THUMB_WIDTH } from '../shared/feed-picture';
 import { bundledManualDir } from './fs/manual-dir';
 import { ReadScope } from './fs/read-scope';
@@ -4657,14 +4660,13 @@ app
       // A PICTURE FROM THE CONVERSATION (#1240) is answered on the same scheme
       // by handle, as a thumbnail drawn here: twice the box it is shown in, so
       // it is sharp on a dense display and still a few kilobytes.
-      const feed = createFeedPictureAnswer({
-        store: feedPictures,
-        log: fsLog,
-        draw: (bytes, type) => {
+      const drawIn =
+        (boxWidth: number, boxHeight: number): DrawThumbnail =>
+        (bytes, type) => {
           const picture = nativeImage.createFromBuffer(bytes);
           if (picture.isEmpty()) return null;
           const { width, height } = picture.getSize();
-          const scale = Math.min(1, (FEED_THUMB_WIDTH * 2) / width, (FEED_THUMB_HEIGHT * 2) / height);
+          const scale = Math.min(1, (boxWidth * 2) / width, (boxHeight * 2) / height);
           // already small: what arrived is the thumbnail
           if (scale >= 1) return { body: bytes, mime: type };
           const small = picture.resize({
@@ -4675,9 +4677,29 @@ app
           return type === 'image/jpeg'
             ? { body: small.toJPEG(85), mime: 'image/jpeg' }
             : { body: small.toPNG(), mime: 'image/png' };
-        },
+        };
+      const feed = createFeedPictureAnswer({
+        store: feedPictures,
+        log: fsLog,
+        draw: drawIn(FEED_THUMB_WIDTH, FEED_THUMB_HEIGHT),
       });
-      registerDocImageProtocol(protocol, { scope: readScope, log: fsLog, page: pageShots, feed });
+      // A FILE A SESSION SENT (issue 2358): named by handle as well, found in the
+      // list main wrote from the CLI's own call, and drawn larger.
+      const sentFileService = createSentFiles({
+        store: sentFiles,
+        log: fsLog,
+        draw: drawIn(SENT_PICTURE_MAX_WIDTH, SENT_PICTURE_MAX_HEIGHT),
+        grant: (real) => readScope.addSent(real),
+      });
+      broker.handle('feed:sentFile', (_e, id: unknown) => sentFileService.look(id));
+      broker.handle('feed:openSentFile', (_e, id: unknown) => sentFileService.open(id));
+      registerDocImageProtocol(protocol, {
+        scope: readScope,
+        log: fsLog,
+        page: pageShots,
+        feed,
+        sent: (url) => sentFileService.picture(url),
+      });
     } catch (err) {
       fsLog.warn('document image scheme could not be registered', { error: errorText(err) });
     }

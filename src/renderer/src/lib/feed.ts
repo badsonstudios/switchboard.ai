@@ -1,5 +1,6 @@
 // Feed view visibility rules (P2-E12-07, §5.10 verbosity presets). Pure —
 // the FeedView component applies these; tests pin the preset semantics.
+import type { SentFiles } from '../../../shared/sent-file';
 import type { SettledQuestion } from '../../../shared/ask-user-question';
 import type { AiSwitchMark } from '../../../shared/ai-switch';
 import type { CompactionMark } from '../../../shared/compaction';
@@ -77,6 +78,11 @@ export interface FeedBlockDto {
     /** the pictures the result carried (#1240): one handle each. The bytes
      *  stay in main; `shared/feed-picture.ts` turns a handle into a URL. */
     pictures?: string[];
+    /** the files a `SendUserFile` call sent (issue 2358): a handle and a name
+     *  each, and only once the CLI said they went. Main holds the paths. */
+    sent?: SentFiles;
+    /** `SendUserFile`: the caption of the call */
+    caption?: string;
   };
   /** user: the pictures attached to this prompt (#1240), one handle each */
   pictures?: string[];
@@ -211,6 +217,8 @@ export function blockVisible(b: FeedBlockDto, v: Verbosity): boolean {
   // session's divider. It still takes its place in the list, so a find's
   // ordinals are untouched; it is only not drawn below firehose.
   if (b.kind === 'compaction') return !b.sidechain;
+  // ...and a file the session sent you (issue 2358): it is an answer, handed over
+  if (b.tool?.sent && !b.sidechain) return true;
   if (b.kind === 'thinking') return false;
   if (v === 'quiet') return (b.kind === 'user' || b.kind === 'assistant') && !b.sidechain;
   return true; // normal (tools + todos + notices included)

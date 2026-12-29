@@ -2664,6 +2664,86 @@ mark[data-feed-match-current] {
 .feed-thumb-gone-name {
   color: var(--text);
 }
+/* Files a session sent (issue 2358). A picture is drawn at its own shape under
+ * the two caps (`SENT_PICTURE_MAX_WIDTH` and `_HEIGHT`; its attributes already
+ * fit them, so the room is there before the bytes). Anything else is a card. */
+.feed-sent-caption {
+  margin-block: 2px 4px;
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: auto;
+}
+.feed-sent-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-block: 4px 2px;
+}
+.feed-sent-picture {
+  appearance: none;
+  display: block;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.feed-sent-more {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+/* An SVG often has a shape and no size of its own, and in a box as wide as its
+ * content that is a picture of no width at all. */
+.feed-sent-picture[data-sent-drawing] {
+  inline-size: min(640px, 100%);
+}
+.feed-sent-picture img {
+  display: block;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  max-block-size: 420px;
+  block-size: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.feed-sent-card {
+  appearance: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  text-align: start;
+}
+button.feed-sent-card {
+  cursor: pointer;
+}
+.feed-sent-card[data-sent-file-gone] {
+  border-style: dashed;
+}
+.feed-sent-name {
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.feed-sent-picture:focus-visible,
+.feed-sent-card:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: 2px;
+}
 /* A picture of a web page (#1239): the picture, then the line that says it
  * is one. A block of its own, so the line sits under the picture and the two
  * are never split across a line of the reply. */

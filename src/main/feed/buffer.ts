@@ -15,6 +15,8 @@
 import { BLOCK_CAP, BlockOrigin, DerivedBlock, FeedBlock, isHostLine, originOf, stamp } from './blocks';
 import type { PictureData } from './picture-data';
 import { feedPictures, type FeedPictureStore } from './pictures';
+import { sentFiles, sentName, sentPaths, type SentFileStore } from './sent-files';
+import { MAX_SENT_FILES_PER_CALL, type SendCall } from '../../shared/sent-file';
 import { compactionSummaries, type CompactionSummaryStore } from './compaction-summaries';
 
 /**
@@ -63,6 +65,8 @@ export class FeedBuffer {
   private owedTimer: ReturnType<typeof setTimeout> | undefined;
   /** tool_use id -> the block awaiting its result (bounded, see `remember`) */
   private readonly awaitingResult = new Map<string, FeedBlock>();
+  /** tool_use id -> the files that call asked to send (issue 2358). Leaves with `awaitingResult`. */
+  private readonly awaitingSends = new Map<string, SendCall>();
   /** see `silently` */
   private muted = false;
   /**
@@ -77,7 +81,9 @@ export class FeedBuffer {
     /** where a message's pictures are kept (#1240); the app's one store */
     private readonly pictures: FeedPictureStore = feedPictures,
     /** where compaction summaries are kept (#1374); the app's one store */
-    private readonly summaries: CompactionSummaryStore = compactionSummaries
+    private readonly summaries: CompactionSummaryStore = compactionSummaries,
+    /** where the paths of sent files are kept (issue 2358); the app's one store */
+    private readonly sent: SentFileStore = sentFiles
   ) {}
 
   /**
@@ -189,6 +195,7 @@ export class FeedBuffer {
       for (const gone of this.items.splice(0, this.items.length - this.cap)) {
         if (gone.pictures) this.pictures.drop(gone.pictures);
         if (gone.tool?.pictures) this.pictures.drop(gone.tool.pictures);
+        if (gone.tool?.sent) this.sent.drop(gone.tool.sent.files.map((f) => f.id));
         if (gone.compaction?.summaryId) this.summaries.drop(gone.compaction.summaryId);
       }
     }
@@ -241,12 +248,19 @@ export class FeedBuffer {
    * Bounded: past 200 calls in flight the oldest mapping is forgotten. A tool
    * whose result never arrives would otherwise pin its block for the life of
    * the session, and a long session makes many of them.
+   *
+   * `sends`: the files the call asked to send (issue 2358), held until the
+   * result says whether they went.
    */
-  remember(toolUseId: string, block: FeedBlock): void {
+  remember(toolUseId: string, block: FeedBlock, sends?: SendCall): void {
     this.awaitingResult.set(toolUseId, block);
+    if (sends) this.awaitingSends.set(toolUseId, sends);
     if (this.awaitingResult.size > 200) {
       const first = this.awaitingResult.keys().next().value;
-      if (first !== undefined) this.awaitingResult.delete(first);
+      if (first !== undefined) {
+        this.awaitingResult.delete(first);
+        this.awaitingSends.delete(first);
+      }
     }
   }
 
@@ -255,19 +269,36 @@ export class FeedBuffer {
    *
    * The result's pictures (#1240) are kept only when it DID land: a result
    * with no block to sit on has nowhere to show them.
+   *
+   * So are the files a `SendUserFile` sent (issue 2358), and only when the
+   * result is not an error: a call that failed or was refused sent nothing, so
+   * no path of it is ever written down. `attached` is the CLI's list of where
+   * those files are, read only for a call that asked to send some.
    */
   attachResult(
     toolUseId: string,
     out: string,
     failed = false,
-    pictures?: readonly PictureData[]
+    pictures?: readonly PictureData[],
+    attached?: readonly string[]
   ): boolean {
     const target = this.awaitingResult.get(toolUseId);
     if (!target?.tool || target.tool.out !== undefined) return false;
     target.tool.out = out;
     if (failed) target.tool.failed = true;
     if (pictures && pictures.length > 0) target.tool.pictures = this.pictures.keep(this, pictures);
+    const sends = this.awaitingSends.get(toolUseId);
+    if (sends && !failed) {
+      const shown = sentPaths(sends, attached).slice(0, MAX_SENT_FILES_PER_CALL);
+      const ids = this.sent.keep(this, shown);
+      const more = sends.files.length - shown.length;
+      target.tool.sent = {
+        files: ids.map((id, i) => ({ id, name: sentName(sends.files[i]) })),
+        ...(more > 0 ? { more } : {}),
+      };
+    }
     this.awaitingResult.delete(toolUseId);
+    this.awaitingSends.delete(toolUseId);
     this.update(target);
     return true;
   }
@@ -327,10 +358,12 @@ export class FeedBuffer {
     this.items.length = 0;
     this.seq = 0;
     this.awaitingResult.clear();
+    this.awaitingSends.clear();
     this.awaitingSummary = undefined;
     // the old conversation's pictures go with its blocks (#1240), and its
     // compaction summaries (#1374)
     this.pictures.dropOwner(this);
+    this.sent.dropOwner(this);
     this.summaries.dropOwner(this);
   }
 
@@ -341,6 +374,7 @@ export class FeedBuffer {
   dispose(): void {
     this.disown();
     this.pictures.dropOwner(this);
+    this.sent.dropOwner(this);
     this.summaries.dropOwner(this);
   }
 }

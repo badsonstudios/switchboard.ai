@@ -11,6 +11,7 @@
 // Every message shape is copied from what the REAL CLI emitted during S-10
 // (`spike/s10/probe-*.cjs` + the findings note), not invented.
 
+import path from 'path';
 import { deflateSync } from 'zlib';
 import { errorText } from '../../shared/error-text';
 import { ASK_USER_QUESTION_TOOL } from '../../shared/ask-user-question';
@@ -1512,6 +1513,33 @@ export class FakeStreamProtocol {
       return;
     }
 
+    // FILES SENT TO THE USER (issue 2358): `!send <path>|<path>|...`, a
+    // `SendUserFile` call the way the real one looks (2.1.332's source, and a
+    // saved conversation of 2.1.358): the result is one line of text, and where
+    // each file is stands beside it. `!sendfail <path>` is a call the CLI refused.
+    const refused = text.startsWith('!sendfail ');
+    if (text.startsWith('!send ') || refused) {
+      const files = text.slice(refused ? 10 : 6).split('|');
+      this.emitToolTurn(
+        [
+          {
+            id: `toolu_fake_send_${++this.requestSeq}`,
+            name: 'SendUserFile',
+            input: { files, caption: 'FAKE_CAPTION of what was sent', status: 'normal', display: 'render' },
+            result: refused
+              ? `Attachment "${files[0]}" does not exist. Current working directory: ${this.host.cwd()}.`
+              : `${files.length} ${files.length === 1 ? 'file' : 'files'} delivered to user.`,
+            isError: refused,
+            ...(refused
+              ? {}
+              : { toolUseResult: { attachments: files.map((f) => ({ path: path.resolve(this.host.cwd(), f), size: 1, isImage: false })) } }),
+          },
+        ],
+        refused ? 'SENDFAIL_PROSE after the call' : 'SEND_PROSE after the files'
+      );
+      return;
+    }
+
     if (text === '!asked') {
       this.emitToolTurn(
         [
@@ -1862,7 +1890,7 @@ export class FakeStreamProtocol {
         parent_tool_use_id: null,
         ...(call.toolUseResult ? { tool_use_result: call.toolUseResult } : {}),
       });
-      this.transcribe('user', resultMessage);
+      this.transcribe('user', resultMessage, undefined, undefined, call.toolUseResult);
     }
     if (finish) this.emitResult();
   }
@@ -2559,7 +2587,13 @@ export class FakeStreamProtocol {
   }
 
   /** Mirror a turn into the JSONL transcript, the way the real CLI does. */
-  private transcribe(type: 'user' | 'assistant', message: unknown, cwd?: string, uuid?: string): void {
+  private transcribe(
+    type: 'user' | 'assistant',
+    message: unknown,
+    cwd?: string,
+    uuid?: string,
+    toolUseResult?: Record<string, unknown>
+  ): void {
     this.host.appendTranscript?.({
       type,
       ...(uuid !== undefined && { uuid }),
@@ -2569,6 +2603,7 @@ export class FakeStreamProtocol {
       isSidechain: false,
       isMeta: false,
       message,
+      ...(toolUseResult && { toolUseResult }),
     });
   }
 

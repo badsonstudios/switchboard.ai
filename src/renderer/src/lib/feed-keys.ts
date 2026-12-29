@@ -64,6 +64,7 @@ export const FEED_COPY_ATTR = 'data-feed-copy';
 // take no Tab stop. Spelled out here rather than imported from `feed-images`,
 // which would make the key rules depend on the picture pass.
 // And since #1240 so is a thumbnail on a tool's box or on a prompt.
+// And since issue 2358 so is a file the session sent: a picture or a card.
 // And since #1439 so is "see what it was told" on an AI-switch divider. It
 // opens a dialog rather than showing anything in place, so it is not a
 // `FeedExpander` (that attribute claims `aria-expanded`), but it is a control
@@ -79,7 +80,7 @@ export const FEED_COPY_ATTR = 'data-feed-copy';
 // is no longer open is text, and nothing to stop on.
 export const FEED_STOP_SELECTOR =
   `[${FEED_EXPANDER_ATTR}], [${FEED_COPY_ATTR}], ` +
-  'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], ' +
+  'button[data-feed-open-path], button[data-doc-external], button[data-feed-picture], button[data-sent-file], ' +
   'button[data-ai-switch-see-briefing], [data-feed-path], a[data-feed-web-address], ' +
   'button[data-reply-fold-all], button[data-session-chip], [data-feed-session]';
 

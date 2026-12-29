@@ -300,11 +300,11 @@ export class StreamFeed {
         const intents = this.deriveOrSkip(s, sessionId, e);
         for (const intent of intents) {
           if (intent.t === 'tool-result') {
-            s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures);
+            s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures, intent.attached);
             continue;
           }
           const block = s.buffer.push(withTurnId(intent.block, e.echoId), e.origin, intent.pictures);
-          if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
+          if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block, intent.sends);
           n++;
         }
       }
@@ -438,11 +438,11 @@ export class StreamFeed {
     }
     for (const intent of this.deriveOrSkip(s, sessionId, entry)) {
       if (intent.t === 'tool-result') {
-        s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures);
+        s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures, intent.attached);
         continue;
       }
       const block = s.buffer.push(intent.block, entry.origin, intent.pictures);
-      if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
+      if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block, intent.sends);
     }
     return true;
   }
@@ -854,7 +854,7 @@ export class StreamFeed {
     }
     for (const intent of intents) {
       if (intent.t === 'tool-result') {
-        s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures);
+        s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures, intent.attached);
         continue;
       }
       // Only an assistant message can complete streamed deltas; a replayed
@@ -877,7 +877,7 @@ export class StreamFeed {
         : // `sidechain: false` — the translator never sends a sidechain
           // message, so nothing that reaches here is one (E18-13)
           s.buffer.push({ ...withTurnId(intent.block, ev.echoId), streaming: false }, { sidechain: false }, intent.pictures);
-      if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block);
+      if (intent.toolUseId) s.buffer.remember(intent.toolUseId, block, intent.sends);
     }
     if (ev.role === 'user' && ev.echoId !== undefined && intents.some((i) => i.t !== 'tool-result' && i.block.kind === 'user')) {
       for (const l of this.promptListeners) {

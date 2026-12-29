@@ -415,6 +415,63 @@ describe('the reported set — instruction files the session loaded (#1739)', ()
   });
 });
 
+describe('the sent set — a file a session sent the user, once opened (issue 2358)', () => {
+  /** files and folders on a disk whose contents can change under the scope */
+  function disk(files: string[]) {
+    const now = new Set(files);
+    const missing: string[] = [];
+    const scope = new ReadScope({
+      sessionFolders: () => [ROOT],
+      log,
+      realpath: (p) => fakeRealpath({}, missing)(p),
+      isFile: (q) => now.has(path.resolve(q)),
+      lstat: () => ({ isSymbolicLink: () => false }),
+    });
+    return { scope, now, missing };
+  }
+
+  it('grants that one file, not its folder, and is not a pick or a place to write', () => {
+    const file = outside('shot.png');
+    const { scope } = disk([file]);
+    expect(scope.resolve(file)).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(scope.addSent(file)).toBe(true);
+    expect(scope.resolve(file)).toEqual({ ok: true, path: file });
+    expect(scope.resolve(outside('id_rsa'))).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(scope.resolve(OUTSIDE)).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(scope.pickedPaths()).toEqual([]);
+    expect(scope.sessionRoots()).toEqual([ROOT]);
+  });
+
+  it('a FOLDER that later takes the name opens nothing: not itself, not what is in it, not what is missing from it', () => {
+    const file = outside('report');
+    const { scope, now, missing } = disk([file, path.join(file, 'id_rsa')]);
+    expect(scope.addSent(file)).toBe(true);
+    now.delete(file);
+    missing.push(path.join(file, 'nope'));
+    expect(scope.resolve(path.join(file, 'id_rsa'))).toEqual({ ok: false, reason: 'out-of-scope' });
+    // the same answer for a name that is not there, or it would say which are
+    expect(scope.resolve(path.join(file, 'nope'))).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(scope.resolve(file)).toEqual({ ok: false, reason: 'out-of-scope' });
+    // and the file is readable again when it is a file again
+    now.add(file);
+    expect(scope.resolve(file)).toEqual({ ok: true, path: file });
+  });
+
+  it('on the real disk too', () => {
+    const file = path.join(fs.realpathSync.native(tempDir('sb-fsscope-sent-')), 'report');
+    fs.writeFileSync(file, 'sent');
+    const scope = new ReadScope({ sessionFolders: () => [], log });
+    expect(scope.addSent(file)).toBe(true);
+    expect(scope.resolve(file)).toEqual({ ok: true, path: file });
+    fs.unlinkSync(file);
+    fs.mkdirSync(file);
+    const inside = path.join(file, 'private.txt');
+    fs.writeFileSync(inside, 'not sent');
+    expect(scope.resolve(inside)).toEqual({ ok: false, reason: 'out-of-scope' });
+    expect(scope.resolve(file)).toEqual({ ok: false, reason: 'out-of-scope' });
+  });
+});
+
 describe('the bundled set — a folder the app ships (Help ▸ User manual)', () => {
   it('grants the FOLDER, so one page can link to the next', () => {
     const scope = scopeWith({});

@@ -357,6 +357,10 @@ export const CHANNEL_CAPABILITIES = {
   // a picture from the conversation, by the handle main minted for it (#1240):
   // main writes its own copy and hands THAT to the system's viewer
   'feed:openPicture': 'shell.openPath',
+  // a file a session sent (issue 2358), by the handle main minted for it: what
+  // it is now, and the press that lets the viewer read that one file
+  'feed:sentFile': 'transcripts.read',
+  'feed:openSentFile': 'shell.openPath',
   // the CLI's summary behind a compaction divider, by the handle main minted
   // for it (#1374): conversation text, read-only
   'feed:compactionSummary': 'transcripts.read',

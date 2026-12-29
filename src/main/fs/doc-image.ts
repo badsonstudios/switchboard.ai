@@ -32,6 +32,7 @@ import {
   isPageFile,
 } from '../../shared/doc-image';
 import { isFeedPictureUrl } from '../../shared/feed-picture';
+import { isSentPictureUrl } from '../../shared/sent-file';
 import type { FileReadRefusal } from '../../shared/ipc/fs';
 import path from 'path';
 import { isWithinRoot } from './read-scope';
@@ -64,6 +65,11 @@ export interface DocImageDeps {
    * names is a picture main read out of a message, not a file.
    */
   feed?: (url: unknown) => DocImageAnswer;
+  /**
+   * Answer for a picture a session SENT (issue 2358): the scheme's `sent` host,
+   * a handle too. Absent, every such URL is refused.
+   */
+  sent?: (url: unknown) => Promise<DocImageAnswer>;
 }
 
 /** A caller-supplied string, made safe to put in a log line. */
@@ -269,10 +275,13 @@ export function registerDocImageProtocol(protocol: ProtocolLike, deps: DocImageD
     // conversation's picture is named by handle, and must never fall through
     // to the code that resolves paths.
     const feed = isFeedPictureUrl(request.url);
+    // ...and so is a sent picture (issue 2358), which reads a file and so waits its turn
+    const sent = !feed && isSentPictureUrl(request.url);
     const queued = !feed && !isPageFile(docImagePath(request.url) ?? '');
     if (queued) await turn();
     try {
       if (feed) answer = deps.feed ? deps.feed(request.url) : { ok: false, reason: 'not-found' };
+      else if (sent) answer = deps.sent ? await deps.sent(request.url) : { ok: false, reason: 'not-found' };
       else answer = await answerDocImage(request.url, deps);
     } catch (err) {
       deps.log.warn(`${DOC_IMAGE_SCHEME} failed`, { error: errorText(err) });

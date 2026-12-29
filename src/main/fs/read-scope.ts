@@ -158,6 +158,9 @@ export interface ReadScopeDeps {
 /** at most this many reported instruction files are granted in one run (#1739) */
 export const MAX_REPORTED_FILES = 500;
 
+/** at most this many sent files are open at once (issue 2358); the oldest leaves */
+export const MAX_SENT_GRANTS = 500;
+
 /**
  * The longest path `resolve` will look at, in characters (#1028).
  *
@@ -284,6 +287,8 @@ export class ReadScope {
   private readonly bundled = new Set<string>();
   /** single files a session's CLI reported loading (#1739) — see `addReported` */
   private readonly reported = new Set<string>();
+  /** single files a session sent the user, once opened (issue 2358): see `addSent` */
+  private readonly sent = new Set<string>();
   private readonly isFile: (p: string) => boolean;
   private readonly realpath: (p: string) => string;
   private readonly lstat: (p: string) => { isSymbolicLink(): boolean };
@@ -413,6 +418,32 @@ export class ReadScope {
   }
 
   /**
+   * Add a file a session SENT the user, when the user opens it (issue 2358).
+   *
+   * THE RENDERER CANNOT NAME A PATH HERE. The only caller is main's
+   * `feed:openSentFile`, which is handed a handle and finds the path in the
+   * list main wrote from the CLI's own call (`feed/sent-files.ts`). One regular
+   * file, stored resolved, never its folder, and only on a press: being sent
+   * draws a card, it does not open the file up.
+   *
+   * Readable and not writable: `sessionRoots` is where a file may be written.
+   */
+  addSent(target: string): boolean {
+    const real = this.tryRealpath(path.resolve(target));
+    if (!real) return false;
+    try {
+      if (!this.isFile(real)) return false;
+    } catch {
+      return false;
+    }
+    if (this.sent.has(real)) return true;
+    if (this.sent.size >= MAX_SENT_GRANTS) this.sent.delete(this.sent.values().next().value as string);
+    this.sent.add(real);
+    this.deps.log.info('fs read scope includes a file a session sent', { path: real });
+    return true;
+  }
+
+  /**
    * Every root, RESOLVED — realpath'd session folders plus the picked and
    * bundled sets, which are stored resolved already.
    *
@@ -426,7 +457,28 @@ export class ReadScope {
    * nothing readable right now.
    */
   roots(): string[] {
+    return [...this.grantedRoots(), ...this.sent];
+  }
+
+  /** Every root that holds what is inside it: all of them but the sent files. */
+  private grantedRoots(): string[] {
     return [...this.sessionRoots(), ...this.picked, ...this.bundled, ...this.reported];
+  }
+
+  /**
+   * Is this real path a file a session sent, and still a file?
+   *
+   * NOT A ROOT, unlike a picked file: a sent file is often in a temporary
+   * folder, where its name can come back as a FOLDER, and a root would then
+   * open everything in it. So the path itself has to match, and be a file now.
+   */
+  private isSentFile(real: string): boolean {
+    if (![...this.sent].some((file) => isWithinRoot(file, real) && isWithinRoot(real, file))) return false;
+    try {
+      return this.isFile(real);
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -850,7 +902,8 @@ export class ReadScope {
     // Before the filesystem is asked anything: see `MAX_SCOPE_PATH_CHARS`.
     if (target.length > MAX_SCOPE_PATH_CHARS) return { ok: false, reason: 'invalid-path' };
     const resolved = path.resolve(target);
-    const roots = this.roots();
+    // without the sent files, which hold nothing: see `isSentFile`
+    const roots = this.grantedRoots();
 
     // EVERY DECISION IS MADE ON THE RESOLVED PATH, and there is deliberately no
     // cheap "does the spelling look like it is under a root" pre-check in front
@@ -882,7 +935,7 @@ export class ReadScope {
     // The check, on what the OS says the path really is. This is what catches
     // the symlink, the junction and the `..` that climbed out: all three are
     // spellings that look like one place and open another.
-    if (!roots.some((root) => isWithinRoot(root, real))) {
+    if (!roots.some((root) => isWithinRoot(root, real)) && !this.isSentFile(real)) {
       return { ok: false, reason: 'out-of-scope' };
     }
     // ...and on HOW it got there, where a link's `..` is worked out on the

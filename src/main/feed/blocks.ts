@@ -27,6 +27,7 @@ import {
 } from '../../shared/injected-context';
 import { MAX_FEED_PICTURES_PER_BLOCK } from '../../shared/feed-picture';
 import { clipCodeUnits } from '../../shared/clip-text';
+import type { SendCall, SentFiles } from '../../shared/sent-file';
 import type { PictureData } from './picture-data';
 import type { McpCall, WebCall } from '../../shared/tool-fold';
 import type { AiSwitchMark } from '../../shared/ai-switch';
@@ -234,6 +235,14 @@ export interface FeedBlock {
      * handle. Absent, never `[]`, for the result that carried none.
      */
     pictures?: string[];
+    /**
+     * `SendUserFile`: what it sent (issue 2358), one HANDLE and name each.
+     * Set when the result says it went, and never for a call that failed, was
+     * refused, or has no answer yet. The paths stay in main (`sent-files.ts`).
+     */
+    sent?: SentFiles;
+    /** `SendUserFile`: the caption of the call, whether or not it went */
+    caption?: string;
   };
   /**
    * user: the pictures attached to this prompt (#1240), one handle each. Rides
@@ -663,6 +672,12 @@ export interface EmitIntent {
    * keeps them and puts handles on the block (`FeedBuffer.push`).
    */
   pictures?: PictureData[];
+  /**
+   * `SendUserFile`: the paths it asked to send (issue 2358). On the intent and
+   * not the block for `pictures`' reason: a path must not cross to the page as
+   * something it could hand back.
+   */
+  sends?: SendCall;
 }
 
 /** Output for a tool block emitted earlier — attaches to it, never a new block. */
@@ -678,6 +693,9 @@ export interface ToolResultIntent {
   failed?: true;
   /** the pictures the result carried (#1240); see `EmitIntent.pictures` */
   pictures?: PictureData[];
+  /** the paths the CLI wrote beside the result (issue 2358). They mean
+   *  something only for a call that `sends`. */
+  attached?: string[];
 }
 
 export type BlockIntent = EmitIntent | ToolResultIntent;

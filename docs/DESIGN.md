@@ -2332,6 +2332,26 @@ be a lie a screen reader passes on to its user. The rule §5.32 already sets
   session store rather than from the panel host: dockview is told a panel's
   title once, when the card is created.
 
+**A file the session sends the user is shown where it was sent** *(added
+2026-12-28, issue 2358).* Claude Code's `SendUserFile` answers with a line of text
+and leaves the file on disk, usually outside the session's folder, where the read
+scope (§5.30) opens nothing.
+
+- **The CLI's own call is the permission.** When the result of such a call comes
+  back without an error, main writes the paths down in a list of its own and puts a
+  random handle and the file's name on the block. The page never names a path, so it
+  can ask about nothing else. A call that failed, was refused or has no answer yet
+  writes nothing down and stays a plain tool row.
+- **Drawing reads, a click grants.** A picture is drawn by main at the size it is
+  shown, under limits checked before anything is decoded; an SVG is only ever the
+  source of an `<img>`. The read scope gains a file only when the user opens it: that
+  one file, for reading, for this run of the app. It is not a root: a folder that
+  later takes the file's name opens nothing.
+- **No other computer is asked anything.** A network path is refused as a string, and
+  a link that leads to one is read and not followed.
+- **The file as it is now, never a copy.** After a restart the block is derived again
+  from the saved conversation, and a file that has gone says so.
+
 **The composer takes attachments, and only on a typed-message transport**
 *(added 2026-08-13, P2-E10-09; owner request the same day).* A clipboard bitmap
 pasted into the composer attaches as a removable chip and is delivered to the
