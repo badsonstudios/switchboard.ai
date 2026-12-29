@@ -109,6 +109,8 @@ export interface FeedBlockDto {
    * The main-side shape and the reasoning are `main/feed/blocks.ts`.
    */
   attachments?: { images: number; documents: number };
+  /** user: this prompt waited and was never sent (issue 2155). Main's twin is `main/feed/blocks.ts`. */
+  notSent?: true;
   /**
    * user: the stretches of `text` that are context THIS APP injected at send
    * (#830) — `[start, end)` offsets, so `text` stays exactly what was sent.

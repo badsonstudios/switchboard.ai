@@ -68,6 +68,7 @@ import {
   request,
   response,
 } from './acp-protocol';
+import { mergeCall, readQuestion } from './acp-question';
 
 /** How long a control waits for the session to be open before refusing. */
 export const READY_WAIT_MS = 60_000;
@@ -84,6 +85,11 @@ export const SETUP_DEADLINE_MS = 60_000;
 export const AUTH_DEADLINE_MS = 5 * 60_000;
 /** conversations whose model / effort a provider remembers, at most */
 export const MAX_REMEMBERED = 200;
+/** running tool calls remembered for the question that may be asked about one */
+const MAX_CALLS = 200;
+
+/** How much a mode lets through without asking, the strictest first. */
+const LOOSENESS: Record<AutonomyMode, number> = { plan: 0, ask: 1, 'auto-edit': 2, 'full-auto': 3 };
 
 /** What one start of a session needs, captured at `buildSpawn`. */
 export interface AcpStart {
@@ -116,6 +122,21 @@ export interface AcpSessionConfig {
    * expected to cache. Absent: no limits are ever reported.
    */
   limits?: () => Promise<PlanLimitWindow[] | undefined>;
+  /** Absent: starting the agent counts as opening the session. */
+  firstRun?: AcpFirstRun;
+}
+
+/**
+ * For an agent whose first start is a DOWNLOAD (Codex: `npx` fetches 173 MB,
+ * issue 2155). ACP says nothing about it: the agent just does not answer
+ * `initialize` yet. So that step gets a time of its own, and the card a line.
+ */
+export interface AcpFirstRun {
+  /** how long `initialize` may take, download included; then it is a hang */
+  waitMs: number;
+  /** no answer after this long: say `notice` on the card, once */
+  noticeAfterMs: number;
+  notice: string;
 }
 
 /** What a provider remembers of a conversation across its sessions (in memory). */
@@ -166,6 +187,10 @@ export class AcpSession {
   }> = [];
   /** held `session/request_permission`s, by the id the event carried */
   private readonly permissions = new Map<string, { rawId: RpcId; options: PermissionOption[] }>();
+  /** tool calls that have not ended, as reported so far: a question about one
+   *  may carry nothing but its id (`acp-question.ts`). Every session's: a
+   *  subagent asks on the parent's behalf. */
+  private readonly calls = new Map<string, Record<string, unknown>>();
   private readonly content = new AcpContent();
   private readonly reported = new Set<string>();
   /** frames already handled — the translator and `receive` both see each one */
@@ -178,9 +203,16 @@ export class AcpSession {
    * keeps the user's choice instead of jumping to the first match.
    */
   private hostMode: AutonomyMode | undefined;
+  /** the mode the session opens in: the card's, or one picked while it opens */
+  private openMode: AutonomyMode | undefined;
+  /** live mode switches not settled yet. NO PROMPT GOES while there is one. */
+  private modeSets = 0;
+  /** the last live switch asked for, and why it did not take */
+  private lastSwitch: { mode: AutonomyMode; refused?: string } | undefined;
   private readonly readyWaiters = new Set<(ok: boolean) => void>();
   private setupError: string | undefined;
   private setupTimer: ReturnType<typeof setTimeout> | undefined;
+  private firstRunTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly id: string,
@@ -189,6 +221,7 @@ export class AcpSession {
     private readonly memory: Map<string, Remembered>
   ) {
     this.hostMode = start.autonomy;
+    this.openMode = start.autonomy;
   }
 
   // ── wiring ──────────────────────────────────────────────────────────────
@@ -204,7 +237,14 @@ export class AcpSession {
       this.loopback(this.fail('could not start: the session lost its folder before it opened'));
       return;
     }
-    this.deadline(SETUP_DEADLINE_MS);
+    const first = this.cfg.firstRun;
+    this.deadline(first?.waitMs ?? SETUP_DEADLINE_MS);
+    if (first) {
+      this.firstRunTimer = setTimeout(() => {
+        if (this.phase === 'starting') this.loopback(this.content.notice(first.notice));
+      }, first.noticeAfterMs);
+      this.firstRunTimer.unref?.();
+    }
     this.ask('init', 'initialize', initializeParams(this.cfg.clientVersion));
   }
 
@@ -213,11 +253,20 @@ export class AcpSession {
     if (this.setupTimer) clearTimeout(this.setupTimer);
     this.setupTimer = setTimeout(() => {
       this.setupTimer = undefined;
-      if (this.phase === 'starting' || this.phase === 'opening') {
+      if (this.phase === 'starting' && this.cfg.firstRun) {
+        this.loopback(this.fail(`did not start within ${Math.round(ms / 60_000)} minutes`));
+      } else if (this.phase === 'starting' || this.phase === 'opening') {
         this.loopback(this.fail('did not open a session in time'));
       }
     }, ms);
     this.setupTimer.unref?.();
+  }
+
+  private clearTimers(): void {
+    if (this.setupTimer) clearTimeout(this.setupTimer);
+    if (this.firstRunTimer) clearTimeout(this.firstRunTimer);
+    this.setupTimer = undefined;
+    this.firstRunTimer = undefined;
   }
 
   setHooks(hooks: TranslatorHooks): void {
@@ -257,18 +306,23 @@ export class AcpSession {
     }
   }
 
-  /** The session is going: settle everything now. Idempotent. */
-  forget(): void {
+  /**
+   * The session is going: settle everything now. Idempotent. `exited`: its
+   * process ended and its card is still there, so what it never sent is put on
+   * the card. A session being closed has no card left to put it on.
+   */
+  forget(exited = false): void {
     if (this.phase === 'gone') return;
     this.phase = 'gone';
-    if (this.setupTimer) clearTimeout(this.setupTimer);
-    this.setupTimer = undefined;
+    const unsent = this.dropQueued();
+    this.clearTimers();
+    this.calls.clear();
     for (const o of this.outstanding.values()) o.settle?.({ ok: false, message: 'the session has stopped' });
     this.outstanding.clear();
-    this.queue.length = 0;
     this.permissions.clear();
     for (const w of this.readyWaiters) w(false);
     this.readyWaiters.clear();
+    if (exited && unsent.length > 0) this.loopback(unsent);
   }
 
   // ── the controls ────────────────────────────────────────────────────────
@@ -296,7 +350,7 @@ export class AcpSession {
       slashCommands: {},
       prompt: (text, attachments) => this.prompt(text, attachments),
       receive: (frame) => this.receive(frame),
-      forget: () => this.forget(),
+      forget: (exited) => this.forget(exited),
     };
     return controls;
   }
@@ -309,7 +363,7 @@ export class AcpSession {
       this.note('acp prompt refused: an attachment this agent cannot take', {});
       return false;
     }
-    if (this.phase !== 'ready' || this.turn !== undefined) {
+    if (this.phase !== 'ready' || this.turn !== undefined || this.modeSets > 0) {
       this.queue.push({ text, attachments });
       return true;
     }
@@ -342,21 +396,31 @@ export class AcpSession {
     });
   }
 
+  /** Stop. Also while the session is still opening: the prompts that wait for it must not go out later. */
   private interrupt(): boolean {
-    if (!this.control || !this.acpSessionId) return false;
-    const queued = this.queue.length > 0;
-    this.queue.length = 0;
+    if (!this.control) return false;
+    const unsent = this.dropQueued();
     if (this.turn === undefined) {
       // Nothing running, but a queued prompt already moved the card to
       // `working`: it is owed the turn end it will now never get.
-      if (queued) this.loopback([{ type: 'turn-end', failed: false, label: 'acp:cancelled' }]);
+      if (unsent.length > 0) this.loopback([...unsent, { type: 'turn-end', failed: false, label: 'acp:cancelled' }]);
       return true;
     }
     this.control.send(notification('session/cancel', { sessionId: this.acpSessionId }));
     // The spec: after a cancel the client MUST answer every pending
     // permission request `cancelled`. And the bar must go.
-    this.loopback(this.settlePermissions(true));
+    this.loopback([...this.settlePermissions(true), ...unsent]);
     return true;
+  }
+
+  /**
+   * Empty the queue: what was in it is not going to be sent. The one way to do
+   * it, because a queued prompt is nowhere on screen (it is drawn when it is
+   * sent, and the box was cleared). So each goes on the card, marked as not
+   * sent. Empty when nothing waited; otherwise the caller owes the turn's end.
+   */
+  private dropQueued(): EngineEvent[] {
+    return this.queue.splice(0).flatMap((p) => this.content.notSent(p.text, p.attachments));
   }
 
   private answer(requestId: string, decision: PermissionDecision): boolean {
@@ -440,16 +504,73 @@ export class AcpSession {
         reason: 'refused',
         message: `${this.cfg.displayName} has no mode for "${mode}"`,
       };
-    // After the session is open (so the open's own readback still compares
-    // against the mode the card started at), and before the send: the reply's
-    // readback (`modeEvent`) runs as the reply arrives, ahead of this promise
-    // settling. Put back if the set fails.
+    // STILL OPENING: this is the mode it opens in (issue 2155). `reapply` sends
+    // it, checks it, and does not open the session without it, all before a
+    // prompt that waits can go. No time limit here: opening has its own, and
+    // giving up on the answer would not take the choice back.
+    if (this.phase === 'starting' || this.phase === 'opening') {
+      this.openMode = mode;
+      this.hostMode = mode;
+      if (!(await this.whenReady(null))) return this.notOpen();
+      const now = this.currentOf('mode');
+      if (now === undefined || now === want) return { ok: true, response: { mode } };
+      return {
+        ok: false,
+        reason: 'refused',
+        message: `${this.cfg.displayName} did not take "${want}"; it is on "${now}"`,
+      };
+    }
+    // OPEN: no prompt goes until this is settled (`drain`, `prompt`).
+    this.modeSets += 1;
+    this.lastSwitch = { mode };
+    const verdict = await this.switchMode(mode, want);
+    if (!verdict.ok && this.lastSwitch.mode === mode) this.lastSwitch.refused = verdict.message ?? verdict.reason;
+    this.modeSets -= 1;
+    if (this.modeSets === 0) this.switchesSettled();
+    return verdict;
+  }
+
+  private async switchMode(mode: AutonomyMode, want: string): Promise<ControlVerdict> {
+    // Set before the send: the reply's readback (`modeEvent`) runs as the reply
+    // arrives, ahead of this promise settling. Put back if the set fails.
     if (!(await this.whenReady())) return this.notOpen();
     const prior = this.hostMode;
     this.hostMode = mode;
     const verdict = await this.setSetting('mode', want, { mode });
     if (!verdict.ok && this.hostMode === mode) this.hostMode = prior;
     return verdict;
+  }
+
+  /**
+   * Every mode switch has its answer: the prompts that waited may go. NOT when
+   * the switch was refused and the agent is in a looser mode than the one asked
+   * for: they would do unasked what the user had just said to ask about.
+   */
+  private switchesSettled(): void {
+    const last = this.lastSwitch;
+    if (this.phase === 'ready' && last?.refused !== undefined) {
+      const now = this.currentOf('mode');
+      if (this.isLooser(now, last.mode)) {
+        const unsent = this.dropQueued();
+        const why =
+          `${this.cfg.displayName} did not switch to the mode you picked (${last.refused}), and the one it is in asks you less.` +
+          (unsent.length > 0 ? ' What you had already sent and it had not started was dropped.' : '');
+        const events = [...unsent, ...this.content.notice(why)];
+        if (now !== undefined) events.push(...this.modeEvent(now));
+        // a queued prompt had moved the card to `working`
+        if (unsent.length > 0 && this.turn === undefined) events.push({ type: 'turn-end', failed: true, label: 'acp:mode-refused' });
+        this.loopback(events);
+      }
+    }
+    this.drain();
+  }
+
+  /** Does the agent's mode let more through than `wanted`? One we cannot place does. */
+  private isLooser(agentMode: string | undefined, wanted: AutonomyMode): boolean {
+    const map = this.cfg.modeMap ?? {};
+    if (wanted === 'full-auto' || agentMode === map[wanted]) return false;
+    const hosts = (Object.keys(map) as AutonomyMode[]).filter((k) => map[k] === agentMode);
+    return hosts.length === 0 || Math.max(...hosts.map((k) => LOOSENESS[k])) > LOOSENESS[wanted];
   }
 
   /** The shared body of every `set`: wait for the session, send, VERIFY. */
@@ -545,7 +666,23 @@ export class AcpSession {
     }
   }
 
+  /** Keep what is known of a running tool call (see `calls`). */
+  private rememberCall(u: Record<string, unknown> | undefined): void {
+    if (u?.sessionUpdate !== 'tool_call' && u?.sessionUpdate !== 'tool_call_update') return;
+    const id = u.toolCallId;
+    if (typeof id !== 'string' || !id) return;
+    const known = mergeCall(this.calls.get(id), u);
+    this.calls.delete(id);
+    if (u.status === 'completed' || u.status === 'failed') return;
+    this.calls.set(id, known);
+    for (const oldest of this.calls.keys()) {
+      if (this.calls.size <= MAX_CALLS) break;
+      this.calls.delete(oldest);
+    }
+  }
+
   private onUpdate(params: Record<string, unknown>): EngineEvent[] {
+    this.rememberCall(asObject(params.update));
     if (this.acpSessionId && typeof params.sessionId === 'string' && params.sessionId !== this.acpSessionId) {
       this.report('update for another session');
       return [];
@@ -590,24 +727,18 @@ export class AcpSession {
       rawId,
       options: readPermissionOptions(params.options),
     });
-    const title = typeof call.title === 'string' && call.title ? call.title : undefined;
-    const tool = title ?? (typeof call.kind === 'string' && call.kind ? call.kind : 'unknown');
-    const input = asObject(call.rawInput) ?? {};
-    return [
-      ...this.content.flush(),
-      {
-        type: 'permission-request',
-        requestId,
-        tool,
-        input,
-        ...(title ? { displayName: title } : {}),
-      },
-    ];
+    const earlier = typeof call.toolCallId === 'string' ? this.calls.get(call.toolCallId) : undefined;
+    return [...this.content.flush(), { type: 'permission-request', requestId, ...readQuestion(call, earlier) }];
   }
 
   private onResult(id: RpcId, o: Outstanding, result: Record<string, unknown>): EngineEvent[] {
     switch (o.purpose) {
       case 'init': {
+        if (this.cfg.firstRun) {
+          // started, so downloaded: opening has its own time from here
+          this.clearTimers();
+          this.deadline(SETUP_DEADLINE_MS);
+        }
         this.agent = readInitialize(result);
         if (this.agent.protocolVersion !== undefined && this.agent.protocolVersion !== 1) {
           this.note('acp agent answered a protocol version this client does not speak; carrying on', {
@@ -725,10 +856,21 @@ export class AcpSession {
    * Put model, effort and mode back (measured: `session/load` resets all three
    * to the agent's defaults), then go READY once every reply is in.
    *
-   * Mode comes from the card's autonomy, through the provider's map. Model and
+   * Mode comes from the card's autonomy, or from the one picked while the
+   * session was opening, through the provider's map. Model and
    * effort come from what this provider remembers of the conversation — its
    * in-memory map first, then what the HOST kept for it across a restart
    * (`AcpStart.resumeSettings`, #1317). Neither: the agent's defaults stand.
+   *
+   * THE MODE IS THE ONE SETTING THAT DECIDES WHO APPROVES (issue 2155), so it
+   * is treated differently from the other two:
+   *   - it is sent even when the agent already names it. Codex's adapter
+   *     (2.18.0, measured) passes a mode's reviewer with each turn only once
+   *     the mode was SET; one it merely restored is not passed at all.
+   *   - if the agent does not take it, the session does not open. The agent
+   *     would otherwise run in a mode of its own, and Codex's own lets a hidden
+   *     model approve things. Only full-auto may carry on: every other mode
+   *     asks more than it does, not less.
    */
   private reapply(loaded: boolean): void {
     this.phase = 'configuring';
@@ -749,7 +891,8 @@ export class AcpSession {
       else if (category === THOUGHT_LEVEL) entry.effort = value;
       this.memory.set(id, entry);
     };
-    const wantMode = this.start.autonomy ? this.cfg.modeMap?.[this.start.autonomy] : undefined;
+    let modeRefused: string | undefined;
+    const wantMode = this.startMode();
     const wants: Array<[string, string | undefined]> = [
       ['model', remembered?.model],
       [THOUGHT_LEVEL, remembered?.effort],
@@ -757,12 +900,20 @@ export class AcpSession {
     ];
     for (const [category, value] of wants) {
       if (!value) continue;
-      if (this.currentOf(category) === value) {
+      if (category !== 'mode' && this.currentOf(category) === value) {
         seed(category, value);
         continue;
       }
       const sent = this.setRequest(category, value, 'reapply');
-      if (sent)
+      if (category === 'mode' && this.openMode !== 'full-auto') {
+        pending.push(
+          (sent ?? Promise.resolve({ ok: false as const, message: 'it offers no modes' })).then((r) => {
+            const now = this.currentOf('mode');
+            if (r.ok && now === value) return;
+            modeRefused = r.ok ? `it is still on "${now ?? 'unknown'}"` : r.message;
+          })
+        );
+      } else if (sent)
         pending.push(
           sent.then((r) => {
             // verified by effect, as a control's set is: a reply that did not
@@ -771,14 +922,28 @@ export class AcpSession {
           })
         );
     }
-    void Promise.all(pending).then(() => this.ready());
+    void Promise.all(pending).then(() => {
+      if (this.phase !== 'configuring') return;
+      if (modeRefused === undefined) {
+        this.ready();
+        // full-auto was not taken: say which mode it really is
+        const now = this.currentOf('mode');
+        if (wantMode && now && now !== wantMode) this.loopback(this.modeEvent(now));
+        return;
+      }
+      this.note('acp agent did not take the mode the card asked for; the session is not opened', { error: modeRefused });
+      this.loopback(
+        this.fail(
+          `did not switch to the mode this session asked for (${modeRefused}). The session was not started, because it might have acted without asking you`
+        )
+      );
+    });
   }
 
   private ready(): void {
     if (this.phase !== 'configuring') return;
     this.phase = 'ready';
-    if (this.setupTimer) clearTimeout(this.setupTimer);
-    this.setupTimer = undefined;
+    this.clearTimers();
     for (const w of this.readyWaiters) w(true);
     this.readyWaiters.clear();
     // the windows before the first turn, so a fresh card shows where it stands
@@ -811,7 +976,7 @@ export class AcpSession {
   }
 
   private drain(): void {
-    if (this.phase !== 'ready' || this.turn !== undefined) return;
+    if (this.phase !== 'ready' || this.turn !== undefined || this.modeSets > 0) return;
     const next = this.queue.shift();
     if (next) this.sendPrompt(next.text, next.attachments);
   }
@@ -862,15 +1027,14 @@ export class AcpSession {
    */
   private fail(why: string): EngineEvent[] {
     this.phase = 'failed';
-    if (this.setupTimer) clearTimeout(this.setupTimer);
-    this.setupTimer = undefined;
+    this.clearTimers();
     this.setupError = why;
     for (const w of this.readyWaiters) w(false);
     this.readyWaiters.clear();
-    const owed = this.queue.length > 0 || this.turn !== undefined;
-    this.queue.length = 0;
+    const unsent = this.dropQueued();
+    const owed = unsent.length > 0 || this.turn !== undefined;
     this.turn = undefined;
-    const events = this.content.notice(`${this.cfg.displayName} ${why}`);
+    const events = [...unsent, ...this.content.notice(`${this.cfg.displayName} ${why}`)];
     if (owed)
       events.push({
         type: 'turn-end',
@@ -974,10 +1138,20 @@ export class AcpSession {
     return out;
   }
 
+  /** The agent mode the session is to open in, when the provider maps it. */
+  private startMode(): string | undefined {
+    return this.openMode ? this.cfg.modeMap?.[this.openMode] : undefined;
+  }
+
   /** An agent mode id in the host's words, or nothing (a stale chip beats a wrong one). */
   private modeEvent(agentMode: string): EngineEvent[] {
     const map = this.cfg.modeMap;
     if (!map) return [];
+    // The mode an agent opens in is not the card's: the card's own is on its
+    // way (`reapply`). Reporting it would turn a plan card into an ask one,
+    // and leave it so when the switch is refused (issue 2155).
+    const start = this.startMode();
+    if (start && agentMode !== start && (this.phase === 'opening' || this.phase === 'configuring')) return [];
     // the card's own choice first, when it means this agent mode
     const asked = this.hostMode;
     const host =
@@ -1035,17 +1209,21 @@ export class AcpSession {
     });
   }
 
-  private whenReady(): Promise<boolean> {
+  /** `limitMs` null: as long as opening takes, which has deadlines of its own. */
+  private whenReady(limitMs: number | null = READY_WAIT_MS): Promise<boolean> {
     if (this.phase === 'ready') return Promise.resolve(true);
     if (this.phase === 'failed' || this.phase === 'gone') return Promise.resolve(false);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.readyWaiters.delete(done);
-        resolve(false);
-      }, READY_WAIT_MS);
-      timer.unref?.();
+      const timer =
+        limitMs === null
+          ? undefined
+          : setTimeout(() => {
+              this.readyWaiters.delete(done);
+              resolve(false);
+            }, limitMs);
+      timer?.unref?.();
       const done = (ok: boolean): void => {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         resolve(ok);
       };
       this.readyWaiters.add(done);

@@ -37,6 +37,7 @@ export function normalizeAnswer(v: unknown): DetectAnswer | null {
   const str = (k: string): string | undefined =>
     typeof o[k] === 'string' && (o[k]).trim() ? clipCodeUnits((o[k]).trim(), 200) : undefined;
   const version = str('version');
+  const runsVersion = str('runsVersion');
   const account = str('account');
   const plan = str('plan');
   const detail = str('detail');
@@ -47,6 +48,7 @@ export function normalizeAnswer(v: unknown): DetectAnswer | null {
     installed,
     login,
     ...(version ? { version } : {}),
+    ...(runsVersion ? { runsVersion } : {}),
     ...(account ? { account } : {}),
     ...(plan ? { plan } : {}),
     ...(detail ? { detail } : {}),

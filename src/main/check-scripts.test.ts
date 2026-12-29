@@ -41,7 +41,7 @@ const LOCAL_ONLY: Record<string, string> = {
   'check:mcp-attach':
     'a real logged-in `claude` session, driven over the control protocol to read mcp_status - no model turn and no tokens, but the login is the bar (#763)',
   'check:codex':
-    "spends real tokens on the owner's ChatGPT plan - two real Codex turns (one, then a resume), and a runner has no Codex login (#1290)",
+    "spends real tokens on the owner's ChatGPT plan - three real Codex turns (one, one that must raise an approval, then a resume; none with CHECK_CODEX_NO_TURNS=1), and a runner has no Codex login (#1290, issue 2155)",
 };
 
 /** a `- run: npm run <name>` step, not merely a mention in a comment */
@@ -126,6 +126,20 @@ describe('check:* scripts are all accounted for (#182)', () => {
       .filter((s) => /['"`]cmd(\.exe)?['"`]|\bComSpec\b|\bshell:\s*true/i.test(code(s.src!)))
       .map((s) => s.src);
     expect(ownLine, 'start the CLI through execSpec / execCliSync instead').toEqual([]);
+  });
+
+  it('check:codex still has its approval turn, in ask (issue 2155)', () => {
+    // It runs by hand only, so nothing else notices if this turn is dropped —
+    // and it is the one thing standing between a Codex upgrade and approvals
+    // that a hidden model answers.
+    const src = read('src/main/providers/codex/codex-check.ts');
+    expect(src).toMatch(/^ {4}await approvalTurn\(m, s1, 'ask'\);$/m);
+    expect(src).toContain('Codex put its question to the user');
+    // ...and that turn passes with either of the two protections gone, so each
+    // is read from Codex's own answer, before the first turn
+    const before = src.slice(0, src.indexOf("m.submitPrompt(s1, PROMPT_1)"));
+    expect(before).toMatch(/^ {4}check\('CODEX_CONFIG: [^']*', allUser\(reviewers\.opened\)/m);
+    expect(before).toMatch(/^ {4}check\('the mode set on open: [^']*', allUser\(reviewers\.set\)/m);
   });
 
   it('LOCAL_ONLY has no STALE entries', () => {

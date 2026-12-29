@@ -27,7 +27,7 @@
     {
       "id": "codex-acp",
       "registryId": "codex-acp",
-      "registryVersion": "2.2.2",
+      "registryVersion": "2.18.0",
       "name": "Codex",
       "maker": "OpenAI",
       "description": "ACP adapter for OpenAI's coding assistant",
@@ -42,7 +42,7 @@
         "command": "npx",
         "args": [
           "-y",
-          "@agentclientprotocol/codex-acp@2.2.2"
+          "@agentclientprotocol/codex-acp@2.18.0"
         ]
       },
       "detectCommand": "codex",

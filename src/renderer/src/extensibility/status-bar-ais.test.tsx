@@ -120,6 +120,19 @@ describe('which AIs the status bar lists (statusBarAis)', () => {
     expect(statusBarAis(state, null, 'AI')).toEqual([]);
   });
 
+  it('shows the version the sessions RUN, and keeps a different installed one for the hover (issue 2155)', () => {
+    const at = (d: Partial<DetectionResult>) =>
+      statusBarAis(
+        { items: [catalog('codex-acp', 'Codex', { ...found('0.163.0'), ...d }, 'codex')], defaultId: null },
+        undefined,
+        'AI'
+      ).map((a) => [a.version, a.installed]);
+    expect(at({ runsVersion: '0.180.0' })).toEqual([['0.180.0', '0.163.0']]);
+    expect(at({ runsVersion: '0.163.0' })).toEqual([['0.163.0', undefined]]);
+    expect(at({ runsVersion: '0.180.0', version: undefined })).toEqual([['0.180.0', undefined]]);
+    expect(at({})).toEqual([['0.163.0', undefined]]);
+  });
+
   it('is empty with no list, so the caller can show the old line', () => {
     expect(statusBarAis({ items: null, defaultId: null }, '2.1.288', 'AI')).toEqual([]);
   });
@@ -152,6 +165,22 @@ describe('the AIs readout on the bar', () => {
       'var(--ai-claude-code-ink, var(--text))',
       'var(--ai-codex-acp-ink, var(--text))',
     ]);
+  });
+
+  it('names the installed version in the hover only, and only when it differs (issue 2155)', () => {
+    resetAisStoreForTests({
+      items: [
+        catalog('claude-code', 'Claude Code', found('2.1.288'), 'claude-code'),
+        catalog('codex-acp', 'Codex', { ...found('0.163.0'), runsVersion: '0.180.0' }, 'codex'),
+      ],
+      defaultId: 'claude-code',
+    });
+    const readout = renderEnd({}).querySelector<HTMLElement>('[data-testid="status-ais"]')!;
+    expect(readout.textContent).toContain('Codex 0.180.0');
+    expect(readout.textContent).not.toContain('0.163.0');
+    expect(readout.getAttribute('title')).toBe(
+      'AIs on this computer: Claude Code 2.1.288, Codex 0.180.0 (the version its sessions run; 0.163.0 is installed)'
+    );
   });
 
   it('keeps the dot on its own when the AI it describes is not listed', () => {

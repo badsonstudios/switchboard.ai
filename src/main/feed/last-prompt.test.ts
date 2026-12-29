@@ -27,6 +27,10 @@ describe('lastPromptOf', () => {
     });
   });
 
+  it('a prompt that was never sent is not one (issue 2155)', () => {
+    expect(lastPromptOf([user('add the tests'), user('and push', { notSent: true })])?.text).toBe('add the tests');
+  });
+
   it('a session that has not been asked anything has none', () => {
     expect(lastPromptOf([])).toEqual({ text: null, cut: false, attachmentOnly: false });
     expect(lastPromptOf([block({ kind: 'assistant', text: 'hello' })])!.text).toBeNull();

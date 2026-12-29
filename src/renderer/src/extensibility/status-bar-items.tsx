@@ -196,7 +196,10 @@ function AttentionCount({
 export interface StatusBarAi {
   providerId: string;
   look: AiLook;
+  /** the version its sessions run */
   version?: string;
+  /** the version installed on this computer, only when it is a different one */
+  installed?: string;
 }
 
 /** Claude's catalog id: first on the bar, as the design record's screen 1 has it. */
@@ -226,7 +229,13 @@ export function statusBarAis(state: AisState, cliVersion: string | null | undefi
   for (const item of state.items) {
     if (item.entry.id === CLAUDE_ID || item.detection?.installed !== true) continue;
     const id = item.providerId ?? item.entry.id;
-    out.push({ providerId: id, look: aiLook(state, id, unknownName), version: item.detection.version });
+    const { version, runsVersion } = item.detection;
+    out.push({
+      providerId: id,
+      look: aiLook(state, id, unknownName),
+      version: runsVersion ?? version,
+      ...(runsVersion && version && version !== runsVersion ? { installed: version } : {}),
+    });
   }
   return out;
 }
@@ -262,10 +271,12 @@ function AisReadout({ ctx }: { ctx: StatusBarContext }): React.JSX.Element | nul
   if (ais.length === 0) return ctx.cliVersion ? <CliVersion version={ctx.cliVersion} /> : null;
   const words = (a: StatusBarAi): string =>
     a.version ? t('statusbar.aiVersion', { name: a.look.name, version: a.version }) : a.look.name;
+  const hover = (a: StatusBarAi): string =>
+    a.installed ? t('statusbar.aiVersionInstalled', { ai: words(a), installed: a.installed }) : words(a);
   return (
     <span
       data-testid="status-ais"
-      title={t('statusbar.aisTitle', { list: ais.map(words).join(', ') })}
+      title={t('statusbar.aisTitle', { list: ais.map(hover).join(', ') })}
       style={{
         ...MONO,
         // a BLOCK box, not a flex one: `text-overflow` only clips the inline

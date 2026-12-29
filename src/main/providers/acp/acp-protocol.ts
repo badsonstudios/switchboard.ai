@@ -2,7 +2,8 @@
 //
 // JSON-RPC 2.0, newline-delimited, over the agent's stdio. The contract was
 // MEASURED against `@agentclientprotocol/codex-acp@2.2.2` (protocolVersion 1,
-// `spike/findings/e40-codex-acp.md`, captures in `spike/probes/1285/captures/`)
+// `spike/findings/e40-codex-acp.md`, captures in `spike/probes/1285/captures/`),
+// measured again on 2.18.0 (`spike/findings/2155-codex-upgrade.md`)
 // and read from the ACP schema (`@agentclientprotocol/sdk` 1.9.0's
 // `schema/schema.json`). Where the two differ the SPEC is followed and Codex is
 // tolerated. Nothing outside `src/main/providers/` may import this file

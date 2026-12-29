@@ -455,7 +455,9 @@ The preload exposes all of these as `switchboard.ais`.
   displayName: 'Codex', command: <absolute npx>, args: ['-y',
   '@agentclientprotocol/codex-acp@2.2.2'], modeMap, authMethodId: 'chat-gpt'})`.
   The adapter is pinned, it runs its own bundled Codex, and `CODEX_PATH` is
-  unset.
+  unset. *(2026-12-28, issue 2155: now `2.18.0`, with `@openai/codex@0.180.0`
+  pinned beside it and the user named as reviewer; DESIGN's "Codex is the first
+  real ACP registration" has the current text.)*
 - **The mode map** (the owner's working assumption, reversible):
 
   | Card mode | Codex mode |

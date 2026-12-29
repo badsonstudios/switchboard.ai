@@ -21,6 +21,11 @@ switchboard found when it started (for example
 is too narrow for them all, the list is cut short with **…**; hover it to see
 every AI.
 
+The version is the one **your sessions run**. For Codex that can differ from the
+Codex you installed yourself, because switchboard runs a fixed version of its
+own (see [Which Codex your sessions run](23-using-codex.md#which-codex-your-sessions-run)).
+When the two differ, hovering the list names the installed one too.
+
 The small dot sits after **the AI new sessions start on**. It reflects that
 AI's public status page, which switchboard checks every few minutes. (For
 Claude that is Anthropic's.) The other AIs in the list have no dot, because

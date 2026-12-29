@@ -19,11 +19,24 @@ To put a card on Codex, switch it with the AI chip. See
   that same sign-in. It never asks for your password, never stores an OpenAI
   key, and never signs you in or out.
 - **Node.js**, because its `npx` is what starts Codex's connector. The
-  connector downloads itself the first time, so the first Codex session can
-  take a minute to open.
+  connector and its copy of Codex download the first time, about 175 MB. On a
+  slow line that takes several minutes. The card tells you after ten seconds,
+  and a message you send meanwhile waits until Codex is ready. **Stop** takes
+  such a message back.
 
 If you are not signed in when a Codex session starts, Codex opens its own
 sign-in page in your browser. That is Codex's own sign-in, not ours.
+
+## Which Codex your sessions run
+
+switchboard.ai runs **its own copy of Codex, at a fixed version**, and downloads
+it together with the connector. It does not run the Codex you installed, and
+updating yours does not change your sessions. The two share your sign-in. We
+move the fixed version forward in a new release of switchboard.ai, after
+checking that Codex still asks you before it acts.
+
+The bottom bar shows the version your sessions run. Hover it to also see the
+one you installed, when that is a different one.
 
 ## Starting a Codex session
 
@@ -42,22 +55,29 @@ See [Switching a session to another AI](25-switching-ais.md).
   it runs is a step box that shows its exit code. Codex does not send the
   command's output, so the box cannot show it.
 - **Approvals.** When Codex asks before doing something, you get the usual
-  approval bar. **Allow** lets it do that one thing once. switchboard.ai never
+  approval bar. It shows the command, or the files and what would change in
+  them, and anything else Codex wants with it, such as network access to a
+  site. **Allow** lets it do that one thing once. switchboard.ai never
   picks Codex's "don't ask again" answer for you. **Deny** stops the whole
   turn. That is how Codex works: tell it what to do differently in your next
   message.
 - **Stop.** Stop ends the turn. Any question still waiting is withdrawn. Stop
   is there while an approval bar is up, too.
+- **A message that was not sent.** A message waits while Codex starts or works.
+  If you press Stop, or Codex refuses the mode you picked, or the session does
+  not open or ends, it is not sent. The conversation then shows it, marked
+  **Not sent**, and you can use it again from the list of your prompts. When the
+  session has ended, the panel over it shows the message with a **Copy** button.
+  Copy it before you press Restart, which starts the view again without it.
 - **Model and effort.** The model chip lists Codex's models, and the effort
   button sets how hard it thinks. Both switch live.
-- **Modes.** The mode chip switches Codex live, with no restart needed. The
-  table below shows what each mode means for Codex.
+- **Modes.** The mode chip switches Codex live, with no restart needed. A
+  message you send right after you pick a mode waits until Codex has taken it.
+  The table below shows what each mode means for Codex.
 - **Resume.** Closing and reopening a Codex card picks up the same
-  conversation. Codex replays it, so you see what was said. Codex forgets the
-  model and effort when a conversation is reopened, so switchboard.ai puts
-  them back — including after you quit and restart the app, because the card
-  remembers what you picked for that conversation. A conversation you never
-  picked a model or effort for opens on Codex's own defaults.
+  conversation. Codex replays it, so you see what was said. The model and
+  effort you picked for it are put back too, also after you quit and restart
+  the app.
 - **The other sessions.** A Codex session is connected to the other sessions
   the same way a Claude session is, so it can read their work and send them
   messages.
@@ -71,12 +91,25 @@ See [Switching a session to another AI](25-switching-ais.md).
 | **auto-edit** | Workspace access | The same as ask: Codex has no mode between these two |
 | **full-auto** | Full access | Anything, anywhere on your computer, without asking |
 
-**Codex has a fifth mode, "Auto review", that switchboard.ai never uses.**
-It is Codex's own default. In it, a second, hidden model decides on Codex's
-behalf whether something is safe enough to go ahead without asking you. That
-model's work does not show in the conversation or in the usage numbers. With
-switchboard.ai, every question is put to you, unless you choose **full-auto**,
+**Codex has a fourth mode, "Auto review", that switchboard.ai never uses.**
+It is Codex's own default. In it, a second model decides on your behalf whether
+something is safe enough to go ahead without asking you. Newer versions of Codex
+also use that second model in Workspace access, unless they are told not to.
+switchboard.ai tells every Codex session that **you** are the one who approves,
+over Codex's default and over the `approvals_reviewer` in your own Codex
+settings. So its questions are put to you, unless you choose **full-auto**,
 which asks nothing.
+
+**One setting of your own still wins: a reviewer you set for a connected app.**
+If your Codex `config.toml` has `approvals_reviewer = "auto_review"` under
+`[apps.…]`, for an app or for one of its tools, Codex's second model answers
+for that app here too. Take that line out if you want to be asked.
+
+If Codex does not accept the mode a card asks for, the session does not start,
+and the card says so. **Full-auto** is the exception: that session starts, in a
+mode that asks you more than full-auto does. If Codex refuses a mode you pick
+while a session is open, and stays in one that asks you less, the card says so
+and does not send any message that was still waiting.
 
 Codex's **ask** lets it change files in the folder without asking. That is
 looser than Claude's **ask**, which asks before every file change. If you want
@@ -115,8 +148,15 @@ Codex to ask before it edits anything, use **plan**.
 
 - **"Codex is not signed in"** — run `codex` in a terminal, sign in, and start
   the session again.
-- **The first session takes a long time to open** — the connector is
-  downloading. Later starts are quick.
+- **The first session takes a long time to open** — the connector and its copy
+  of Codex are downloading, and the card says so. Later starts are quick. This
+  also happens once after an update of switchboard.ai that brings a newer Codex.
+- **"Codex did not start within 20 minutes"** — the download did not finish, or
+  it is stuck. Check your internet connection and start the session again.
+- **"Codex did not switch to the mode this session asked for"** — nothing was
+  started. Close the session and start it again. If it keeps happening, your
+  organization may not allow that mode in Codex; start the session in another
+  one.
 - **No 5-hour or weekly lines in the tooltip** — either the Codex CLI is not
   on your PATH, or you are signed out. The token numbers still show.
 - **A Codex card's usage starts again from zero after a restart** — Codex

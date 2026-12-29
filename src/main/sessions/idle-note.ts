@@ -121,7 +121,7 @@ export const IDLE_NOTE_EXCERPT_CHARS = 8_000;
  */
 export function buildIdleNoteExcerpt(blocks: readonly FeedBlock[], assistant: string): string {
   const said = blocks.filter(
-    (b) => !b.sidechain && (b.kind === 'user' || b.kind === 'assistant') && typeof b.text === 'string' && b.text.trim()
+    (b) => !b.sidechain && !b.notSent && (b.kind === 'user' || b.kind === 'assistant') && typeof b.text === 'string' && b.text.trim()
   );
   if (!said.some((b) => b.kind === 'user') || !said.some((b) => b.kind === 'assistant')) return '';
   const pieces = said

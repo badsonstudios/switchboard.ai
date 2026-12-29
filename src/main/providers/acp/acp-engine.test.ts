@@ -7,7 +7,7 @@
 // the pairing the host does (one session's translator and controls by id, the
 // loopback) as well as the engine's own rules.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { AcpSession, SETUP_DEADLINE_MS } from './acp-session';
+import { AcpSession, SETUP_DEADLINE_MS, type AcpSessionConfig } from './acp-session';
 import { cleanupTempDirs, tempDir } from '../../../test-temp-dirs';
 import { SessionManager } from '../../sessions/session-manager';
 import { ContributionRegistry } from '../../../shared/extensibility/registry';
@@ -18,6 +18,7 @@ import type { EngineEvent, MessageEvent } from '../../sessions/engine-events';
 import { declaredControls } from '../../sessions/engine-controls';
 import { claudeControls } from '../claude-controls';
 import { DISPLAY_CAPS, type BlockIntent } from '../../feed/blocks';
+import { StreamFeed } from '../../feed/stream-feed';
 import { BUS_SERVER_NAME } from '../../bus/bus-paths';
 import { createAcpProvider } from './acp-provider';
 import { FakeAcpAgent, FAKE_ACP_MODE_MAP } from './fake-acp-agent';
@@ -152,6 +153,17 @@ const texts = (r: Rig, kind: string): string[] =>
     .filter((b): b is Extract<BlockIntent, { t: 'block' }> => b.t === 'block' && b.block.kind === kind)
     .map((b) => b.block.text ?? '');
 const turnEnds = (r: Rig) => ofType(r, 'turn-end');
+/** an agent that refuses the modes it does not know (`a-retired-mode`) */
+const withModes = (ask: string, fullAuto = 'yolo') =>
+  createAcpProvider({
+    id: 'test-acp',
+    displayName: 'Test ACP',
+    command: 'agent',
+    modeMap: { ask, plan: 'read-only', 'auto-edit': 'default', 'full-auto': fullAuto },
+  });
+/** the prompts the card shows as never sent */
+const notSent = (r: Rig): string[] =>
+  blocksOf(r).flatMap((b) => (b.t === 'block' && b.block.kind === 'user' && b.block.notSent ? [b.block.text ?? ''] : []));
 
 /** start a session and wait until it has a conversation and can take a prompt */
 async function open(r: Rig, opts: Parameters<SessionManager['create']>[1] = {}): Promise<string> {
@@ -393,6 +405,23 @@ describe('permissions', () => {
     expect(ofType(r, 'usage')).toHaveLength(0); // usage: null on a rejected turn
   });
 
+  // Issue 2155. Each kind on its own: `acp-question.test.ts`. Here, that the
+  // engine hands the question the report that came before it.
+  it.each([
+    ['network', 'https network access to example.test', 'https access to example.test'],
+    ['tool', 'tracker: close_ticket', undefined],
+    ['files', 'Edit files', 'update C:/tmp/fake/a.txt'],
+  ])('a %s question reaches the user with all it said', async (kind, tool, reason) => {
+    const r = rig();
+    const id = await open(r);
+    expect(r.m.submitPrompt(id, `!ask-${kind}`)).toBe(true);
+    await until(() => ofType(r, 'permission-request').length > 0, 'the question');
+    const q = ofType(r, 'permission-request')[0];
+    expect(q.tool).toBe(tool);
+    if (reason) expect(q.reason).toContain(reason);
+    expect(Object.keys(q.input).length).toBeGreaterThan(0);
+  });
+
   it('an answer to a request nobody holds is refused, not sent', async () => {
     const r = rig();
     const id = await open(r);
@@ -501,6 +530,100 @@ describe('fail-open', () => {
   });
 });
 
+// Issue 2155: a prompt is drawn when it is sent, so one that never is has no
+// other place on the card than the one these put it in.
+describe('a message that waited and is never sent', () => {
+  it('Stop while the session is still opening: the message does not go out later, the card is not left working, and its text is on the card', async () => {
+    const r = rig();
+    const id = r.m.create(identity).id;
+    expect(r.m.submitPrompt(id, 'typed early')).toBe(true);
+    expect(r.m.get(id)?.status).toBe('working');
+    expect(r.m.interrupt(id)).toBe(true);
+    expect(turnEnds(r)).toEqual([{ type: 'turn-end', failed: false, label: 'acp:cancelled' }]);
+    expect(r.m.get(id)?.status).not.toBe('working');
+    expect(notSent(r)).toEqual(['typed early']);
+    // ...and the session still opens, and takes the next one
+    await until(() => ofType(r, 'commands').length > 0, 'the session to open');
+    await turn(r, id, 'the next one');
+    expect(sentMethod(r, 'session/prompt').map((f) => JSON.stringify(f.params))).toEqual([expect.stringContaining('the next one')]);
+    expect(notSent(r)).toEqual(['typed early']);
+  });
+
+  it('Stop during a turn: the message queued behind it is on the card', async () => {
+    const r = rig();
+    const id = await open(r);
+    r.m.submitPrompt(id, '!ask');
+    await until(() => ofType(r, 'permission-request').length > 0, 'the turn to be busy');
+    r.m.submitPrompt(id, 'behind it');
+    expect(r.m.interrupt(id)).toBe(true);
+    await until(() => turnEnds(r).length > 0, 'the turn to end');
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(1);
+    expect(notSent(r)).toEqual(['behind it']);
+  });
+
+  it('a refused switch: the message is on the card', async () => {
+    const r = rig({ provider: withModes('a-retired-mode') });
+    const id = await open(r, { autonomy: 'full-auto' });
+    const set = r.m.setMode(id, 'ask');
+    r.m.submitPrompt(id, 'waited for ask');
+    await set;
+    await until(() => turnEnds(r).length > 0, 'the owed turn end');
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(0);
+    expect(notSent(r)).toEqual(['waited for ask']);
+  });
+
+  it('a refused open mode: the message is on the card', async () => {
+    const r = rig({ provider: withModes('a-retired-mode') });
+    const id = r.m.create(identity, { autonomy: 'ask' }).id;
+    r.m.submitPrompt(id, 'first words');
+    await until(() => turnEnds(r).length > 0, 'the owed turn end');
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(0);
+    expect(notSent(r)).toEqual(['first words']);
+  });
+
+  it('the process exits: every message is on the card, in order, in the conversation the app reads', () => {
+    const r = rig();
+    const feed = new StreamFeed();
+    r.m.onEngineEvent((sid, ev) => feed.ingest(sid, ev));
+    // as `sessions/ipc.ts` wires it
+    r.m.onSessionExit((e) => r.m.forgetControls(e.sessionId));
+    const id = r.m.create(identity).id;
+    r.m.submitPrompt(id, 'one');
+    r.m.submitPrompt(id, 'two');
+    r.t.exit(1);
+    expect(feed.blocks(id).filter((b) => b.notSent).map((b) => b.text)).toEqual(['one', 'two']);
+    expect(r.m.get(id)?.status).toBe('crashed');
+    // once: the card is closed later
+    r.m.remove(id);
+    expect(notSent(r)).toEqual(['one', 'two']);
+  });
+
+  it('...but a card that is being closed is told nothing: it would keep a conversation nobody can close', () => {
+    const r = rig();
+    const id = r.m.create(identity).id;
+    r.m.submitPrompt(id, 'one');
+    const before = r.events.length;
+    r.m.forgetControls(id);
+    r.m.remove(id);
+    expect(r.events.slice(before)).toEqual([]);
+  });
+
+  it('is kept whole, and says what was attached', () => {
+    const r = rig();
+    const id = r.m.create(identity).id;
+    const long = 'x'.repeat(DISPLAY_CAPS.text + 5_000) + ' the end';
+    r.m.submitPrompt(id, long);
+    r.m.submitPrompt(id, '', [
+      { kind: 'image', mediaType: 'image/png', data: 'AAAA' },
+      { kind: 'text', title: 'a.md', text: 'a' },
+    ]);
+    r.m.interrupt(id);
+    expect(notSent(r)[0]).toBe(long);
+    const last = blocksOf(r).at(-1);
+    expect(last).toMatchObject({ t: 'block', block: { kind: 'user', text: '', notSent: true, attachments: { images: 1, documents: 1 } } });
+  });
+});
+
 describe('models, effort, mode, context', () => {
   it('lists and switches the model through configOptions; the reply is the truth', async () => {
     const r = rig();
@@ -595,6 +718,145 @@ describe('models, effort, mode, context', () => {
     expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'auto-edit' });
     await turn(r, rec.id, '!mode');
     expect(texts(r, 'assistant').at(-1)).toBe('MODE: default');
+  });
+
+  // Issue 2155: the mode decides who approves, so it is never assumed.
+  it('the mode is SENT on open even when the agent already names it, new and reopened (issue 2155)', async () => {
+    const r = rig({ provider: withModes('default') });
+    const first = await open(r, { autonomy: 'ask' });
+    await turn(r, first, 'hello');
+    const modes = (x: Rig) =>
+      sentMethod(x, 'session/set_config_option').map((f) => [(f.params as Obj).configId, (f.params as Obj).value]);
+    // the fake opens in `default`, which is what ask means here
+    expect(modes(r)).toEqual([['mode', 'default']]);
+    const conversation = ofType(r, 'conversation')[0].id;
+    r.m.remove(first);
+
+    const r2 = rig({ provider: withModes('default') });
+    const second = r2.m.create(identity, { resumeSessionId: conversation, autonomy: 'ask' }).id;
+    await until(() => ofType(r2, 'conversation').length > 0, 'the load');
+    await turn(r2, second, 'again');
+    expect(sentMethod(r2, 'session/load')).toHaveLength(1);
+    expect(modes(r2)).toEqual([['mode', 'default']]);
+  });
+
+  it('a mode the agent refuses: the session does not open, says why, and no prompt is sent (issue 2155)', async () => {
+    const r = rig({ provider: withModes('a-retired-mode') });
+    const rec = r.m.create(identity, { autonomy: 'ask' });
+    await until(() => texts(r, 'system').length + texts(r, 'notice').length + blocksOf(r).length > 0, 'the notice');
+    expect(JSON.stringify(blocksOf(r))).toMatch(/did not switch to the mode this session asked for \(unknown mode a-retired-mode\)/);
+    r.m.submitPrompt(rec.id, 'hello');
+    await expect(r.m.setModel(rec.id, 'fake-small')).resolves.toMatchObject({ ok: false });
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(0);
+  });
+
+  it('...but full-auto carries on in the mode it has, which asks more and not less, and the chip says so', async () => {
+    const r = rig({ provider: withModes('default', 'a-retired-mode') });
+    const id = await open(r, { autonomy: 'full-auto' });
+    await turn(r, id, '!mode');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: default');
+    expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'ask' });
+  });
+
+  it('a plan card is never reported as the mode the agent happened to open in (issue 2155)', async () => {
+    const r = rig({ provider: withModes('default') });
+    const id = await open(r, { autonomy: 'plan' });
+    await turn(r, id, '!mode');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: read-only');
+    expect(new Set(ofType(r, 'mode').map((e) => e.mode))).toEqual(new Set(['plan']));
+  });
+
+  // ...and it is in force BEFORE a prompt that waits (issue 2155).
+  const last = (r: Rig) => texts(r, 'assistant').at(-1);
+  const setsAndPrompts = (r: Rig) =>
+    r.t.sent.flatMap((f) => {
+      const p = f.params as Obj | undefined;
+      if (f.method === 'session/prompt') return ['prompt'];
+      return f.method === 'session/set_config_option' && p?.configId === 'mode' ? [String(p.value)] : [];
+    });
+
+  it('a mode picked while the session opens is the one it opens in, before the prompt that waits', async () => {
+    const r = rig();
+    const id = r.m.create(identity, { autonomy: 'full-auto' }).id;
+    const set = r.m.setMode(id, 'ask');
+    expect(r.m.submitPrompt(id, '!mode')).toBe(true);
+    await until(() => turnEnds(r).length > 0, 'the turn');
+    expect(last(r)).toBe('MODE: default');
+    expect(setsAndPrompts(r)).toEqual(['default', 'prompt']); // never yolo
+    await expect(set).resolves.toMatchObject({ ok: true });
+    expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'ask' });
+  });
+
+  it('...picked after the open mode went out: the prompt waits for the second one too', async () => {
+    const r = rig();
+    const id = r.m.create(identity, { autonomy: 'full-auto' }).id;
+    expect(r.m.submitPrompt(id, '!mode')).toBe(true);
+    // at the very moment the open mode is sent, before its answer
+    const push = r.t.sent.push.bind(r.t.sent);
+    r.t.sent.push = (...frames) => {
+      const n = push(...frames);
+      if (setsAndPrompts(r).join() === 'yolo' && frames[0].method === 'session/set_config_option') void r.m.setMode(id, 'plan');
+      return n;
+    };
+    await until(() => turnEnds(r).length > 0, 'the turn');
+    expect(last(r)).toBe('MODE: read-only');
+    expect(setsAndPrompts(r)).toEqual(['yolo', 'read-only', 'prompt']);
+  });
+
+  it('...and refused: the session does not open, so the prompt never runs in the looser one', async () => {
+    const r = rig({ provider: withModes('a-retired-mode') });
+    const id = r.m.create(identity, { autonomy: 'full-auto' }).id;
+    const set = r.m.setMode(id, 'ask');
+    expect(r.m.submitPrompt(id, 'hello')).toBe(true);
+    await expect(set).resolves.toMatchObject({ ok: false });
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(0);
+    expect(turnEnds(r)).toEqual([{ type: 'turn-end', failed: true, label: 'acp:session-failed' }]);
+  });
+
+  it('a mode changed between two queued prompts is in force for the second', async () => {
+    const r = rig();
+    const id = await open(r, { autonomy: 'full-auto' });
+    expect(r.m.submitPrompt(id, '!ask')).toBe(true);
+    await until(() => ofType(r, 'permission-request').length > 0, 'the first turn to be busy');
+    void r.m.setMode(id, 'ask');
+    expect(r.m.submitPrompt(id, '!mode')).toBe(true);
+    r.m.answerPermission(id, ofType(r, 'permission-request')[0].requestId, { behavior: 'allow', updatedInput: {} });
+    await until(() => turnEnds(r).length > 1, 'both turns');
+    expect(last(r)).toBe('MODE: default');
+  });
+
+  it('a prompt sent right after the switch waits for its answer', async () => {
+    const r = rig();
+    const id = await open(r, { autonomy: 'full-auto' });
+    void r.m.setMode(id, 'plan');
+    void r.m.setMode(id, 'ask'); // the last one counts
+    await turn(r, id, '!mode');
+    expect(last(r)).toBe('MODE: default');
+    expect(setsAndPrompts(r)).toEqual(['yolo', 'read-only', 'default', 'prompt']);
+  });
+
+  it('a switch refused in an open session: a waiting prompt is dropped, not run in the looser mode, and it is said', async () => {
+    const r = rig({ provider: withModes('a-retired-mode') });
+    const id = await open(r, { autonomy: 'full-auto' });
+    const set = r.m.setMode(id, 'ask');
+    expect(r.m.submitPrompt(id, 'hello')).toBe(true);
+    await expect(set).resolves.toMatchObject({ ok: false });
+    await until(() => turnEnds(r).length > 0, 'the owed turn end');
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(0);
+    expect(turnEnds(r)[0]).toEqual({ type: 'turn-end', failed: true, label: 'acp:mode-refused' });
+    expect(last(r)).toMatch(/did not switch to the mode you picked \(unknown mode a-retired-mode\).*was dropped/);
+    // the chip says what it is really in, and the next prompt is the user's own choice
+    expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'full-auto' });
+    await turn(r, id, '!mode');
+    expect(last(r)).toBe('MODE: yolo');
+  });
+
+  it('...but a refused switch to a LOOSER mode lets the prompt run in the stricter one', async () => {
+    const r = rig({ provider: withModes('default', 'a-retired-mode') });
+    const id = await open(r, { autonomy: 'plan' });
+    void r.m.setMode(id, 'full-auto');
+    await turn(r, id, '!mode');
+    expect(last(r)).toBe('MODE: read-only');
   });
 
   it('the context meter reads the last usage_update', async () => {
@@ -864,6 +1126,81 @@ describe('review of #1289: nothing is left stuck or silent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Issue 2155: `npx` downloads Codex before the agent can answer anything.
+  describe('an agent that is downloaded on its first start', () => {
+    const FIRST_RUN = { waitMs: 20 * 60_000, noticeAfterMs: 10_000, notice: 'Slow is being downloaded.' };
+    function slow(over: Partial<AcpSessionConfig> = {}) {
+      const looped: EngineEvent[] = [];
+      const sent: Obj[] = [];
+      const s = new AcpSession(
+        's',
+        { cwd: 'C:/tmp/acp', mcpServers: [] },
+        { displayName: 'Slow', clientVersion: '0', firstRun: FIRST_RUN, ...over },
+        new Map()
+      );
+      const controls = s.controls();
+      s.attach({ id: 's', send: (f) => sent.push(f as Obj) > 0, loopback: (f) => looped.push(...s.translate(f)) });
+      const answer = (method: string, result: Obj) =>
+        looped.push(...s.translate({ jsonrpc: '2.0', id: sent.find((f) => f.method === method)?.id, result }));
+      const said = () =>
+        looped
+          .filter((e): e is MessageEvent => e.type === 'message')
+          .flatMap((e) => e.derive(DISPLAY_CAPS, {}))
+          .map((b) => (b.t === 'block' ? b.block.text : ''));
+      return { s, controls, looped, sent, answer, said };
+    }
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('takes longer than opening may, the card says so once, and the prompt that waited is sent', () => {
+      const r = slow();
+      expect(r.controls.prompt?.('hello', [])).toBe(true);
+      vi.advanceTimersByTime(FIRST_RUN.noticeAfterMs - 1);
+      expect(r.said()).toEqual([]);
+      vi.advanceTimersByTime(10 * SETUP_DEADLINE_MS);
+      expect(r.said()).toEqual(['Slow is being downloaded.']);
+      r.answer('initialize', { protocolVersion: 1 });
+      // opening still gets all of its own time
+      vi.advanceTimersByTime(SETUP_DEADLINE_MS - 1);
+      r.answer('session/new', { sessionId: 'c1' });
+      return vi.advanceTimersByTimeAsync(0).then(() => {
+        expect(r.sent.map((f) => f.method)).toEqual(['initialize', 'session/new', 'session/prompt']);
+        expect(r.looped.some((e) => e.type === 'turn-end')).toBe(false);
+      });
+    });
+
+    it('a quick start says nothing', () => {
+      const r = slow();
+      r.answer('initialize', { protocolVersion: 1 });
+      vi.advanceTimersByTime(FIRST_RUN.noticeAfterMs + 1);
+      expect(r.said()).toEqual([]);
+    });
+
+    it('a hang still ends, in the start and in the opening', () => {
+      const r = slow();
+      r.controls.prompt?.('hello', []);
+      vi.advanceTimersByTime(FIRST_RUN.waitMs + 1);
+      expect(r.said().at(-1)).toBe('Slow did not start within 20 minutes');
+      expect(r.looped.at(-1)).toEqual({ type: 'turn-end', failed: true, label: 'acp:session-failed' });
+
+      const r2 = slow();
+      r2.answer('initialize', { protocolVersion: 1 });
+      vi.advanceTimersByTime(SETUP_DEADLINE_MS + 1);
+      expect(r2.said()).toEqual(['Slow did not open a session in time']);
+    });
+
+    it('a mode picked during a long download is still the mode it opens in', async () => {
+      const r = slow({ modeMap: FAKE_ACP_MODE_MAP });
+      const set = r.controls.modes?.set?.('plan');
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      r.answer('initialize', { protocolVersion: 1 });
+      r.answer('session/new', { sessionId: 'c1', modes: { currentModeId: 'yolo', availableModes: [{ id: 'yolo' }, { id: 'read-only' }] } });
+      expect(r.sent.at(-1)).toMatchObject({ method: 'session/set_mode', params: { modeId: 'read-only' } });
+      r.answer('session/set_mode', {});
+      await expect(set).resolves.toMatchObject({ ok: true });
+    });
   });
 
   it('a session whose start the provider never saw refuses to open rather than guess a folder', async () => {

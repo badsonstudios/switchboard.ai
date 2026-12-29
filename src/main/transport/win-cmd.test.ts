@@ -227,10 +227,10 @@ describe('execSpec', () => {
   // #1301: the probe capture's failing line, string-level so every runner pins it
   it('spells a command path WITH A SPACE so cmd.exe cannot split it (#1301)', () => {
     const npx = String.raw`C:\Program Files\nodejs\npx.cmd`;
-    const spec = execSpec(npx, ['-y', '@agentclientprotocol/codex-acp@2.2.2', '--version'], 'win32');
+    const spec = execSpec(npx, ['-y', '@agentclientprotocol/codex-acp@2.18.0', '--version'], 'win32');
     // the space caret-escaped, the token unquoted; the arguments unchanged
     expect(spec.argv[4]).toBe(
-      String.raw`"C:\Program^ Files\nodejs\npx.cmd ^"-y^" ^"@agentclientprotocol/codex-acp@2.2.2^" ^"--version^""`
+      String.raw`"C:\Program^ Files\nodejs\npx.cmd ^"-y^" ^"@agentclientprotocol/codex-acp@2.18.0^" ^"--version^""`
     );
     // ...and never the old spelling, whose escaped quotes were what split it
     expect(spec.argv[4]).not.toContain(String.raw`^"C:\Program`);
@@ -512,11 +512,11 @@ onWindows('end to end through the real cmd.exe', () => {
     fs.mkdirSync(dir, { recursive: true });
     const got = runIn(makeShimIn(dir, 'npx.cmd', path.dirname(path.dirname(dir))), [
       '-y',
-      '@agentclientprotocol/codex-acp@2.2.2',
+      '@agentclientprotocol/codex-acp@2.18.0',
       '--version',
     ]);
     expect(got.out).not.toMatch(/is not recognized/);
-    expect(got.argv).toEqual(['-y', '@agentclientprotocol/codex-acp@2.2.2', '--version']);
+    expect(got.argv).toEqual(['-y', '@agentclientprotocol/codex-acp@2.18.0', '--version']);
     expect(got.dp0).toBe(dir + path.sep);
   }, REAL_CMD_BUDGET_MS);
 
@@ -532,7 +532,7 @@ onWindows('end to end through the real cmd.exe', () => {
   )(
     'OPT-IN: the probe capture’s exact line runs the real npx.cmd under Program Files (#1301)',
     () => {
-      const spec = execSpec(realNpx, ['-y', '@agentclientprotocol/codex-acp@2.2.2', '--version'], 'win32');
+      const spec = execSpec(realNpx, ['-y', '@agentclientprotocol/codex-acp@2.18.0', '--version'], 'win32');
       const out = String(
         execFileSync(spec.file, spec.argv, {
           encoding: 'utf8',
@@ -541,7 +541,7 @@ onWindows('end to end through the real cmd.exe', () => {
           windowsVerbatimArguments: spec.windowsVerbatimArguments,
         } as Parameters<typeof execFileSync>[2])
       );
-      expect(out).toContain('codex-acp 2.2.2');
+      expect(out).toContain('codex-acp 2.18.0');
     },
     150_000
   );

@@ -174,7 +174,8 @@ jobs:
       #                       merge) is by definition about a configured machine,
       #                       which a runner is not. #763.
       # A fourth drives a DIFFERENT AI, for the same reason as the first two:
-      #   check:codex       - two real Codex turns (one, then a resume through
+      #   check:codex       - three real Codex turns (one, one that must raise
+      #                       an approval - issue 2155 - then a resume through
       #                       session/load) on the owner's ChatGPT plan, plus a
       #                       zero-token plan-limits read. Real tokens, and a
       #                       runner has no Codex login. #1290.
