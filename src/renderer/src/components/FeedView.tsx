@@ -2013,7 +2013,7 @@ export function FeedView(props: {
                         under it is already announced as the user's own words, and a
                         screen reader stopping to say "new prompt" before each one
                         would be reading the furniture out loud. */}
-                    {b.kind === 'user' && b !== firstVisible && !b.sidechain && (
+                    {b.kind === 'user' && b !== firstVisible && !b.sidechain && !b.notSent && (
                       <div className="turn-divider" aria-hidden>
                         {t('feedView.turnMarker')}
                       </div>

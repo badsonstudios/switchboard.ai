@@ -104,6 +104,13 @@ describe('normalizeAnswer', () => {
       login: 'unknown',
       version: '1.2',
     });
+    // the bottom bar's version, which was once dropped here (issue 2155)
+    expect(normalizeAnswer({ installed: true, login: 'logged-in', version: '1.2', runsVersion: '1.3' })).toEqual({
+      installed: true,
+      login: 'logged-in',
+      version: '1.2',
+      runsVersion: '1.3',
+    });
     expect(normalizeAnswer(null)).toBeNull();
     expect(normalizeAnswer({ login: 'logged-in' })).toBeNull();
   });

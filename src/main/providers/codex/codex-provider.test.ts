@@ -6,7 +6,16 @@ import path from 'path';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { AUTONOMY_MODES } from '../../../shared/sessions';
 import { tempDir } from '../../../test-temp-dirs';
-import { CODEX_ACP_PACKAGE, CODEX_MODE_MAP, codexAdapter, shouldRegisterCodex } from './codex-provider';
+import { buildEnv } from '../../transport/env';
+import {
+  CODEX_ACP_PACKAGE,
+  CODEX_MODE_MAP,
+  CODEX_PACKAGE,
+  CODEX_RUNS_VERSION,
+  codexAdapter,
+  codexConfig,
+  shouldRegisterCodex,
+} from './codex-provider';
 
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 
@@ -36,11 +45,41 @@ describe('codexAdapter', () => {
     vi.stubEnv('PATH', dir);
     const recipe = codexAdapter.buildSpawn({ cwd: dir, sessionId: 'codex-test-1', stateDir: dir });
     expect(recipe.command).toBe(path.join(dir, NPX));
-    expect(recipe.args).toEqual(['-y', '@agentclientprotocol/codex-acp@2.2.2']);
-    expect(CODEX_ACP_PACKAGE).toMatch(/@\d+\.\d+\.\d+$/); // a version, never a range or "latest"
+    expect(recipe.args).toEqual([
+      '-y',
+      '-p',
+      '@agentclientprotocol/codex-acp@2.18.0',
+      '-p',
+      '@openai/codex@0.180.0',
+      'codex-acp',
+    ]);
+    // versions, never a range or "latest" — the adapter's AND Codex's own
+    expect(CODEX_ACP_PACKAGE).toMatch(/@\d+\.\d+\.\d+$/);
+    expect(CODEX_PACKAGE).toMatch(/@\d+\.\d+\.\d+$/);
+    expect(codexAdapter.manifest.version).toBe('2.18.0');
     expect(recipe.transport).toBe('stream');
-    // CODEX_PATH is not set: the adapter's bundled Codex runs (the owner's call)
-    expect(recipe.env ?? {}).not.toHaveProperty('CODEX_PATH');
+    // the pinned Codex runs (the owner's call): a CODEX_PATH in the app's own
+    // environment is dropped, or the bottom bar would name the wrong version
+    expect(buildEnv({ CODEX_PATH: 'C:/other/codex.exe' }, recipe.env)).not.toHaveProperty('CODEX_PATH');
+  });
+
+  it('names the USER as the reviewer of approvals from the first frame (issue 2155)', () => {
+    const dir = tempDir('sb-codex-reviewer-');
+    fs.writeFileSync(path.join(dir, NPX), '');
+    vi.stubEnv('PATH', dir);
+    const recipe = codexAdapter.buildSpawn({ cwd: dir, sessionId: 'codex-test-reviewer', stateDir: dir });
+    expect(JSON.parse(String(recipe.env?.CODEX_CONFIG))).toMatchObject({ approvals_reviewer: 'user' });
+  });
+
+  it('codexConfig: the user wins over an inherited reviewer, and the rest of it is kept', () => {
+    expect(JSON.parse(codexConfig(undefined))).toEqual({ approvals_reviewer: 'user' });
+    expect(JSON.parse(codexConfig('{"approvals_reviewer":"auto_review","model":"m"}'))).toEqual({
+      approvals_reviewer: 'user',
+      model: 'm',
+    });
+    for (const junk of ['not json', '[1]', 'null', '"x"', '']) {
+      expect(JSON.parse(codexConfig(junk)), junk).toEqual({ approvals_reviewer: 'user' });
+    }
   });
 
   it('with no npx, the spawn fails with a named error instead of a PATH-relative guess', () => {
@@ -76,6 +115,8 @@ describe("Codex's detect capability (#1291's runner)", () => {
     const got = await detect();
     expect(got).toMatchObject({ installed: true, login: 'unknown' });
     expect(got.version).toBeUndefined();
+    // what sessions run is known all the same: it is the pin (issue 2155)
+    expect(got.runsVersion).toBe(CODEX_RUNS_VERSION);
   });
 
   it('an already-expired runner deadline answers unknown without probing for long', async () => {
@@ -100,7 +141,7 @@ describe('CODEX_MODE_MAP', () => {
     expect(Object.values(CODEX_MODE_MAP)).not.toContain('agent');
   });
 
-  it('uses only mode ids Codex offers (b-session.jsonl)', () => {
+  it('uses only mode ids Codex offers (the same four in 2.2.2 and 2.18.0)', () => {
     const offered = ['read-only', 'workspace-write', 'agent', 'agent-full-access'];
     for (const v of Object.values(CODEX_MODE_MAP)) expect(offered).toContain(v);
     expect(CODEX_MODE_MAP).toEqual({

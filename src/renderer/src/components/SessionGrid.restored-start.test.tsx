@@ -55,12 +55,15 @@ let created: string[];
 /** the live session a card gets, when it is not its first one */
 let liveIds: Record<string, string>;
 let dropped: string[];
+/** the conversation of a live session, as main holds it */
+let blocksOf: Record<string, unknown[]>;
 let exited: Set<(e: { sessionId: string; code: number }) => void>;
 
 function installBridge(): void {
   created = [];
   liveIds = {};
   dropped = [];
+  blocksOf = {};
   exited = new Set();
   (window as unknown as { switchboard: unknown }).switchboard = {
     sessions: {
@@ -99,7 +102,7 @@ function installBridge(): void {
       onPermissionRequest: () => off,
       onPermissionResolved: () => off,
     },
-    transcripts: { binding: () => Promise.resolve(null) },
+    transcripts: { binding: () => Promise.resolve(null), blocks: (id: string) => Promise.resolve(blocksOf[id] ?? []) },
     git: { status: () => Promise.resolve(null) },
   };
 }
@@ -227,6 +230,33 @@ describe('main opens a card’s session again', () => {
     root = createRoot(host);
     await mountCard(id, true);
     expect(overlay()).toBeUndefined();
+  });
+
+  it('the panel over an ended session holds the messages it never sent, to copy (issue 2155)', async () => {
+    const id = `card-${++seq}`;
+    const wrote: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: (s: string) => (wrote.push(s), Promise.resolve()) } });
+    try {
+      blocksOf[`live-${id}`] = [
+        { seq: 1, kind: 'user', sidechain: false, text: 'stopped long ago', notSent: true },
+        { seq: 2, kind: 'user', sidechain: false, text: 'this one went' },
+        { seq: 3, kind: 'user', sidechain: false, text: 'line one\nline two', notSent: true },
+      ];
+      await mountCard(id, true);
+      expect(host.querySelector('[data-testid="card-not-sent"]')).toBeNull();
+      await ends(`live-${id}`);
+      await flush();
+      const panel = host.querySelector('[data-testid="card-overlay"] [data-testid="card-not-sent"]');
+      expect(panel?.textContent).toContain('This message was not sent:');
+      expect(panel?.textContent).toContain('line one\nline two');
+      expect(panel?.textContent).not.toContain('this one went');
+      expect(panel?.textContent).not.toContain('stopped long ago');
+      await act(async () => panel!.querySelector('button')!.click());
+      expect(wrote).toEqual(['line one\nline two']);
+      expect(panel!.querySelector('button')!.textContent).toBe('Copied');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('its card takes the new session over, and nothing is ended or started a third time', async () => {

@@ -203,13 +203,14 @@ export interface SessionControls {
   receive?: (frame: Record<string, unknown>) => void;
   /**
    * The session is going: settle everything in flight now (as `session-gone`)
-   * rather than at a timeout. Idempotent.
+   * rather than at a timeout. Idempotent. `exited`: its process ended on its
+   * own and its card is still on screen (not: the card is being closed).
    *
    * These three are PROPERTY signatures, not method shorthands, for #663's
    * reason (`TitleCapability.titleFrom`): the host reads each slot as a value
    * before calling it, and none of them is promised a `this`.
    */
-  forget?: () => void;
+  forget?: (exited?: boolean) => void;
 }
 
 /** The slice of a session a provider's controls may use. */

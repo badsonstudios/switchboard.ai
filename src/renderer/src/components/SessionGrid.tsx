@@ -211,6 +211,7 @@ import { setDraggedCard } from '../lib/drag-context';
 import { findBarState, subscribeFindBar } from '../lib/find-bar-state';
 import { activeStandalonePanelId } from '../lib/standalone-panels';
 import { FindBar } from './FindBar';
+import { NotSentByEndedSession } from './NotSentByEndedSession';
 import {
   clearConversation,
   compactConversation,
@@ -3224,6 +3225,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           until a Restart, then in the composer for the user's Enter */}
       <WaitingOnClosedCard cardId={cardId} />
       <UnsentToClosedPm cardId={cardId} />
+      <NotSentByEndedSession sessionId={ended?.kind === 'exited' ? live?.id : undefined} />
     </div>
   ) : null;
   const suspendedOverlay = suspended ? (

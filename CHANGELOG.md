@@ -154,9 +154,28 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and
   numbers stay, and so do error messages, without the names in them. The box and the ticket now say what is in the zip and that anyone can
   read the ticket. (Issue 2378)
+- **Codex sessions run a current Codex, 0.180.0 (was 0.160.1), and every question still comes to
+  you.** Newer versions of Codex let a second model approve things for you unless they are told not
+  to. Switchboard tells every Codex session that you are the one who approves, so ask, plan and
+  auto-edit still ask you. If Codex doesn't accept one of those three, the session doesn't start,
+  and says why. (Full-auto does start, in a mode that asks you more.) (Issue 2155)
+- **A slow line no longer stops your first Codex session.** Codex is downloaded the first time, about
+  175 MB, also once after this update. The session used to give up after a minute. It now waits up to
+  20 minutes, and the card tells you what it is waiting for. (Issue 2155)
+- **The bottom bar shows the Codex your sessions run**, not the one you installed. Hover it to see
+  the installed one too, when it is a different version. (Issue 2155)
 
 ### Fixed
 
+- **A mode you pick for a Codex session counts for the very next message.** Picked while the session
+  was still opening, it came into force after a message that was waiting, so that message could run in
+  full-auto after you had chosen ask. If Codex refuses the mode, the message isn't sent. (Issue 2155)
+- **Stop works while a Codex session is still opening, and a message that isn't sent is not lost.** Stop
+  did nothing then, and the message went out later. A message that was waiting when you pressed Stop, or
+  when the session failed or ended, is now on the card, marked **Not sent**, so that you can copy it or
+  use it again. (Issue 2155)
+- **A Codex question shows everything Codex asks for.** For a change to files the bar was empty, and
+  for a tool of a connected server it named neither the tool nor what it would do. (Issue 2155)
 - **A PM you never opened stays off the screen when you change the layout.** Focus and then Grid, picked
   soon after the start or after you added a project, could put its card on the screen. It did not start.
   (Issue 2326)

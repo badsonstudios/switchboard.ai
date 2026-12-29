@@ -118,7 +118,7 @@
     {
       "id": "codex-acp",
       "name": "Codex",
-      "version": "2.2.2",
+      "version": "2.18.0",
       "distributions": [
         "npx"
       ],

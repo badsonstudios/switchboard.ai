@@ -28,7 +28,8 @@
 //   session_info_update   measured        -> understood, silent
 //   anything else                         -> logged once per type, skipped (P6)
 import type { BlockIntent, DerivedBlock, EmitIntent } from '../../feed/blocks';
-import { userPromptIntent } from '../../feed/blocks';
+import { notSentIntent, userPromptIntent } from '../../feed/blocks';
+import type { PromptAttachment } from '../../../shared/prompt-attachments';
 import type { ToolCategory } from '../../../shared/tool-taxonomy';
 import type { CliCommand } from '../../../shared/slash-commands';
 import type { EngineEvent } from '../../sessions/engine-events';
@@ -258,6 +259,20 @@ export class AcpContent {
           const intent = userPromptIntent(text, ts, caps, ctx);
           return intent ? [intent] : [];
         },
+      },
+    ];
+  }
+
+  /** A prompt the agent will never get (`AcpSession.dropQueued`): the user's words, marked as not sent. */
+  notSent(text: string, attachments: readonly PromptAttachment[]): EngineEvent[] {
+    const ts = new Date().toISOString();
+    return [
+      ...this.flush(),
+      {
+        type: 'message',
+        role: 'user',
+        unstreamed: false,
+        derive: (caps, ctx) => [notSentIntent(text, attachments, ts, caps, ctx)],
       },
     ];
   }

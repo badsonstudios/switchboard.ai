@@ -27,6 +27,7 @@ import {
 } from '../../shared/injected-context';
 import { MAX_FEED_PICTURES_PER_BLOCK } from '../../shared/feed-picture';
 import { clipCodeUnits } from '../../shared/clip-text';
+import { MAX_PROMPT_CHARS } from '../../shared/prompt-attachments';
 import type { SendCall, SentFiles } from '../../shared/sent-file';
 import type { PictureData } from './picture-data';
 import type { McpCall, WebCall } from '../../shared/tool-fold';
@@ -297,6 +298,8 @@ export interface FeedBlock {
    * produced, and every pinned shape in the suite stays pinned.
    */
   attachments?: FeedAttachments;
+  /** user: this prompt waited and was never sent (issue 2155); the text is kept WHOLE. Not kept across a restart. */
+  notSent?: true;
   /**
    * user: the stretches of `text` that are context THIS APP injected (#830).
    *
@@ -780,4 +783,31 @@ export function userPromptIntent(
 ): EmitIntent | null {
   if (!text.trim() || isPlumbing(text)) return null;
   return { t: 'block', block: { kind: 'user', ...userText(text, caps, ctx), ts } };
+}
+
+/**
+ * A prompt that waited and was never sent (issue 2155). Unlike a prompt that
+ * went out, this block is the ONLY copy of the user's words, so it is not cut
+ * to the display cap and nothing is held back as plumbing: `null` is not an
+ * answer here. The attachments are counted; their bytes are not kept.
+ */
+export function notSentIntent(
+  text: string,
+  attachments: readonly { kind: string }[],
+  ts: string,
+  caps: DerivationCaps,
+  ctx: DerivationContext
+): EmitIntent {
+  const images = attachments.filter((a) => a.kind === 'image').length;
+  const whole = caps.text > 0 ? { ...caps, text: Math.max(caps.text, MAX_PROMPT_CHARS) } : caps;
+  return {
+    t: 'block',
+    block: {
+      kind: 'user',
+      ...userText(text, whole, ctx),
+      ts,
+      notSent: true,
+      ...(attachments.length > 0 ? { attachments: { images, documents: attachments.length - images } } : {}),
+    },
+  };
 }

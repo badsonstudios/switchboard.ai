@@ -25,7 +25,7 @@ import type { EngineTranslator, TranslatorHooks } from '../../sessions/engine-ev
 import type { ControlSession, SessionControls } from '../../sessions/engine-controls';
 import { readMcpServers, stdioMcpServer } from './acp-protocol';
 import { probeAcpAgent } from './acp-probe';
-import { AcpSession, type Remembered } from './acp-session';
+import { AcpSession, type AcpFirstRun, type Remembered } from './acp-session';
 
 export interface AcpProviderOptions {
   /** the provider id cards persist (`identity.providerId`) */
@@ -68,6 +68,8 @@ export interface AcpProviderOptions {
    * `usage` event. Absent: no limits.
    */
   limits?: () => Promise<PlanLimitWindow[] | undefined>;
+  /** The agent downloads itself on its first start: see `AcpFirstRun`. */
+  firstRun?: AcpFirstRun;
   /**
    * The `instructionFiles` capability (#1295): the project instruction files
    * this agent reads by its own convention. ABSENT: not known — a custom ACP
@@ -158,6 +160,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
     ...(opts.modeMap ? { modeMap: opts.modeMap } : {}),
     ...(opts.authMethodId ? { authMethodId: opts.authMethodId } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
+    ...(opts.firstRun ? { firstRun: opts.firstRun } : {}),
   };
 
   const adopt = (id: string): void => {
@@ -205,8 +208,8 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
           const forget = controls.forget;
           return {
             ...controls,
-            forget: () => {
-              forget?.();
+            forget: (exited) => {
+              forget?.(exited);
               sessions.delete(session.id);
             },
           };

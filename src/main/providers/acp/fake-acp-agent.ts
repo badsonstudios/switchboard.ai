@@ -11,7 +11,9 @@
 // NOT its kinds and whose first id is `0`, a reject that ends the whole turn
 // `cancelled` with `usage: null`, and a `session/load` that replays history
 // and RESETS model, effort and mode to the defaults. A fake kinder than the
-// real agent would hide exactly the cases the engine exists to handle.
+// real agent would hide exactly the cases the engine exists to handle. (Codex's
+// adapter 2.18.0 brings all three back; the reset stays here, as the stricter
+// case and what another agent may do. `spike/findings/2155-codex-upgrade.md`.)
 //
 // SCRIPTED BY THE PROMPT TEXT:
 //
@@ -21,6 +23,8 @@
 //   !edit         an edit tool call carrying a diff
 //   !ask          a tool call that asks permission; allow runs it, reject ends
 //                 the turn `cancelled` (as Codex does)
+//   !ask-<kind>   the same, asking what `FAKE_QUESTIONS` has under that kind:
+//                 one for each kind of question Codex's adapter 2.18.0 can ask
 //   !cancel-slow  streams a chunk every 50 ms until `session/cancel`
 //   !error        the prompt fails with a JSON-RPC error
 //   !unknown      an unknown update variant, an unknown extension
@@ -86,6 +90,105 @@ export const FAKE_ACP_MODE_MAP = {
   'auto-edit': 'accept-edits',
   'full-auto': 'yolo',
 } as const;
+
+/**
+ * Every kind of question Codex's adapter 2.18.0 can ask besides a plain command,
+ * in its shapes (read in its source, issue 2155; every value is invented).
+ * `earlier` is the tool call it reports before it asks, where there is one.
+ */
+export const FAKE_QUESTIONS: Record<string, { earlier?: Obj; call: Obj }> = {
+  network: {
+    earlier: {
+      kind: 'execute',
+      title: 'curl https://example.test/data.json',
+      rawInput: { command: 'curl https://example.test/data.json', cwd: 'C:/tmp/fake' },
+    },
+    call: {
+      kind: 'execute',
+      title: 'https network access to example.test',
+      rawInput: { command: 'curl https://example.test/data.json', cwd: 'C:/tmp/fake', url: 'https://example.test' },
+      content: [{ type: 'content', content: { type: 'text', text: 'https access to example.test' } }],
+    },
+  },
+  grants: {
+    call: {
+      kind: 'execute',
+      title: 'npm run build',
+      rawInput: {
+        command: 'npm run build',
+        cwd: 'C:/tmp/fake',
+        additionalPermissions: { network: { enabled: true }, fileSystem: { read: null, write: ['C:/tmp/elsewhere'] } },
+      },
+      locations: [{ path: 'C:/tmp/elsewhere' }],
+      content: [{ type: 'content', content: { type: 'text', text: 'Enable network access' } }],
+    },
+  },
+  permissions: {
+    call: {
+      kind: 'other',
+      title: 'Additional sandbox permissions',
+      rawInput: {
+        permissions: {
+          network: null,
+          fileSystem: {
+            entries: [
+              { access: 'write', path: { type: 'path', path: 'C:/tmp/elsewhere/out' } },
+              { access: 'read', path: { type: 'glob_pattern', pattern: 'C:/tmp/**/*.md' } },
+            ],
+          },
+        },
+        cwd: 'C:/tmp/fake',
+        environmentId: null,
+      },
+      locations: [{ path: 'C:/tmp/elsewhere/out' }],
+      content: [{ type: 'content', content: { type: 'text', text: 'read filesystem pattern C:/tmp/**/*.md' } }],
+    },
+  },
+  files: {
+    earlier: {
+      kind: 'edit',
+      title: 'Editing files',
+      locations: [{ path: 'C:/tmp/fake/a.txt' }, { path: 'C:/tmp/fake/old.txt' }, { path: 'C:/tmp/fake/big.bin' }],
+      content: [
+        { type: 'diff', path: 'C:/tmp/fake/a.txt', oldText: 'one', newText: 'two', _meta: { kind: 'update' } },
+        { type: 'diff', path: 'C:/tmp/fake/old.txt', oldText: 'gone', newText: '', _meta: { kind: 'delete' } },
+      ],
+    },
+    call: {
+      kind: 'edit',
+      title: 'Edit files',
+      locations: [{ path: 'C:/tmp/fake/a.txt' }, { path: 'C:/tmp/fake/old.txt' }, { path: 'C:/tmp/fake/big.bin' }],
+    },
+  },
+  // the adapter knows the call, so its question is an id and nothing else
+  tool: {
+    earlier: {
+      kind: 'execute',
+      title: 'tracker: close_ticket',
+      rawInput: { server: 'tracker', tool: 'close_ticket', arguments: { id: 7 } },
+    },
+    call: { kind: 'execute' },
+  },
+  unknowntool: {
+    call: {
+      kind: 'execute',
+      title: 'MCP tool call approval',
+      rawInput: { serverName: 'tracker', description: 'Allow tracker to run close_ticket?', schema: null },
+      content: [{ type: 'content', content: { type: 'text', text: 'Allow tracker to run close_ticket?' } }],
+    },
+  },
+  url: {
+    call: {
+      kind: 'fetch',
+      title: 'MCP server requests to open a URL',
+      rawInput: { serverName: 'tracker', description: 'Sign in to the tracker', url: 'https://example.test/sign-in' },
+      content: [{ type: 'content', content: { type: 'text', text: 'Sign in to the tracker' } }],
+    },
+  },
+  planreview: {
+    call: { kind: 'switch_mode', title: 'Implement this plan?', rawInput: { plan: 'Step one. Step two.' } },
+  },
+};
 
 interface Conversation {
   id: string;
@@ -284,7 +387,9 @@ export class FakeAcpAgent {
       default:
         return this.error(id, -32602, `unknown config option ${String(p.configId)}`);
     }
-    // MEASURED ON CODEX: the reply is the whole new state; no notification follows.
+    // MEASURED ON CODEX: the reply is the whole new state. Its adapter 2.18.0
+    // also says it in a notification, BEFORE the reply (issue 2155).
+    this.update(c.id, { sessionUpdate: 'config_option_update', configOptions: this.settings(c).configOptions });
     this.result(id, { configOptions: this.settings(c).configOptions });
   }
 
@@ -399,7 +504,7 @@ export class FakeAcpAgent {
       say('EDIT DONE');
       return finish();
     }
-    if (text.includes('!ask')) return this.ask(a);
+    if (text.includes('!ask')) return this.ask(a, /!ask-([a-z]+)/.exec(text)?.[1]);
     if (text.includes('!plan')) {
       this.update(c.id, {
         sessionUpdate: 'plan',
@@ -449,18 +554,18 @@ export class FakeAcpAgent {
     finish();
   }
 
-  private ask(a: Active): void {
+  private ask(a: Active, kind?: string): void {
     const c = a.conversation;
     const toolCallId = `exec-${randomUUID()}`;
     const rawInput = { command: 'Set-Content probe.txt hello', cwd: c.cwd };
-    this.update(c.id, {
-      sessionUpdate: 'tool_call',
-      toolCallId,
-      kind: 'execute',
-      title: 'Run command',
-      status: 'pending',
-      rawInput,
-    });
+    const asks = (kind !== undefined ? FAKE_QUESTIONS[kind] : undefined) ?? {
+      earlier: { kind: 'execute', title: 'Run command', rawInput },
+      // the whole command, as Codex's adapter 2.18.0 titles it (issue 2155)
+      call: { kind: 'execute', title: rawInput.command, rawInput },
+    };
+    if (asks.earlier) {
+      this.update(c.id, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', ...asks.earlier });
+    }
     const outId = this.nextOutId++;
     a.waiting = {
       id: outId,
@@ -492,13 +597,7 @@ export class FakeAcpAgent {
       method: 'session/request_permission',
       params: {
         sessionId: c.id,
-        toolCall: {
-          toolCallId,
-          title: 'Run command',
-          rawInput,
-          kind: 'execute',
-          status: 'pending',
-        },
+        toolCall: { toolCallId, status: 'pending', ...asks.call },
         // ids are NOT the kinds, and there is no reject_always — both measured
         options: [
           { optionId: 'allow_once', name: 'Yes, proceed', kind: 'allow_once' },

@@ -103,7 +103,11 @@ export type LoginState = 'logged-in' | 'logged-out' | 'unknown';
  */
 export interface DetectionResult {
   installed: boolean | 'unknown';
+  /** the version installed on this computer */
   version?: string;
+  /** the version its sessions run, when that is not the installed one's to say
+   *  (Codex: a pinned copy, issue 2155). Absent: sessions run `version`. */
+  runsVersion?: string;
   login: LoginState;
   /** the account the AI says it is signed in as, where it says */
   account?: string;

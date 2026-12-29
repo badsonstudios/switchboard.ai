@@ -45,7 +45,7 @@ describe('the shipped catalog', () => {
     }
     expect(catalogEntry('codex-acp')).toMatchObject({
       providerId: 'codex',
-      launch: { command: 'npx', args: ['-y', '@agentclientprotocol/codex-acp@2.2.2'] },
+      launch: { command: 'npx', args: ['-y', '@agentclientprotocol/codex-acp@2.18.0'] },
     });
   });
 

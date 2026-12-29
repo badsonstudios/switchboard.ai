@@ -23,7 +23,7 @@ let off: (() => void) | null = null;
 const same = (a?: Activity, b?: Activity): boolean => a?.kind === b?.kind && a?.what === b?.what;
 
 /** A new prompt: what the session did last turn is not what it is doing now. */
-const beginsTurn = (b: FeedBlockDto): boolean => b.kind === 'user' && !b.sidechain;
+const beginsTurn = (b: FeedBlockDto): boolean => b.kind === 'user' && !b.sidechain && !b.notSent;
 
 function take(liveId: string, block: FeedBlockDto): void {
   const w = watched.get(liveId);

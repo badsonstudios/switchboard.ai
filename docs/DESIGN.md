@@ -514,10 +514,36 @@ contract differs in three ways, each deliberate:
 - **Codex is the first real ACP registration** *(E40 item 07, #1290,
   2026-10-16)*:
   - **What runs:** `providers/codex/` runs the pinned
-    `@agentclientprotocol/codex-acp@2.2.2` through `npx`, with the ChatGPT
-    sign-in as its auth method.
+    `@agentclientprotocol/codex-acp@2.18.0` through `npx`, with the ChatGPT
+    sign-in as its auth method. *(2026-12-28, issue 2155: was 2.2.2. Codex
+    itself is now pinned beside it, `@openai/codex@0.180.0`, because the adapter
+    asks for it with a caret and the bottom bar names one version.)*
   - **Modes:** the mode map never selects Codex's "Auto review" `agent` mode,
     which uses a hidden approver.
+  - **Who approves** *(2026-12-28, issue 2155)*: from Codex 0.180 a
+    `workspace-write` session that names no reviewer gets that same approver, so
+    the user is named explicitly: in `CODEX_CONFIG` from the first frame, and by
+    setting the card's mode on every open. An ACP session whose mode was not
+    taken does not open (full-auto excepted). A mode picked while it opens is the
+    one it opens in, and no prompt goes while a mode change is on its way; if a
+    change is refused and the agent stays in a looser mode, the waiting prompts
+    are dropped. A prompt that is dropped (that way, by Stop, by a session that
+    did not open, or by its process ending) is put on the card marked **Not
+    sent**, because it was never drawn; Stop does so while the session is still
+    opening too. `check:codex` reads the reviewer Codex answers for each of the
+    two, with no turn, and has a turn that must raise a question; it runs before
+    either pin moves. Measured: `spike/findings/2155-codex-upgrade.md`.
+  - **What a question shows** *(issue 2155)*: everything the agent said
+    (`acp-question.ts`). The bar draws a tool's name and its input, and ACP
+    spreads a question over five fields and an earlier report, so the rest goes
+    in the bar's reason line. "Run command" stands in for a title only when the
+    title is the command.
+  - **The first start** *(issue 2155)*: `npx` downloads 173 MB before the
+    adapter can answer, so `initialize` has a time limit of its own
+    (`AcpFirstRun`) and the card says what it waits for.
+  - **Version shown** *(issue 2155)*: `DetectionResult.runsVersion` is what
+    sessions run, and `version` stays the installed one. The bottom bar shows the
+    first and its hover names the second when they differ.
   - **Plan limits:** read beside the engine, not by it. One zero-token
     `codex app-server` `account/rateLimits/read` answers the 5-hour and weekly
     windows, which ACP carries only as `/status` text.

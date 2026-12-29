@@ -118,7 +118,8 @@ export interface PromptParts {
 
 /** What a block says and who said it, or `null` for one that is no prompt at all. */
 export function promptParts(b: FeedBlock): PromptParts | null {
-  if (b.kind !== 'user' || b.sidechain) return null;
+  // a prompt that never went out is not what the session was asked (issue 2155)
+  if (b.kind !== 'user' || b.sidechain || b.notSent) return null;
   const raw = (b.text ?? '').trim();
   if (raw.startsWith(INTERRUPT_MARKER) || raw.startsWith(COMPACT_SUMMARY)) return null;
   if (raw && isCommandPlumbing(raw)) {

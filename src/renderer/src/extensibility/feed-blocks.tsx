@@ -2197,7 +2197,14 @@ function UserPill({ b }: { b: FeedBlockDto }): React.JSX.Element {
       300
     );
   return (
-    <div className="feed-prompt" style={{ whiteSpace: 'pre-wrap' }}>
+    <div className="feed-prompt" data-not-sent={b.notSent} style={{ whiteSpace: 'pre-wrap' }}>
+      {/* never sent (issue 2155): this pill is the only place its words are.
+          It is in the prompt list like any other, so it can be used again. */}
+      {b.notSent && (
+        <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--prompt-cap)', marginBlockEnd: 3 }}>
+          {t('feedView.notSent')}
+        </div>
+      )}
       {b.attachments && <AttachmentMarker attachments={b.attachments} />}
       {/* ...and the pictures themselves (#1240), under the count. The count
           stays: it also covers documents, and a picture past the limit. */}

@@ -100,6 +100,20 @@ test.describe('a session on the fake ACP agent (#1289)', () => {
       timeout: 30_000,
     });
 
+    // …and WHAT IT SAYS IS ON THE BAR (issue 2155). Network access comes with a
+    // command, and the bar must not show the command alone; a change to files
+    // comes with no input at all.
+    await send(w, '!ask-network');
+    await expect(bar).toContainText('https network access to example.test', { timeout: 30_000 });
+    await expect(bar).toContainText('curl https://example.test/data.json');
+    await w.getByRole('button', { name: 'Deny', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 30_000 });
+    await send(w, '!ask-files');
+    await expect(bar).toContainText('delete C:/tmp/fake/old.txt', { timeout: 30_000 });
+    await expect(bar).toContainText('update C:/tmp/fake/a.txt');
+    await w.getByRole('button', { name: 'Deny', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 30_000 });
+
     // …and STOP with the bar up (#1340): offered while it is held, and the
     //    cancel answers the request `cancelled`, so the bar and Stop both go.
     await send(w, '!ask');
@@ -122,10 +136,15 @@ test.describe('a session on the fake ACP agent (#1289)', () => {
       timeout: 30_000,
     });
     await expect(w.getByText('Fake ACP is working').first()).toBeVisible({ timeout: 30_000 });
+    // …and a message that waits behind the turn is not sent, and not lost (issue 2155)
+    await send(w, 'typed behind the turn');
+    const unsent = w.locator('[data-feed-block="user"] [data-not-sent]');
+    await expect(unsent).toHaveCount(0);
     await acpStop.click();
     await expect(w.getByTitle(/interrupts the current turn/i)).toHaveCount(0, {
       timeout: 30_000,
     });
+    await expect(unsent).toHaveText('Not senttyped behind the turn', { timeout: 30_000 });
 
     // 6. The mode chip is LIVE (not greyed) and switches the agent NOW: ask ->
     //    plan, which the fake calls `read-only`.
@@ -143,5 +162,22 @@ test.describe('a session on the fake ACP agent (#1289)', () => {
     // sometimes arrived.
     await send(w, '!mode');
     await expect(w.getByText(/^MODE: /)).toHaveText('MODE: read-only', { timeout: 30_000 });
+
+    // 7. The agent's process dies with a message still waiting: the panel over
+    //    the ended session holds its text (issue 2155). The pid is this app's
+    //    own child, the fake agent.
+    await send(w, '!cancel-slow');
+    await expect(acpStop).toBeVisible({ timeout: 30_000 });
+    await send(w, 'typed before it died');
+    const pid = await w.evaluate(async () => {
+      const sb = (window as unknown as { switchboard: { sessions: { list: () => Promise<Array<{ pid?: number }>> } } }).switchboard;
+      return (await sb.sessions.list())[0]?.pid;
+    });
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid!);
+    const left = w.getByTestId('card-overlay').getByTestId('card-not-sent');
+    await expect(left).toContainText('This message was not sent:', { timeout: 30_000 });
+    await expect(left).toContainText('typed before it died');
+    await expect(left.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
   });
 });

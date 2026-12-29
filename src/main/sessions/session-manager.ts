@@ -1340,7 +1340,7 @@ export class SessionManager {
     const forget = this.sessionControls.get(id)?.controls.forget;
     if (!forget) return;
     try {
-      forget();
+      forget(typeof this.sessions.get(id)?.exitCode === 'number');
     } catch (err) {
       this.log.error('session controls threw on forget', { sessionId: id, error: errorText(err) });
     }

@@ -102,7 +102,7 @@ export function renderBlockAs(block: FeedBlock, assistant: string): string {
   if (block.kind === 'compaction') return `${tag}[conversation compacted]`;
   const text = block.text ?? '';
   if (!text) return '';
-  const label = block.kind === 'user' ? 'User' : block.kind === 'thinking' ? 'Thinking' : assistant;
+  const label = block.kind === 'user' ? (block.notSent ? 'User (typed, never sent)' : 'User') : block.kind === 'thinking' ? 'Thinking' : assistant;
   return `${tag}${label}: ${text}`;
 }
 

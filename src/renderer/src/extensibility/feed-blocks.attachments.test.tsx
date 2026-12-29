@@ -42,6 +42,14 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 
+describe('a prompt that was never sent (issue 2155)', () => {
+  it('says so above its words, and one that was sent does not', () => {
+    const host = draw({ text: 'please run the tests', notSent: true });
+    expect(host.textContent).toBe('Not sentplease run the tests');
+    expect(draw({ text: 'please run the tests' }).textContent).toBe('please run the tests');
+  });
+});
+
 describe('a prompt that carried files says so', () => {
   it('names the number of pictures, and pluralises', () => {
     expect(marker(draw({ text: 'what is this?', attachments: { images: 1, documents: 0 } }))?.textContent)

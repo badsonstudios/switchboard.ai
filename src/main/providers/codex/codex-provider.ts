@@ -3,11 +3,30 @@
 // Design record §4 "As built, item 07"; the measured contract is
 // `spike/findings/e40-codex-acp.md` (#1285, verdict: ACP).
 //
-// WHAT RUNS. `npx -y @agentclientprotocol/codex-acp@2.2.2` — PINNED, so an
-// adapter release cannot change the contract under us between two app starts.
-// The adapter runs its own bundled Codex (0.160.1 when measured), not the
-// `codex` CLI on PATH; `CODEX_PATH` is deliberately not set (the owner's call,
-// #1290). Both share `~/.codex`, so the user's own login is the one used.
+// WHAT RUNS. OpenAI's ACP adapter and the Codex under it, both PINNED to one
+// exact version, so a release of either cannot change the contract under us
+// between two app starts. Both are named to `npx` because the adapter asks for
+// `@openai/codex` with a caret: pinned alone, it could start a Codex other than
+// the one the bottom bar names (issue 2155). That is the adapter's own copy of
+// Codex, not the `codex` CLI on PATH; `CODEX_PATH` is deliberately not set (the
+// owner's call, #1290) and an inherited one is dropped. Both share `~/.codex`,
+// so the user's own login is the one used.
+//
+// WHO APPROVES (issue 2155, measured: `spike/findings/2155-codex-upgrade.md`).
+// From Codex 0.180 a `workspace-write` session that names no reviewer gets a
+// hidden model as its reviewer, and the adapter opens every session that way.
+// Three things keep the user the reviewer, and an upgrade must keep all three:
+// `CODEX_CONFIG` below names the user from the first frame, the engine sets the
+// card's mode on every open (which names the user again, with each turn), and a
+// session whose mode was not taken does not open (`AcpSession.reapply`).
+// `npm run check:codex` reads the reviewer Codex answers before any turn, once
+// for each of the first two, and has a turn that must raise a question; run it
+// before moving either pin.
+//
+// NOT COVERED: a connected app for which the user's own `config.toml` names a
+// reviewer (`[apps.<id>]`, or a tool of one). Codex takes that one over the
+// session's, and `CODEX_CONFIG` could only outdo it by the app's id, which is
+// the user's. The manual says so.
 //
 // LOGIN IS CODEX'S OWN. Codex lists `api-key` FIRST in `authMethods`; the
 // owner's account is a ChatGPT login, so the engine is told to run `chat-gpt`
@@ -16,15 +35,37 @@
 import type { AutonomyMode } from '../../../shared/sessions';
 import { AiReasonError, aiReason } from '../../../shared/ai-reason';
 import { createAcpProvider } from '../acp/acp-provider';
+import type { AcpFirstRun } from '../acp/acp-session';
 import type { DetectCapability, UsageCapability } from '../../extensibility/contributions';
 import { detectCodex, npxPath } from './codex-detect';
 import { createLimitsReader } from './codex-limits';
 
 export const CODEX_PROVIDER_ID = 'codex';
-export const CODEX_ACP_PACKAGE = '@agentclientprotocol/codex-acp@2.2.2';
+export const CODEX_ACP_VERSION = '2.18.0';
+/** The Codex that Codex sessions really run: what the bottom bar shows. */
+export const CODEX_RUNS_VERSION = '0.180.0';
+export const CODEX_ACP_PACKAGE = `@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`;
+export const CODEX_PACKAGE = `@openai/codex@${CODEX_RUNS_VERSION}`;
 
 /**
- * The card's autonomy modes in Codex's `mode` ids (read off `b-session.jsonl`):
+ * `CODEX_CONFIG`: the adapter's own setting for "merge this into every Codex
+ * session's config". Names the USER as the reviewer of approvals, over whatever
+ * Codex's default, the user's `config.toml` or an inherited `CODEX_CONFIG` says;
+ * the rest of an inherited one is kept.
+ */
+export function codexConfig(inherited: string | undefined): string {
+  let base: unknown;
+  try {
+    base = inherited ? JSON.parse(inherited) : undefined;
+  } catch {
+    /* not JSON: nothing in it to keep */
+  }
+  const keep = typeof base === 'object' && base !== null && !Array.isArray(base) ? base : {};
+  return JSON.stringify({ ...keep, approvals_reviewer: 'user' });
+}
+
+/**
+ * The card's autonomy modes in Codex's `mode` ids (the same four in 2.2.2 and 2.18.0):
  *
  *   read-only          "Requires approval to edit files and access the internet."
  *   workspace-write    "Edit workspace files; ask before writing outside the
@@ -87,14 +128,28 @@ export function shouldRegisterCodex(env: NodeJS.ProcessEnv = process.env): boole
   }
 }
 
+/**
+ * The first start of a new version downloads it: 173 MB (issue 2155). Twenty
+ * minutes is that at 1.2 Mbit/s; after it, it is a hang. The line does not claim
+ * a download is running, because nothing here can see one.
+ */
+export const CODEX_FIRST_RUN: AcpFirstRun = {
+  waitMs: 20 * 60_000,
+  noticeAfterMs: 10_000,
+  notice:
+    'Codex is still starting. The first time, and after an update of switchboard.ai that brings a newer Codex, it is downloaded first (about 175 MB). On a slow line that takes several minutes. What you send now waits until Codex is ready.',
+};
+
 const createEngine = () => createAcpProvider({
   id: CODEX_PROVIDER_ID,
   displayName: 'Codex',
   command: codexCommand,
-  args: ['-y', CODEX_ACP_PACKAGE],
+  args: ['-y', '-p', CODEX_ACP_PACKAGE, '-p', CODEX_PACKAGE, 'codex-acp'],
+  env: { CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG), CODEX_PATH: undefined },
   modeMap: CODEX_MODE_MAP,
+  firstRun: CODEX_FIRST_RUN,
   authMethodId: 'chat-gpt',
-  version: '2.2.2',
+  version: CODEX_ACP_VERSION,
   // the 5-hour and weekly windows, from `codex app-server` (one zero-token
   // call, cached 60 s, fail-open): what ACP carries only as `/status` text
   limits: createLimitsReader(),
@@ -118,10 +173,12 @@ const codexUsage: UsageCapability = { estimateCostUsd: () => undefined };
  * sign-in (`account/read`, zero tokens), and honours the runner's 5 s signal:
  * a slow probe is killed and answers `unknown`. "Log in" stays the engine's:
  * a standalone `authenticate` with `chat-gpt`, Codex's own browser sign-in.
+ * `runsVersion` is the pinned Codex, which is what sessions run whatever the
+ * installed CLI's version is (issue 2155).
  */
 const codexDetect: DetectCapability = {
   ...engine.capabilities?.detect,
-  detect: (signal) => detectCodex(signal),
+  detect: async (signal) => ({ ...(await detectCodex(signal)), runsVersion: CODEX_RUNS_VERSION }),
 };
 
 /**
