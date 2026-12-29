@@ -9,6 +9,7 @@
 // it is shown or that it changes nothing about what is done. So a field nobody
 // here has heard of is named, and so is one inside an entry of `edits`.
 import { EXIT_PLAN_MODE_TOOL } from '../../../shared/plan-mode';
+import { ABOUT_A_COMMAND, isNotSet } from '../../../shared/quiet-fields';
 import { approvalDiff } from './approval-diff';
 import { FIELD_CLIP, fieldText, headingKey } from './permission-batches';
 
@@ -17,20 +18,10 @@ export const PREVIEW_MAX_CHARS = 1500;
 /** How many changes of a `MultiEdit` it shows, when there is no diff. */
 export const PREVIEW_MAX_EDITS = 4;
 
-/** Beside a command, these change nothing about what it does. */
-const ABOUT_A_COMMAND = ['description', 'timeout'];
-/** What a field says when it is not set. Any other value of it is named. */
-const NOT_SET: Readonly<Record<string, unknown>> = {
-  replace_all: false,
-  run_in_background: false,
-  dangerouslyDisableSandbox: false,
-  edit_mode: 'replace',
-};
-
 type Input = Record<string, unknown>;
 
 const unshown = (input: Input, shown: readonly string[]): string[] =>
-  Object.keys(input).filter((k) => !shown.includes(k) && !(k in NOT_SET && input[k] === NOT_SET[k]));
+  Object.keys(input).filter((k) => !shown.includes(k) && !isNotSet(k, input[k]));
 
 /** The names of the fields that are cut, or not there at all. Each once. */
 export function previewLeavesOut(tool: string, input: Input, withDiff: boolean): string[] {

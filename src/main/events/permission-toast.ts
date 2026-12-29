@@ -16,24 +16,12 @@
 // a desktop, which matters because the one thing NO automated test can do is
 // press a button on a real OS toast.
 import { createHash } from 'node:crypto';
-import { clipCodeUnits } from '../../shared/clip-text';
 import { errorText } from '../../shared/error-text';
 import type { Logger } from '../log/logger';
-import type { PermissionRequest } from '../../shared/ipc/permissions';
-import { ASK_USER_QUESTION_TOOL, parseAskUserQuestion } from '../../shared/ask-user-question';
 import type { Translate } from '../../shared/i18n';
+import type { ToastButton } from './permission-toast-text';
 
-export type ToastDecision = 'allow' | 'deny';
-
-/**
- * The buttons, in the order they are attached to the notification.
- *
- * The OS reports a press as an INDEX, so this array is the wire contract
- * between the labels we render and the verdict we send. Reordering it without
- * reordering the labels would send the opposite of what the user pressed —
- * which is why the labels are derived from it rather than written twice.
- */
-export const DECIDE_BUTTONS: readonly ToastDecision[] = ['allow', 'deny'];
+export type ToastDecision = Exclude<ToastButton, 'open'>;
 
 /**
  * The toast's id (its Windows Tag), derived from the request it asks about
@@ -70,35 +58,29 @@ export function activationTag(args: string): string | undefined {
 /**
  * The catalog key for each button's label (#471).
  *
- * **The keys are the approval bar's own** — `approval.allow` / `approval.deny`,
- * the very strings `BatchApprovalBar` renders. That is not thrift, it is the
- * same promise `permissionSummary` keeps below: the toast is a fourth button on
- * the bar's wire, so it must be a fourth button with the bar's WORDS. Sharing
- * the key makes that structural — nobody can retitle one surface's Allow
- * without retitling the other's.
+ * **Allow and Deny are the approval bar's own keys**: the toast is one more
+ * button on the bar's wire, so it has the bar's WORDS, and nobody can retitle
+ * one without the other.
  */
-export const DECIDE_BUTTON_KEYS: Readonly<Record<ToastDecision, string>> = {
+const BUTTON_KEYS: Readonly<Record<ToastButton, string>> = {
   allow: 'approval.allow',
   deny: 'approval.deny',
+  open: 'notification.open',
 };
 
 /**
- * The buttons to attach to a notification, in the user's language and in the
- * order `press()` decodes.
+ * The buttons to attach, in the user's language and in the order `press`
+ * decodes: the OS reports a press as an INDEX into them. Which ones a request
+ * gets is `permission-toast-text`'s to say, and the SAME list goes to `track`.
  *
- * Built from `DECIDE_BUTTONS` rather than written out, so the array that maps
- * an OS-reported INDEX to a verdict is also the array that decides what each
- * index is LABELLED. Writing the labels separately is how a reorder sends the
- * opposite of what the user pressed.
- *
- * The return shape is `Electron.NotificationAction`-compatible by structure and
- * not by import: this module stays electron-free (see the header) so that
- * everything here is testable without a desktop.
+ * `Electron.NotificationAction`-compatible by structure and not by import: this
+ * module stays electron-free (see the header).
  */
-export function decideButtonActions(
+export function toastButtonActions(
+  buttons: readonly ToastButton[],
   t: Translate
 ): Array<{ type: 'button'; text: string }> {
-  return DECIDE_BUTTONS.map((d) => ({ type: 'button' as const, text: t(DECIDE_BUTTON_KEYS[d]) }));
+  return buttons.map((b) => ({ type: 'button' as const, text: t(BUTTON_KEYS[b]) }));
 }
 
 /**
@@ -130,6 +112,13 @@ export interface ClosableToast {
   close(): void;
 }
 
+/** A toast that is out there: what it offered, and where its question is. */
+interface LiveToast {
+  toast: ClosableToast;
+  buttons: readonly ToastButton[];
+  cardId: string | null;
+}
+
 export interface PermissionToastDeps {
   /**
    * The app's single decision path. Returns FALSE when nothing holds that
@@ -153,9 +142,9 @@ export interface PermissionToastDeps {
  * down.
  */
 export class PermissionToasts {
-  private readonly open = new Map<string, ClosableToast>();
-  /** tag → the request and card it asks about, for an Action Center press (#675) */
-  private readonly byTag = new Map<string, { requestId: string; cardId: string | null }>();
+  private readonly open = new Map<string, LiveToast>();
+  /** tag → the request it asks about, for an Action Center press (#675) */
+  private readonly byTag = new Map<string, string>();
   /** every tag this run has shown: a few dozen strings a day, kept for the run */
   private readonly shown = new Set<string>();
 
@@ -171,12 +160,20 @@ export class PermissionToasts {
    * replaces the first — `show()` on a fresh notification supersedes the old
    * one at the OS level anyway, so keeping the stale handle would mean
    * withdrawing the wrong object.
+   *
+   * `buttons` is what THIS toast was given, in order: a press is read against
+   * it, so a toast that had no Allow can never allow (issue 2397).
    */
-  track(requestId: string, toast: ClosableToast, cardId: string | null = null): void {
-    this.open.get(requestId)?.close?.();
-    this.open.set(requestId, toast);
+  track(
+    requestId: string,
+    toast: ClosableToast,
+    cardId: string | null,
+    buttons: readonly ToastButton[]
+  ): void {
+    this.open.get(requestId)?.toast.close();
+    this.open.set(requestId, { toast, cardId, buttons });
     const tag = toastTag(requestId);
-    this.byTag.set(tag, { requestId, cardId });
+    this.byTag.set(tag, requestId);
     this.shown.add(tag);
   }
 
@@ -191,12 +188,13 @@ export class PermissionToasts {
    * finds nothing live and does nothing. Never a second verdict.
    */
   pressed(requestId: string, index: number): void {
-    if (this.isLive(requestId)) this.press(requestId, index);
+    this.press(requestId, index);
   }
 
   /** the toast object's own `click` event, under the same one-press rule */
-  clicked(requestId: string, cardId: string | null): void {
-    if (this.isLive(requestId)) this.activate(requestId, cardId);
+  clicked(requestId: string): void {
+    const live = this.open.get(requestId);
+    if (live) this.activate(requestId, live.cardId);
   }
 
   /**
@@ -217,15 +215,15 @@ export class PermissionToasts {
     // random tag): none of this module's business, and a click on one did
     // nothing before #675 either.
     if (!tag || !tag.startsWith(TAG_PREFIX)) return;
-    const known = tag ? this.byTag.get(tag) : undefined;
-    if (!known) {
+    const requestId = this.byTag.get(tag);
+    if (requestId === undefined) {
       // Ours, and already settled: the object's own event got there first, or
       // the request was answered elsewhere. Nothing left to do, and raising the
       // window now would answer an Allow with a window in your face.
-      const ours = tag !== undefined && this.shown.has(tag);
+      const ours = this.shown.has(tag);
       this.deps.log?.info('a toast was pressed that nothing is waiting on', {
         type: details.type,
-        tag: tag ?? '',
+        tag,
         settledThisRun: ours,
       });
       // From an earlier run (or a cold start from the Action Center): show the app.
@@ -233,9 +231,9 @@ export class PermissionToasts {
       return;
     }
     if (details.type === 'action') {
-      this.press(known.requestId, details.actionIndex ?? -1);
+      this.press(requestId, details.actionIndex ?? -1);
     } else {
-      this.activate(known.requestId, known.cardId);
+      this.clicked(requestId);
     }
   }
 
@@ -248,7 +246,8 @@ export class PermissionToasts {
   }
 
   /**
-   * A button was pressed. `index` is what the OS reported.
+   * A button was pressed. `index` is what the OS reported, into the buttons
+   * this very toast had. A toast that is no longer live decides nothing.
    *
    * An index we did not attach decides NOTHING: a desktop that reports a
    * button we never rendered is telling us something we do not understand, and
@@ -256,15 +255,21 @@ export class PermissionToasts {
    * prompt may never have.
    */
   press(requestId: string, index: number): boolean {
-    const decision = DECIDE_BUTTONS[index];
-    if (!decision) {
+    const live = this.open.get(requestId);
+    if (!live) return false;
+    const button = live.buttons[index];
+    if (button === 'open') {
+      this.activate(requestId, live.cardId);
+      return false;
+    }
+    if (!button) {
       this.deps.log?.warn('a permission toast reported a button this build never attached', {
         requestId,
         index,
       });
       return false;
     }
-    return this.decide(requestId, decision);
+    return this.decide(requestId, button);
   }
 
   /**
@@ -344,10 +349,10 @@ export class PermissionToasts {
    * which is a permission router mid-decision.
    */
   withdraw(requestId: string): void {
-    const toast = this.open.get(requestId);
+    const live = this.open.get(requestId);
     // The common case by far: every permission in the app resolves through
     // here, and almost none of them had a toast. Nothing to log, nothing to do.
-    if (!toast) return;
+    if (!live) return;
     this.open.delete(requestId);
     this.byTag.delete(toastTag(requestId));
     // The e2e proof that a verdict from another surface really takes the toast
@@ -355,7 +360,7 @@ export class PermissionToasts {
     // says a stale Allow button was cleaned up rather than left live.
     this.deps.log?.info('permission toast withdrawn', { requestId });
     try {
-      toast.close();
+      live.toast.close();
     } catch (err) {
       this.deps.log?.warn('withdrawing a permission toast failed', {
         requestId,
@@ -368,94 +373,4 @@ export class PermissionToasts {
   withdrawAll(): void {
     for (const requestId of [...this.open.keys()]) this.withdraw(requestId);
   }
-}
-
-/** Keys worth showing, most specific first — the same fields the bar renders. */
-const DETAIL_KEYS = [
-  'command',
-  'file_path',
-  'path',
-  'url',
-  'pattern',
-  'notebook_path',
-  'description',
-  'prompt',
-] as const;
-
-const MAX_DETAIL = 90;
-
-/**
- * Can this request be answered by pressing a button on a toast? (#563)
- *
- * No, for `AskUserQuestion`, and the measurement is what makes it a rule rather
- * than a preference: an allow with no `answers` gets **"The user did not answer
- * the questions."** back from the CLI (probe mode `empty`). So an **Allow**
- * button on a question would not answer it — it would SKIP it, silently, from a
- * notification, which is the worst possible place to discover you have thrown
- * away something the session was waiting on. A question's toast is a click
- * shortcut to the card and nothing else; the panel is the only surface that can
- * carry an answer, because the answer is a list of choices and a toast has no
- * room for one.
- */
-export function answerableFromToast(req: PermissionRequest): boolean {
-  return req.tool !== ASK_USER_QUESTION_TOOL;
-}
-
-/**
- * What the toast says a press would allow.
- *
- * This is the safety half of the item, not decoration. A toast with an Allow
- * button that says only "needs permission" asks the user to grant a tool call
- * they cannot see — which is worse than no toast at all, because the app's
- * whole promise here (§5.9, PHILOSOPHY P6) is that a decision made from the
- * notification is the same decision they would have made from the bar.
- *
- * Wording tracks the approval bar's own header ("Allow Edit?") so the two
- * surfaces are recognisably the same question — except for a QUESTION, which
- * has no buttons and therefore nothing to be recognisable with.
- *
- * TRANSLATED SINCE #471. `approval.title` is literally the bar's key, so the
- * two headers cannot drift in ANY language. What is NOT translated is the
- * `detail` — a shell command, a file path, the CLI's own `reason`. That is
- * §5.21's last bullet doing its job: *we translate our chrome, not CLI output.*
- */
-export function permissionSummary(req: PermissionRequest, t: Translate): string {
-  // A question says what it is asking, never "Allow AskUserQuestion?" — the
-  // toast has no buttons for it (see `answerableFromToast`), so its whole job
-  // is to make the click worth making.
-  if (req.tool === ASK_USER_QUESTION_TOOL) {
-    const questions = parseAskUserQuestion(req.input ?? {});
-    const first = questions?.[0];
-    if (first) {
-      const text = first.question.trim().replace(/\s+/g, ' ');
-      const shown = text.length > MAX_DETAIL ? `${clipCodeUnits(text, MAX_DETAIL - 1)}…` : text;
-      // Plural when there is more to answer than the line can show, so the
-      // click is not a surprise. An ICU `plural` block rather than a ternary
-      // over two keys: "(+1 more)" is a count, and a language whose plural
-      // rules do not match English's must be free to say it differently.
-      return t('notification.question', { question: shown, more: questions.length - 1 });
-    }
-    return t('notification.questionFallback');
-  }
-  const tool = req.displayName || req.tool || t('notification.unknownTool');
-  const input = req.input ?? {};
-  let detail = '';
-  for (const key of DETAIL_KEYS) {
-    const v = input[key];
-    if (typeof v === 'string' && v.trim()) {
-      detail = v.trim().replace(/\s+/g, ' ');
-      break;
-    }
-  }
-  // The CLI's own prose, when it gave us any, beats a guessed field: it is the
-  // only text here we did not write (P7 — host, don't reimplement).
-  if (!detail && typeof req.reason === 'string' && req.reason.trim()) {
-    detail = req.reason.trim().replace(/\s+/g, ' ');
-  }
-  if (detail.length > MAX_DETAIL) detail = `${clipCodeUnits(detail, MAX_DETAIL - 1)}…`;
-  // Two keys, not a concatenation: word order between the question and its
-  // subject is a translator's business, not ours.
-  return detail
-    ? t('notification.permissionDetail', { tool, detail })
-    : t('approval.title', { tool });
 }

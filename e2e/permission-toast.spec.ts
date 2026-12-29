@@ -39,6 +39,8 @@ import {
   poll,
   tempProjectFolder,
   permissionHolderBash,
+  permissionHolderEdit,
+  streamPrompter,
 } from './fixtures/app';
 
 interface ToastLine {
@@ -50,8 +52,10 @@ interface ToastLine {
   shown: boolean;
   /** kept off the desktop by the e2e toast mute (#1338) — built, tracked, not shown */
   muted: boolean;
-  /** how many Allow/Deny buttons went on it */
+  /** how many buttons went on it */
   buttons: number;
+  /** which ones, in order: 'allow,deny' or 'open,deny' (issue 2397) */
+  offers: string;
   /** the held request those buttons would answer; '' when there is none */
   requestId: string;
 }
@@ -144,6 +148,8 @@ test.describe('actionable permission toasts (P2-E14-04)', () => {
     // rot unnoticed: a regression that dropped the actions on Windows fails
     // here, and one that started claiming buttons on Linux fails here too.
     expect(fired[0].buttons).toBe(BUTTONS_HERE ? 2 : 0);
+    // a short command is shown whole, so it can be allowed from there
+    expect(fired[0].offers).toBe(BUTTONS_HERE ? 'allow,deny' : '');
     if (process.platform === 'win32') {
       // Where a notifier exists, insist the toast actually went out — and that
       // the desktop did not REFUSE the actionable one. A toast Windows rejects
@@ -156,10 +162,10 @@ test.describe('actionable permission toasts (P2-E14-04)', () => {
     // muted exactly when the fixture muted it and the desktop could have taken it
     expect(fired[0].muted).toBe(fired[0].shown && !REAL_TOASTS);
 
-    // The SAFETY half. The toast body is `permissionSummary(req)` of the
+    // The SAFETY half. The toast body is `permissionToastText(req)` of the
     // request main is holding — so an Allow pressed off-screen grants a tool
     // call the user was actually shown, which is the whole promise (§5.9, P6).
-    // `permission-toast.test.ts` pins the string that function builds; what is
+    // `permission-toast-text.test.ts` pins the string that function builds; what is
     // proved here is that the request it is built from is the real one, with
     // the real command in it, and that the bar on screen says the same thing.
     await expect(w.getByText('Allow Bash?')).toBeVisible({ timeout: 15_000 });
@@ -199,5 +205,49 @@ test.describe('actionable permission toasts (P2-E14-04)', () => {
       // withdrawn a toast that was never shown.
       expect(lines(a.home, 'permission toast withdrawn')).toHaveLength(0);
     }
+  });
+
+  test('what the toast cannot show whole has no Allow, and opening it lands on the question', async () => {
+    const folder = tempProjectFolder();
+    const title = path.basename(folder);
+    a = await launchApp({ seedFolder: folder, env: TOAST_ENV });
+    const w = a.window;
+    await expect(w.getByText(title).first()).toBeVisible({ timeout: 25_000 });
+    await w.evaluate(() =>
+      window.switchboard.notifications.setPrefs({ enabled: true, osToasts: true })
+    );
+    await blurApp(a);
+
+    /** the toast after the first `n` about a permission */
+    const toastAfter = (n: number): Promise<ToastLine> =>
+      poll(() => toasts(a.home).filter((x) => x.kind === 'needs-permission')[n] ?? null, 20_000);
+    const offers = BUTTONS_HERE ? 'open,deny' : '';
+
+    // a plan
+    await streamPrompter(a)(title, '!permplan PLAN-MARKER');
+    const plan = await toastAfter(0);
+    expect(plan.requestId).not.toBe('');
+    expect(plan.offers).toBe(offers);
+
+    // The button's way to the question, from the part the app is told: nothing can
+    // press a real one. The card was left on another tab, where no question is.
+    const approve = w.getByText('Approve this plan?');
+    await expect(approve).toBeVisible({ timeout: 15_000 });
+    await w.getByRole('tab', { name: 'Changes' }).click();
+    await expect(approve).toHaveCount(0);
+    await a.app.evaluate(({ BrowserWindow }, cardId) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('sessions:revealCard', { cardId });
+    }, plan.cardId);
+    await expect(approve).toBeVisible({ timeout: 15_000 });
+    expect(await heldCount(w)).toBe(1); // opened, not answered
+    await w.getByRole('button', { name: 'Deny', exact: true }).click();
+    await expect.poll(() => heldCount(w)).toBe(0);
+
+    // a change to a file
+    await blurApp(a);
+    await permissionHolderEdit(a)(title);
+    const edit = await toastAfter(1);
+    expect(edit.requestId).not.toBe(plan.requestId);
+    expect(edit.offers).toBe(offers);
   });
 });
