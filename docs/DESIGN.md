@@ -4625,6 +4625,16 @@ dir, one pipeline fed by main process + all renderer windows.
 - **Diagnostics bundle**: one click → local zip (recent logs, app + provider CLI
   versions, OS/display topology, sanitized settings). Produced locally, sent
   nowhere unless the user sends it (P8-compatible).
+  *As built (issue 2378, 2026-12-28).* The tickets are public, so no file is
+  copied into the zip: each is written again with names, folders and addresses
+  replaced by stand-ins ("project 1", "folder 3"), one table for the whole zip
+  and for the ticket's text. `workspace.json` and the fields of a log line are
+  **allow-lists** (`main/diagnostics/report-files.ts`): a field nobody listed
+  comes out as "left out", so a new field can make a report less useful, never
+  less private. Free text (error messages) stays and is searched
+  (`stand-ins.ts`); a search cannot know every name, which is why nothing else
+  relies on it. A file that cannot be rewritten is left out and named in the
+  info file. The logs on disk keep the real names: they are the user's own.
 - Fail-open: full disk / broken pipe degrades logging, never the app. Log level
   + per-subsystem debug toggles in settings.
 

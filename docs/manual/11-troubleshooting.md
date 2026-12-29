@@ -536,8 +536,12 @@ timestamps.
 | macOS | `~/Library/Logs/switchboard` |
 | Linux | `~/.config/switchboard/logs` |
 
-TODO: confirm these paths against a packaged build, and note what's safe to
-share — logs include folder paths and command lines.
+TODO: confirm these paths against a packaged build.
+
+**These files are the originals.** They hold session names, folder paths and
+addresses as they are, so don't put them on a public page. The zip that
+[Report a problem](#sending-a-problem-report) makes is the copy to share: the
+names in it are replaced.
 
 ## switchboard is slowing my whole computer down
 
@@ -616,11 +620,8 @@ and nothing else happens — the app does not pull you back to where you were
 when you pressed Send.
 
 **Whichever you choose, the zip is always written and always shown to you in
-Explorer.** It contains your log files, your workspace file, a short summary of
-your build and machine, and — if the app has been recording them — the
-performance timings described in
-[When it feels slow](19-performance.md). It deliberately does **not** contain
-your conversations.
+Explorer.** What is in it, and what is not, is [below](#what-is-in-the-zip).
+The box says the same in short.
 
 **Reports about speed carry their numbers in the text**, not only in the zip: how
 long typing and switching sessions actually took, how often the app was too busy
@@ -640,6 +641,46 @@ touched the keyboard or mouse**, and **how much memory the app was using**. The
 first matters more than it sounds: a stall while you were away is a very
 different thing from a stall while you were typing, and without that number the
 two look identical afterwards.
+
+### What is in the zip
+
+**The ticket is public: anyone can read it and download the zip from it.** So
+the zip holds what is needed to find the fault, and not what you are working on.
+
+It contains:
+
+- switchboard's log files;
+- your saved layout and settings (`workspace.json`);
+- a short summary of your build and your computer: versions, Windows version,
+  number of processor cores, memory;
+- the performance summary and, if you ever switched it on, the detailed timings
+  described in [When it feels slow](19-performance.md).
+
+**Names are replaced before anything goes in.** Each one gets a stand-in, and it
+is the same one everywhere in that zip, so the log can still be followed:
+
+| In your files | In the zip |
+|---|---|
+| the name of a project, a session or a PM | `project 1`, `session 4` |
+| a folder, a worktree, a file | `folder 3`, `folder 3\file 7.ts` |
+| a branch | `branch 2` (`main` stays `main`) |
+| a repository, ticket or pull request address | `repository 1/pull/12` |
+| your user name, your computer's name, an e-mail address | `user`, `computer`, `e-mail 1` |
+| job texts, reports, notes, drafts, reasons, your own commands | left out; only how long they were |
+
+Numbers, times, versions, error messages and the processor readings stay as they
+are. **Your conversations are never in it.**
+
+If the names in a file can't be replaced, that file is left out, and
+`bundle-info.txt` in the zip says which one.
+
+Two things to know:
+
+- **What you type in the box is posted exactly as you typed it.** Don't put a
+  name there that you want to keep to yourself.
+- An error message can quote words that switchboard has no way of knowing are a
+  name. If you work on something nobody may hear of, open the zip and read
+  through it before you drag it onto the ticket. It is all plain text.
 
 ### Filing to GitHub
 

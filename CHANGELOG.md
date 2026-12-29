@@ -147,6 +147,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and
   a file that has been deleted since says so. (Issue 2358)
 
+### Changed
+
+- **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
+  names of your projects, sessions, branches, folders, repositories and of yourself are replaced
+  first ("project 1", "folder 3"), and job texts, reports and notes are left out. Error messages,
+  times and numbers stay. The box and the ticket now say what is in the zip and that anyone can
+  read the ticket. (Issue 2378)
+
 ### Fixed
 
 - **A PM you never opened stays off the screen when you change the layout.** Focus and then Grid, picked

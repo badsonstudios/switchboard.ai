@@ -270,7 +270,9 @@ Being straight about it, so you don't go looking:
 - **Something looks like a bug** — **Help ▸ Report a problem…** collects the logs
   and files the report on GitHub for you (or, if this computer isn't signed in
   to GitHub, opens GitHub's form in your browser with it filled in). You need a
-  GitHub account. Say what you did and what you expected.
+  GitHub account. Say what you did and what you expected. The report is public;
+  the names of your projects and folders are
+  [taken out of the files](11-troubleshooting.md#what-is-in-the-zip) first.
 
 ---
 

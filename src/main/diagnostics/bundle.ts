@@ -2,7 +2,13 @@
 //
 // What goes in, and the one thing that deliberately does not:
 //
-//   • the whole logs directory — `switchboard.log` and its rotated siblings.
+// NOTHING IS COPIED INTO IT (issue 2378). The zip ends up on a public ticket,
+// so every file is written again with its names, folders and addresses replaced
+// (`report-files.ts`). A file that cannot be is LEFT OUT and the info file says
+// so; there is no path here that adds the raw bytes.
+//
+//   • `switchboard.log` and its rotated siblings, and no other file that
+//     happens to be in that directory.
 //     Since #719 these carry a `cpu heartbeat` line every minute naming which
 //     process was burning, which is the evidence this whole feature exists to
 //     move off the machine.
@@ -29,6 +35,8 @@ import type { BundleResult, SkippedEntry } from '../../shared/diagnostics';
 import type { BuildIdentity } from '../../shared/build-identity';
 import { CAPTURE_FILE } from './perf-capture';
 import { summaryAsText, type PerfSummary } from '../../shared/perf';
+import { publicBranch, ReportWords, type Snapshot } from './report-files';
+import { machineNames, type MachineNames } from './stand-ins';
 
 export interface BundleDeps {
   /** `app.getPath('logs')` */
@@ -49,6 +57,8 @@ export interface BundleDeps {
    * only legible inside the app it came from does not survive that trip.
    */
   perf?: PerfSummary;
+  /** whose computer this is; injectable so a test does not depend on its machine */
+  machine?: MachineNames;
 }
 
 /**
@@ -79,7 +89,7 @@ export function bundleInfo(
     `collected:     ${at.toISOString()}`,
     `version:       ${deps.version}`,
     `commit:        ${id.commit ?? 'unknown'}${id.dirty ? ' (dirty tree)' : ''}`,
-    `branch:        ${id.branch ?? 'unknown'}`,
+    `branch:        ${publicBranch(id.branch)}`,
     `built:         ${id.builtAt ?? 'unknown'}`,
     `app uptime:    ${Math.round(deps.uptimeMs / 1000)}s`,
     `platform:      ${process.platform} ${os.release()}`,
@@ -93,6 +103,10 @@ export function bundleInfo(
   // Stated in the bundle itself, not only in the code: whoever opens this must
   // be able to tell "there was no log" from "we chose not to include it".
   lines.push('', 'transcripts are deliberately NOT included (conversation content)');
+  lines.push(
+    'names, titles, folders and addresses are replaced by stand-ins ("project 1", "folder 3");',
+    'the same stand-in is the same thing in every file of this zip'
+  );
   // #927. Three outcomes, and they are not interchangeable: the detailed tier
   // was never switched on, it was on and the file is here, or it should have
   // been here and could not be read. The last one is a bug; the first is the
@@ -109,13 +123,19 @@ export function bundleInfo(
   return lines.join('\n') + '\n';
 }
 
-/** Every file directly inside `dir`, or [] when it cannot be listed. */
-function filesIn(dir: string, skipped: SkippedEntry[]): string[] {
+const OUR_LOG = /^switchboard\.log(?:\.\d+)?$/;
+
+/** Our log files directly inside `dir`, or [] when it cannot be listed. */
+function logsIn(dir: string, skipped: SkippedEntry[]): string[] {
   try {
-    return fs
+    const names = fs
       .readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isFile())
       .map((e) => e.name);
+    // Counted, not named: what somebody else put there is theirs, its name too.
+    const others = names.filter((n) => !OUR_LOG.test(n)).length;
+    if (others > 0) skipped.push({ name: `other files in the logs folder (${others})`, reason: 'not written by switchboard' });
+    return names.filter((n) => OUR_LOG.test(n));
   } catch (err) {
     // A missing logs dir is an ordinary first-boot state, not an error.
     skipped.push({ name: path.basename(dir), reason: `could not list: ${errorText(err)}` });
@@ -142,23 +162,37 @@ function readOrSkip(full: string, label: string, skipped: SkippedEntry[]): Buffe
   }
 }
 
+/** The zip, and the table its files were rewritten with, for the ticket's text. */
+export interface BuiltReport {
+  bundle: BundleResult;
+  /** null when the table could not be made; then no file went in either */
+  words: ReportWords | null;
+}
+
+/** The reason in the info file for a file whose names could not be replaced. */
+export const NOT_REPLACED = 'the names in it could not be replaced, so it was left out';
+
 /**
  * Assemble the zip. Never throws — every failure lands in the result.
  */
 export async function buildBundle(deps: BundleDeps): Promise<BundleResult> {
+  return (await buildReport(deps)).bundle;
+}
+
+export async function buildReport(deps: BundleDeps): Promise<BuiltReport> {
   const at = (deps.now ?? (() => new Date()))();
   const skipped: SkippedEntry[] = [];
-  const zip = new ZipFile();
+  const files: Snapshot[] = [];
 
-  for (const name of filesIn(deps.logsDir, skipped)) {
-    const buf = readOrSkip(path.join(deps.logsDir, name), `logs/${name}`, skipped);
-    if (buf) zip.addBuffer(buf, `logs/${name}`);
+  for (const name of logsIn(deps.logsDir, skipped)) {
+    const bytes = readOrSkip(path.join(deps.logsDir, name), `logs/${name}`, skipped);
+    if (bytes) files.push({ name: `logs/${name}`, kind: 'log', bytes });
   }
 
   const workspace = path.join(deps.userDataDir, 'workspace.json');
   if (fs.existsSync(workspace)) {
-    const buf = readOrSkip(workspace, 'workspace.json', skipped);
-    if (buf) zip.addBuffer(buf, 'workspace.json');
+    const bytes = readOrSkip(workspace, 'workspace.json', skipped);
+    if (bytes) files.push({ name: 'workspace.json', kind: 'workspace', bytes });
   } else {
     skipped.push({ name: 'workspace.json', reason: 'not present' });
   }
@@ -174,20 +208,38 @@ export async function buildBundle(deps: BundleDeps): Promise<BundleResult> {
   // being reported on sat in `.1`, untouched — which is the one scenario where
   // the capture is most worth having.
   const capture = path.join(deps.userDataDir, CAPTURE_FILE);
-  let captured = false;
   if (fs.existsSync(capture)) {
-    const buf = readOrSkip(capture, CAPTURE_FILE, skipped);
-    if (buf) {
-      zip.addBuffer(buf, CAPTURE_FILE);
-      captured = true;
-    }
+    const bytes = readOrSkip(capture, CAPTURE_FILE, skipped);
+    if (bytes) files.push({ name: CAPTURE_FILE, kind: 'capture', bytes });
   } else {
     skipped.push({ name: CAPTURE_FILE, reason: 'not present (detailed capture has never been on)' });
   }
   const rotated = `${capture}.1`;
   if (fs.existsSync(rotated)) {
-    const buf = readOrSkip(rotated, `${CAPTURE_FILE}.1`, skipped);
-    if (buf) zip.addBuffer(buf, `${CAPTURE_FILE}.1`);
+    const bytes = readOrSkip(rotated, `${CAPTURE_FILE}.1`, skipped);
+    if (bytes) files.push({ name: `${CAPTURE_FILE}.1`, kind: 'capture', bytes });
+  }
+
+  let words: ReportWords | null = null;
+  try {
+    const machine = deps.machine ?? machineNames(os, process.env);
+    words = await ReportWords.learn(files, machine, namesBackup(`${workspace}.bak`));
+  } catch {
+    // Every file below is left out, and says so.
+  }
+
+  const zip = new ZipFile();
+  let captured = false;
+  for (const f of files) {
+    try {
+      if (words === null) throw new Error(NOT_REPLACED);
+      zip.addBuffer(await words.rewrite(f), f.name);
+      if (f.name === CAPTURE_FILE) captured = true;
+    } catch {
+      // The error itself is not quoted: a parser's message can hold a piece of
+      // the very file that is being left out.
+      skipped.push({ name: f.name, reason: NOT_REPLACED });
+    }
   }
 
   // #927. Plain text rather than JSON: the capture file beside it is already
@@ -202,6 +254,9 @@ export async function buildBundle(deps: BundleDeps): Promise<BundleResult> {
   } else {
     skipped.push({ name: 'performance-summary.txt', reason: 'the app could not read its own counters' });
   }
+
+  // The reasons quote the paths they failed on.
+  for (const s of skipped) s.reason = words === null ? 'could not be included' : words.text(s.reason);
 
   // LAST, so it can report what the walk above could not collect.
   zip.addBuffer(Buffer.from(bundleInfo(deps, at, skipped, captured), 'utf8'), 'bundle-info.txt');
@@ -219,11 +274,14 @@ export async function buildBundle(deps: BundleDeps): Promise<BundleResult> {
     });
   } catch (err) {
     return {
-      ok: false,
-      path: null,
-      bytes: 0,
-      skipped: [...skipped, { name: 'the bundle itself', reason: errorText(err) }],
-      problem: 'bundle-failed',
+      bundle: {
+        ok: false,
+        path: null,
+        bytes: 0,
+        skipped: [...skipped, { name: 'the bundle itself', reason: errorText(err) }],
+        problem: 'bundle-failed',
+      },
+      words,
     };
   }
 
@@ -233,5 +291,14 @@ export async function buildBundle(deps: BundleDeps): Promise<BundleResult> {
   } catch {
     // The zip closed but cannot be stat'ed — report the path anyway; it exists.
   }
-  return { ok: true, path: out, bytes, skipped };
+  return { bundle: { ok: true, path: out, bytes, skipped }, words };
+}
+
+/** The last good copy of the workspace file. Read for the names in it, never put in the zip. */
+function namesBackup(file: string): Buffer | undefined {
+  try {
+    return fs.readFileSync(file);
+  } catch {
+    return undefined; // the ordinary case on a first run
+  }
 }

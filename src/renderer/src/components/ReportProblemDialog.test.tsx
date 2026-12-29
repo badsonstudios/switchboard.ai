@@ -147,6 +147,18 @@ describe('the report dialog', () => {
     expect(dialog()?.textContent).not.toMatch(/email|mail app/i);
   });
 
+  it('says that the ticket is public and what is in the zip, for both destinations (issue 2378)', async () => {
+    await render(true);
+    for (const where of ['github', 'zip']) {
+      await click(destination(where)!);
+      const note = host.querySelector('[data-report-public-note]')?.textContent;
+      expect(note).toContain('Anyone can read the ticket');
+      expect(note).toContain('posted as you typed it');
+      expect(note).toContain("switchboard's log, your saved layout and settings");
+      expect(note).toContain('replaced by stand-ins');
+    }
+  });
+
   it('always says the zip is not attached', async () => {
     // The one sentence this feature cannot afford to drop: the API physically
     // cannot attach a file, and a dialog that implied otherwise would lose the

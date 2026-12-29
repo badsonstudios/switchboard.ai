@@ -270,7 +270,9 @@ describe('diag:submit — destinations', () => {
     expect(body).toContain('the fans spun up');
     // a URL cannot carry the zip, so the body says to drag it on, and where it is
     expect(body).toContain('drag the diagnostic zip onto this issue');
-    expect(body).toContain(r.bundle.path!);
+    // by its file name: the folder it is in names the user, and the issue is public
+    expect(body).toContain(path.basename(r.bundle.path!));
+    expect(body).not.toContain(path.dirname(r.bundle.path!));
     expect(body).toContain('### Build and machine');
   });
 

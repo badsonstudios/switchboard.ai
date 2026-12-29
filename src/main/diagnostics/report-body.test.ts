@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -7,6 +7,7 @@ import {
   recentBusyMinutes,
   MAX_HEARTBEAT_LINES,
 } from './report-body';
+import { ReportWords } from './report-files';
 import { REPORT_REPO } from '../../shared/diagnostics';
 import { MAX_ISSUE_URL_CHARS } from '../../shared/feedback';
 import { UNKNOWN_BUILD_IDENTITY } from '../../shared/build-identity';
@@ -14,6 +15,12 @@ import { tempDir, cleanupTempDirs } from '../../test-temp-dirs';
 import { summarise } from '../../shared/perf';
 
 afterEach(() => cleanupTempDirs());
+
+/** a table that knows nobody: these tests are about the layout of the text */
+let words: ReportWords;
+beforeAll(async () => {
+  words = await ReportWords.learn([], { users: [], computers: [], homes: [] });
+});
 
 const beat = (level: string, i: number): string =>
   `{"ts":"2026-09-18T0${i}:00:00Z","level":"${level}","subsystem":"cpu","msg":"cpu heartbeat","coreCount":32,"totalCores":${i}}`;
@@ -30,6 +37,7 @@ function deps(over: Partial<Parameters<typeof composeIssueBody>[0]> = {}) {
     version: '0.8.90',
     identity: UNKNOWN_BUILD_IDENTITY,
     logsDir: tempDir('sb-report-empty-'),
+    words,
     bundlePath: 'C:\\Users\\x\\switchboard-logs-v0.8.90-2026-09-18-1432.zip',
     uptimeMs: 7_200_000,
     now: () => new Date('2026-09-18T14:32:00Z'),
@@ -40,7 +48,7 @@ function deps(over: Partial<Parameters<typeof composeIssueBody>[0]> = {}) {
 describe('recentBusyMinutes', () => {
   it('takes only the WARN heartbeats, not the quiet ones', () => {
     const dir = logsWith([beat('info', 1), beat('warn', 2), beat('info', 3), beat('warn', 4)]);
-    const got = recentBusyMinutes(dir);
+    const got = recentBusyMinutes(dir, words);
     expect(got).toHaveLength(2);
     expect(got.every((l) => l.includes('"level":"warn"'))).toBe(true);
   });
@@ -50,23 +58,23 @@ describe('recentBusyMinutes', () => {
       '{"level":"warn","subsystem":"git","msg":"something else"}',
       beat('warn', 2),
     ]);
-    expect(recentBusyMinutes(dir)).toHaveLength(1);
+    expect(recentBusyMinutes(dir, words)).toHaveLength(1);
   });
 
   it('keeps the MOST RECENT, because a freeze is at the end of the log', () => {
     const dir = logsWith(Array.from({ length: 30 }, (_, i) => beat('warn', i % 10)));
-    const got = recentBusyMinutes(dir, 5);
+    const got = recentBusyMinutes(dir, words, 5);
     expect(got).toHaveLength(5);
     expect(got[4]).toBe(beat('warn', 29 % 10));
   });
 
   it('returns nothing rather than throwing when there is no log at all', () => {
-    expect(recentBusyMinutes(tempDir('sb-report-none-'))).toEqual([]);
+    expect(recentBusyMinutes(tempDir('sb-report-none-'), words)).toEqual([]);
   });
 
   it('defaults to a readable cap', () => {
     const dir = logsWith(Array.from({ length: 50 }, () => beat('warn', 1)));
-    expect(recentBusyMinutes(dir)).toHaveLength(MAX_HEARTBEAT_LINES);
+    expect(recentBusyMinutes(dir, words)).toHaveLength(MAX_HEARTBEAT_LINES);
   });
 });
 
@@ -235,7 +243,7 @@ describe('composeBrowserIssue — the no-credential path (#1494)', () => {
   it('LONG DIAGNOSTICS never push the URL over the cap, and the user’s text is whole', () => {
     // Every heartbeat slot full, each line padded: the diagnostics alone are far
     // past what a link can carry.
-    const fat = (i: number): string => beat('warn', i % 10).replace('}', `,"pad":"${'x'.repeat(900)}"}`);
+    const fat = (i: number): string => beat('warn', i % 10).replace('}', `,"pad":[${Array(225).fill(123).join(',')}]}`);
     const logsDir = logsWith(Array.from({ length: 40 }, (_, i) => fat(i)));
     const description = 'line one\n\n' + 'a sentence the user wrote. '.repeat(60);
     const r = composeBrowserIssue(browserDeps({ logsDir, description }));
@@ -254,7 +262,7 @@ describe('composeBrowserIssue — the no-credential path (#1494)', () => {
     // heartbeats, which alone would fill a link. Character trimming from the
     // end used to cut Responsiveness every time and leave the json fence open.
     const real = (i: number): string =>
-      `{"ts":"2026-10-28T1${i % 10}:00:00.000Z","level":"warn","subsystem":"cpu","msg":"cpu heartbeat","coreCount":32,"totalCores":${i},"idleMs":${i * 1000},"rssMb":812,"processes":[{"type":"Browser","pid":${1000 + i},"cpu":${i}.5},{"type":"GPU","pid":${2000 + i},"cpu":3.1},{"type":"Tab","pid":${3000 + i},"cpu":41.7,"name":"switchboard.ai"}],"lagMs":${i * 7}}`;
+      `{"ts":"2026-10-28T1${i % 10}:00:00.000Z","level":"warn","subsystem":"cpu","msg":"cpu heartbeat","coreCount":32,"totalCores":${i},"idleMs":${i * 1000},"rssMb":812,"procs":[{"type":"Browser","pid":${1000 + i},"cpu":${i}.5},{"type":"GPU","pid":${2000 + i},"cpu":3.1},{"type":"Tab","pid":${3000 + i},"cpu":41.7,"name":"switchboard.ai"}],"lagMs":${i * 7}}`;
     const lines = Array.from({ length: 12 }, (_, i) => real(i));
     const logsDir = logsWith(lines);
     const perf = summarise({
@@ -281,7 +289,7 @@ describe('composeBrowserIssue — the no-credential path (#1494)', () => {
   });
 
   it('says the busy minutes were left out, not that there were none, when no line fits', () => {
-    const fat = (i: number): string => beat('warn', i).replace('}', `,"pad":"${'"'.repeat(2000)}"}`);
+    const fat = (i: number): string => beat('warn', i).replace('}', `,"pad":[${Array(2000).fill(123).join(',')}]}`);
     const r = composeBrowserIssue(browserDeps({ logsDir: logsWith([fat(1), fat(2)]) }));
     if (!r.ok) throw new Error('expected a url');
     const body = bodyOf(r.url);
