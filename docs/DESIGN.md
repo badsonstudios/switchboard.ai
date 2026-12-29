@@ -1927,6 +1927,9 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
   A card the user rearranged since belongs to a NEWER layout, and replaying its
   old rung would discard the more recent arrangement rather than restore the
   prior one.)*
+  *(Added 2026-12-28, issue 2285: closing the maximized session is an undo too, by
+  the same two rules, also in a project that is not on screen. Until then the
+  snapshot went with the session and the folded cards stayed folded.)*
 
 ### 5.9 Notifications & rules engine
 

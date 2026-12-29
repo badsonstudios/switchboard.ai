@@ -732,6 +732,10 @@ Sessions you've *brought back since* are left where you
 put them: undoing a maximize puts back the parts of the arrangement you haven't
 changed, rather than overwriting newer decisions with older ones.
 
+Closing the maximized session ends the maximize too, and the sessions that were
+folded away for it come back. That is also so when you close it from the Sessions
+list while another project is on screen: they are there when you go back.
+
 Picking a layout mode while a session is maximized ends the maximize: you've
 just asked for a whole arrangement, so that's the one you get. And a maximize
 isn't a trap — clicking another session of the same project while one is maximized brings that one
