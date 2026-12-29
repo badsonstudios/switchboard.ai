@@ -33,6 +33,7 @@ import os from 'os';
 import { ZipFile } from 'yazl';
 import type { BundleResult, SkippedEntry } from '../../shared/diagnostics';
 import type { BuildIdentity } from '../../shared/build-identity';
+import { AIS_FILE } from '../ai-catalog/ais-store';
 import { CAPTURE_FILE } from './perf-capture';
 import { summaryAsText, type PerfSummary } from '../../shared/perf';
 import { publicBranch, ReportWords, type Snapshot } from './report-files';
@@ -223,7 +224,10 @@ export async function buildReport(deps: BundleDeps): Promise<BuiltReport> {
   let words: ReportWords | null = null;
   try {
     const machine = deps.machine ?? machineNames(os, process.env);
-    words = await ReportWords.learn(files, machine, namesBackup(`${workspace}.bak`));
+    words = await ReportWords.learn(files, machine, {
+      backup: forItsNames(`${workspace}.bak`),
+      ais: forItsNames(path.join(deps.userDataDir, AIS_FILE)),
+    });
   } catch {
     // Every file below is left out, and says so.
   }
@@ -294,11 +298,11 @@ export async function buildReport(deps: BundleDeps): Promise<BuiltReport> {
   return { bundle: { ok: true, path: out, bytes, skipped }, words };
 }
 
-/** The last good copy of the workspace file. Read for the names in it, never put in the zip. */
-function namesBackup(file: string): Buffer | undefined {
+/** A file that is read for the names in it, and never put in the zip. */
+function forItsNames(file: string): Buffer | undefined {
   try {
     return fs.readFileSync(file);
   } catch {
-    return undefined; // the ordinary case on a first run
+    return undefined; // the ordinary case: not every machine has one
   }
 }

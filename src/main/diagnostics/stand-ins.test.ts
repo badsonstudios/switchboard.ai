@@ -59,6 +59,9 @@ describe('paths in free text', () => {
     ['D%3A%5CWork%5CQuillfeather', 'folder 2'],
     ['D--Work-Quillfeather', 'folder 2'],
     ['\\\\nas\\share\\plan.ts', '\\folder 4\\folder 5\\file 1.ts'],
+    ['open //nas/share/plan.ts', 'open /folder 4/folder 5/file 1.ts'],
+    ['open \\\\?\\UNC\\nas\\share\\plan.ts', 'open \\folder 4\\folder 5\\file 1.ts'],
+    ['open \\\\?\\D:\\Work\\Quillfeather\\src', 'open folder 2\\src'],
     ['/home/tulip/thing/x.py', '/home/folder 4/folder 5/file 1.py'],
     ['C:\\Windows\\System32\\cmd.exe', 'C:\\Windows\\System32\\cmd.exe'],
   ])('%s', (raw, want) => expect(table().text(raw)).toBe(want));
@@ -78,6 +81,12 @@ describe('addresses', () => {
     ['https://wiki.tulip.example/page?q=1', 'address 2'],
     ['getaddrinfo ENOTFOUND git.tulip.example', 'getaddrinfo ENOTFOUND address 1'],
     ['connect ECONNREFUSED 10.1.2.3:443', 'connect ECONNREFUSED address 1:443'],
+    ['connect ECONNREFUSED fe80::1ff:fe23:4567:890a', 'connect ECONNREFUSED address 1'],
+    ['listen on [2001:db8::7334]:443 failed', 'listen on address 1:443 failed'],
+    ['listen on ::1 at 10:41:07', 'listen on ::1 at 10:41:07'],
+    ['ssh: connect to host tulipbox port 22: Connection timed out', 'ssh: connect to host address 1 port 22: Connection timed out'],
+    ['Could not resolve hostname git.tulip.example: Name not known', 'Could not resolve hostname address 1: Name not known'],
+    ['opened slack://channel?team=tulip', 'opened address 1'],
     ['calling mcp__tulip__lookup failed', 'calling name 1 failed'],
     ['calling mcp__switchboard__read_job failed', 'calling mcp__switchboard__read_job failed'],
     ['http://127.0.0.1:62765/x', 'http://127.0.0.1:62765/[...]'],
@@ -85,8 +94,41 @@ describe('addresses', () => {
   ])('%s', (raw, want) => expect(table().text(raw)).toBe(want));
 });
 
+describe('names that a message says are names', () => {
+  it.each([
+    ['fatal: invalid reference: zinnia', 'fatal: invalid reference: branch 1'],
+    ["error: The branch 'fix/zinnia' is not fully merged", "error: The branch 'branch 1' is not fully merged"],
+    ['! [rejected]  zinnia -> origin/zinnia (fetch first)', '! [rejected]  branch 1 -> origin/branch 1 (fetch first)'],
+    ['CONFLICT (content): Merge conflict in Zinnia plan.md', 'CONFLICT (content): Merge conflict in file 1.md'],
+    ['Zinnia.docx is missing', 'file 1.docx is missing'],
+    ['MCP server zinnia did not start', 'MCP server name 1 did not start'],
+    ['Author: Zinnia Tulip <z@tulip.example>', 'Author: name 1 <e-mail 1>'],
+    ['HEAD is now at 3f78685 and 3f786850e387550fdab836ed7e6dc881de23001b', 'HEAD is now at hash 1 and hash 2'],
+  ])('%s', (raw, want) => expect(table().text(raw)).toBe(want));
+
+  it('teaches them, so the message before it knows the name too', () => {
+    const t = table();
+    t.learnText('fatal: invalid reference: zinnia');
+    expect(t.text('the zinnia worktree is gone')).toBe('the branch 1 worktree is gone');
+  });
+});
+
+describe('a word in quotes', () => {
+  it('is replaced there, and does not become a name for the rest of the zip', () => {
+    const t = table();
+    expect(t.text('{"code":"ENOENT","syscall":"openat"}')).toBe('{"code":"ENOENT","syscall":"name 1"}');
+    expect(t.text('ENOENT: openat failed')).toBe('ENOENT: openat failed');
+    expect(t.text('no "openat" here')).toBe('no "name 1" here');
+  });
+});
+
 describe('what stays readable', () => {
   it.each([
+    "listen 'EADDRINUSE', code 'ERR_STREAM_WRITE_AFTER_END'",
+    "error: option '--effort <value>' is invalid",
+    "SyntaxError: Unexpected token 'export'",
+    'at write (node:internal/stream_base_commons:161:15) at node:fs/promises:12:3',
+    'listen EADDRINUSE \\\\.\\pipe\\switchboard-bus-123',
     'Error: ENOENT: no such file or directory',
     "Cannot read properties of undefined (reading 'cardId')",
     'exit 0; parseFailures=0 overlongLines=0 pendingBytes=0',
@@ -102,6 +144,19 @@ describe('what stays readable', () => {
       'Command failed: git branch --force [...] --author=[...]\nfatal: bad revision'
     );
   });
+});
+
+it('reads any message in a moment, whatever it is made of', () => {
+  // The first two took most of a second each, with the app standing still. The
+  // limit is far above what they take now, for a computer that is busy.
+  const letters = ['a'.repeat(19_000), 'a.'.repeat(9_500), '\\'.repeat(9_000), `${'a.'.repeat(990)} `.repeat(9), `${'\\'.repeat(1_900)} `.repeat(9), 'a@'.repeat(990)];
+  const t = table();
+  t.text('warm up');
+  for (const s of letters) {
+    const from = performance.now();
+    t.text(s);
+    expect(performance.now() - from, s.slice(0, 4)).toBeLessThan(400);
+  }
 });
 
 it('asks the computer for its names, and does without the ones it will not give', () => {

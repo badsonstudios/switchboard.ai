@@ -666,6 +666,10 @@ is the same one everywhere in that zip, so the log can still be followed:
 | a branch | `branch 2` (`main` stays `main`) |
 | a repository, ticket or pull request address | `repository 1/pull/12` |
 | your user name, your computer's name, an e-mail address | `user`, `computer`, `e-mail 1` |
+| another computer or server, by name or by number | `address 5` |
+| an AI you added yourself | `AI 1` |
+| a commit | `hash 4` |
+| an extra option you gave Claude | its name, not what you set it to: `--agent=[...]` |
 | job texts, reports, notes, drafts, reasons, your own commands | left out; only how long they were |
 
 Numbers, times, versions, error messages and the processor readings stay as they
@@ -678,9 +682,14 @@ Two things to know:
 
 - **What you type in the box is posted exactly as you typed it.** Don't put a
   name there that you want to keep to yourself.
-- An error message can quote words that switchboard has no way of knowing are a
-  name. If you work on something nobody may hear of, open the zip and read
-  through it before you drag it onto the ticket. It is all plain text.
+- **A name can still be in the middle of an error message.** That can happen to
+  a name switchboard doesn't know, when nothing marks it as one. It can also
+  happen to a name it does know, when that is an ordinary word (a project called
+  `Build` or `Sandbox Home`) or has only one or two letters: replacing those
+  everywhere would make the log unreadable. In its own field, in quotes and in a
+  folder's path such a name is replaced like any other. If you work on something
+  nobody may hear of, open the zip and read through it before you drag it onto
+  the ticket. It is all plain text.
 
 ### Filing to GitHub
 

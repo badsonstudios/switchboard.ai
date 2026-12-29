@@ -14,11 +14,13 @@
 // missed in every line above the one that explains it.
 //
 // THE FREE-TEXT SEARCH IS THE WEAK HALF, by nature: it can replace what it was
-// taught and what has a recognisable shape (a path, an address, something in
-// quotes). So free text is only ever used where the words are worth the risk,
+// taught, what has a recognisable shape (a path, an address, something in
+// quotes) and what git or ssh says is a name. So free text is only ever used where the words are worth the risk,
 // which is error messages. Everything else is an allow-list.
+import { isIPv6 } from 'net';
 import path from 'path';
 import { slugsForCwd } from '../transcripts/paths';
+import { BRANCH_HEADS, COMMON_BRANCHES, isErrorCode, isNodeFrame, isOurWord, KNOWN_ENDINGS, KNOWN_PARTS, MIME_HEADS, ORDINARY } from './known-words';
 
 export type StandInKind =
   | 'session'
@@ -35,6 +37,8 @@ export type StandInKind =
   | 'address'
   | 'e-mail'
   | 'program'
+  | 'AI'
+  | 'hash'
   | 'name';
 
 /** Who and where this is. Injected, so a test never depends on its machine. */
@@ -44,76 +48,18 @@ export interface MachineNames {
   homes: string[];
 }
 
-/**
- * Ordinary words. A name made ONLY of these ("app", "main window") is replaced
- * where it is clearly the name (its own field, in quotes, in a path) and not
- * in every sentence, or a project called "app" would turn the log to mush.
- * The same list says which parts of a relative path or a command are safe to
- * keep.
- */
-const ORDINARY = new Set(
-  `a about access account active add address agent agents ai all allow already an and answer any api app
-  application apps are args ask at auth auto back background backup bad bar base bash batch beta bin blocked board
-  body box branch browser bug build bus busy button by bytes cache call can cannot card cards changes chat check checkout
-  child claude cli client close closed cmd code codex column command commands commit common config connection console
-  content context conversation copy core could count cpu crash create csv current custom data date debug default delete
-  demo desktop dev develop diff dir disk display do docs document done down draft edit editor electron empty end engine entry
-  env error errors event events exe exit expected external failed false feature feed fetch field file files find
-  first fix fo folder folders for found free from frame front full get git github go google gpu group grid half head
-  heads heartbeat help hidden high home hook hooks host hotfix html http https icon id idle image in index info inbox input install
-  internal into invalid ipc is issue issues it item items job jobs js json keep key kill label language last layout left
-  level lib light limit line lines link list live load local lock log login logs loop low machine main make manager manual
-  master max mcp medium memory menu merge message min missing mode model module modules mouse move my name native need
-  needs net network new next nh no node none normal not note notes now npm npx null number object of off old on one only open
-  opus or orchestrator order origin other out output page panel parse path paused pdf permission phone picture pid pin plain plan
-  play plugin plugins pm png pointer popup port post powershell pr preview process program project projects prompt provider proxy
-  prune pty public pull push python qa queue queued quiet quit read ready refs refused release remote remove rename renderer repo report
-  request reset restart restore result resume review right role root row rule run running save saved schema screen script
-  scripts search send server service session sessions set settings setup share shell show side site size skill skills
-  slot sound source spawn split src stage start started starting state status stop stopped store stream string stuck
-  switch switchboard sync system tab table tag task tasklist tasks temp template terminal test tests text than the theme then this
-  ticket time title to todo token tool tools top tree true try turn type ui undefined unknown untitled up update usage use
-  user users utf utility value version video view wait waiting warn warning was watch web webhook week when why window
-  windows with work worker workers working workspace worktree worktrees write yes you your zip fable haiku sonnet
-  mythos opencode gemini sandbox example hello world utils util shared assets dist packages package renderers
-  transcripts transcript diagnostics dispatch pinned collapsed focused visible smart focus block joining restore todos always never asked removed core contribution
-  contributions registered adapter lens palette theme feedback usage strip meter`.split(/\s+/)
-);
-
-/** Path parts that say nothing about anybody. Compared in lower case. */
-const KNOWN_PARTS = new Set(
-  `.claude .codex .git .github .vscode .env .env.example .mcp.json .gitignore .config .local .cache claude.md claude.local.md
-  agents.md memory memory.md settings.json settings.local.json .claude.json package.json package-lock.json tsconfig.json
-  readme.md changelog.md progress.md workspace.json workspace.json.bak switchboard.log node_modules projects users home appdata
-  roaming local locallow temp tmp programs program windows system32 bin lib usr etc opt var mnt private src test tests docs dist out
-  build scripts assets public logs sessions pm-sessions subagents hooks commands skills agents plugins ide todos worktrees
-  switchboard-worktrees switchboard desktop documents downloads library volumes application applications resources
-  worktree config head index objects refs heads index.js index.ts index.html cmd.exe powershell.exe pwsh.exe bash.exe
-  sh.exe git.exe node.exe claude.exe claude.cmd claude npm.cmd npx.cmd code.exe codex.exe electron.exe switchboard.exe rg.exe
-  windowspowershell v1.0`
-    .split(/\s+/)
-    .concat(['program files', 'program files (x86)', 'application support', 'switchboard.ai.exe'])
-);
-
-/** File endings worth keeping: they say what kind of file it was. */
-const KNOWN_ENDINGS = new Set(
-  `ts tsx js jsx mjs cjs json jsonl md txt log html htm css scss py cs csproj sln cpp c h hpp rs go java kt swift rb php sql
-  sh ps1 bat cmd exe dll node yml yaml toml xml ini cfg lock png jpg jpeg gif svg webp ico pdf doc docx xls xlsx ppt pptx csv
-  zip gz tar bak tmp env map wasm vue svelte wav mp3 mp4 db sqlite`.split(/\s+/)
-);
-
-const MIME_HEADS = new Set(['text', 'image', 'application', 'audio', 'video', 'font', 'multipart']);
-const BRANCH_HEADS = new Set(
-  'origin upstream refs feature feat fix bugfix hotfix release chore docs worktree users dev heads remotes'.split(' ')
-);
-/** Branch names every repository has. */
-export const COMMON_BRANCHES = new Set(['main', 'master', 'develop', 'dev', 'trunk', 'head', 'detached', 'unknown']);
-
 const FORGES = 'github\\.com|gitlab\\.com|bitbucket\\.org|codeberg\\.org|dev\\.azure\\.com|ssh\\.dev\\.azure\\.com|[\\w-]+\\.visualstudio\\.com';
 /** Address parts that say what kind of page it was. */
 const FORGE_PARTS = new Set(
   'pull pulls issues commit commits tree blob compare actions runs job releases tag _git _workitems edit pullrequest merge_requests - wiki'.split(' ')
 );
+const FORGE_AT = new RegExp(`(?<![\\w.-])(${FORGES})(?![\\w.-])((?::\\d+(?=/))?[:/].*)?`, 'i');
+/** What git, ssh and Node say just before they name a computer. */
+const HOST_NAMED =
+  /\b((?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET|could not resolve (?:host|hostname|proxy):?|connect(?:ion)? to(?: host)?|connection (?:closed|reset) by(?: remote host)?|failed to connect to) +)([A-Za-z\d][\w-]*(?:\.[\w-]+)*)/gi;
+/** A computer's name with nothing in front of it. Endings that code uses too (`.app`, `.map`) are not here. */
+const HOST_SHAPE =
+  /(?<![\w.@/\\-])(?:www\.[a-z\d-]+(?:\.[a-z\d-]+)+|(?:[a-z\d][a-z\d-]{0,62}\.){1,6}(?:com|org|lan|corp|intranet|example)|(?:[a-z\d][a-z\d-]{0,62}\.){2,6}(?:net|io|dev|co|edu|gov|local|internal|cloud|de|uk|ch|at|fr|nl|eu|us|ca|au))(?![\w-]|\.\w)/gi;
 /** Public services the app itself talks to: the host is worth keeping. */
 const SERVICE_HOSTS = new Set([
   'api.github.com',
@@ -138,6 +84,8 @@ const MARK = /[\u{F0000}-\u{FFFFD}]/gu;
 const HAS_MARK = /[\u{F0000}-\u{FFFFD}]/u;
 
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+/** Is there anything in it for `said`? Most messages have nothing. */
+const SAID = /branch|refer|revision|remote ref|ambiguous|pathspec|valid|unable to delete|already|->|conflict|merg|\?\? | -[bBcC] |\t|MCP server/i;
 /** ids and hashes: a short name must not be found inside one */
 const OPAQUE = new RegExp(`${UUID}|(?<![0-9A-Za-z])(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,64}(?![0-9A-Za-z])`, 'g');
 export const isUuid = (s: string): boolean => new RegExp(`^${UUID}$`).test(s);
@@ -169,12 +117,19 @@ const wordsOf = (s: string): string[] =>
     .filter((w) => w !== '');
 
 const isNumber = (w: string): boolean => /^\d+$/.test(w);
-const isOrdinaryWord = (w: string): boolean => ORDINARY.has(w) || isNumber(w) || w === 'v' || w === 'x';
+const isOrdinaryWord = (w: string): boolean => ORDINARY.has(w) || isNumber(w) || /^[a-z]$/.test(w);
 /** Only ordinary words and numbers, so nothing in it can be somebody's name. */
 export const isOrdinary = (s: string): boolean => {
   const words = wordsOf(s);
   return words.length > 0 && words.every(isOrdinaryWord);
 };
+/** Only our own words, plain English and numbers: `fetch-failed`, `--mcp-config`. */
+export const isOurs = (s: string): boolean => {
+  const words = wordsOf(s);
+  return words.length > 0 && words.every((w) => isOrdinaryWord(w) || isOurWord(w));
+};
+/** A commit, or an id that looks like one: letters and digits, so never a plain number. */
+export const isHash = (s: string): boolean => /^(?=[a-f]*\d)(?=\d*[a-f])(?:[0-9a-f]{7,40}|[0-9a-f]{64})$/.test(s);
 
 /** Text as the user would read it: `%20` and `%5C` are how a path hides. */
 function decodePercent(s: string): string {
@@ -200,20 +155,32 @@ interface TrieNode {
   mark?: string;
 }
 
-/** Where an absolute path can start. Sticky searches are built from it. */
+/**
+ * Where an absolute path can start. Sticky searches are built from it. Every
+ * run of slashes has a limit and can start only once, so that a message made of
+ * nothing but slashes is still read in one go.
+ */
 const PATH_START = new RegExp(
   [
     'file:/{2,3}(?=[A-Za-z]:|[^/\\s])',
-    '(?<![\\p{L}\\p{N}])(?:\\\\+[?.]\\\\+)?[A-Za-z]:[\\\\/]+(?=[^\\\\/\\s])',
-    '(?<![\\p{L}\\p{N}\\\\/:])\\\\{2,}(?=[\\w.$-]+\\\\)',
-    '(?<![\\p{L}\\p{N}~])~[\\\\/]+',
-    '%[A-Za-z]{3,20}%[\\\\/]+',
-    '\\$(?:HOME|env:[A-Z]+)[\\\\/]+',
+    // \\?\UNC\server\share, \\?\C:\x, C:\x
+    '(?<![\\p{L}\\p{N}\\\\/])[\\\\/]{2,8}[?.][\\\\/]{1,4}(?:UNC[\\\\/]{1,4}(?=[^\\\\/\\s])|(?=[A-Za-z]:[\\\\/]))',
+    '(?<![\\p{L}\\p{N}])[A-Za-z]:[\\\\/]{1,8}(?=[^\\\\/\\s])',
+    // \\server\share and //server/share
+    '(?<![\\p{L}\\p{N}\\\\/:])\\\\{2,8}(?=[\\w.$-]{1,80}\\\\)',
+    '(?<![\\p{L}\\p{N}\\\\/:])/{2,8}(?=[\\w.$-]{1,80}/[^\\s/])',
+    '(?<![\\p{L}\\p{N}~])~[\\\\/]{1,8}',
+    '%[A-Za-z]{3,20}%[\\\\/]{1,8}',
+    '\\$(?:HOME|env:[A-Z]{1,20})[\\\\/]{1,8}',
     '(?<![\\p{L}\\p{N}\\p{M}\\p{Co}.:/\\\\\\]>)*~-])/(?=[^\\s/\\\\]+/[^\\s/\\\\])',
   ].join('|'),
   'gu'
 );
 const PATH_LONGEST = 1200;
+const LONG_WORD = /\S{2001,}/g;
+/** `Plan 2.docx`'s last word: endings that a line of code can have too (`.map`, `.env`) are not here. */
+const FILE_SHAPE =
+  /(?<![\p{L}\p{N}\p{M}\p{Co}_.\\/@+-])[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.@+-]{0,120}\.(?:tsx?|jsx?|mjs|cjs|jsonl?|md|txt|html?|css|scss|py|csproj|sln|docx?|xlsx?|pptx?|pdf|csv|png|jpe?g|svg|sql|zip|ya?ml|toml|exe|ps1|sqlite)(?![\p{L}\p{N}_-]|\.\p{L})/giu;
 
 export class StandIns {
   private readonly labels: string[] = [];
@@ -230,6 +197,9 @@ export class StandIns {
   /** a worktree's folder and its branch are often one word; a field says which */
   private readonly branches = new Map<string, string>();
   private readonly slugs = new Map<string, string>();
+  /** ids the app itself keeps in a field: not commits, though they look like them */
+  private readonly ids = new Set<string>();
+  private readonly fixedMarks = new Map<string, string>();
   private readonly memo = new Map<string, string>();
   private readonly homes: string[];
 
@@ -240,7 +210,10 @@ export class StandIns {
       this.known.set(home, mark);
       this.teachSlug(home, mark);
     }
-    for (const u of machine.users) this.teach(u, this.fixed('user'));
+    for (const u of machine.users) {
+      this.teach(u, this.fixed('user'));
+      for (const part of u.split(/\s+/)) if (part !== u) this.teach(part, this.fixed('user'));
+    }
     for (const c of machine.computers) this.teach(c, this.fixed('computer'));
   }
 
@@ -255,8 +228,9 @@ export class StandIns {
   }
 
   private fixed(label: string): string {
-    const at = this.labels.indexOf(label);
-    return at >= 0 ? String.fromCodePoint(MARK_BASE + at) : this.addLabel(label);
+    let mark = this.fixedMarks.get(label);
+    if (mark === undefined) this.fixedMarks.set(label, (mark = this.addLabel(label)));
+    return mark;
   }
 
   private fresh(kind: StandInKind, tail = ''): string {
@@ -277,14 +251,29 @@ export class StandIns {
     });
   }
 
-  /** Remember a name for the free-text search, unless it is an ordinary word. */
+  /**
+   * Remember a name for the free-text search, unless it is an ordinary word.
+   * A branch or a folder made from the name has no accents, or a dash for them.
+   */
   private teach(name: string, mark: string): void {
-    const key = squash(name);
-    if (key === '' || this.names.has(key)) return;
-    this.names.set(key, mark);
+    const plain = name.normalize('NFD').replace(/\p{M}/gu, '');
+    for (const spelling of plain === name ? [name] : [name, plain, name.normalize('NFC').replace(/[^A-Za-z0-9]/g, '')]) {
+      const key = squash(spelling);
+      if (key === '' || this.names.has(key) || (spelling !== name && key.length < 4)) continue;
+      this.names.set(key, mark);
+      if (this.isSearched(spelling, key)) this.search(key, mark);
+    }
+  }
+
+  private isSearched(name: string, key: string): boolean {
     const words = wordsOf(name);
-    if (key.length < 3 || words.every(isNumber)) return;
-    if (words.every(isOrdinaryWord) && words.length < 3) return;
+    if (key.length < 3 || isErrorCode(name)) return false;
+    // "2026" is in every line; a telephone number is somebody's
+    if (words.every(isNumber)) return key.length >= 6;
+    return words.length >= 3 || !words.every(isOrdinaryWord);
+  }
+
+  private search(key: string, mark: string): void {
     let node = this.trie;
     for (const c of key) {
       let next = node.next.get(c);
@@ -294,13 +283,18 @@ export class StandIns {
     node.mark ??= mark;
   }
 
-  private nameMark(kind: StandInKind, text: string): string {
+  /**
+   * `search`: also look for it in every sentence. Off for a word we only GUESS
+   * is a name, because it stood in quotes: one `"syscall":"openat"` must not
+   * turn every later "openat" into "name 1".
+   */
+  private nameMark(kind: StandInKind, text: string, search = true): string {
     const key = squash(text) || `raw:${text.trim()}`;
     const had = this.names.get(key);
     if (had !== undefined) return had;
     const mark = this.fresh(kind);
-    if (key.startsWith('raw:')) this.names.set(key, mark);
-    else this.teach(text, mark);
+    if (search && !key.startsWith('raw:')) this.teach(text, mark);
+    else this.names.set(key, mark);
     return mark;
   }
 
@@ -309,13 +303,34 @@ export class StandIns {
     return text.trim() === '' ? text : this.finish(this.nameMark(kind, text));
   }
 
+  /** The stand-in for a field that may be a name: replaced here, not looked for elsewhere. */
+  guess(text: string): string {
+    return this.finish(this.nameMark('name', text, false));
+  }
+
+  hash(text: string): string {
+    return this.finish(this.keyed('hash', text));
+  }
+
+  keepId(id: string): void {
+    this.ids.add(id);
+  }
+
   branch(text: string): string {
     const bare = text.trim().replace(/^(?:refs\/)?(?:heads\/|remotes\/)?/, '');
     const m = /^(origin|upstream)\/(.+)$/.exec(bare);
     const own = m ? m[2] : bare;
     const lead = m ? `${m[1]}/` : '';
     if (own === '' || COMMON_BRANCHES.has(own.toLowerCase()) || /^v?\d+(\.\d+)+$/.test(own)) return text;
-    return lead + this.finish(this.branchMark(own));
+    return lead + this.finish(isHash(own) ? this.keyed('hash', own) : this.branchMark(own));
+  }
+
+  /** The same for a branch that a sentence names, quotes and all. */
+  private branchIn(text: string): string {
+    const m = /^(["'`]?)((?:refs\/)?(?:heads\/|remotes\/)?(?:(?:origin|upstream)\/)?)(.*?)(["'`]?[.,:;)]*)$/.exec(text);
+    if (m === null || m[3] === '' || HAS_MARK.test(text) || isHash(m[3]) || isErrorCode(m[3])) return text;
+    if (COMMON_BRANCHES.has(m[3].toLowerCase()) || /^[<>.=|+*-]+$/.test(m[3])) return text;
+    return m[1] + m[2] + this.branchMark(m[3]) + m[4];
   }
 
   private branchMark(own: string): string {
@@ -359,6 +374,40 @@ export class StandIns {
       } else this.seen.set(at, mark);
       if (!KNOWN_PARTS.has(part)) this.teach(part, mark);
     }
+  }
+
+  /**
+   * A path that a field holds, in a project no file lists any more. The folders
+   * down to the first one every project has ("src") are taught; what is below
+   * it is replaced in a path, but its words are too common to look for alone.
+   */
+  learnPath(raw: string): void {
+    const text = clean(raw);
+    if (!isAbsolutePath(text)) return;
+    const parts = normalPath(text, this.homes[0] ?? '').split('/');
+    const home = this.homes.find((h) => parts.join('/').startsWith(`${h}/`));
+    for (let i = home === undefined ? 0 : home.split('/').length; i < parts.length; i++) {
+      const part = parts[i];
+      const last = i === parts.length - 1;
+      if (part === '' || /^[a-z]:$/.test(part)) continue;
+      if (KNOWN_PARTS.has(part) || isOpaquePart(part)) {
+        if (this.folderSeen(parts, i)) return;
+        continue;
+      }
+      if (last && isOrdinaryFile(part)) return;
+      const at = parts.slice(0, i + 1).join('/');
+      const mark = this.known.get(at) ?? this.partMark(at, part, last);
+      if (!isOurs(part)) this.teach(part, mark);
+    }
+  }
+
+  /** Has the climb down `parts` passed a folder that has a stand-in? Then a project has begun. */
+  private folderSeen(parts: string[], upTo: number): boolean {
+    for (let i = upTo; i > 0; i--) {
+      const at = parts.slice(0, i).join('/');
+      if (this.known.has(at) || this.seen.has(at)) return true;
+    }
+    return false;
   }
 
   /** `raw` with every part that could say something replaced. Marks, not words. */
@@ -498,22 +547,82 @@ export class StandIns {
     return mark;
   }
 
-  private addresses(s: string): string {
+  /** One word of a text that has a public forge's address in it. */
+  private forgeWord(word: string): string {
+    const m = FORGE_AT.exec(word);
+    if (m === null) return word;
+    let from = m.index;
+    if (word[from - 1] === '@') {
+      // A token can hold any character, so with a scheme it all goes.
+      const scheme = word.lastIndexOf('://', from);
+      from = scheme >= 0 ? scheme + 3 : Math.max(word.lastIndexOf('/', from), word.lastIndexOf('=', from)) + 1;
+    }
+    const lead = word.slice(0, from).replace(/[a-z][a-z+]{0,10}:\/\/$/i, (scheme) => (m[2] === undefined ? scheme : ''));
+    if (m[2] === undefined || /^[:/]+$/.test(m[2])) return lead + word.slice(m.index);
+    return lead + this.forgeMarks(m[1], m[2]);
+  }
+
+  /** The stand-in for a computer on a network, known only by its name. */
+  private hostMark(host: string): string {
+    const mark = this.keyed('address', host);
+    this.teach(host, mark);
+    return mark;
+  }
+
+  /**
+   * The address of the user's own repository, wherever it is hosted. A server of
+   * their own has no shape to know it by, so its name, the group and the
+   * repository are each taught: git's messages name them one at a time.
+   */
+  learnRemote(raw: string): void {
+    const said = clean(raw).trim().replace(/^[a-z][a-z+]*:\/\//i, '');
+    const m = /^(?:.*@)?([\w-]+(?:\.[\w-]+)*)(?::\d+(?=\/))?[:/]+(.+?)(?:\.git)?\/*$/.exec(said);
+    if (m === null || FORGE_AT.test(m[1]) || isLocalHost(m[1]) || SERVICE_HOSTS.has(m[1].toLowerCase()) || /^[a-z]$/i.test(m[1])) return;
+    const mark = this.hostMark(m[1]);
+    const labels = m[1].split('.');
+    const own = labels.length < 2 ? undefined : labels[labels.length - (/^(?:co|com|org|net|ac|gov)$/i.test(labels[labels.length - 2]) ? 3 : 2)];
+    if (own !== undefined && own.length > 3) this.teach(own, mark);
+    const parts = m[2].split(/[?#]/)[0].split(/[/:]+/).filter((p) => p !== '');
+    parts.forEach((p, i) => this.teach(p, i === parts.length - 1 ? this.keyed('repository', m[1] + '/' + m[2]) : this.keyed('account', p)));
+  }
+
+  private ipv6(found: string): string {
+    const bare = found.replace(/^\[|\].*$/g, '');
+    // the last group may be a port, which leaves eight groups before it
+    const host = isIPv6(bare) ? bare : bare.replace(/:\d+$/, '');
+    if (!isIPv6(host) || isLocalHost(host) || host === '::') return found;
+    return this.keyed('address', host) + found.slice(found.indexOf(host) + host.length).replace(/^\]/, '');
+  }
+
+  private addresses(raw: string): string {
+    let s = raw;
+    if (FORGE_AT.test(s)) s = s.replace(/[^\s"'<>`()[\]{},;]+/g, (word) => this.forgeWord(word));
+    if (s.includes('://')) {
+      s = s
+        .replace(/\b(?:https?|wss?|ssh|git|ftp|sftp):\/\/[^\s"'<>`)\]},;]+/gi, (url) => {
+          if (/^(?:ssh|git):|\.git\/*$/i.test(url)) this.learnRemote(url);
+          return this.urlMarks(url);
+        })
+        // a link into another program: slack://channel?team=...
+        .replace(/(?<![\w+.-])(?!https?:|wss?:|file:|node:|webpack:|app:)[a-z][a-z0-9+.-]{1,40}:\/\/[^\s"'<>`)\]},;]+/gi, (url) => this.keyed('address', url));
+    }
+    if (s.includes('@')) {
+      s = s
+        .replace(/(?<![\w.-])[\w.-]+@[\w-]+(?:\.[\w-]+)*:[\w~][\w./~-]*/g, (all) => {
+          this.learnRemote(all);
+          return this.keyed('address', all);
+        })
+        .replace(/(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu, (all) => this.keyed('e-mail', all))
+        // Author: First Last <mail>
+        .replace(/\p{Lu}[\p{L}\p{M}.'-]{0,40}(?: \p{Lu}[\p{L}\p{M}.'-]{0,40}){0,3}(?= <\p{Co})/gu, (who) => (isOurs(who) ? who : this.nameMark('name', who)));
+    }
     return s
-      .replace(
-        new RegExp(
-          `(?:[a-z][a-z+]*://)?(?:[^\\s@/"'<>]+@)?(?<![\\w.-])(${FORGES})(?![\\w.-])((?::\\d+(?=/))?[:/][^\\s"'<>\`)\\]},;]*)?`,
-          'gi'
-        ),
-        (all: string, host: string, rest: string | undefined) =>
-          rest === undefined || /^[:/]+$/.test(rest) ? all.replace(/[^\s@/]+@/, '') : this.forgeMarks(host, rest)
+      .replace(/\bmailto:[^\s"'<>]+/gi, (all) => this.keyed('e-mail', all))
+      .replace(/(?<![\w:.])\[?(?:[0-9a-fA-F]{0,4}:){2,8}[0-9a-fA-F.]{0,15}(?:%\w{1,20})?(?:\](?::\d+)?)?/g, (ip) => this.ipv6(ip))
+      .replace(HOST_NAMED, (all, said: string, host: string) =>
+        isLocalHost(host) || SERVICE_HOSTS.has(host.toLowerCase()) || isOurs(host) || /^\d/.test(host) ? all : said + this.hostMark(host)
       )
-      .replace(/\b(?:https?|wss?|ssh|git|ftp|sftp):\/\/[^\s"'<>`)\]},;]+/gi, (url) => this.urlMarks(url))
-      .replace(/(?<![\w.-])[\w.-]+@[\w-]+(?:\.[\w-]+)*:[\w~][\w./~-]*/g, (all) => this.keyed('address', all))
-      .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu, (all) => this.keyed('e-mail', all))
-      .replace(/\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET)( )([\w-]+(?:\.[\w-]+)+)/g, (all, code: string, gap: string, host: string) =>
-        isLocalHost(host) || SERVICE_HOSTS.has(host.toLowerCase()) ? all : code + gap + this.keyed('address', host)
-      )
+      .replace(HOST_SHAPE, (host) => (SERVICE_HOSTS.has(host.toLowerCase()) ? host : this.hostMark(host)))
       .replace(/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g, (ip) =>
         isLocalHost(ip) ? ip : this.keyed('address', ip)
       );
@@ -582,18 +691,48 @@ export class StandIns {
         if (HAS_MARK.test(inner)) return all;
         const own = this.names.get(squash(inner));
         if (own !== undefined) return q + own + q;
-        const words = wordsOf(inner);
-        if (words.length === 0 || words.every(isOrdinaryWord)) return all;
-        const rest = s.slice(at + all.length, at + all.length + 3);
+        // `{"code":"ENOENT"}`, `'--effort <value>'`, `unexpected token 'export'`
+        if (wordsOf(inner).length === 0 || isErrorCode(inner) || isOurs(inner)) return all;
         if (/^[A-Za-z_]\w*$/.test(inner)) {
-          // `(reading 'cardId')` and a JSON key are the code's own words.
-          if (/(?:reading|setting|property|key|field)\s*$/.test(s.slice(Math.max(0, at - 12), at))) return all;
-          if (/^\s*:/.test(rest)) return all;
+          // `(reading 'cardId')`: a word of the code. A JSON key may be data.
+          if (/\((?:reading|setting)\s*$/.test(s.slice(Math.max(0, at - 12), at))) return all;
         }
         if (isUuid(inner)) return all;
-        return q + this.nameMark('name', inner) + q;
+        return q + this.nameMark('name', inner, false) + q;
       }
     );
+  }
+
+  /**
+   * The sentences in which git, ssh or the app itself says "this is a name":
+   * nothing has to be guessed, and the name is taught. Run over every message
+   * once before anything is rewritten, so that the lines above know it too.
+   */
+  private said(s: string): string {
+    if (!SAID.test(s)) return s;
+    return s
+      .replace(/((?:invalid reference|not a valid (?:ref|branch name|object name)|unknown revision|bad revision|remote ref|ambiguous argument|pathspec|unable to delete)[: ]+)(["'`]?[^\s"'`]+["'`]?)/gi, (_all, lead: string, b: string) => lead + this.branchIn(b))
+      .replace(/(\b(?:a |the |new |remote |on |to |delete |deleted )*branch (?:named )?)(["'`][^\s"'`]+["'`]|[^\s"'`]+(?= (?:is not fully|not found|already exists|is checked|has no|does not)))/gi, (_all, lead: string, b: string) => lead + this.branchIn(b))
+      .replace(/(\bgit [^\r\n]*? -[bBcC] )([^\s"'`/\\-][^\s"'`\\]*)(?=\s|$)/g, (_all, lead: string, b: string) => lead + this.branchIn(b))
+      .replace(/^(On branch )(\S+)/gm, (_all, lead: string, b: string) => lead + this.branchIn(b))
+      .replace(/(["'`][^\s"'`]+["'`])(?= is already (?:checked out|used by))/g, (b) => this.branchIn(b))
+      .replace(/(\[[a-z ]{3,24}\] +|\* branch +|^ *[0-9a-f]{7,40}\.{2,3}[0-9a-f]{7,40} +)(\S+)( +-> +)(\S+)/gm, (_all, lead: string, a: string, arrow: string, b: string) => lead + this.branchIn(a) + arrow + this.branchIn(b))
+      .replace(/(\bMerge conflict in |^Auto-merging |^\?\? )([^\r\n]+)/gm, (_all, lead: string, file: string) => lead + this.fileIn(file))
+      .replace(/(\bCONFLICT \([a-z/ ]+\): )([^\r\n]+?)(?= (?:deleted|renamed|added) in )/g, (_all, lead: string, file: string) => lead + this.fileIn(file))
+      .replace(/^(\t)(?!git |\()([^\r\n]+)/gm, (_all, lead: string, file: string) => lead + this.fileIn(file))
+      .replace(/(\bMCP server )([\w.-]+)/g, (all, lead: string, name: string) => (isOurs(name) ? all : lead + this.nameMark('name', name)));
+  }
+
+  /** A file or a folder that a sentence of git's names. */
+  private fileIn(file: string): string {
+    if (HAS_MARK.test(file) || isAbsolutePath(file)) return file;
+    const known = this.names.get(squash(file));
+    return known ?? this.relativeMarks(file.replace(/^"|"$/g, ''));
+  }
+
+  /** What a message says plainly is a name, for the messages before it. */
+  learnText(raw: string): void {
+    if (SAID.test(raw)) this.said(clean(raw));
   }
 
   /** A failed command's own words: the program and its switches, nothing it was given. */
@@ -601,16 +740,15 @@ export class StandIns {
     return s.replace(/(Command failed(?: with [^:\n]*)?: |spawn )([^\n]*)/g, (_all, lead: string, line: string) => {
       const kept = line.split(/( +)/).map((word) => {
         if (word.trim() === '' || HAS_MARK.test(word)) return word;
-        const flag = /^(--?[\w-]+)(=.*)?$/.exec(word);
-        if (flag) return flag[2] === undefined ? word : `${flag[1]}=[...]`;
-        return isOrdinary(word) || /^E[A-Z]+$/.test(word) || KNOWN_PARTS.has(word.toLowerCase()) ? word : '[...]';
+        if (/^-/.test(word)) return option(word);
+        return isOrdinary(word) || isErrorCode(word) || KNOWN_PARTS.has(word.toLowerCase()) ? word : '[...]';
       });
       return lead + kept.join('').replace(/\[\.\.\.\](?: +\[\.\.\.\])+/g, '[...]');
     });
   }
 
   private relatives(s: string): string {
-    return s.replace(/(?<![\p{L}\p{N}\p{M}_.\\/@-])[\p{L}\p{N}_.@+-]+(?:[\\/]+[\p{L}\p{N}_.@+-]+)+/gu, (all, at: number) => {
+    return s.replace(/(?<![\p{L}\p{N}\p{M}_.\\/@+-])[\p{L}\p{N}_.@+-]+(?:[\\/]+[\p{L}\p{N}_.@+-]+)+/gu, (all, at: number) => {
       // what is left of a path that is already replaced
       if (at >= 2 && HAS_MARK.test(s.slice(at - 2, at))) return all;
       const tail = /\.+$/.exec(all)?.[0] ?? '';
@@ -670,7 +808,10 @@ export class StandIns {
   text(raw: string): string {
     const had = this.memo.get(raw);
     if (had !== undefined) return had;
-    let s = clean(raw);
+    // One word of this length is data (a picture, a key), and slow to search.
+    let s = clean(raw).replace(LONG_WORD, (word) => `[left out: ${word.length} characters]`);
+    s = s.replace(/\bnode:[a-z_0-9]+(?:\/[a-z_0-9]+)*(?::\d+)*/g, (at) => (isNodeFrame(at) ? this.fixed(at) : at));
+    s = s.replace(/\\{2,8}[.?]\\{1,4}pipe\\{1,4}([\w-]+)/gi, (pipe, name: string) => (isOurs(name) ? this.fixed(pipe) : pipe));
     // an MCP tool is named after its server, and the user names the server
     s = s.replace(/\bmcp__(?!switchboard__)[\w-]+/g, (tool) => this.nameMark('name', tool));
     s = this.addresses(s);
@@ -681,13 +822,27 @@ export class StandIns {
       const found = this.taught(slug);
       return found === slug ? this.slugMark(slug) : found;
     });
+    s = this.said(s);
     s = this.quoted(s);
     s = this.commands(s);
     s = this.relatives(s);
-    s = this.finish(this.taught(s));
+    // a file by its name alone, and Windows' short form of a long name
+    s = s.replace(FILE_SHAPE, (file) => (isOrdinaryFile(file) || KNOWN_PARTS.has(file.toLowerCase()) ? file : this.relativeMarks(file)));
+    if (s.includes('~')) s = s.replace(/(?<![\p{L}\p{N}_~$-])[\p{L}\p{N}_$-]{1,6}~\d(?!\d)/gu, (short) => (isOurs(short) ? short : this.nameMark('name', short, false)));
+    s = this.taught(s);
+    // last, so that a branch with a commit in its name is found whole
+    s = this.finish(s.replace(OPAQUE, (id) => (isHash(id) && !this.ids.has(id) ? this.keyed('hash', id) : id)));
     if (this.memo.size < 20_000) this.memo.set(raw, s);
     return s;
   }
+}
+
+/** An option for a command line: its name when it is a known one, never what it was given. */
+export function option(raw: string): string {
+  const m = /^(--?[A-Za-z][\w-]*)([\s\S]*)$/.exec(raw);
+  if (m === null) return '[...]';
+  const name = m[1].length === 2 || isOurs(m[1]) ? m[1] : '--[...]';
+  return m[2] === '' ? name : `${name}=[...]`;
 }
 
 function clean(raw: string): string {
@@ -704,14 +859,14 @@ const isOrdinaryFile = (part: string): boolean => {
   return isOrdinary(ending ? part.slice(0, -ending.length) || 'file' : part);
 };
 /** an id, or a file named after one */
-const isOpaquePart = (part: string): boolean =>
-  new RegExp(`^(?:[a-z]+-)?(?:${UUID}|[0-9a-f]{12,64})(?:\\.[a-z]{2,5})?$`, 'i').test(part);
+const OPAQUE_PART = new RegExp(`^(?:[a-z]+-)?(?:${UUID}|(?=[a-f]*\\d)[0-9a-f]{12,39})(?:\\.[a-z]{2,5})?$`, 'i');
+const isOpaquePart = (part: string): boolean => OPAQUE_PART.test(part);
 
 const isLocalHost = (host: string): boolean =>
   /^(?:localhost|0\.0\.0\.0|127(?:\.\d+){3}|\[?::1\]?)$/i.test(host);
 
 export function isAbsolutePath(s: string): boolean {
-  return /^(?:file:\/\/|(?:\\+[?.]\\+)?[A-Za-z]:[\\/]|\\\\+[\w.$-]+\\|~(?:[\\/]|$)|\/[^/\s][^/]*(?:\/|$)|%[A-Za-z]+%[\\/])/.test(s);
+  return /^(?:file:\/\/|(?:[\\/]{2,8}[?.][\\/]+)?(?:[A-Za-z]:|UNC(?=[\\/]+[\w.$-]+[\\/]))[\\/]|[\\/]{2,8}[\w.$-]+[\\/]|~(?:[\\/]|$)|\/[^/\s][^/]*(?:\/|$)|%[A-Za-z]+%[\\/])/.test(s);
 }
 
 /** One spelling for a path: `/`, lower case, no doubled or trailing separators. */
@@ -719,7 +874,7 @@ function normalPath(raw: string, home: string, keepCase = false): string {
   let s = raw.normalize('NFC').trim();
   if (!keepCase) s = s.toLowerCase();
   s = s.replace(/^file:\/\/\/?(?=[a-z]:)|^file:\/\//i, '');
-  s = s.replace(/[\\/]+/g, '/').replace(/^\/[?.]\//, '');
+  s = s.replace(/[\\/]+/g, '/').replace(/^\/[?.]\/(?:unc(?=\/))?/i, '');
   if (home !== '') {
     s = s
       .replace(/^(?:~|%userprofile%|\$home|\$env:userprofile)(?=\/|$)/i, () => home)

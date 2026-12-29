@@ -4631,10 +4631,18 @@ dir, one pipeline fed by main process + all renderer windows.
   and for the ticket's text. `workspace.json` and the fields of a log line are
   **allow-lists** (`main/diagnostics/report-files.ts`): a field nobody listed
   comes out as "left out", so a new field can make a report less useful, never
-  less private. Free text (error messages) stays and is searched
-  (`stand-ins.ts`); a search cannot know every name, which is why nothing else
-  relies on it. A file that cannot be rewritten is left out and named in the
-  info file. The logs on disk keep the real names: they are the user's own.
+  less private. **A field's name does not say who wrote its value** (a custom AI's
+  id is made from the name the user typed), so a value in a "code" field stays
+  only when every word in it is one of ours (`known-words.ts`, a closed list) or
+  when it is an id with no words in it; anything else gets a stand-in. Commits
+  get one too, since a commit search leads back to a public repository. Free text (error messages) stays and is searched
+  (`stand-ins.ts`) for the names the files hold, for paths and addresses, and for
+  what git or ssh says plainly is a name; a search cannot know every name, which
+  is why nothing else relies on it, and an ordinary word that is a name stays
+  readable in the middle of a message. A word that merely stood in quotes is
+  replaced there and nowhere else, or one quoted word would spoil the log. A file
+  that cannot be rewritten is left out and named in the info file. The logs on
+  disk keep the real names: they are the user's own.
 - Fail-open: full disk / broken pipe degrades logging, never the app. Log level
   + per-subsystem debug toggles in settings.
 

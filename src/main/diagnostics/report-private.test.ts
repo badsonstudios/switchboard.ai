@@ -159,7 +159,7 @@ const LOG = [
   '{"ts":"2026-12-01T10:00:00.000Z","msg":"Taradiddle cut off he',
 ].join('\n');
 
-function deps(over: { state?: string; log?: string; backup?: string; extraLog?: string } = {}): BundleDeps {
+function deps(over: { state?: string; log?: string; backup?: string; ais?: string } = {}): BundleDeps {
   const root = tempDir('sb-private-');
   const logsDir = path.join(root, 'logs');
   fs.mkdirSync(logsDir);
@@ -168,6 +168,7 @@ function deps(over: { state?: string; log?: string; backup?: string; extraLog?: 
   fs.writeFileSync(path.join(logsDir, 'Taradiddle notes.txt'), 'Taradiddle');
   fs.writeFileSync(path.join(root, 'workspace.json'), over.state ?? JSON.stringify(STATE));
   if (over.backup !== undefined) fs.writeFileSync(path.join(root, 'workspace.json.bak'), over.backup);
+  if (over.ais !== undefined) fs.writeFileSync(path.join(root, 'ais.json'), over.ais);
   fs.writeFileSync(path.join(root, CAPTURE_FILE), '{"t":"2026-12-01T10:00:00.000Z","kind":"loop","p50":1.2,"p99":48}\n');
   return {
     logsDir,
@@ -192,6 +193,172 @@ function expectNoneOf(text: string, where: string): void {
   const low = text.toLowerCase();
   for (const name of PRIVATE) expect(low.includes(name.toLowerCase()), `${name} in ${where}`).toBe(false);
 }
+
+/** The zip of one small workspace and log: its two files, and all of it as one text. */
+async function zipOf(state: object, log: string[], ais?: object) {
+  const raw = JSON.stringify(state) + log.join('\n');
+  const { files } = await build(
+    deps({ state: JSON.stringify(state), log: log.join('\n'), ...(ais ? { ais: JSON.stringify(ais) } : {}) })
+  );
+  const lines = files['logs/switchboard.log'].trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+  return {
+    raw,
+    lines,
+    state: JSON.parse(files['workspace.json']) as WorkspaceState,
+    all: Object.entries(files).flat().join('\n'),
+  };
+}
+
+/** The words are in the raw files, or the test proves nothing, and not in the zip. */
+function expectGone(zip: { raw: string; all: string }, words: string[]): void {
+  for (const w of words) {
+    expect(zip.raw.toLowerCase().includes(w.toLowerCase()), `${w} in the raw files`).toBe(true);
+    expect(zip.all.toLowerCase().includes(w.toLowerCase()), `${w} in the zip`).toBe(false);
+  }
+}
+
+describe('a value that was built from something the user typed', () => {
+  it('a custom AI: its name, and the id made from the name, in every field and in a message', async () => {
+    const id = 'custom:umbrellabird-coder';
+    const zip = await zipOf(
+      {
+        version: 6,
+        sessions: [
+          session(CARD, 'One', ROOT, {
+            identity: { title: 'One', folder: ROOT, providerId: id },
+            conversations: { [id]: { nativeSessionId: PM } },
+            aiSwitches: [{ kind: 'ai-switch', id: PM, from: { providerId: 'claude-code', name: 'Claude Code' }, to: { providerId: id, name: 'Umbrellabird Coder' }, at: AT }],
+          }),
+        ],
+      },
+      [
+        line('custom AI added', { id, command: 'umbrellabird-cli', args: 2 }),
+        line('session started', { provider: id, sessionId: CARD }),
+        line('switched', { to: id, installed: ['claude-code', id] }),
+        // one that was taken away again: no file knows it any more
+        line('custom AI removed', { id: 'custom:plumbago' }),
+        line('x', { error: 'spawn umbrellabird-cli ENOENT: Umbrellabird Coder did not start, wintergreen-key refused' }),
+      ],
+      { version: 1, custom: [{ id, name: 'Umbrellabird Coder', command: 'umbrellabird-cli', args: ['--key', 'wintergreen-key'], addedAt: 1 }] }
+    );
+    expectGone(zip, ['umbrellabird', 'plumbago', 'wintergreen']);
+    // and it is still possible to see that they are all one AI
+    const ai = zip.state.sessions[0].identity.providerId;
+    expect(ai).toMatch(/^AI \d$/);
+    expect(zip.lines[0].id).toBe(ai);
+    expect(zip.lines[1].provider).toBe(ai);
+    expect(zip.lines[2]).toMatchObject({ to: ai, installed: ['claude-code', ai] });
+    expect(Object.keys(zip.state.sessions[0].conversations ?? {})).toEqual([ai]);
+  });
+
+  it('an option for the CLI: the switch stays when it is a known one, the value never', async () => {
+    const zip = await zipOf({ version: 6, sessions: [session(CARD, 'One', ROOT, { claudeExtraArgs: ['--agent=Plumbago'] })] }, [
+      line('took an option out', { option: '--mcp-config=tamarisk.json' }),
+      line('took an option out', { option: '--agent=Plumbago' }),
+      line('took an option out', { option: '--moonraker-mode' }),
+      line('x', { error: 'the agent Plumbago is not there' }),
+    ]);
+    expectGone(zip, ['plumbago', 'tamarisk', 'moonraker']);
+    expect(zip.lines.slice(0, 3).map((l) => l.option)).toEqual(['--mcp-config=[...]', '--agent=[...]', '--[...]']);
+  });
+
+  it('a commit, in a field or in a message: a search for one finds a public repository', async () => {
+    const [first, head] = ['3f786850e387550fdab836ed7e6dc881de23001b', '89e6c98d92887913cadf06b2adb97f26cde4849b'];
+    const zip = await zipOf({ version: 6, sessions: [session(CARD, 'One', ROOT, { repoMark: { origin: 'github.com/a/b', first: [first] } })] }, [
+      line('x', { error: `HEAD is now at ${head.slice(0, 7)}, was ${head}` }),
+      line('x', { from: head, ref: head, resource: head }),
+    ]);
+    expectGone(zip, [first, head.slice(0, 7)]);
+    expect(zip.lines[0].error).toMatch(/^HEAD is now at hash \d, was hash \d$/);
+  });
+
+  it('the server, the group and the repository of an address of their own, each by itself', async () => {
+    const zip = await zipOf({ version: 6, sessions: [session(CARD, 'One', ROOT, { repoMark: { origin: 'git.octavia.example/platform-x/moonraker' } })] }, [
+      line('x', { error: 'ssh: Could not resolve hostname git.octavia.example: Name or service not known' }),
+      line('x', { error: 'remote: moonraker of platform-x is archived, ask Octavia' }),
+    ]);
+    expectGone(zip, ['octavia', 'platform-x', 'moonraker']);
+    expect(zip.lines[0].error).toMatch(/^ssh: Could not resolve hostname address \d: Name or service not known$/);
+  });
+
+  it('a folder that only a path names, when a message says its name alone', async () => {
+    const zip = await zipOf({ version: 6, sessions: [session(CARD, 'One', ROOT)] }, [
+      // the line above the one that explains it
+      line('x', { error: 'Marzipan stopped' }),
+      line('fs:read refused: outside', { path: 'D:\\Tamarisk\\Marzipan\\src\\feed\\list.ts' }),
+      line('x', { error: 'the feed of Tamarisk is empty' }),
+    ]);
+    expectGone(zip, ['marzipan', 'tamarisk']);
+    // what is inside a project is not looked for: every project has a "feed"
+    expect(zip.lines[2].error).toMatch(/^the feed of folder \d is empty$/);
+  });
+
+  it('a title of nothing but digits, a template, a rule, a model and an app link', async () => {
+    const zip = await zipOf(
+      {
+        version: 6,
+        sessions: [session(CARD, '0151-2345678', ROOT, { model: 'gemini-plumbago-tuned' })],
+        rules: [{ id: 'rule-snorkelling', name: 'Snorkelling rule', on: true }],
+        dispatchTemplates: [{ id: 'cattywampus', name: 'Cattywampus', rolePrompt: 'x' }],
+      },
+      [
+        line('session created', { title: '0151-2345678' }),
+        line('x', { error: 'session 0151-2345678 ended' }),
+        line('fired', { ruleId: 'rule-snorkelling', rules: 'default:sound:done,rule-snorkelling', templateId: 'cattywampus' }),
+        line('links:openApp opened', { scheme: 'ziggurat' }),
+        line('some new table', { byName: { Quokka: 1 } }),
+      ]
+    );
+    expectGone(zip, ['0151-2345678', 'plumbago', 'snorkelling', 'cattywampus', 'ziggurat', 'quokka']);
+    expect(zip.lines[2].rules).toMatch(/^default:sound:done,name \d$/);
+  });
+});
+
+describe('what the zip must not lose', () => {
+  it('error codes, switches and our own words, also after one of them stood in quotes', async () => {
+    const said = [
+      '{"code":"ENOENT","syscall":"openat"}',
+      "Error: ENOENT: no such file or directory, listen EADDRINUSE",
+      "error: option '--effort <value>' argument 'plumbago' is invalid",
+      "SyntaxError: Unexpected token 'export'",
+      'EPIPE at afterWriteDispatched (node:internal/stream_base_commons:161:15)',
+    ];
+    const zip = await zipOf({ version: 6, sessions: [session(CARD, 'One', ROOT)] }, said.map((error) => line('x', { error })));
+    expect(zip.lines.map((l) => l.error)).toEqual([
+      '{"code":"ENOENT","syscall":"name 1"}', said[1], "error: option '--effort <value>' argument 'name 2' is invalid", said[3], said[4],
+    ]);
+  });
+
+  it('the closed values of our own fields', async () => {
+    const fields = {
+      code: 'fetch-failed', status: 'needs-permission', op: 'set_item_stage', cause: 'stream:result:success', held: 'toast,sound', worktree: 'not asked',
+      provider: 'claude-code', templateId: 'builtin:code-reviewer', ruleId: 'default:needs-you:needs-permission', tool: 'NotebookEdit', scope: 'project',
+      model: 'claude-opus-5-5', frameType: 'tool_progress', arrangement: '0,0,2560,1392@1.5|2560,0,1920,1032', worker: 'a81f0c2d9b7e4f613',
+    };
+    const zip = await zipOf({ version: 6, sessions: [session(CARD, 'One', ROOT)] }, [
+      line('x', fields),
+      line('x', { error: 'worker a81f0c2d9b7e4f613 ended' }),
+    ]);
+    expect(zip.lines[0]).toMatchObject(fields);
+    // an id of the app's own is not a commit
+    expect(zip.lines[1].error).toBe('worker a81f0c2d9b7e4f613 ended');
+  });
+
+  it('a turn for the app, however long one line takes', async () => {
+    const slow = line('x', { error: Array.from({ length: 1_500 }, (_, i) => `C:\\a b${i}`).join(' ') });
+    const log = Array.from({ length: 150 }, (_, i) => slow.replace('a b0', `a z${i}`));
+    let turns = 0;
+    let done = false;
+    const count = (): void => void (done || (turns++, setImmediate(count)));
+    setImmediate(count);
+    const words = await ReportWords.learn([], { users: [], computers: [], homes: [] });
+    turns = 0;
+    await words.rewrite({ name: 'l', kind: 'log', bytes: Buffer.from(log.join('\n')) });
+    done = true;
+    // by the line it was one turn for every 400: none at all here
+    expect(turns).toBeGreaterThan(3);
+  });
+});
 
 describe('the finished zip', () => {
   it('holds none of the private words, in any file or file name', async () => {

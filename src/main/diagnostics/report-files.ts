@@ -10,6 +10,12 @@
 // field added to the app later can make a report less useful, never less
 // private: add it here when the report needs it.
 //
+// A FIELD'S NAME DOES NOT SAY WHO WROTE ITS VALUE. A custom AI's id is made from
+// the name the user typed, and it sits in `id`, `provider` and `to` beside our own
+// words. So a "code" value is kept for what it IS, not for where it is: every
+// word in it must be one of ours (`known-words.ts`), or it must be an id with no
+// words in it. Anything else gets a stand-in, which still tells two values apart.
+//
 //   • In a LOG line the field's NAME is always kept: names are written in our
 //     own code, and "there was a `resource` here" helps the reader.
 //   • In `workspace.json` even an unlisted NAME goes, because objects there are
@@ -17,13 +23,27 @@
 //
 // THERE IS NO WAY BACK TO THE RAW BYTES. `rewrite` answers the new file or
 // throws, and the caller leaves the file out when it throws.
+import { isIPv6 } from 'net';
+import { BUILT_IN_TEMPLATES } from '../../shared/dispatch';
 import { BUILT_IN_STAGE_TEMPLATES } from '../../shared/pm';
 import { isPerfInteraction } from '../../shared/perf';
-import { COMMON_BRANCHES, isAbsolutePath, isOrdinary, StandIns, type MachineNames, type StandInKind } from './stand-ins';
+import { NEEDS_YOU_SOUND, SOUND_BANK } from '../../shared/sounds';
+import { catalogEntries, shippedRegistry } from '../ai-catalog/catalog';
+import { COMMON_BRANCHES, isErrorCode } from './known-words';
+import { isAbsolutePath, isHash, isOrdinary, isOurs, option, StandIns, type MachineNames, type StandInKind } from './stand-ins';
 
 type Rule =
-  /** a word of our own code: kept when it has no space in it */
+  /** a word of our own code or an id: kept when it is made of nothing else */
   | 'code'
+  /** the id of something the user can make and name: only the ids the app ships with are kept */
+  | 'own'
+  /** a word of the CLI's protocol, which may be newer than our list: kept as it is */
+  | 'protocol'
+  | 'model'
+  /** an option the user typed for the CLI: its name, never its value */
+  | 'option'
+  /** a work item's id: a ticket's number is kept, a word is a name */
+  | 'item'
   /** an error message or the like: kept, with private words replaced */
   | 'text'
   /** a folder a session or a project is in: learned, then replaced */
@@ -32,7 +52,6 @@ type Rule =
   | 'branch'
   | 'address'
   | 'stage'
-  | 'tool'
   | 'program'
   /** the user's or an AI's own words: only how long they were */
   | 'drop'
@@ -50,36 +69,41 @@ const table = (lists: Partial<Record<Rule, string>>): Map<string, Rule> => {
 
 const LOG_FIELDS = table({
   code: `level subsystem action arch arrangement asset autonomy boundTo bounds by callerId caller capability capabilities
-    cardId cardIds card cause changed channel choice cli code commit conversation current decision deliveryId did dispatchId
-    displayId effort event failureKind field frameType gate held how id impact indicator installed jobId key kind kinds
-    language latest liveId mode move nativeSessionId normalBounds notificationType now op option outcome passedOver paste
-    placed platform point problem projectId provider providerId readerId reasonKey reasonType remembered requestId
-    resetsAt resumedVia route ruleId rules scheme scope service sessionId sound source sourceId stage startId starter state
-    status step tag technique templateId transport type version visibility via was what window windowKey workArea worker
-    worktree from to actual`,
+    cardId cardIds card changed channel choice cli code commit conversation current decision deliveryId did dispatchId
+    displayId effort field gate held how impact jobId kind kinds language latest liveId mode move nativeSessionId normalBounds
+    now op outcome passedOver paste placed platform point problem projectId readerId remembered requestId resetsAt
+    resumedVia route scope service sessionId source sourceId stage startId starter status tag technique tool transport
+    type version visibility via was what windowKey workArea worker worktree from to actual`,
+  own: 'id provider providerId defaultAi installed templateId ruleId rules sound scheme',
+  // `cause` quotes the CLI's frame; `key` is a field the CLI wrote and we do not
+  // know yet, which is all that line is for, or the id of a setting or a text
+  protocol: 'cause event failureKind frameType indicator key notificationType reasonKey reasonType state step window',
+  model: 'model',
+  option: 'option',
+  item: 'item itemId',
   text: `msg error err message reason detail stderr note hint said why settings line failure countersError sysEnumError notes
     problems`,
   folder: 'folder folders cwd root filedUnder workFolder',
   path: 'dir path file files backup binary projectsRoot target top lock aside entry program command page',
   branch: 'branch ref base into',
   address: 'url origin host',
-  tool: 'tool',
   'name:session': 'title label author',
-  'name:name': 'name displayName item itemId',
+  'name:name': 'name displayName',
   'name:template': 'template templateName',
   walk: 'procs cards manifests manifest unknown children',
 });
 
 const WORKSPACE_FIELDS = table({
-  code: `id accentColor color langBadge providerId preferredProviderId nativeSessionId conversation model effort first
-    nativeSessionLineage cededNativeIds leftNativeId suspendedAt autonomy transport labelSource groupId sound by at reported
+  own: 'id providerId preferredProviderId sound ruleIds defaultTemplate activeId',
+  model: 'model',
+  code: `accentColor color langBadge nativeSessionId conversation effort nativeSessionLineage cededNativeIds leftNativeId suspendedAt autonomy transport labelSource groupId by at reported
     cardId cardIds kind parkedAt arrivedAt displayFingerprint event session visibility type quietHours source contextPolicy
-    workspacePolicy defaultTemplate mergePolicy mode workerMode boardLayout whenDone whenFailed state why resetsAt report
+    workspacePolicy mergePolicy mode workerMode boardLayout whenDone whenFailed state why resetsAt report
     startedAt finishedAt purpose youAt failed step rule choice taskLabelSize skippedVersion lastCheck pendingUpdateVersion
-    service actions ruleIds nativeId pms pm orientation views activeView contentComponent tabComponent component activeGroup
+    service actions nativeId pms pm orientation views activeView contentComponent tabComponent component activeGroup
     dir front lastIn maximized showing focusedCardId location ladder theme workingLook contextMeter sessionsPlacement
     notePlacement activityView sessionsListLook language railCollapsed plainOrder weekOk speakVoice quietStart quietEnd what
-    feedVerbosity activeId mount viewTab appBadge cacheCountdown changesFoldGenerated closeRemovesWorktree
+    feedVerbosity mount viewTab appBadge cacheCountdown changesFoldGenerated closeRemovesWorktree
     conversationTextSize diffLayout dispatchRetire documentMeasure documentOutline editNoteAlways focusPolicy layoutMode
     leftOffMarker newSessionMode pasteFoldLines pinned pinnedAreaWidth pinnedCards presentationPolicy scmViewMode`,
   folder: 'folder workFolder filedUnder primaryPath commonDir hiddenWorktrees made worktreeOrder worktreeRoot',
@@ -90,7 +114,8 @@ const WORKSPACE_FIELDS = table({
   'name:session': 'title cardTitle keptByTitle',
   'name:label': 'taskLabel',
   'name:name': 'name',
-  drop: `text instruction finish wrapUp command reason reportNote untold standing rolePrompt body setupCommand claudeExtraArgs
+  // `first`: a repository's first commits. A search for one finds it, if it is public.
+  drop: `first text instruction finish wrapUp command reason reportNote untold standing rolePrompt body setupCommand claudeExtraArgs
     briefingRef record head end hash unread products purposes`,
   walk: `version sessions identity layoutSlot conversationSettings repoMark usage input output cacheRead cacheCreate thinking cliCost
     modelUsage inputTokens outputTokens cacheReadInputTokens cacheCreationInputTokens webSearchRequests costUSD thinkingTokens
@@ -126,19 +151,38 @@ const COMMON_PROGRAMS = new Set(
 const HELPER_PROCESS = /^(?:Network|Audio|Storage|Video Capture|Node|Proxy Resolver|Data Decoder|Tracing)(?: ?Utility)?(?: ?Service)?$/;
 
 const UUIDS = /[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/g;
-const MODEL_ID = /^(?:claude|gpt|gemini|o\d)-[a-z0-9.-]{1,40}(?:\[1m\])?$/;
-const PROVIDER_ID = /^(?:claude-code|codex|codex-acp|opencode|gemini)$/;
+/** A model everybody can use. One tuned for a company has its name in the id. */
+const isModel = (s: string): boolean =>
+  /^(?:claude|gpt|gemini|o\d)[a-z0-9.-]{0,60}(?:\[1m\])?$/.test(s) &&
+  s.replace('[1m]', '').split(/[.-]/).every((p) => /^\d{1,8}[a-z]?$|^o\d$|^v\d$/.test(p) || MODEL_WORDS.has(p));
+const MODEL_WORDS = new Set(
+  'claude gpt gemini opus sonnet haiku fable mythos instant codex mini nano max pro flash lite turbo latest preview exp chat thinking'.split(' ')
+);
+/** The ids the app ships with. A custom AI's starts with `custom:`, and the rest is its name. */
+const OUR_IDS = new Set([
+  ...catalogEntries().flatMap((e) => [e.id, e.providerId ?? e.id]),
+  ...shippedRegistry().map((a) => a.id),
+  ...BUILT_IN_TEMPLATES.map((t) => t.id),
+  ...BUILT_IN_STAGE_TEMPLATES.map((t) => t.id),
+  ...SOUND_BANK.map((x) => x.id),
+  NEEDS_YOU_SOUND.id,
+  'claude',
+  'codex',
+]);
+const CUSTOM_AI = /^custom[:_-]+(?=.)/;
+/** An id the CLI made: a known start, then letters and digits at random. */
+const MADE_ID = /^(?:toolu|srvtoolu|msg|req|call)_[0-9A-Za-z]{12,}$/;
 const BUILT_IN_STAGES = new Set(BUILT_IN_STAGE_TEMPLATES.flatMap((t) => [t.name, ...t.stages]));
 
 /** Values that cannot hold a name, whatever field they are in. */
 function isSafeShape(s: string): boolean {
   if (s === '' || s === 'true' || s === 'false') return true;
   // a computer on somebody's network reads like a version
-  if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?$/.test(s)) return false;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?$/.test(s) || isIPv6(s)) return false;
   // numbers, times, versions, sizes, screen arrangements
   if (/^[-+]?[\d.,:|x@ -]+%?$/.test(s) && s.length <= 300) return true;
   if (/^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-][\d:]+)$/.test(s)) return true;
-  if (/^v\d+(?:\.\d+)+$/.test(s) || /^#[0-9a-fA-F]{3,8}$/.test(s) || /^(?=[a-f]*\d)[0-9a-f]{7,64}$/.test(s)) return true;
+  if (/^v\d+(?:\.\d+)+$/.test(s) || /^#[0-9a-fA-F]{3,8}$/.test(s)) return true;
   // an id, or our own words around one: `stream:<id>:<id>`, `session-<id>`
   if (s.length > 400) return false;
   const rest = s.replace(UUIDS, '');
@@ -147,6 +191,18 @@ function isSafeShape(s: string): boolean {
 
 const leftOut = (n: number, what: string): string => `[left out: ${n} ${what}${n === 1 ? '' : 's'}]`;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Rules for a field that holds a name whatever its value looks like: a title can be "0151 23456". */
+const isNameRule = (rule: Rule | undefined): boolean =>
+  rule !== undefined && (rule.startsWith('name:') || rule === 'branch' || rule === 'stage' || rule === 'item');
+
+/** Other files that know names. They are read for those, and never go into the zip. */
+export interface NameSources {
+  /** the copy beside `workspace.json`: if that is damaged, this still knows what the sessions are called */
+  backup?: Buffer;
+  /** `ais.json`: the AIs the user added */
+  ais?: Buffer;
+}
 
 /** One file as it was when the report was made. */
 export interface Snapshot {
@@ -168,15 +224,13 @@ export class ReportWords {
   }
 
   /**
-   * Learn the names in every file, before any is rewritten. `backup` is read
-   * for its names only: with a damaged `workspace.json`, the copy beside it
-   * still knows what the sessions are called.
+   * Learn the names in every file, before any is rewritten.
    *
    * A file that cannot be learned from is not an error here; `rewrite` refuses
    * it in its own time. But without any list of the user's names an error
    * message cannot be searched, so then the messages stay out too.
    */
-  static async learn(files: Snapshot[], machine: MachineNames, backup?: Buffer): Promise<ReportWords> {
+  static async learn(files: Snapshot[], machine: MachineNames, { backup, ais }: NameSources = {}): Promise<ReportWords> {
     const words = new ReportWords(machine);
     words.learning = true;
     let had = false;
@@ -186,6 +240,7 @@ export class ReportWords {
       knew = words.learnWorkspace(f.bytes) || knew;
     }
     if (backup) knew = words.learnWorkspace(backup) || knew;
+    if (ais) words.learnAis(ais);
     words.strict = (had || backup !== undefined) && !knew;
     for (const f of files.filter((x) => x.kind === 'log')) {
       await eachLine(f.bytes, (line) => {
@@ -211,6 +266,27 @@ export class ReportWords {
     } catch {
       return false;
     }
+  }
+
+  /** What the user typed to add an AI of their own: all of it can turn up in an error message. */
+  private learnAis(bytes: Buffer): void {
+    const state = parse(bytes.toString('utf8'));
+    for (const ai of isObject(state) && Array.isArray(state.custom) ? state.custom : []) {
+      if (!isObject(ai)) continue;
+      if (typeof ai.name === 'string') this.to.name('AI', ai.name);
+      if (typeof ai.id === 'string') this.learnString(ai.id, 'own');
+      if (typeof ai.command === 'string') this.learnTyped(ai.command);
+      for (const a of Array.isArray(ai.args) ? ai.args : []) if (typeof a === 'string') this.learnTyped(a);
+      for (const v of isObject(ai.env) ? Object.values(ai.env) : []) if (typeof v === 'string') this.learnTyped(v);
+    }
+  }
+
+  /** A program, an option or its value, as the user typed it. */
+  private learnTyped(typed: string): void {
+    const value = typed.replace(/^--?[A-Za-z][\w-]*(?:[= ]|$)/, '').trim();
+    if (value === '' || isSafeShape(value) || isOurs(value)) return;
+    if (isAbsolutePath(value)) this.to.learnPath(value);
+    else this.to.name('name', value);
   }
 
   /** The file for the zip. Throws when it cannot be made safe. */
@@ -257,7 +333,8 @@ export class ReportWords {
   private logKey(key: string, parent: string): string {
     if (this.learning) return key;
     if (parent === 'sysTop') return this.program(key);
-    if (/^[A-Za-z_]\w{0,60}$/.test(key)) return parent === '' ? key : this.to.text(key);
+    // Deeper down an object can be a table, and its keys are data.
+    if (/^[A-Za-z_]\w{0,60}$/.test(key) && (parent === '' || isOurs(key))) return key;
     if (isSafeShape(key)) return key;
     return isAbsolutePath(key) ? this.to.path(key) : this.to.name('name', key);
   }
@@ -266,12 +343,14 @@ export class ReportWords {
     if (Array.isArray(v)) return v.map((x) => this.logValue(x, key, fields, parent));
     if (isObject(v)) return this.record(v, fields, key);
     if (typeof v !== 'string') return v;
-    if (isSafeShape(v)) return v;
+    const rule = fields.get(key);
+    if (isSafeShape(v) && !isNameRule(rule)) return v;
     if (key === 'name' && fields === CAPTURE_FIELDS) return isPerfInteraction(v) ? v : leftOut(v.length, 'character');
     if (key === 'name' && parent === 'procs') return this.string(v, 'program');
     // Ids and paths share `from`/`to`; a path is a path in whatever field.
-    const rule = fields.get(key);
     if (rule !== undefined && rule !== 'folder' && rule !== 'text' && isAbsolutePath(v)) return this.string(v, 'path');
+    // our own build's commit, which the info file names too
+    if (key === 'commit' && isHash(v)) return v;
     return this.string(v, rule ?? 'drop');
   }
 
@@ -286,6 +365,9 @@ export class ReportWords {
           if (typeof x === 'string' && x.length <= 120) this.to.name('name', x);
         }
       }
+      if (this.learning && key === 'claudeExtraArgs' && Array.isArray(v)) {
+        for (const a of v) if (typeof a === 'string') this.learnTyped(a);
+      }
       return leftOut(Object.keys(v).length, 'part');
     }
     if (Array.isArray(v)) return v.map((x) => this.workspaceValue(x, rule, key, parent));
@@ -297,12 +379,12 @@ export class ReportWords {
       }
       return Object.fromEntries(out);
     }
-    if (typeof v !== 'string' || isSafeShape(v)) return v;
+    if (typeof v !== 'string' || (isSafeShape(v) && !isNameRule(rule))) return v;
     if (key === 'reason' && v === 'quiet-hours') return v;
     if (key === 'name') return this.string(v, `name:${this.whoseName(parent)}`);
     if (key === 'title' && (parent === 'items' || parent === 'starting')) return this.string(v, 'name:item');
     // An item's id is whatever the PM called it.
-    if ((key === 'id' || key === 'was') && parent === 'items') return this.string(v, 'name:item');
+    if ((key === 'id' || key === 'was') && parent === 'items') return this.string(v, 'item');
     return this.string(v, rule === 'walk' ? 'drop' : rule);
   }
 
@@ -317,7 +399,8 @@ export class ReportWords {
       return own === undefined ? null : { name: k, field: perCard[1], rule: own };
     }
     // From here on the object is a table, and the key is data.
-    if (isSafeShape(k) || MODEL_ID.test(k) || PROVIDER_ID.test(k)) return { name: k, field: '', rule: 'code' };
+    if (isSafeShape(k) || isModel(k) || OUR_IDS.has(k)) return { name: k, field: '', rule: 'code' };
+    if (CUSTOM_AI.test(k)) return { name: this.string(k, 'own'), field: '', rule: 'code' };
     const section = /^(project|pm|group):([0-9a-fA-F-]{36}):(.+)$/.exec(k);
     const folder = section ? section[3] : k;
     if (!isAbsolutePath(folder)) return null;
@@ -349,8 +432,15 @@ export class ReportWords {
     if (this.learning) return this.learnString(v, rule);
     switch (rule) {
       case 'code':
-        if (MODEL_ID.test(v) || isOrdinary(v)) return v;
-        return /^[\w.:,+#()@=-]{1,200}$/.test(v) ? this.to.text(v) : leftOut(v.length, 'character');
+        return this.code(v);
+      case 'own':
+        return this.own(v);
+      case 'protocol':
+        return /^[A-Za-z][\w.:=*/-]{0,120}$/.test(v) ? v : leftOut(v.length, 'character');
+      case 'model':
+        return isModel(v) || isOurs(v) ? v : this.to.guess(v);
+      case 'option':
+        return option(v);
       case 'text':
         return this.strict || v.length > 20_000 ? leftOut(v.length, 'character') : this.to.text(v);
       case 'folder':
@@ -362,25 +452,48 @@ export class ReportWords {
         return this.address(v);
       case 'stage':
         return BUILT_IN_STAGES.has(v) ? v : this.to.name('stage', v);
-      case 'tool':
-        // An MCP tool is named after its server, and the user names the server.
-        return /^mcp__(?!switchboard__)/.test(v) ? this.to.name('name', v) : this.string(v, 'code');
       case 'program':
         return this.program(v);
       case 'drop':
       case 'walk':
         return leftOut(v.length, 'character');
+      case 'item':
+        return /^#?\d{1,7}$/.test(v) ? v : this.to.name('item', v);
       default:
         if (BUILT_IN_STAGES.has(v) || v === 'Claude Code' || v === 'Codex') return v;
         return this.to.name(rule.slice('name:'.length) as StandInKind, v);
     }
   }
 
+  /** One of our own words, or an id; else a stand-in. A list keeps its commas. */
+  private code(v: string): string {
+    if (v.length > 200) return leftOut(v.length, 'character');
+    if (v.includes(',')) return v.split(',').map((x) => (x === '' || isSafeShape(x) ? x : this.code(x))).join(',');
+    if (isOurs(v) && !CUSTOM_AI.test(v)) return v;
+    if (isHash(v)) return v.length < 40 ? v : this.to.hash(v);
+    return MADE_ID.test(v) || isErrorCode(v) || isModel(v) ? v : this.own(v);
+  }
+
+  private own(v: string): string {
+    if (v.length > 200) return leftOut(v.length, 'character');
+    // `default:sound:done`: the rules and the templates the app makes itself
+    if (OUR_IDS.has(v) || (/^(?:default|builtin|notify-when-done):/.test(v) && isOurs(v))) return v;
+    if (v.includes(',')) return v.split(',').map((x) => (x === '' || isSafeShape(x) ? x : this.own(x))).join(',');
+    return CUSTOM_AI.test(v) ? this.to.name('AI', v.replace(CUSTOM_AI, '')) : this.to.guess(v);
+  }
+
   private learnString(v: string, rule: Rule): string {
     if (rule === 'folder') this.to.learnFolder(v);
+    else if (rule === 'path') this.to.learnPath(v);
+    else if (rule === 'text') this.to.learnText(v);
+    else if (rule === 'option') this.learnTyped(v);
     else if (rule === 'branch') this.to.branch(v);
-    else if (rule === 'address') this.address(v);
-    else if (rule === 'stage' || rule.startsWith('name:')) {
+    else if (rule === 'address') {
+      this.to.learnRemote(v);
+      this.address(v);
+    } else if (rule === 'code' && isHash(v) && v.length < 40) this.to.keepId(v);
+    else if ((rule === 'code' || rule === 'own') && CUSTOM_AI.test(v)) this.own(v);
+    else if (rule === 'stage' || rule === 'item' || rule.startsWith('name:')) {
       this.learning = false;
       this.string(v, rule);
       this.learning = true;
@@ -411,14 +524,19 @@ function parse(text: string): unknown {
   }
 }
 
-/** Lines handled before the app gets a turn: the logs are up to 25 MB. */
-const LINES_PER_TURN = 400;
+/**
+ * How long the logs (up to 25 MB) may keep the app from doing anything else.
+ * Measured in time and not in lines: one line can take as long as a thousand.
+ */
+const TURN_MS = 12;
 
 async function eachLine(bytes: Buffer, use: (line: string) => void): Promise<void> {
-  let n = 0;
+  let turn = performance.now();
   for (const line of bytes.toString('utf8').split('\n')) {
     if (line.trim() === '') continue;
     use(line);
-    if (++n % LINES_PER_TURN === 0) await new Promise((resolve) => setImmediate(resolve));
+    if (performance.now() - turn < TURN_MS) continue;
+    await new Promise((resolve) => setImmediate(resolve));
+    turn = performance.now();
   }
 }
