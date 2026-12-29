@@ -151,8 +151,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 - **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
   names of your projects, sessions, branches, folders, repositories and of yourself are replaced
-  first ("project 1", "folder 3"), and job texts, reports and notes are left out. Error messages,
-  times and numbers stay. The box and the ticket now say what is in the zip and that anyone can
+  first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and
+  numbers stay, and so do error messages, without the names in them. The box and the ticket now say what is in the zip and that anyone can
   read the ticket. (Issue 2378)
 
 ### Fixed

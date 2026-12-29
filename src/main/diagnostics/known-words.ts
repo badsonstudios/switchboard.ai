@@ -43,7 +43,13 @@ export const ORDINARY: ReadonlySet<string> = new Set(
   windows with work worker workers working workspace worktree worktrees write yes you your zip fable haiku sonnet
   mythos opencode gemini sandbox example hello world utils util shared assets dist packages package renderers
   transcripts transcript diagnostics dispatch pinned collapsed focused visible smart focus block joining restore todos always never asked removed core contribution
-  contributions registered adapter lens palette theme feedback usage strip meter`.split(/\s+/)
+  contributions registered adapter lens palette theme feedback usage strip meter
+  that this these those which who whose because while during until since though although but by been being be had have having
+  does did doing done do will would could should may might must shall there here where whether if else so such some any every each both
+  either neither nor its it them they their he she we us me our before between among against about above below behind through without within
+  upon per via instead also only even still yet just more less many much few several another same different
+  peer connected connecting disconnected existing exists stopped crashed restarted exited responded unexpectedly immediately
+  abort am bisect cached drop pop prune rebase reset restore revert staged stash submodule submodules unstage`.split(/\s+/)
 );
 
 /** Path parts that say nothing about anybody. Compared in lower case. */

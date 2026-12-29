@@ -672,8 +672,9 @@ is the same one everywhere in that zip, so the log can still be followed:
 | an extra option you gave Claude | its name, not what you set it to: `--agent=[...]` |
 | job texts, reports, notes, drafts, reasons, your own commands | left out; only how long they were |
 
-Numbers, times, versions, error messages and the processor readings stay as they
-are. **Your conversations are never in it.**
+Numbers, times, versions and the processor readings stay as they are. Error
+messages stay too, but the names in them are replaced, and so is most of what
+stands in quotes. **Your conversations are never in it.**
 
 If the names in a file can't be replaced, that file is left out, and
 `bundle-info.txt` in the zip says which one.

@@ -30,6 +30,7 @@ import { isPerfInteraction } from '../../shared/perf';
 import { NEEDS_YOU_SOUND, SOUND_BANK } from '../../shared/sounds';
 import { catalogEntries, shippedRegistry } from '../ai-catalog/catalog';
 import { COMMON_BRANCHES, isErrorCode } from './known-words';
+import { isStandardAcpWord } from '../providers/acp/standard-words';
 import { isAbsolutePath, isHash, isOrdinary, isOurs, option, StandIns, type MachineNames, type StandInKind } from './stand-ins';
 
 type Rule =
@@ -37,7 +38,7 @@ type Rule =
   | 'code'
   /** the id of something the user can make and name: only the ids the app ships with are kept */
   | 'own'
-  /** a word of the CLI's protocol, which may be newer than our list: kept as it is */
+  /** a word of the CLI's protocol, which may be newer than our list: kept but for the names we know */
   | 'protocol'
   | 'model'
   /** an option the user typed for the CLI: its name, never its value */
@@ -436,7 +437,7 @@ export class ReportWords {
       case 'own':
         return this.own(v);
       case 'protocol':
-        return /^[A-Za-z][\w.:=*/-]{0,120}$/.test(v) ? v : leftOut(v.length, 'character');
+        return this.protocol(v);
       case 'model':
         return isModel(v) || isOurs(v) ? v : this.to.guess(v);
       case 'option':
@@ -463,6 +464,18 @@ export class ReportWords {
         if (BUILT_IN_STAGES.has(v) || v === 'Claude Code' || v === 'Codex') return v;
         return this.to.name(rule.slice('name:'.length) as StandInKind, v);
     }
+  }
+
+  /**
+   * The CLI's words are Anthropic's or ours. An AI on the ACP route is another
+   * matter: the user can add any program there, and it picks the names of its
+   * own extensions (`_nightjar/status`).
+   */
+  private protocol(v: string): string {
+    if (!/^[A-Za-z][\w.:=*/-]{0,120}$/.test(v)) return leftOut(v.length, 'character');
+    const m = /^((?:stream:)?acp:|notification:|request:|session\/update:)(.*)$/.exec(v);
+    if (m !== null) return isStandardAcpWord(m[2]) ? v : m[1] + this.to.guess(m[2]);
+    return this.to.wordOf(v);
   }
 
   /** One of our own words, or an id; else a stand-in. A list keeps its commas. */

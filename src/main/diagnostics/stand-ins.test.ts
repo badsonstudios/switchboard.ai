@@ -106,11 +106,113 @@ describe('names that a message says are names', () => {
     ['HEAD is now at 3f78685 and 3f786850e387550fdab836ed7e6dc881de23001b', 'HEAD is now at hash 1 and hash 2'],
   ])('%s', (raw, want) => expect(table().text(raw)).toBe(want));
 
-  it('teaches them, so the message before it knows the name too', () => {
+  it.each([
+    ["fatal: 'zinnia' is already checked out at", 'the zinnia worktree is gone', 'the branch 1 worktree is gone'],
+    ['fatal: invalid reference: fix/zinnia', 'the fix/zinnia worktree is gone', 'the branch 1 worktree is gone'],
+    ['MCP server zinnia_2 did not start', 'waiting for zinnia_2', 'waiting for name 1'],
+  ])('teaches one in quotes, or one with the shape of a name: %s', (said, before, want) => {
+    const t = table();
+    t.learnText(said);
+    expect(t.text(before)).toBe(want);
+  });
+
+  it('replaces any other word where it stands, and teaches it once a field holds it', () => {
     const t = table();
     t.learnText('fatal: invalid reference: zinnia');
-    expect(t.text('the zinnia worktree is gone')).toBe('the branch 1 worktree is gone');
+    expect(t.text('fatal: invalid reference: zinnia')).toBe('fatal: invalid reference: branch 1');
+    expect(t.text('the zinnia worktree is gone')).toBe('the zinnia worktree is gone');
+    t.branch('zinnia');
+    expect(t.text('now the zinnia worktree is gone')).toBe('now the branch 1 worktree is gone');
+    t.text('ssh: connect to host tulipbox port 22: Connection refused');
+    expect(t.text('tulipbox is what I call it')).toBe('tulipbox is what I call it');
   });
+});
+
+/** What git (its source), ssh and Node print, word for word. `%s` is where a name goes. */
+const REAL_MESSAGES = [
+  "error: unable to delete '%s': remote ref does not exist",
+  "error: src refspec %s does not match any",
+  "error: pathspec '%s' did not match any file(s) known to git",
+  "error: failed to push some refs to '%s'",
+  "error: The branch '%s' is not fully merged",
+  "error: refusing to lose untracked file at '%s'",
+  "error: Your local changes to the following files would be overwritten by merge:",
+  "error: cannot lock ref '%s': is at %s but expected %s",
+  "fatal: ambiguous argument '%s': unknown revision or path not in the working tree.",
+  "fatal: bad revision '%s'",
+  'fatal: bad revision because of the graft',
+  'fatal: invalid reference: %s',
+  "fatal: '%s' is not a valid branch name",
+  "fatal: '%s' is already checked out at",
+  "fatal: '%s' is already used by worktree at",
+  "fatal: a branch named '%s' already exists",
+  'fatal: couldn\'t find remote ref %s',
+  'fatal: the remote end hung up unexpectedly',
+  'fatal: this operation must be run in a work tree',
+  'fatal: your current branch appears to be broken',
+  'fatal: You are not currently on a branch.',
+  "Your branch and '%s' have diverged,",
+  'Your branch is ahead of %s by 2 commits.',
+  'Switched to a new branch %s',
+  'There is no tracking information for the current branch.',
+  'a branch that does not exist',
+  'a branch that already exists',
+  'the revision that was asked for',
+  "warning: refname '%s' is ambiguous.",
+  ' * [new branch]      %s -> origin/%s',
+  ' ! [rejected]        %s -> %s (non-fast-forward)',
+  'Auto-merging failed',
+  'client_loop: send disconnect: Connection reset by peer',
+  'Connection reset by peer',
+  'Connection closed by remote host',
+  'Connection to server was lost',
+  'kex_exchange_identification: read: Connection reset by peer',
+  'ssh: connect to host %s port 22: Connection timed out',
+  'ssh: Could not resolve hostname %s: Name or service not known',
+  "fatal: unable to access '%s': Could not resolve host: %s",
+  'getaddrinfo ENOTFOUND %s',
+  'connect ETIMEDOUT while waiting for the handshake',
+  'read ECONNRESET because the peer went away',
+  'ECONNREFUSED when connecting',
+  'fatal: Not a valid object name %s',
+  'fatal: no such remote ref %s',
+  'Connection to %s closed by remote host.',
+  'Connection closed by %s port 22',
+  'CONFLICT (modify/delete): %s deleted in %s and modified in %s.  Version %s of %s left in tree.',
+  'connection to the server was closed',
+  'fatal: The current branch %s has no upstream branch.',
+  '    git push --set-upstream origin %s',
+  'MCP server disconnected',
+  'MCP server connected',
+  'MCP server stopped unexpectedly',
+  'MCP server "%s" failed',
+];
+
+describe('what git, ssh and Node really say', () => {
+  it.each(['zinnia', 'Zinnia', 'fix/zinnia-9'])('teaches none of their own words, and says %s nowhere', (name) => {
+    const t = table();
+    const lines = REAL_MESSAGES.map((m) => m.replaceAll('%s', name));
+    for (const l of lines) t.learnText(l);
+    const out = lines.map((l) => t.text(l));
+    expect(out.filter((l) => /zinnia/i.test(l))).toEqual([]);
+    const words = new Set(REAL_MESSAGES.flatMap((m) => m.replaceAll('%s', ' ').match(/[A-Za-z][A-Za-z_-]*/g) ?? []));
+    expect([...words].filter((w) => t.text(`it says ${w}`) !== `it says ${w}`)).toEqual([]);
+    // and the sentence around the name is still there
+    expect(out[0]).toBe("error: unable to delete 'branch 1': remote ref does not exist");
+    expect(lines.filter((l, i) => !l.toLowerCase().includes('zinnia') && out[i] !== l)).toEqual([]);
+  });
+});
+
+it("a commit's file in .git/objects, in a field and in a message", () => {
+  const [a, b] = ['3f', '786850e387550fdab836ed7e6dc881de23001b'];
+  const t = table();
+  expect(t.path(`D:\\Work\\Quillfeather\\.git\\objects\\${a}\\${b}`)).toBe('folder 2\\.git\\objects\\hash 1');
+  expect(t.path(`.git/objects/${a}/${b}`)).toBe('.git/objects/hash 1');
+  expect(t.text(`cannot read .git/objects/${a}/${b}, ${a}${b} is corrupt`)).toBe('cannot read .git/objects/hash 1, hash 1 is corrupt');
+});
+
+it('leaves out a word of more than 2,000 characters, whatever is in it', () => {
+  expect(table().text(`got ${'quokka'.repeat(400)} back`)).toBe('got [left out: 2400 characters] back');
 });
 
 describe('a word in quotes', () => {

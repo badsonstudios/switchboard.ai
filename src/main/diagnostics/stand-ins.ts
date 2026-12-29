@@ -54,9 +54,14 @@ const FORGE_PARTS = new Set(
   'pull pulls issues commit commits tree blob compare actions runs job releases tag _git _workitems edit pullrequest merge_requests - wiki'.split(' ')
 );
 const FORGE_AT = new RegExp(`(?<![\\w.-])(${FORGES})(?![\\w.-])((?::\\d+(?=/))?[:/].*)?`, 'i');
-/** What git, ssh and Node say just before they name a computer. */
+/**
+ * What git, ssh and Node say just before they name a computer. The first half
+ * always does. After the rest the sentence can go on ("reset by peer", "ETIMEDOUT
+ * while reading"), so there it must look like a computer's name, have a port, or
+ * end the sentence.
+ */
 const HOST_NAMED =
-  /\b((?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET|could not resolve (?:host|hostname|proxy):?|connect(?:ion)? to(?: host)?|connection (?:closed|reset) by(?: remote host)?|failed to connect to) +)([A-Za-z\d][\w-]*(?:\.[\w-]+)*)/gi;
+  /\b(?:((?:ENOTFOUND|EAI_AGAIN|could not resolve (?:host|hostname|proxy):?|connect to host) +)([A-Za-z\d][\w-]*(?:\.[\w-]+)*)|((?:ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|connect(?:ion)? to|connection (?:closed|reset|timed out|refused) by|failed to connect to|disconnected from) +)([A-Za-z\d][\w-]*(?:\.[\w-]+)+|[A-Za-z][\w-]*(?=:\d| port \d| closed\b|[.?:]?\s*$)))/gim;
 /** A computer's name with nothing in front of it. Endings that code uses too (`.app`, `.map`) are not here. */
 const HOST_SHAPE =
   /(?<![\w.@/\\-])(?:www\.[a-z\d-]+(?:\.[a-z\d-]+)+|(?:[a-z\d][a-z\d-]{0,62}\.){1,6}(?:com|org|lan|corp|intranet|example)|(?:[a-z\d][a-z\d-]{0,62}\.){2,6}(?:net|io|dev|co|edu|gov|local|internal|cloud|de|uk|ch|at|fr|nl|eu|us|ca|au))(?![\w-]|\.\w)/gi;
@@ -82,10 +87,11 @@ const MARK_BASE = 0xf0000;
 const MARK_LIMIT = 0xfffd;
 const MARK = /[\u{F0000}-\u{FFFFD}]/gu;
 const HAS_MARK = /[\u{F0000}-\u{FFFFD}]/u;
+const ONLY_MARK = /^[\u{F0000}-\u{FFFFD}]$/u;
 
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 /** Is there anything in it for `said`? Most messages have nothing. */
-const SAID = /branch|refer|revision|remote ref|ambiguous|pathspec|valid|unable to delete|already|->|conflict|merg|\?\? | -[bBcC] |\t|MCP server/i;
+const SAID = /branch|refer|revision|remote ref|ambiguous|pathspec|valid|unable to delete|already|->|conflict|merg|\?\? | -[bBcC] |\t|MCP server|submodule|upstream/i;
 /** ids and hashes: a short name must not be found inside one */
 const OPAQUE = new RegExp(`${UUID}|(?<![0-9A-Za-z])(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,64}(?![0-9A-Za-z])`, 'g');
 export const isUuid = (s: string): boolean => new RegExp(`^${UUID}$`).test(s);
@@ -130,6 +136,9 @@ export const isOurs = (s: string): boolean => {
 };
 /** A commit, or an id that looks like one: letters and digits, so never a plain number. */
 export const isHash = (s: string): boolean => /^(?=[a-f]*\d)(?=\d*[a-f])(?:[0-9a-f]{7,40}|[0-9a-f]{64})$/.test(s);
+
+/** Something no English word has in it: `fix/login`, `nas_2`, `git.example.org`. A dash is not enough: "fast-forward". */
+const isNameShaped = (s: string): boolean => /[\d_/]|[\p{L}\d]\.[\p{L}\d]/u.test(s) && !isOurs(s);
 
 /** Text as the user would read it: `%20` and `%5C` are how a path hides. */
 function decodePercent(s: string): string {
@@ -188,6 +197,7 @@ export class StandIns {
   /** squashed name → mark. One name has one stand-in, whatever it names. */
   private readonly names = new Map<string, string>();
   private readonly trie: TrieNode = { next: new Map() };
+  private readonly taughtKeys = new Set<string>();
   /** folders the files themselves name (a session's, a project's) */
   private readonly known = new Map<string, string>();
   /** how far a spelling of one of them can reach: separators may be written four times */
@@ -259,9 +269,12 @@ export class StandIns {
     const plain = name.normalize('NFD').replace(/\p{M}/gu, '');
     for (const spelling of plain === name ? [name] : [name, plain, name.normalize('NFC').replace(/[^A-Za-z0-9]/g, '')]) {
       const key = squash(spelling);
-      if (key === '' || this.names.has(key) || (spelling !== name && key.length < 4)) continue;
-      this.names.set(key, mark);
-      if (this.isSearched(spelling, key)) this.search(key, mark);
+      if (key === '' || this.taughtKeys.has(key) || (spelling !== name && key.length < 4)) continue;
+      this.taughtKeys.add(key);
+      // it may have a stand-in already, from a place that did not teach it
+      const known = this.names.get(key) ?? mark;
+      this.names.set(key, known);
+      if (this.isSearched(spelling, key)) this.search(key, known);
     }
   }
 
@@ -290,11 +303,9 @@ export class StandIns {
    */
   private nameMark(kind: StandInKind, text: string, search = true): string {
     const key = squash(text) || `raw:${text.trim()}`;
-    const had = this.names.get(key);
-    if (had !== undefined) return had;
-    const mark = this.fresh(kind);
+    let mark = this.names.get(key);
+    if (mark === undefined) this.names.set(key, (mark = this.fresh(kind)));
     if (search && !key.startsWith('raw:')) this.teach(text, mark);
-    else this.names.set(key, mark);
     return mark;
   }
 
@@ -306,6 +317,11 @@ export class StandIns {
   /** The stand-in for a field that may be a name: replaced here, not looked for elsewhere. */
   guess(text: string): string {
     return this.finish(this.nameMark('name', text, false));
+  }
+
+  /** A word of a protocol, with any name we know in it replaced. */
+  wordOf(text: string): string {
+    return isOurs(text) ? text : this.finish(this.taught(text));
   }
 
   hash(text: string): string {
@@ -330,17 +346,20 @@ export class StandIns {
     const m = /^(["'`]?)((?:refs\/)?(?:heads\/|remotes\/)?(?:(?:origin|upstream)\/)?)(.*?)(["'`]?[.,:;)]*)$/.exec(text);
     if (m === null || m[3] === '' || HAS_MARK.test(text) || isHash(m[3]) || isErrorCode(m[3])) return text;
     if (COMMON_BRANCHES.has(m[3].toLowerCase()) || /^[<>.=|+*-]+$/.test(m[3])) return text;
-    return m[1] + m[2] + this.branchMark(m[3]) + m[4];
+    const quoted = m[1] !== '' && m[4].startsWith(m[1]);
+    // "a branch that does not exist": the sentence went on, and named nothing
+    if (!quoted && isOurs(m[3])) return text;
+    return m[1] + m[2] + this.branchMark(m[3], quoted || isNameShaped(m[3])) + m[4];
   }
 
-  private branchMark(own: string): string {
+  private branchMark(own: string, teach = true): string {
     const key = squash(own) || own;
     let mark = this.branches.get(key);
     if (mark === undefined) {
       mark = this.fresh('branch');
       this.branches.set(key, mark);
-      this.teach(own, mark);
     }
+    if (teach) this.teach(own, mark);
     return mark;
   }
 
@@ -439,7 +458,9 @@ export class StandIns {
     for (let i = from; i < parts.length; i++) {
       const part = parts[i];
       const at = parts.slice(0, i + 1).join('/');
-      if (part === '' || part === '.' || part === '..' || (i === 0 && /^[a-z]:$/.test(part))) {
+      if (ONLY_MARK.test(part)) {
+        out.push(part);
+      } else if (part === '' || part === '.' || part === '..' || (i === 0 && /^[a-z]:$/.test(part))) {
         out.push(i === 0 ? part.toUpperCase() : part);
       } else if (KNOWN_PARTS.has(part) || isOpaquePart(part)) {
         out.push(written[i] ?? part);
@@ -473,14 +494,24 @@ export class StandIns {
 
   /** The stand-in for a whole field that is a path, absolute or not. */
   path(raw: string): string {
-    const text = clean(raw);
-    if (isAbsolutePath(text)) return this.finish(this.pathMarks(text));
-    return this.finish(this.relativeMarks(text));
+    const text = this.objects(clean(raw));
+    return this.finish(this.commits(isAbsolutePath(text) ? this.pathMarks(text) : this.relativeMarks(text, true)));
   }
 
-  private relativeMarks(text: string): string {
+  /** `.git/objects/3f/786850...`: git's file for a commit has the commit's name, cut after two letters. */
+  private objects(s: string): string {
+    return s.replace(/(?<![0-9A-Za-z])([0-9a-f]{2})[\\/]+([0-9a-f]{38}|[0-9a-f]{62})(?![0-9A-Za-z])/g, (_all, a: string, b: string) => this.keyed('hash', a + b));
+  }
+
+  /** Every commit, and what looks like one: not an id that the app itself keeps in a field. */
+  private commits(s: string): string {
+    return s.replace(OPAQUE, (id) => (isHash(id) && !this.ids.has(id) ? this.keyed('hash', id) : id));
+  }
+
+  /** `teach`: a field holds it. In a message, `either/or` has the same shape as a path. */
+  private relativeMarks(text: string, teach = false): string {
     const parts = text.split(/[\\/]+/);
-    if (parts.every((p) => p === '' || KNOWN_PARTS.has(p.toLowerCase()) || isOpaquePart(p) || isOrdinaryFile(p))) {
+    if (parts.every((p) => p === '' || ONLY_MARK.test(p) || KNOWN_PARTS.has(p.toLowerCase()) || isOpaquePart(p) || isOrdinaryFile(p))) {
       return text;
     }
     const head = parts[0].toLowerCase();
@@ -489,13 +520,13 @@ export class StandIns {
       const lead = /^(?:refs\/)?(?:heads\/|remotes\/)?(origin|upstream)\//i.exec(text);
       const own = lead ? text.slice(lead[0].length) : text.replace(/^refs\/(?:heads\/)?/i, '');
       if (COMMON_BRANCHES.has(own.toLowerCase())) return text;
-      return (lead ? `${lead[1]}/` : '') + this.branchMark(own);
+      return (lead ? `${lead[1]}/` : '') + this.branchMark(own, teach);
     }
     const key = `rel:${parts.join('/').toLowerCase()}`;
     const had = this.seen.get(key);
     if (had !== undefined) return had;
     const ending = endingOf(parts[parts.length - 1]);
-    const mark = ending ? this.fresh('file', ending) : this.nameMark('name', text);
+    const mark = ending ? this.fresh('file', ending) : this.nameMark('name', text, teach);
     this.seen.set(key, mark);
     return mark;
   }
@@ -563,9 +594,9 @@ export class StandIns {
   }
 
   /** The stand-in for a computer on a network, known only by its name. */
-  private hostMark(host: string): string {
+  private hostMark(host: string, teach = true): string {
     const mark = this.keyed('address', host);
-    this.teach(host, mark);
+    if (teach) this.teach(host, mark);
     return mark;
   }
 
@@ -614,14 +645,18 @@ export class StandIns {
         })
         .replace(/(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu, (all) => this.keyed('e-mail', all))
         // Author: First Last <mail>
-        .replace(/\p{Lu}[\p{L}\p{M}.'-]{0,40}(?: \p{Lu}[\p{L}\p{M}.'-]{0,40}){0,3}(?= <\p{Co})/gu, (who) => (isOurs(who) ? who : this.nameMark('name', who)));
+        .replace(/\p{Lu}[\p{L}\p{M}.'-]{0,40}(?: \p{Lu}[\p{L}\p{M}.'-]{0,40}){0,3}(?= <\p{Co})/gu, (who) => (
+          isOurs(who) ? who : this.nameMark('name', who, /\s/.test(who) && !who.split(/\s+/).some(isOurs))
+        ));
     }
     return s
       .replace(/\bmailto:[^\s"'<>]+/gi, (all) => this.keyed('e-mail', all))
       .replace(/(?<![\w:.])\[?(?:[0-9a-fA-F]{0,4}:){2,8}[0-9a-fA-F.]{0,15}(?:%\w{1,20})?(?:\](?::\d+)?)?/g, (ip) => this.ipv6(ip))
-      .replace(HOST_NAMED, (all, said: string, host: string) =>
-        isLocalHost(host) || SERVICE_HOSTS.has(host.toLowerCase()) || isOurs(host) || /^\d/.test(host) ? all : said + this.hostMark(host)
-      )
+      .replace(HOST_NAMED, (all, always: string | undefined, a: string, said: string, b: string) => {
+        const host = a ?? b;
+        if (isLocalHost(host) || SERVICE_HOSTS.has(host.toLowerCase()) || isOurs(host) || /^\d/.test(host)) return all;
+        return (always ?? said) + this.hostMark(host, isNameShaped(host));
+      })
       .replace(HOST_SHAPE, (host) => (SERVICE_HOSTS.has(host.toLowerCase()) ? host : this.hostMark(host)))
       .replace(/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g, (ip) =>
         isLocalHost(ip) ? ip : this.keyed('address', ip)
@@ -704,23 +739,42 @@ export class StandIns {
   }
 
   /**
-   * The sentences in which git, ssh or the app itself says "this is a name":
-   * nothing has to be guessed, and the name is taught. Run over every message
-   * once before anything is rewritten, so that the lines above know it too.
+   * The sentences in which git, ssh or the app itself says "this is a name".
+   *
+   * ONLY TWO KINDS ARE TAUGHT, and so looked for in the whole zip: a name in
+   * quotes, and one that no English word looks like (`fix/login`, `nas_2`).
+   * Anything else is replaced where it stands and nowhere else, since the
+   * sentence may have gone on: from "remote ref does not exist" we once learned
+   * that a branch was called "does". `stand-ins.test.ts` holds what git and ssh
+   * really say.
    */
   private said(s: string): string {
     if (!SAID.test(s)) return s;
+    const named = (_all: string, lead: string, b: string): string => lead + this.branchIn(b);
+    const file = (_all: string, lead: string, name: string): string => lead + this.fileIn(name);
     return s
-      .replace(/((?:invalid reference|not a valid (?:ref|branch name|object name)|unknown revision|bad revision|remote ref|ambiguous argument|pathspec|unable to delete)[: ]+)(["'`]?[^\s"'`]+["'`]?)/gi, (_all, lead: string, b: string) => lead + this.branchIn(b))
-      .replace(/(\b(?:a |the |new |remote |on |to |delete |deleted )*branch (?:named )?)(["'`][^\s"'`]+["'`]|[^\s"'`]+(?= (?:is not fully|not found|already exists|is checked|has no|does not)))/gi, (_all, lead: string, b: string) => lead + this.branchIn(b))
-      .replace(/(\bgit [^\r\n]*? -[bBcC] )([^\s"'`/\\-][^\s"'`\\]*)(?=\s|$)/g, (_all, lead: string, b: string) => lead + this.branchIn(b))
-      .replace(/^(On branch )(\S+)/gm, (_all, lead: string, b: string) => lead + this.branchIn(b))
+      .replace(/((?:reference|valid (?:ref|branch|tag|object|commit|branch name|object name|reference name|remote name)|revision|remote ref|ambiguous argument|pathspec|refspec|unable to delete|branch|branch named|tag|tag named|upstream|ref) )(["'`][^\s"'`]+["'`])/gi, named)
+      .replace(/((?:invalid reference(?: name)?|not a valid (?:ref|branch name|object name)|(?:bad|unknown|invalid) revision|invalid refspec|unknown branch): )([^\s"'`]+)/gi, named)
+      .replace(/((?:find|such) remote ref |not a valid object name )([^\s"'`]+)/gi, named)
+      .replace(/(\b(?:revision|remote ref|ambiguous argument|pathspec|refspec|branch) )([^\s"'`]+)/gi, (all, lead: string, b: string) => (isNameShaped(b) ? lead + this.branchIn(b) : all))
+      .replace(/(\bbranch )([^\s"'`]+)(?= (?:is not fully merged|not found|already exists|is checked out|has no upstream))/gi, named)
+      .replace(/(\bgit [^\r\n]*? -[bBcC] )([^\s"'`/\\-][^\s"'`\\]*)(?=\s|$)/g, named)
+      .replace(/(--set-upstream(?:-to=| [\w.-]+ ))([^\s"'`]+)/g, named)
+      .replace(/^(On branch )(\S+)$/gm, named)
       .replace(/(["'`][^\s"'`]+["'`])(?= is already (?:checked out|used by))/g, (b) => this.branchIn(b))
       .replace(/(\[[a-z ]{3,24}\] +|\* branch +|^ *[0-9a-f]{7,40}\.{2,3}[0-9a-f]{7,40} +)(\S+)( +-> +)(\S+)/gm, (_all, lead: string, a: string, arrow: string, b: string) => lead + this.branchIn(a) + arrow + this.branchIn(b))
-      .replace(/(\bMerge conflict in |^Auto-merging |^\?\? )([^\r\n]+)/gm, (_all, lead: string, file: string) => lead + this.fileIn(file))
-      .replace(/(\bCONFLICT \([a-z/ ]+\): )([^\r\n]+?)(?= (?:deleted|renamed|added) in )/g, (_all, lead: string, file: string) => lead + this.fileIn(file))
-      .replace(/^(\t)(?!git |\()([^\r\n]+)/gm, (_all, lead: string, file: string) => lead + this.fileIn(file))
-      .replace(/(\bMCP server )([\w.-]+)/g, (all, lead: string, name: string) => (isOurs(name) ? all : lead + this.nameMark('name', name)));
+      .replace(/(\bsubmodule (?:path )?)([^\s"'`]+)/g, (all, lead: string, name: string) => (isOurs(name) ? all : lead + this.fileIn(name)))
+      .replace(/(\bMerge conflict in |^Auto-merging |^\?\? )([^\r\n]+)/gm, file)
+      .replace(/(\bCONFLICT \([a-z/ ]+\): )([^\r\n]+?)(?= (?:deleted|renamed|added) in )/g, file)
+      .replace(/\bCONFLICT \([a-z/ ]+\): [^\r\n]+/g, (line) =>
+        line
+          .replace(/( (?:added|deleted|modified|renamed) in )([^\s"'`]+?)(?=[.,;]?(?:\s|$))/g, named)
+          .replace(/(\bVersion )(\S+)( of )(.+?)(?= left in tree)/, (_all, lead: string, b: string, of: string, name: string) => lead + this.branchIn(b) + of + this.fileIn(name))
+      )
+      .replace(/^(\t)(?!git |\()([^\r\n]+)/gm, file)
+      .replace(/(\bMCP server )([\w.-]*\w)/g, (all, lead: string, name: string) =>
+        isOurs(name) ? all : lead + this.nameMark('name', name, isNameShaped(name))
+      );
   }
 
   /** A file or a folder that a sentence of git's names. */
@@ -814,6 +868,7 @@ export class StandIns {
     s = s.replace(/\\{2,8}[.?]\\{1,4}pipe\\{1,4}([\w-]+)/gi, (pipe, name: string) => (isOurs(name) ? this.fixed(pipe) : pipe));
     // an MCP tool is named after its server, and the user names the server
     s = s.replace(/\bmcp__(?!switchboard__)[\w-]+/g, (tool) => this.nameMark('name', tool));
+    s = this.objects(s);
     s = this.addresses(s);
     s = this.paths(s);
     s = s.replace(/(?<![\p{L}\p{N}])[A-Za-z]--[A-Za-z0-9][A-Za-z0-9-]*/gu, (slug) => {
@@ -831,7 +886,7 @@ export class StandIns {
     if (s.includes('~')) s = s.replace(/(?<![\p{L}\p{N}_~$-])[\p{L}\p{N}_$-]{1,6}~\d(?!\d)/gu, (short) => (isOurs(short) ? short : this.nameMark('name', short, false)));
     s = this.taught(s);
     // last, so that a branch with a commit in its name is found whole
-    s = this.finish(s.replace(OPAQUE, (id) => (isHash(id) && !this.ids.has(id) ? this.keyed('hash', id) : id)));
+    s = this.finish(this.commits(s));
     if (this.memo.size < 20_000) this.memo.set(raw, s);
     return s;
   }

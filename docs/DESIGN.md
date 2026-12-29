@@ -4639,8 +4639,12 @@ dir, one pipeline fed by main process + all renderer windows.
   (`stand-ins.ts`) for the names the files hold, for paths and addresses, and for
   what git or ssh says plainly is a name; a search cannot know every name, which
   is why nothing else relies on it, and an ordinary word that is a name stays
-  readable in the middle of a message. A word that merely stood in quotes is
-  replaced there and nowhere else, or one quoted word would spoil the log. A file
+  readable in the middle of a message. A word that a message puts in
+  quotes, or in a place where git says a name, is replaced there; it is looked for
+  in the rest of the zip only when git names it in quotes or it has a shape no
+  English word has (`fix/login`), or one word would spoil the log ("remote ref
+  does not exist"). An AI on the ACP route picks the names of its own messages, so
+  only the words of the ACP standard stay. A file
   that cannot be rewritten is left out and named in the info file. The logs on
   disk keep the real names: they are the user's own.
 - Fail-open: full disk / broken pipe degrades logging, never the app. Log level

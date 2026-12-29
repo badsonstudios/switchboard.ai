@@ -237,7 +237,9 @@ describe('a value that was built from something the user typed', () => {
         line('switched', { to: id, installed: ['claude-code', id] }),
         // one that was taken away again: no file knows it any more
         line('custom AI removed', { id: 'custom:plumbago' }),
-        line('x', { error: 'spawn umbrellabird-cli ENOENT: Umbrellabird Coder did not start, wintergreen-key refused' }),
+        line('x', { error: 'spawn umbrellabird-cli ENOENT: Umbrellabird Coder did not start' }),
+        // only ais.json knows this one, and nothing in the message marks it as a name
+        line('x', { error: 'the program did not start, wintergreen-key refused' }),
       ],
       { version: 1, custom: [{ id, name: 'Umbrellabird Coder', command: 'umbrellabird-cli', args: ['--key', 'wintergreen-key'], addedAt: 1 }] }
     );
@@ -249,6 +251,28 @@ describe('a value that was built from something the user typed', () => {
     expect(zip.lines[1].provider).toBe(ai);
     expect(zip.lines[2]).toMatchObject({ to: ai, installed: ['claude-code', ai] });
     expect(Object.keys(zip.state.sessions[0].conversations ?? {})).toEqual([ai]);
+    expect(zip.lines[5].error).toMatch(/^the program did not start, (?:name|AI) \d refused$/);
+  });
+
+  it('a word an AI chose for its own messages: only the words of the ACP standard stay', async () => {
+    const id = 'custom:nightjar';
+    const say = (frameType: string): string => line('claude spoke first', { frameType });
+    const standard = ['notification:session/update', 'request:session/request_permission', 'request:fs/read_text_file', 'session/update:tool_call', 'control_request:can_use_tool', 'tool_progress'];
+    const zip = await zipOf(
+      { version: 6, sessions: [session(CARD, 'One', ROOT, { identity: { title: 'One', folder: ROOT, providerId: id } })] },
+      [
+        ...['notification:_nightjar/status', 'request:nightjar/ask', 'session/update:nightjar_mood', 'nightjar_progress', 'notification:_quokka/ping'].map(say),
+        line('session status', { cause: 'acp:nightjar_done' }),
+        line('session status', { cause: 'stream:acp:quokka_done' }),
+        ...standard.map(say),
+        line('session status', { cause: 'acp:end_turn' }),
+      ],
+      { version: 1, custom: [{ id, name: 'Nightjar', command: 'nightjar-cli', args: [], addedAt: 1 }] }
+    );
+    expectGone(zip, ['nightjar', 'quokka']);
+    expect(zip.lines[0].frameType).toMatch(/^notification:\D+ \d$/);
+    expect(zip.lines[6].cause).toMatch(/^stream:acp:\D+ \d$/);
+    expect(zip.lines.slice(7).map((l) => l.frameType ?? l.cause)).toEqual([...standard, 'acp:end_turn']);
   });
 
   it('an option for the CLI: the switch stays when it is a known one, the value never', async () => {
