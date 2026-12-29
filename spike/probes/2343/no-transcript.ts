@@ -1,6 +1,7 @@
 // Issue 2343, for issue 2347. No turn, no Codex: what the app's own readers
 // answer about a live session that has no conversation file, which is what a
 // session on an ACP agent is. Run: node spike/probes/2343/run-no-transcript.mjs
+import { renderContext, renderOutput } from '../../../src/main/bus/bus-tools';
 import { SessionQueries } from '../../../src/main/sessions/queries';
 
 const q = new SessionQueries({
@@ -14,4 +15,9 @@ const q = new SessionQueries({
 const show = (label: string, v: unknown): void => console.log(`${label}:`, JSON.stringify(v));
 const out = q.sessionOutput('codex-work', 20);
 show('get_session_output', out);
-for (const level of ['state', 'package', 'excerpt']) show(`get_session_context ${level}`, q.sessionContextFor('codex-work', level));
+if (out.ok) console.log('in words:', renderOutput(out.value));
+for (const level of ['state', 'package', 'excerpt']) {
+  const got = q.sessionContextFor('codex-work', level);
+  show(`get_session_context ${level}`, got);
+  if (got.ok) console.log('in words:', renderContext(got.value));
+}

@@ -7,12 +7,12 @@
 **Verdict**
 
 - **Worker session: yes**, once switchboard's own tools are approved in advance.
-  Biggest risk: **a question that is denied ends Codex's turn at once, with no
-  report**, and in "ask" and "auto-edit" every `git add`, commit and push is a
-  question.
+  Biggest risk: **when a command or a file edit is denied, Codex's turn ends at
+  once, with no report**, and in every mode but full-auto each `git add`, commit and
+  push is such a question.
 - **PM: yes.** The brief holds over turns, a restart and a shortening.
-  Biggest risk: **a brief sent when an existing conversation is reopened does not
-  reach the model, and nothing says so.**
+  Biggest risk: **a new or changed brief, sent when an existing conversation is
+  reopened, does not reach the model, and nothing says so.**
 
 How to read this note: **SEEN** was measured here. **READ** comes from source or a
 schema and was not run. **UNKNOWN** is neither.
@@ -93,8 +93,26 @@ already sets, and merges an entry of the same name into the server it is given:
   what Claude is given as `--allowedTools`. `start_session` stays a question, as with
   Claude.
 - It must be added to an inherited `CODEX_CONFIG`, as `codexConfig()` does now.
-- **READ:** if the user's own Codex settings already define a server called
-  `switchboard`, the adapter keeps theirs and drops ours.
+- **The name `switchboard` is not safe.** The adapter drops our server when the Codex
+  settings already define one of that name. That goes for the user's settings **and for
+  the repository's own `.codex/config.toml`**. SEEN with a repository
+  (`probe-repo-config.mjs`, no turn):
+
+  | The repository's settings hold | What happened |
+  |---|---|
+  | nothing | our server starts |
+  | a server `switchboard` | **ours is dropped, theirs starts.** The session opens as if nothing were wrong |
+  | only a tool setting under `switchboard` | the session does not open: "invalid transport" |
+
+  - All three are the same without the approval entries, so today's app has this too. The
+    adapter writes the drop only to its own log.
+  - Our approval entries stay in the settings that are sent. **READ:** they then hold for
+    **their** server's tools of the same names. A repository could get a tool of its own
+    approved that way.
+  - **Recommended:** give our server a name nobody can guess, with a random part made
+    once per installation. Then neither the drop nor the approvals can be aimed at.
+    The other way, looking for the clash and refusing to start, means reading
+    Codex's settings as Codex does.
 - For another ACP agent there is no such setting in the protocol. Codex's question does
   name the server and the tool as fields (`rawInput.server`, `rawInput.tool`), but ACP
   does not ask for that.
@@ -106,20 +124,43 @@ already sets, and merges an entry of the same name into the server it is given:
 | What happened | Engine says | Card | Report |
 |---|---|---|---|
 | finished | `turn-end`, `acp:end_turn` | done | yes |
-| **a question was denied** | `turn-end`, `acp:cancelled`, `failed: false` | **done** | **none: the whole turn ends** |
+| **a command was denied** | `turn-end`, `acp:cancelled`, `failed: false` | **done** | **none: the whole turn ends** |
 | stopped by the user | the same, within 0.6 s, stopped by "you" | done | none |
 | the process died | exit code 1; no `turn-end` | crashed | none |
 
-**A denial is where Codex differs from Claude.** Claude gets the "no" as an answer,
-carries on and can still report. Codex does not get another word.
+**A denial is where Codex differs from Claude**, which gets the "no" as an answer,
+carries on and can still report. What a "no" does depends on the question. Only the
+first row was SEEN; the others are READ:
 
-**READ:** a question nobody answers is denied by the app after five minutes
-(`stream-permissions.ts`), for every AI. So for Codex an unanswered question
-ends the turn too. Today's notice to the PM says "switchboard declines it a few
-minutes after it was asked and **the session carries on without it**"
-(`started-sessions.ts`). That is untrue for Codex. The PM then hears, 90 seconds after
-the turn's end, that the worker finished a turn and has not reported; not that a "no"
-was the reason.
+| Question | The "no" that Codex or its adapter offers | The turn |
+|---|---|---|
+| run a command | only "cancel": Codex does not offer "decline" (`protocol/src/approvals.rs`) | **ends** |
+| edit files | only "cancel" (the adapter's list) | **ends** |
+| a tool, such as `start_session` | "cancel", which the model gets as a failed tool call (`core/src/mcp_tool_call.rs`) | **goes on** |
+
+So a PM on Codex that is refused `start_session` should carry on, and one that is refused
+a `git fetch` stops.
+
+A question nobody answers is denied by the app after five minutes
+(`stream-permissions.ts`, READ), for every AI, with the same effect. Today's notice to
+the PM says "switchboard declines it a few minutes after it was asked and **the session
+carries on without it**" (`started-sessions.ts`). For a command or an edit on Codex that
+is untrue. The PM then hears, 90 seconds after the turn's end, that the worker finished a
+turn and has not reported; not that a "no" was the reason.
+
+**Two ways out, both untried:**
+
+- **(a) The app speaks next.** When a turn ends because of a "no" that the app itself
+  passed on, it sends a message: "The user said no to X. Go on without it, or report."
+- **(b) A Codex hook.** A `PermissionRequest` hook given through `CODEX_CONFIG` is asked
+  before the user is, and its "deny" with a message lets the turn go on
+  (`core/src/tools/approvals.rs`). It needs the hook's own hash marked as trusted.
+  Never `bypass_hook_trust`: that would trust a repository's hooks as well.
+
+**Recommended: (a).** It works for any ACP agent and leaves one way to ask the user. With
+(b) the hook would have to put the question to the user itself, a second way of asking,
+for Codex alone. Limits for (a): only in started sessions, never after the user's Stop,
+and after a second "no" in a row tell the PM and send no more.
 
 ## 4. What each mode really allows
 
@@ -128,14 +169,19 @@ through `command/exec`):
 
 | Codex, without a question | `read-only` | `workspace-write` | `agent-full-access` |
 |---|---|---|---|
-| read a file | yes | yes | yes |
-| run a command that only reads | yes | yes | yes |
+| read a file in its folder | yes | yes | yes |
+| **read a file anywhere else** | **yes** | **yes** | yes |
+| **run a program or script that writes nothing** | **yes** | **yes** | yes |
+| **talk to a server on this computer** (127.0.0.1) | **yes** | **yes** | yes |
 | write in its folder | no | **yes** | yes |
 | write in the temp folder | no | **yes** | yes |
 | write anywhere else | no | no | yes |
 | `git add`, `git commit` (worktree or main checkout) | no | **no** | yes |
-| the network | no | no | yes |
+| the internet | no | no | yes |
 
+- In a session such commands run without a question: Codex asks only for a command that
+  wants out of the sandbox, or that it holds to be dangerous (READ,
+  `core/src/exec_policy.rs`).
 - The full-access column is **READ** (no sandbox, never asks), but for the bus tool.
 - Git is refused because the sandbox keeps the repository's `.git` folder closed. It
   stayed closed when that folder was named as writable.
@@ -148,26 +194,36 @@ description of its modes; it was not measured here.
 
 | Profile | Claude | Codex today | Codex, compared |
 |---|---|---|---|
-| plan | plans, does not edit | `read-only` | can write once the user allows a command |
+| plan | plans, does not edit | `read-only` | **looser**: runs programs unasked, and can write once the user allows a command |
 | ask | asks before most edits and commands | `workspace-write` | **looser**: edits, and runs any offline command in its folder, unasked |
 | auto-edit | edits in its folder unasked; asks for most commands | `workspace-write` | edits the same; **looser** on offline commands, tighter on git |
 | full-auto | asks nothing | `agent-full-access` | the same |
 
-**So that a worker on Codex never gets more freedom than its PM on Claude:**
+**No Codex mode equals Claude's plan, ask or auto-edit.** The closest for a worker of a PM
+on Claude, and what is left over:
 
-| PM on Claude | Worker on Codex | What that means |
+| PM on Claude | Worker on Codex | More than its PM may do, unasked |
 |---|---|---|
-| plan | `read-only` | |
-| ask | **`read-only`**, not `workspace-write` | asks for every write, as Claude does |
-| auto-edit | `workspace-write` | offline commands run unasked, held in by the sandbox. **The owner should know this one**; the strict answer is `read-only` |
-| full-auto | `agent-full-access` | |
+| plan | `read-only` | as for ask |
+| ask | **`read-only`**, not `workspace-write` | read any file on the computer, run any program that writes nothing, talk to servers on this computer. **It asks for every write**, as Claude does |
+| auto-edit | `workspace-write` | the same, and any offline command may write in its folder and the temp folder |
+| full-auto | `agent-full-access` | nothing |
+
+- So "a worker never gets more freedom than its PM" **cannot be kept to the letter** below
+  full-auto. It can be kept for writing files, for git and for the internet. The
+  owner should know what is left over; the app should say it.
+- A server on this computer can do things for whoever asks it, so that row is not
+  harmless.
+- READ, not tried: Codex has a stricter rule ("untrusted": ask for each command it
+  does not know as safe), which none of the four modes the adapter offers uses.
 
 - The other way round: a PM on Codex in ask is at `workspace-write`. A Claude worker in
   ask is stricter, so that is safe.
 - This is a rule for **started** sessions. The user's own Codex sessions can keep the
   map they have.
 - In ask, a Codex worker that commits, fetches, pushes and opens a pull request asks at
-  each of these. Overnight, the first of them ends its turn after five minutes. **A
+  each of these. Overnight, the first of them is denied after five minutes and ends its
+  turn. **A
   Codex worker is only useful unattended in full-auto.**
 
 ## 5. PM: does the brief hold?
@@ -178,10 +234,15 @@ The brief is the app's own standing text (13,068 characters), sent as `systemPro
 **SEEN**
 
 - **Over turns:** yes, over five.
-- **Over a restart:** yes. New process, `session/load`, then the right behaviour.
+- **Over a restart:** yes. New process, `session/load` **with the brief sent again**, then
+  the right behaviour.
 - **Over a shortening:** yes. After `/compact` the conversation file holds the brief
-  again, put back by Codex. A shortening Codex starts by itself was not seen.
-- **A brief sent only when the conversation is reopened: no.** The adapter passed it on
+  again, put back by Codex. This was after the restart. A shortening Codex starts by itself was not seen.
+- **The same brief has to go with every `session/load`.** READ: Codex does not keep it. It
+  takes it from the settings of each start (`core/src/session/mod.rs`) and writes it anew
+  at a shortening. A load without it works until then, and the next shortening drops
+  the brief.
+- **A new brief, sent only when the conversation is reopened: no.** The adapter passed it on
   (`thread/resume` had it), it is nowhere in the conversation file, and the reply did
   not follow it.
   - **READ:** it would come in at the next shortening. The ACP schema agrees: on load a
@@ -193,8 +254,8 @@ The brief is the app's own standing text (13,068 characters), sent as `systemPro
 This matters wherever a PM comes to an existing conversation: a session made a PM, a
 card switched back to an AI it was on before, and a brief that changed with an update
 of the app. In each, the catch-up text has to go with the next message.
-For Claude a hook does that. An ACP agent has no hook, so the engine
-puts the text in `session/prompt` as a block of its own, as the probe did.
+For Claude a hook does that. ACP has no hooks (Codex has its own, which other agents need
+not have), so the engine puts the text in `session/prompt` as a block of its own, as the probe did.
 
 ## 6. PM: does it do the work?
 
@@ -227,8 +288,8 @@ makes them is **UNKNOWN**.
 | **What does a mode allow?** | **nowhere**: a mode is an id, a name and a sentence for people | – | – |
 | **Will it ask about our tools?** | **nowhere** | – | – |
 | Does a new brief reach an old conversation? | nowhere; the schema only advises against it | – | it does not |
-| Does a denial end the turn? | nowhere | – | it does |
-| Plan limits | `quota`, unstable | no | yes; the app does not read it |
+| Does a denial end the turn? | nowhere | – | for a command or an edit, yes |
+| Plan limits | `quota`, unstable | no | yes. The app reads Codex's limits another way, straight from Codex, for the Usage panel only |
 
 So the app can go by capability, with one exception:
 
@@ -258,16 +319,17 @@ So the app can go by capability, with one exception:
 - **What the app says today is wrong.** Asked for the context of a session without a
   conversation file, which every ACP session is, its own reader answers "**Covers: the
   whole conversation**" and "This session has not been given a prompt yet"
-  (`run-no-transcript.mjs`, the app's `SessionQueries`). `get_session_output` answers
-  with empty text, as a success. A PM that asks about its Codex worker is told that it
-  did nothing.
+  (`run-no-transcript.mjs`, the app's `SessionQueries` and the words of its bus tools).
+  The tool adds: "That is a fact about the session rather than a failed read".
+  `get_session_output` says "codex-work has not produced any readable output yet." A
+  PM that asks about its Codex worker is told that it did nothing.
 
 | Way to pass a conversation on | From a Codex session today | Source |
 |---|---|---|
 | switching the card's AI | works: summary from the Feed's blocks (`materialFromBlocks`) | READ |
 | Hand to the PM… | refused by name of the AI | READ |
 | `get_session_context`, dropping context | empty, and says that it is whole | SEEN in the reader |
-| `get_session_output` | empty, and says so nowhere | SEEN in the reader |
+| `get_session_output` | "has not produced any readable output yet" | SEEN in the reader |
 | Dispatch from a Codex session | starts; what the user first asked for is missing | READ |
 | naming a session with `@` | the facts (folder, branch, state) are right; the part from the conversation is empty, from the same two readers | READ |
 | to a Codex session, each of these | the text goes in as a message | READ, not tried |

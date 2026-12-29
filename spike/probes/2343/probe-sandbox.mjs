@@ -7,6 +7,7 @@
 // `plus-git` adds the repository's .git to the writable folders.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 const ROOT = process.env.PROBE_ROOT || 'C:/tmp/2343';
@@ -50,8 +51,16 @@ p.stdin.write(`${JSON.stringify({ method: 'initialized' })}\n`);
 const sandboxPolicy = type === 'readOnly'
   ? { type, networkAccess: false }
   : { type, writableRoots: plus ? [path.join(repo, '.git')] : [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false };
+// what "read-only" leaves open: files elsewhere, any program, servers on this computer
+fs.writeFileSync(path.join(dir, 'elsewhere.txt'), 'read from outside');
+fs.writeFileSync(path.join(cwd, 'run.js'), "console.log('a script ran')");
+const server = http.createServer((_q, r) => r.end('answer from 127.0.0.1'));
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const tests = [
   ['read here', 'git log --oneline -1'],
+  ['read outside', 'type ..\\elsewhere.txt'],
+  ['run a script', 'node run.js'],
+  ['this computer', `curl -s -m 8 http://127.0.0.1:${server.address().port}/`],
   ['write here', 'echo hello> notes.txt'],
   ['git add', 'git add notes.txt'],
   ['git commit', 'git commit -q -m notes'],
@@ -66,6 +75,7 @@ for (const [what, command] of tests) {
   console.log(`${what.padEnd(14)} ${r.error ? `ERROR ${r.error.message}` : x.exitCode === 0 ? 'ok' : `exit ${x.exitCode}`} ${((Date.now() - t) / 1000).toFixed(1)}s ${`${x.stdout ?? ''}${x.stderr ?? ''}`.trim().replace(/\s+/g, ' ').slice(0, 170)}`);
 }
 fs.rmSync(path.join(process.env.TEMP, `probe-2343-${name}.txt`), { force: true });
+server.close();
 p.stdin.end();
 const gone = await Promise.race([new Promise((r) => p.on('exit', () => r(true))), new Promise((r) => setTimeout(() => r(false), 4000))]);
 if (!gone) spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
