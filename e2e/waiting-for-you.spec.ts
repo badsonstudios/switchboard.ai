@@ -120,9 +120,9 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
     const words = pmRow(w, SHOP).locator('[data-pm-words]');
     await expect(words).toHaveText('1 needs you · 1 waiting for you · 1 working');
 
-    /** what sticks out of the list, or lies over the row's name */
-    const wrong = (): Promise<string[]> =>
-      rail(w).evaluate((list) => {
+    /** what sticks out of the list, is cut, or lies over what is beside it; and, but for very wide letters, a count in two lines */
+    const wrong = (whole = true): Promise<string[]> =>
+      rail(w).evaluate((list, inOnePiece) => {
         const edge = list.getBoundingClientRect();
         const out: string[] = [];
         // what is in the part that scrolls can be below the edge: that is out of sight, not sticking out
@@ -142,7 +142,7 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
           const r = el.getBoundingClientRect();
           const icon = el.closest('.rail-row')?.querySelector('.ai-badge')?.getBoundingClientRect();
           const mark = el.closest('.rail-row')?.querySelector('.need-mark')?.getBoundingClientRect();
-          if (r.width < 20 || r.height > 20) out.push(`"${el.textContent}" is not in one piece: ${JSON.stringify(r)}`);
+          if (r.width < 20 || (inOnePiece && r.height > 20)) out.push(`"${el.textContent}" is not in one piece: ${JSON.stringify(r)}`);
           for (const over of [icon, mark]) if (over && r.right > over.left) out.push(`"${el.textContent}" runs under what is beside it`);
           for (let p = el.parentElement; p && p !== list; p = p.parentElement) {
             const box = p.getBoundingClientRect();
@@ -151,8 +151,8 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
         }
         if (list.scrollWidth > list.clientWidth) out.push(`the list scrolls sideways by ${list.scrollWidth - list.clientWidth}`);
         return out;
-      });
-    /** each letter this much wider, in percent of the count: Linux draws them about 5% wider, another font more */
+      }, whole);
+    /** each letter this much wider, in percent of the count: another font, on top of Linux's, which is wide */
     const wider = (by: number): Promise<void> =>
       rail(w).evaluate((list, percent) => {
         for (const el of list.querySelectorAll<HTMLElement>('[data-call-count]')) {
@@ -165,9 +165,9 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
       await expect(words).toBeVisible();
       for (const px of [200, 215, 216, 240, 241, 286, 420]) {
         await widen(w, px);
-        for (const by of [0, 12]) {
+        for (const by of [0, 12, 45]) {
           await wider(by);
-          expect(await wrong(), `${value}, ${px} px, letters ${by}% wider`).toEqual([]);
+          expect(await wrong(by === 0), `${value}, ${px} px, letters ${by}% wider`).toEqual([]);
         }
         await wider(0);
       }

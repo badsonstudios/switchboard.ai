@@ -209,6 +209,12 @@
 :is([data-pm-words], [data-project-summary], [data-other-calls]) > * {
   white-space: nowrap;
 }
+/* ...but for one that has not the room even on a line of its own, in a wide font: in two, not under the marks */
+[data-pm-words] > [data-call-count] {
+  display: inline-block;
+  max-inline-size: 100%;
+  white-space: normal;
+}
 @container rail-list (max-width: 240px) {
   /* all that calls the user; else one thing, and the first is the one that matters most */
   .rail-row[data-pm] [data-pm-word] ~ *:not([data-call-count], .pm-dot:has(+ wbr + [data-call-count]), wbr) {
@@ -234,6 +240,7 @@
   /* from under the tag, not the name: "1 waiting for you" has to fit beside the marks, in any font */
   [data-list-look='tree'] .rail-row[data-pm] [data-row-tail]:has([data-call-count]),
   [data-list-look='boxed'] .rail-row[data-pm] [data-pm-words]:has([data-call-count]) {
+    max-inline-size: calc(100% + 28px);
     margin-inline-start: -28px;
   }
 }
