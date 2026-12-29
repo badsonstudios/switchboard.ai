@@ -12,14 +12,18 @@
 import * as React from 'react';
 import { currentJobs, pmDefaults, type JobItem, type PmChange, type PmRecord, type PmSettings } from '../../../shared/pm';
 import {
+  calledOf,
   pmStands,
   projectControls,
   projectStands,
   workOfSession,
+  type Called,
+  type CallingSession,
   type PmFacts,
   type PmStands,
   type ProjectControls,
   type ProjectStands,
+  type SessionCall,
   type WaitingOf,
   type WorkerWait,
 } from '../../../shared/pm-board';
@@ -179,7 +183,7 @@ export function useWaiting(): WaitingOf {
 //
 // THE ONE PLACE that says it of one PM, and of a project, which is the sum. The
 // counting is `shared/pm-board`'s; what is worked out here is whose each session
-// that needs the user is, so that every one is counted once: under the PM it
+// that calls the user is, so that every one is counted once: under the PM it
 // works for, else as the user's own in that project.
 
 /** The PMs of this project, in the list's order. */
@@ -194,7 +198,8 @@ export function shownStatusOf(cardId: string): ReturnType<typeof shownStatus> {
     sessionStore.getState().sessions.find((s) => s.id === cardId)?.status,
     sessionStore.hasHeldQuestion(cardId),
     sessionStore.isWaitDismissed(cardId),
-    sessionStore.backgroundTasksFor(cardId).length > 0
+    sessionStore.backgroundTasksFor(cardId).length > 0,
+    sessionStore.getCalls().get(cardId) === 'waiting'
   );
 }
 
@@ -204,29 +209,32 @@ function isBusy(cardId: string): boolean {
   return shown === 'working' || shown === 'starting' || shown === 'background';
 }
 
-/** The sessions in the list that need the user, for whatever reason, each with the PM whose tree it is in. */
-function needingNow(): { id: string; pm: string | undefined }[] {
-  const needing = sessionStore.getNeedingCards();
+/** The sessions in the list that call the user, and why, each with the PM whose tree it is in. */
+function callingNow(): { id: string; call: SessionCall; pm: string | undefined }[] {
+  const calls = sessionStore.getCalls();
   const { listed, underPm } = sessionStore.getRailOrder();
-  return listed
-    .filter((s) => needing.has(s.id) || waitOf(s.id, s.status))
-    .map((s) => ({ id: s.id, pm: underPm.get(s.id)?.pm }));
+  return listed.flatMap((s) => {
+    // an approval that is still open counts here also when its event was dismissed
+    const call = waitOf(s.id, s.status) ? 'needs' : calls.get(s.id);
+    return call ? [{ id: s.id, call, pm: underPm.get(s.id)?.pm }] : [];
+  });
 }
 
 interface Facts {
-  pms: { id: string; busy: boolean; needy: string[] }[];
-  own: string[];
+  pms: { id: string; busy: boolean; calls: CallingSession[] }[];
+  own: CallingSession[];
 }
 
-function factsOf(ids: readonly string[], projectId?: string): Facts {
-  const needing = needingNow();
+const callingOf = ({ id, call }: CallingSession): CallingSession => ({ id, call });
+
+/** `of`: which sessions that are under none of these PMs are counted too: a project's own, or every one there is. */
+function factsOf(ids: readonly string[], of?: { project: string } | 'all'): Facts {
+  const calling = callingNow();
   const mine = new Set(ids);
+  const own = calling.filter((n) => !mine.has(n.pm ?? n.id));
   return {
-    pms: ids.map((id) => ({ id, busy: isBusy(id), needy: needing.filter((n) => (n.pm ?? n.id) === id).map((n) => n.id) })),
-    own:
-      projectId === undefined
-        ? []
-        : needing.filter((n) => !mine.has(n.pm ?? n.id) && sessionStore.workspaceOf(n.pm ?? n.id) === projectId).map((n) => n.id),
+    pms: ids.map((id) => ({ id, busy: isBusy(id), calls: calling.filter((n) => (n.pm ?? n.id) === id).map(callingOf) })),
+    own: (of === undefined ? [] : of === 'all' ? own : own.filter((n) => sessionStore.workspaceOf(n.pm ?? n.id) === of.project)).map(callingOf),
   };
 }
 
@@ -251,38 +259,50 @@ function useRecordsOf(ids: readonly string[]): readonly (PmRecord | undefined)[]
   return React.useSyncExternalStore(subscribe, read, read);
 }
 
-const together = (facts: Facts, records: readonly (PmRecord | undefined)[]): PmFacts[] =>
-  facts.pms.map(({ busy, needy }, i) => ({ record: records[i], busy, needy }));
+const together = (facts: Facts, records: readonly (PmRecord | undefined)[]): (PmFacts & { cardId: string })[] =>
+  facts.pms.map(({ id, busy, calls }, i) => ({ cardId: id, record: records[i], busy, calls }));
+
+/** How one stands, and what each of its counts counts (issue 2298). */
+export interface Standing<S> {
+  stands: S;
+  called: readonly Called[];
+}
 
 /** How this PM stands: its own jobs, its own session and the ones under it, and nothing of another PM. */
-export function usePmStands(cardId: string): PmStands {
+export function usePmStands(cardId: string): Standing<PmStands> {
   const facts = useFacts(() => factsOf([cardId]));
   const records = useRecordsOf(facts.pms.map((p) => p.id));
   const waiting = useWaiting();
-  return React.useMemo(() => pmStands(together(facts, records)[0] ?? { record: undefined, needy: [], busy: false }, waiting), [facts, records, waiting]);
+  return React.useMemo(() => {
+    const pms = together(facts, records);
+    return { stands: pmStands(pms[0] ?? { record: undefined, calls: [], busy: false }, waiting), called: calledOf(pms, waiting) };
+  }, [facts, records, waiting]);
 }
 
-export interface ProjectStanding {
-  /** all its PMs added up, and the user's own sessions there */
-  stands: ProjectStands;
+export interface ProjectStanding extends Standing<ProjectStands> {
   /** each PM, in the list's order, for whoever has more to say of them */
   pms: readonly (PmFacts & { cardId: string })[];
   waiting: WaitingOf;
 }
 
-/** How a project stands: the sum of its PMs' own counts. */
-export function useProjectStands(projectId: string): ProjectStanding {
-  const facts = useFacts(() => factsOf(pmsIn(projectId), projectId));
+function useStanding(read: () => Facts): ProjectStanding {
+  const facts = useFacts(read);
   const records = useRecordsOf(facts.pms.map((p) => p.id));
   const waiting = useWaiting();
   return React.useMemo(() => {
     const pms = together(facts, records);
-    return {
-      stands: projectStands(pms, waiting, facts.own),
-      pms: pms.map((p, i) => ({ ...p, cardId: facts.pms[i].id })),
-      waiting,
-    };
+    return { stands: projectStands(pms, waiting, facts.own), called: calledOf(pms, waiting, facts.own), pms, waiting };
   }, [facts, records, waiting]);
+}
+
+/** How a project stands: the sum of its PMs' own counts. */
+export function useProjectStands(projectId: string): ProjectStanding {
+  return useStanding(() => factsOf(pmsIn(projectId), { project: projectId }));
+}
+
+/** ...and everything in the list together, for its foot and the line across the top. */
+export function useListStands(): ProjectStanding {
+  return useStanding(() => factsOf(sessionStore.getState().projects.flatMap(pmsOf), 'all'));
 }
 
 /** What Pause all, Stop all and Resume all would do now. One on another AI is no PM while it is there, as in main. */

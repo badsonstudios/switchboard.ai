@@ -60,7 +60,7 @@ async function mount(
     root.render(
       <SessionsRail
         sessions={opts.sessions ?? []}
-        needing={new Set<string>()}
+        calls={new Map()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}

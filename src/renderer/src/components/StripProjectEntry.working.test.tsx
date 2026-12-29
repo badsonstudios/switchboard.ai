@@ -41,7 +41,7 @@ async function mount(members: RailSession[], needing: string[] = []): Promise<HT
         name="Backend"
         color={COLOUR}
         members={members}
-        needing={new Set(needing)}
+        calls={new Map(needing.map((id) => [id, 'needs'] as const))}
         waiting={new Map()}
         ordinalOf={new Map()}
         open={false}

@@ -247,7 +247,7 @@ export function startPrompt(starterName: string, task: string): string {
 export function noCommandNote(name: string): string {
   return (
     `Claude has no command "/${name}" there, so NOTHING was sent to it: it is idle, it will not report, and it does not ` +
-    'count toward your worker sessions at once. The item is marked as needing the user. Do not send it the work another ' +
+    'count toward your worker sessions at once. The item is marked as stuck. Do not send it the work another ' +
     'way. Go on with the other items if their command exists; when the user says the command is there, close that ' +
     'session with close_session and start the item again.'
   );

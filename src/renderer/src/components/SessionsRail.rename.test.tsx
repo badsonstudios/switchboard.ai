@@ -38,7 +38,7 @@ async function mountRail(
     root!.render(
       <SessionsRail
         sessions={sessions}
-        needing={new Set<string>()}
+        calls={new Map()}
         selectedId="c1"
         palette={['var(--status-working)']}
         onRename={(id, title) => renames.push([id, title])}

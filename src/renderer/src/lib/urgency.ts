@@ -34,7 +34,7 @@ export const URGENCY_LINGER_MS = 1500;
 // The strip's "N need you" aggregate used to live here as `litCount(lamps)` —
 // a second copy of `rail-view`'s `needCount`, counting the same `needsYou`
 // flag. #621 unified them: the strip now calls `needCount` directly, over
-// `lib/queue`'s needing-cards set, so the aggregate and the rail's own two
+// `lib/queue`'s `callingCards`, so the aggregate and the rail's own two
 // counters are one derivation and dismissal moves all three at once. The lamps
 // keep `needsYou` — that is the lamp's HUE, not the count.
 

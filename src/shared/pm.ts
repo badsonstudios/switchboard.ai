@@ -587,7 +587,7 @@ export type ItemLeft = { cardId: string; name: string } & (
  * Absent: nothing was to be closed.
  *
  *  * `finish`: the finish command is running. NOTHING is closed before it is over.
- *  * `stuck`: it did not go through. The item needs the user, and nothing is
+ *  * `stuck`: it did not go through. The item says so, and nothing is
  *    closed until the PM session clears that, which it cannot before the user
  *    has written to it (`userWrote`).
  *  * `close`: being closed, or waiting until it can be.
@@ -633,10 +633,38 @@ export interface JobItem {
   pr?: string;
   /** the branch its work started from, and the one it goes back to (issue 2355); absent on an item from before that */
   from?: ItemFrom;
+  /** the user's move, by the PM's word or switchboard's own. What it is called on screen: `markOf` */
   needsYou?: { reason: string; at: string };
   starting?: ItemStart;
   ending?: ItemEnding;
   after?: ItemAfter;
+}
+
+/** How switchboard's own line on an item begins when the item's folder is not there. */
+export const FOLDER_GONE = 'The folder it needs is gone: ';
+/** ...and in front of what a session said when the finish command stopped there; its own words are clipped to fit with it. */
+export const FINISH_STOPPED = 'The finish command stopped: ';
+/** what 0.9.1 and before wrote there, and what is in saved jobs */
+const FINISH_STOPPED_ONCE = 'The finish command needs you: ';
+
+/** By its first sentence: the job's command may be another one since, and an older version said the rest differently. */
+export function saysNoCommand(item: Pick<JobItem, 'needsYou'>): boolean {
+  return /^Claude has no command \/\S+ in this project, so nothing was sent to the worker session\./.test(item.needsYou?.reason ?? '');
+}
+
+/**
+ * What the record alone says is the user's move (issue 2341). `stuck`: something
+ * broke and the work does not go on by itself: a finish command that did not get
+ * through, a folder that is gone, a start command that does not exist. Those last
+ * two are told by switchboard's own words, which is how a record from before says
+ * it too. `waiting`: whatever else the PM wrote in `needs_you`.
+ */
+export function markOf(item: JobItem): { tone: 'stuck' | 'waiting'; reason: string } | undefined {
+  const step = item.after?.step;
+  if (!item.needsYou || (item.ending && step !== 'stuck' && step !== 'finish')) return undefined;
+  const said = item.needsYou.reason;
+  const reason = said.startsWith(FINISH_STOPPED_ONCE) ? FINISH_STOPPED + said.slice(FINISH_STOPPED_ONCE.length) : said;
+  return { tone: step === 'stuck' || reason.startsWith(FOLDER_GONE) || saysNoCommand(item) ? 'stuck' : 'waiting', reason };
 }
 
 /** What an item is called in the project's own commands. */

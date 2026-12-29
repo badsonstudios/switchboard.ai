@@ -46,14 +46,14 @@ describe('the summary line', () => {
         item('7', 'Done', done),
         item('8', 'Done', done),
       ])
-    ).toBe('3 working · 1 QA · 1 PR · 1 needs you · 2 done of 8');
+    ).toBe('3 working · 1 QA · 1 PR · 1 waiting for you · 2 done of 8');
   });
 
-  it('two that need the user, and what ended badly, are said too', () => {
+  it('two that wait for the user, and what ended badly, are said too', () => {
     const needs = { needsYou: { reason: 'x', at: AT } };
     expect(
       line([item('1', 'QA', needs), item('2', 'PR', needs), item('3', 'QA', { ending: { kind: 'failed', reason: 'x', at: AT } }), item('4', 'Queued')])
-    ).toBe('2 need you · 1 failed · 1 queued · 0 done of 4');
+    ).toBe('2 waiting for you · 1 failed · 1 queued · 0 done of 4');
   });
 });
 

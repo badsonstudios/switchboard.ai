@@ -99,7 +99,7 @@ test.describe('one board per project (issue 2255)', () => {
     await expect.poll(rows).toEqual(['40 Job 2']);
     await expect(board.locator('[data-pm-filter]')).toContainText('Showing only Job 2.');
     await tool('updateItem', pm.liveId, { item: '12', needs_you: 'Which printer?' });
-    await expect(board.locator('[data-pm-filter-needs]')).toHaveText('1 item of another job needs you.');
+    await expect(board.locator('[data-pm-filter-move="waiting"]')).toHaveText('1 item of another job is waiting for you.');
 
     // ── all of it in a card of about 400 px: nothing sticks out to the side ──
     const sticksOut = (width: string): Promise<string[]> =>

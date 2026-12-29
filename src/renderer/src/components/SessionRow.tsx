@@ -33,6 +33,7 @@ import { MAX_RAIL_DEPTH, railDepthIndent } from '../lib/dispatch-lineage';
 import { useItemOfWorker } from '../lib/pm-records';
 import { usePmRowFacts, type PmRowFacts } from '../lib/pm-row-facts';
 import { useListLook } from '../lib/list-look';
+import { SESSION_CALLS, type SessionCall } from '../../../shared/pm-board';
 import { attentionPaint, presentStatus, waitPaint, type RailStatusName } from '../lib/rail-view';
 import { useBackgroundTasks } from '../lib/use-background';
 import { RemoteControlBadge, useRemoteControlOn } from './RemoteControl';
@@ -44,6 +45,7 @@ import { dismissWaiting, isDismissClick } from '../lib/seen';
 import { tint } from '../lib/tint';
 import { AiBadge, useAiName } from './AiBadge';
 import { mostUrgent, NeedMark, needKind, type NeedKind } from './NeedMark';
+import { CallDot, CallsPeek, CallWord } from './CallCounts';
 import { useSessionNote } from '../lib/session-notes';
 import { useHasWorkers } from '../lib/session-workers';
 import { HelpersLine, WorkerRollup } from './WorkerRow';
@@ -236,6 +238,13 @@ export function DropLine(props: { edge: 'before' | 'after' }): React.JSX.Element
   );
 }
 
+/** What calls the user from under a folded row: "1 session under it needs you · 1 crashed". */
+function underWords(t: TFunction, n: Record<SessionCall, number>): string {
+  return SESSION_CALLS.filter((c) => n[c] > 0)
+    .map((c) => t(`rail.tree.calls.${c}`, { n: n[c] }))
+    .join(t('rail.rollupJoin'));
+}
+
 /**
  * What a session is called out loud on a row of its own, or on the row of the
  * project it is the PM of: `sessionSpokenName`, and with it everything the
@@ -243,7 +252,7 @@ export function DropLine(props: { edge: 'before' | 'after' }): React.JSX.Element
  */
 export function useSpokenRow(
   s: ShownSession,
-  f: { pinned: boolean; waiting: number; folded?: boolean; /** how many folded away under it need the user */ under?: number }
+  f: { pinned: boolean; waiting: number; folded?: boolean; /** what is folded away under it and calls the user */ under?: Record<SessionCall, number> }
 ): string {
   const { t } = useTranslation();
   const ai = useAiName(s.providerId);
@@ -255,8 +264,8 @@ export function useSpokenRow(
   const noted = note ? t(note.by === 'ai' ? 'rail.rowNoteAi' : 'rail.rowNote', { label: name, note: note.text }) : name;
   // the waiting note (#1544 part 4) leads: it is what the AI needs
   const asked = waiting ? t('rail.rowWaitingNote', { label: noted, note: waiting.text }) : noted;
-  const under = f.under ?? 0;
-  const said = under > 0 ? t('rail.rowDetail', { detail: t('rail.tree.needYou', { n: under }), state: asked }) : asked;
+  const under = f.under ? underWords(t, f.under) : '';
+  const said = under ? t('rail.rowDetail', { detail: under, state: asked }) : asked;
   return f.folded ? t('strip.pillFolded', { name: said }) : said;
 }
 
@@ -385,10 +394,10 @@ export interface SessionRowProps {
   /** the button that folds the sessions listed under it (issues 2144, 2183); absent when there are none, or nowhere to fold them */
   fold?: PmFoldProps;
   /**
-   * What the folded sessions would have said on their own rows: which
-   * of them need the user, and the approval one of them is waiting on.
+   * What the folded sessions would have said on their own rows: how many of
+   * them call the user and why, and the approval one of them is waiting on.
    */
-  hides?: { needing: readonly string[]; approval: ApprovalWatch; need?: NeedKind };
+  hides?: { calls: Record<SessionCall, number>; approval: ApprovalWatch; need?: NeedKind };
   /**
    * The PM session whose tree this one is in: the row is one line, led by the
    * item it is on. "Started by" is not said again: the tree says it.
@@ -405,8 +414,8 @@ export interface SessionRowProps {
    * the row then only counts them.
    */
   helpers?: { open: boolean; controls: string; onToggle: () => void };
-  /** is this session one of the N its list's "N need you" is counting (#1137) */
-  needsYou: boolean;
+  /** why its list counts this session as calling the user, if it does (#1137, issue 2341) */
+  call?: SessionCall;
   /** finished, and nobody has looked (#1219): the OTHER count, never both */
   finished?: boolean;
   /** the card the grid is currently showing, for the selected-row tint */
@@ -488,9 +497,9 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   const shown = { ...props.session, status: useShownStatus(props.session.id, props.session.status) };
   const s = shown;
   const p = presentStatus(s.status);
-  // WHO NEEDS YOU is the count's own answer (#1137), not the status's: a row
-  // is lit exactly when its session is one of the N the header is counting.
-  const paint = attentionPaint(s.status, props.needsYou, props.finished);
+  // WHO CALLS YOU is the count's own answer (#1137), not the status's: a row
+  // is lit exactly when its session is one of those that are counted.
+  const paint = attentionPaint(s.status, props.call, props.finished);
   // #1202: an approval runs out, so the row that is waiting on one moves, and
   // says how long is left. Lit by the same rule as the tint above.
   const approval = useApprovalWatch(
@@ -499,7 +508,7 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   // ...the CLOCK is read for every held approval (#1351: a dismissed one is
   // still held, and its word says how long it has left), but the PULSE stays
   // the count's (#1202): it never claims an approval the count has dropped
-  const own = paint.lit && !paint.finished ? approval : NO_APPROVAL;
+  const own = paint.call === 'needs' ? approval : NO_APPROVAL;
   const pulse = own.active ? own : (props.hides?.approval ?? NO_APPROVAL);
   // #1351: a session WAITING on you says so whether or not the count is still
   // on it; `paint.lit` keeps the 4px bar and the bold
@@ -529,21 +538,22 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   const left = approvalLeftWord(t, approval);
   const stateWord = left ? t('rail.stateClock', { state: word, left }) : word;
   // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status, so
-  // a dismissed one already reads calm here
-  const dismissable = s.status === 'done' && props.underPm === undefined;
+  // a dismissed one already reads calm here. Not while a review that came back
+  // says the same word: that is dealt with on the review, not dismissed
+  const dismissable = s.status === 'done' && props.call !== 'waiting' && props.underPm === undefined;
   // what it is waiting on, when that is background work (#1752)
   const background = useBackgroundTasks(s.id);
   const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
   // under a PM session, where its item stands says more than "working" does
-  // (unless the row is one of the N that need you: then the count and the word agree)
-  const itemWord = useItemWord(props.needsYou ? undefined : props.underPm, s.id, s.status);
+  // (unless the session itself calls you: then the count and the word agree)
+  const itemWord = useItemWord(props.call ? undefined : props.underPm, s.id, s.status);
   const summaryId = React.useId();
   const spoken = useSpokenRow(lineOf ? { ...s, title: t('rail.lineOf', { id: lineOf.id, title, session: s.title }) } : s, {
     pinned: isPinned,
     waiting,
     folded: props.folded,
     // the PM's own line says how many
-    under: props.isPm ? 0 : (props.hides?.needing.length ?? 0),
+    under: props.isPm ? undefined : props.hides?.calls,
   });
 
   // ── the pieces, each made once and placed by the look ──
@@ -628,10 +638,8 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
     <span data-pm-words>
       {pm.words.map((w, i) => (
         <React.Fragment key={w.key}>
-          {i > 0 && <span className="pm-dot">{t('pmBoard.row.join')}</span>}
-          <span data-tone={w.tone} data-pm-word={w.key}>
-            {w.text}
-          </span>
+          {i > 0 && <CallDot />}
+          <CallWord word={w.key} text={w.text} called={pm.called} data-tone={w.tone} data-pm-word={w.key} />
         </React.Fragment>
       ))}
       {pm.ownToo && (
@@ -649,12 +657,14 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   // "<AI>, <status>", which is the one fact the row did not say
   // before: which AI this session is on.
   const remoteBadge = <RemoteControlBadge cardId={s.id} decorative />;
-  const aiBadge = <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />;
+  const aiBadge = <AiBadge providerId={s.providerId} status={s.status} call={props.call} />;
   const hintLines = [
     // what the row is called, which it may have cut (a PM's is further on, with its branch)
     ...(pm ? [] : [title]),
     // the session's own name, where the row has its item's
     ...(lineOf ? [t('rail.lineSession', { session: s.title })] : []),
+    // why its item is the user's move, which has a word on the row and no more
+    ...(itemWord?.reason ? [itemWord.reason] : []),
     ...(pulse.active ? [approvalHint(t, pulse)] : []),
     ...(props.folded && !pulse.active ? [t('strip.pillFoldedHint')] : []),
     // all of a stage's name, which the row may have cut
@@ -684,9 +694,10 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
       // `.rail-row[data-tinted='true']:hover`, the exception that kept a
       // needy row's tint from being repainted. No hover rule, nothing to
       // except it from.
-      // "needs you" is a DEMAND. Finished work is lit too, so its count
-      // leads to a row you can see, but it is the other count (#1219).
-      data-needs-you={paint.lit && !paint.finished}
+      // "needs you" is an approval or a question, and nothing else (issue
+      // 2341). What calls you for something else is lit too, and says what.
+      data-needs-you={paint.call === 'needs'}
+      data-call={paint.call}
       data-finished={paint.finished ? 'true' : undefined}
       {...approvalAttrs(pulse)}
       // its own word for background work (#1752), not its colour's: a
@@ -835,7 +846,7 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
             aria-current={selected ? 'true' : undefined}
             // the label replaces what is inside, and how the job stands, or
             // which item it is on and where that is, are inside
-            aria-describedby={pm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${lineOf ? '' : `${summaryId} `}${summaryId}-state` : undefined}
+            aria-describedby={pm ? `${summaryId}-tag ${summaryId}` : props.underPm !== undefined ? `${lineOf ? '' : `${summaryId} `}${summaryId}-state${itemWord?.reason ? ` ${summaryId}-why` : ''}` : undefined}
             onClick={(e) => {
               // the row div below already focuses on click; without this the
               // mouse would run it twice
@@ -977,6 +988,11 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
                 {pm.spoken}
               </span>
             )}
+            {itemWord?.reason && (
+              <span id={`${summaryId}-why`} hidden>
+                {itemWord.reason}
+              </span>
+            )}
             {/* a worker session's row is one line: its item says what it is about */}
             {/* ...and with no boxes a row with nothing to say is one line: no dash */}
             {props.underPm === undefined && !props.isPm && (!plain || s.taskLabel) && (
@@ -1001,12 +1017,13 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
             </span>
             )}
             {/* what a fold hides, for a session with no summary to say it in (issue 2183) */}
-            {!pm && (props.hides?.needing.length ?? 0) > 0 && (
+            {!pm && props.hides && underWords(t, props.hides.calls) !== '' && (
               <span
-                data-tree-needs={props.hides!.needing.length}
-                style={{ fontFamily: 'var(--font-ui)', fontSize: 10, fontWeight: 600, color: 'var(--status-needs-input-ink)' }}
+                data-tree-needs={props.hides.calls.needs || undefined}
+                data-tree-calls
+                style={{ fontFamily: 'var(--font-ui)', fontSize: 10, fontWeight: 600, color: `var(--status-${props.hides.calls.needs > 0 ? 'needs-input' : props.hides.calls.crashed > 0 ? 'crashed' : 'waiting'}-ink)` }}
               >
-                {t('rail.tree.needYou', { n: props.hides!.needing.length })}
+                {underWords(t, props.hides.calls)}
               </span>
             )}
             {/* the helpers this session started (#1776): nothing for none */}
@@ -1022,6 +1039,7 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
             )}
             {props.underPm === undefined && !pm && <StartedChip cardId={s.id} onlyReport={underStarter} />}
           </button>
+          {pm && pm.called.length > 0 && <CallsPeek called={pm.called} of={s.title} />}
           {!plain && marks}
           <div
             data-row-actions

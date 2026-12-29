@@ -44,7 +44,7 @@ const order = (sessions: Sessions, projects: ProjectForOrder[], w: With = {}) =>
   const work = new Map(Object.entries(w.work ?? {}));
   const staying = stayingOf(sessions, work, {
     pinned: new Set(w.pins ?? []),
-    needing: new Set(w.needing ?? []),
+    calling: new Map((w.needing ?? []).map((id) => [id, 'needs'])),
     background: new Map(),
     held: [],
   });

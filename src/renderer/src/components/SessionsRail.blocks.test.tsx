@@ -114,10 +114,10 @@ interface Given {
 async function mount(g: Given = {}): Promise<void> {
   const rec = record(g.items ?? ITEMS);
   const sessions = g.sessions ?? ALL;
-  const needing = new Set(g.needing ?? []);
+  const calls = new Map((g.needing ?? []).map((id) => [id, 'needs'] as const));
   const work = pmWork([rec]);
   const inProject = new Map(sessions.flatMap((x) => (x.repoKey ? [[x.id, x.repoKey === pathKey(SHOP.commonDir) ? 'shop' : 'game'] as const] : [])));
-  const staying = stayingOf(sessions, work, { pinned: new Set(), needing, background: new Map(), held: [] });
+  const staying = stayingOf(sessions, work, { pinned: new Set(), calling: calls, background: new Map(), held: [] });
   await act(async () => {
     sessionStore.setProjects(g.projects ?? [SHOP, GAME]);
     sessionStore.setStarters(new Map(Object.entries(STARTERS)));
@@ -126,7 +126,7 @@ async function mount(g: Given = {}): Promise<void> {
     root.render(
       <SessionsRail
         sessions={sessions}
-        needing={needing}
+        calls={calls}
         palette={['var(--status-working)']}
         selectedId={g.selected ?? null}
         pinned={new Set()}

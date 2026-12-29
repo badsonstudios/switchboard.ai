@@ -136,7 +136,7 @@ export function namesItem(title: string, id: string): boolean {
 }
 
 /**
- * Where a worker session's item stands: "QA", "needs you", "done". Undefined
+ * Where a worker session's item stands: "QA", "waiting for you", "done". Undefined
  * when its session's own state is the news: no item, or it has stopped, crashed
  * or is waiting on the user itself, which the row already says in its own word.
  */
@@ -144,7 +144,7 @@ export function useItemWord(
   pmCard: string | undefined,
   cardId: string,
   status: string | undefined
-): { tone: Tone; word: string; /** the word is the stage's own name */ stage: boolean } | undefined {
+): { tone: Tone; word: string; /** the word is the stage's own name */ stage: boolean; /** why it is the user's move */ reason?: string } | undefined {
   const { t } = useTranslation();
   const on = workOfSession(usePmRecord(pmCard), cardId);
   if (!on) return undefined;
@@ -153,6 +153,7 @@ export function useItemWord(
   // its own state, not a sibling's: the other session on this item says its own
   const row = boardRow(on.job, on.item, () => undefined);
   const word = chipWord(t, row);
-  const stage = !row.item.ending && !row.needsYou;
-  return { tone: row.tone, word: stage ? stageWord(word) : word.toLowerCase(), stage };
+  const stage = !row.item.ending && !row.move;
+  const reason = row.move && row.move.tone !== 'needs' ? { reason: row.move.reason } : {};
+  return { tone: row.tone, word: stage ? stageWord(word) : word.toLowerCase(), stage, ...reason };
 }

@@ -910,14 +910,14 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
   );
   // as SHOWN: a held question is "question", not "approval" (#1351)
   const cardStatus = useShownStatus(cardId, storeStatus);
-  const needsYou = React.useSyncExternalStore(subscribeStore, () =>
-    cardId ? sessionStore.getNeedingCards().has(cardId) : false
+  const call = React.useSyncExternalStore(subscribeStore, () =>
+    cardId ? sessionStore.getCalls().get(cardId) : undefined
   );
   // WAITING ON YOU, ON THE TAB (#1351): the same rule the row and the pill
   // read, so a session cannot be waiting in the list and calm on its tab. It
   // is said in a WORD since #1405, not a fill: a gold wash on every waiting
   // tab hid which one was open (dockview-tokens.css has the whole story).
-  const wait = cardId ? waitPaint(cardStatus, attentionPaint(cardStatus, needsYou)) : undefined;
+  const wait = cardId ? waitPaint(cardStatus, attentionPaint(cardStatus, call)) : undefined;
   // the word: the state's, for a waiting session; "working" quietly while it
   // works, as the list says it; "ended" quietly once its process has gone
   // (#1362); nothing for a calm one, which keeps a calm tab the width it
@@ -1343,7 +1343,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
             <AiBadge
               providerId={providerId}
               status={cardStatus}
-              needsYou={needsYou}
+              call={call}
               // the tab's name stays the session's name (see the prop)
               decorative
               // the session's colour, which the dot this replaced carried (#1319)
@@ -1773,8 +1773,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   );
   // the person's own Claude options its session was started with (issue 1651)
   const cardExtraArgs = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardExtraArgs(cardId));
-  const cardNeedsYou = React.useSyncExternalStore(subscribeStore, () =>
-    cardId ? sessionStore.getNeedingCards().has(cardId) : false
+  const cardCall = React.useSyncExternalStore(subscribeStore, () =>
+    cardId ? sessionStore.getCalls().get(cardId) : undefined
   );
   // the header's word and ring as SHOWN: a held question is "question" (#1351)
   const shownStatus = useShownStatus(cardId, status);
@@ -3535,7 +3535,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <AiBadge
               providerId={headerProvider}
               status={shownStatus}
-              needsYou={cardNeedsYou}
+              call={cardCall}
               spin={false}
               extraArgs={cardExtraArgs}
             />
@@ -4581,7 +4581,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             onDoubleClick={maximizeOnDoubleClick}
             style={cheadStyle(headerAccent)}
           >
-            <AiBadge providerId={headerProvider} status="suspended" needsYou={cardNeedsYou} spin={false} />
+            <AiBadge providerId={headerProvider} status="suspended" call={cardCall} spin={false} />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
             <StatusPill status="suspended" label={t('status.suspended')} />
@@ -4631,7 +4631,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
               providerId={headerProvider}
               // the rail's twin of the pill's never-started word (#687)
               status={ended?.kind === 'never-started' ? 'not-started' : pill?.status}
-              needsYou={cardNeedsYou}
+              call={cardCall}
               spin={false}
             />
             <HeaderSessionName name={headerTitle} />

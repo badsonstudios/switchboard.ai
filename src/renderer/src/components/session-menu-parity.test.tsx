@@ -72,7 +72,7 @@ async function mountRail(): Promise<HTMLElement> {
         projects={[BOX.project]}
         projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
         starters={STARTERS}
-        needing={new Set<string>()}
+        calls={new Map()}
         finished={new Set<string>(finishedIds)}
         palette={['var(--status-working)']}
         onRename={noop}
@@ -103,7 +103,7 @@ async function mountStrip(): Promise<HTMLElement> {
         urgency={new Map()}
         projects={[BOX.project]}
         order={stripOrder(SESSIONS, [BOX], pinned)}
-        needing={new Set()}
+        calls={new Map()}
         finished={new Set<string>(finishedIds)}
         pinned={pinned}
         onNewSession={noop}

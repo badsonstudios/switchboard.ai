@@ -3,31 +3,43 @@
 // Sessions list and its bar all read THIS, so they cannot disagree about how
 // many items need the user or how many are done.
 //
-// EVERY ITEM IS COUNTED ONCE: that it needs the user, else how it ended, else
-// the stage it stands at. So the parts always add up to "of N".
+// "NEEDS YOU" IS ONLY FOR AN APPROVAL OR A QUESTION that a session holds open
+// right now (issue 2341). Everything else that is the user's move has a word of
+// its own: `userMoveOf` for an item, `SessionCall` for a session.
+//
+// EVERY ITEM IS COUNTED ONCE: whose move it is when it is the user's, else how it
+// ended, else the stage it stands at. So the parts always add up to "of N".
 //
 // Pure: no window, no words for a person (the drawing side has those).
-import { currentJobs, jobRunning, openJobs, pausedAlone, workerOf, type ItemSession, type Job, type JobControl, type JobItem, type PmRecord } from './pm';
+import { currentJobs, jobRunning, markOf, openJobs, pausedAlone, workerOf, type ItemSession, type Job, type JobControl, type JobItem, type PmRecord } from './pm';
 
-/** What a worker session's own state adds to the record's "needs you". */
+/** What a session can hold open for the user: the two things that are "needs you". */
 export type WorkerWait = 'question' | 'approval';
 /** Is this card's session waiting on the user right now? */
 export type WaitingOf = (cardId: string) => WorkerWait | undefined;
 
-/** Why an item needs the user: the PM session said so, or a session on it is waiting. */
-export type NeedsYou = { why: 'said'; reason: string } | { why: WorkerWait; cardId: string };
+/**
+ * What of an item is the user's move. `needs`: a session on it holds a question or
+ * an approval. `stuck`: something broke, and it does not go on by itself.
+ * `waiting`: the PM says what the user has to do, and that can be to say when.
+ */
+export type UserMove = { tone: 'needs'; why: WorkerWait; cardId: string } | { tone: 'stuck' | 'waiting'; reason: string };
+
+/** Why a session calls the user, by the word that is said of it; the most urgent first. A finished turn is not one of them. */
+export const SESSION_CALLS = ['needs', 'crashed', 'looping', 'waiting'] as const;
+export type SessionCall = (typeof SESSION_CALLS)[number];
 
 /**
  * The colour an item is drawn in. A tone never travels alone: whoever paints
  * it also writes the word.
  */
-export type Tone = 'queued' | 'working' | 'review' | 'pr' | 'done' | 'needs' | 'failed' | 'cancelled';
+export type Tone = 'queued' | 'working' | 'review' | 'pr' | 'done' | UserMove['tone'] | 'failed' | 'cancelled';
 
 export interface BoardRow {
   /** the job it came from; ids of items are used once per board, and can be in a finished job too */
   job: Job;
   item: JobItem;
-  needsYou?: NeedsYou;
+  move?: UserMove;
   tone: Tone;
   /** where it stands in the job's own list of stages */
   stageIndex: number;
@@ -65,24 +77,23 @@ export function stageWord(stage: string): string {
 }
 
 /**
- * Does this item need the user? The PM session's own word first (it says what
- * to do), else a session on the item that is waiting on a question or an
- * approval: the PM session may not have heard of that yet, and the session's
- * own row is already lit for it. An item that has ended needs nobody, unless
- * its finish command did not go through (issue 2147), which the record says, or
- * is running and has asked something: the reviewer's sessions do not count then.
+ * THE ONE RULE for whether an item is the user's move, and what that is called.
+ * A session on it that holds a question or an approval comes first: only that is
+ * "needs you", and that session's own row is lit for it already. Else what the
+ * record says (`markOf`). An item that has ended is nobody's move, unless its
+ * finish command did not go through (issue 2147) or is running: then what the
+ * session it runs in asks counts, and a reviewer's does not.
  */
-export function needsYouOf(item: JobItem, waiting: WaitingOf): NeedsYou | undefined {
-  const step = item.ending ? item.after?.step : undefined;
-  if (item.ending && step !== 'stuck' && step !== 'finish') return undefined;
-  if (item.needsYou) return { why: 'said', reason: item.needsYou.reason };
-  if (step === 'stuck') return undefined;
+export function userMoveOf(item: JobItem, waiting: WaitingOf): UserMove | undefined {
+  const mark = markOf(item);
+  const open = !item.ending || item.after?.step === 'finish' || (item.after?.step === 'stuck' && mark !== undefined);
+  if (!open) return undefined;
   // a finish command never runs in a reviewer's session
-  for (const s of item.sessions.filter((x) => step !== 'finish' || x.purpose === 'work').reverse()) {
+  for (const s of item.sessions.filter((x) => !item.ending || x.purpose === 'work').reverse()) {
     const why = waiting(s.cardId);
-    if (why) return { why, cardId: s.cardId };
+    if (why) return { tone: 'needs', why, cardId: s.cardId };
   }
-  return undefined;
+  return mark;
 }
 
 /**
@@ -97,14 +108,14 @@ export function isItemOpen(item: JobItem): boolean {
 export function boardRow(job: Job, item: JobItem, waiting: WaitingOf): BoardRow {
   const stages = job.template.stages;
   const stageIndex = Math.max(0, stages.indexOf(item.stage));
-  const needsYou = needsYouOf(item, waiting);
+  const move = userMoveOf(item, waiting);
   const worker = workerOf(item);
   const last = item.sessions.at(-1);
   return {
     job,
     item,
-    ...(needsYou ? { needsYou } : {}),
-    tone: needsYou ? 'needs' : (item.ending?.kind ?? stageTone(stages, stageIndex)),
+    ...(move ? { move } : {}),
+    tone: move?.tone ?? item.ending?.kind ?? stageTone(stages, stageIndex),
     stageIndex,
     ...(worker ? { worker } : {}),
     // only while it is the newest: once the work goes on, the review is over
@@ -115,24 +126,25 @@ export function boardRow(job: Job, item: JobItem, waiting: WaitingOf): BoardRow 
 /** One row, whatever other row has an item of the same id: for a React key. */
 export const rowKey = (row: BoardRow): string => `${row.job.id}/${row.item.id}`;
 
-/** The rows as they are drawn: what needs the user, then what is open, then what has ended, of whichever job. */
+const MOVE_ORDER: readonly Tone[] = ['needs', 'stuck', 'waiting'];
+
+/** The rows as they are drawn: what is the user's move, then what is open, then what has ended, of whichever job. */
 export function boardRows(jobs: readonly Job[], waiting: WaitingOf): BoardRow[] {
-  const rank = (r: BoardRow): number => (r.needsYou ? 0 : r.item.ending ? 2 : 1);
+  const rank = (r: BoardRow): number => (r.move ? MOVE_ORDER.indexOf(r.move.tone) : r.item.ending ? 9 : 5);
   // the sort is stable, so within each the jobs stand in their order, and a job's items in the PM's
   return jobs.flatMap((j) => j.items.map((i) => boardRow(j, i, waiting))).sort((a, b) => rank(a) - rank(b));
 }
 
-/** What the Jobs strip says of a job: its items that have not ended, and those that need the user. */
-export function jobStands(job: Job, waiting: WaitingOf): { left: number; needs: number } {
-  return {
-    left: job.items.filter((i) => !i.ending).length,
-    needs: job.items.filter((i) => needsYouOf(i, waiting)).length,
-  };
+/** What the Jobs strip says of a job: its items that have not ended, and those that are the user's move, by what that is. */
+export function jobStands(job: Job, waiting: WaitingOf): { left: number } & Record<UserMove['tone'], number> {
+  const moves = job.items.map((i) => userMoveOf(i, waiting)?.tone);
+  const count = (tone: UserMove['tone']): number => moves.filter((m) => m === tone).length;
+  return { left: job.items.filter((i) => !i.ending).length, needs: count('needs'), stuck: count('stuck'), waiting: count('waiting') };
 }
 
 export interface CountPart {
   tone: Tone;
-  /** the stage this counts; absent for needs you, failed, cancelled and done */
+  /** the stage this counts; absent for what is the user's move, failed, cancelled and done */
   stage?: string;
   count: number;
 }
@@ -146,36 +158,47 @@ export interface JobCounts {
   bar: CountPart[];
 }
 
+/** What is counted by itself and not by its stage, in reading order; `done` is said apart. */
+const FLAT = ['needs', 'stuck', 'waiting', 'failed', 'cancelled'] as const;
+const isFlat = (tone: Tone): tone is (typeof FLAT)[number] => (FLAT as readonly Tone[]).includes(tone);
+
 export function jobCounts(job: Job, waiting: WaitingOf): JobCounts {
   const stages = job.template.stages;
   const at = stages.map(() => 0);
-  const flat = { needs: 0, failed: 0, cancelled: 0, done: 0 };
+  const flat = { needs: 0, stuck: 0, waiting: 0, failed: 0, cancelled: 0, done: 0 };
   for (const item of job.items) {
     const { tone, stageIndex } = boardRow(job, item, waiting);
-    if (tone === 'needs' || tone === 'failed' || tone === 'cancelled' || tone === 'done') flat[tone]++;
+    if (isFlat(tone) || tone === 'done') flat[tone]++;
     else at[stageIndex]++;
   }
   const stagePart = (stage: string, i: number): CountPart => ({ tone: stageTone(stages, i), stage, count: at[i] });
   const all = stages.slice(0, -1).map(stagePart);
   const moving = all.filter((p) => !isQueued(p.stage ?? ''));
   const queued = all.filter((p) => isQueued(p.stage ?? ''));
-  const ended = (tone: 'failed' | 'cancelled'): CountPart => ({ tone, count: flat[tone] });
-  const needs: CountPart = { tone: 'needs', count: flat.needs };
+  const apart = FLAT.map((tone): CountPart => ({ tone, count: flat[tone] }));
   const done: CountPart = { tone: 'done', count: flat.done };
   const some = (list: CountPart[]): CountPart[] => list.filter((p) => p.count > 0);
   return {
-    parts: some([...moving, needs, ended('failed'), ended('cancelled'), ...queued]),
+    parts: some([...moving, ...apart, ...queued]),
     done: flat.done,
     total: job.items.length,
-    bar: some([done, ...[...moving].reverse(), needs, ended('failed'), ended('cancelled'), ...queued]),
+    bar: some([done, ...[...moving].reverse(), ...apart, ...queued]),
   };
 }
 
+/** What calls the user, counted by what is said of it. Only `needs` is "needs you" (issue 2341). */
+export interface CallCounts extends Record<SessionCall, number> {
+  /** items on which something broke */
+  stuck: number;
+}
+/** ...in the order it is said, the most urgent first */
+export const CALLS = ['needs', 'crashed', 'stuck', 'looping', 'waiting'] as const satisfies readonly (keyof CallCounts)[];
+export type Call = (typeof CALLS)[number];
+const callsIn = (c: CallCounts): number => CALLS.reduce((n, k) => n + c[k], 0);
+
 /** How one PM stands, for its row (issues 2256 and 2353): "1 needs you · 3 working", else one word. */
-export interface PmStands {
-  /** the sessions that need the user, and the items the PM says so of with no such session */
-  needs: number;
-  /** the items at a stage where something is being done (every stage but Queued), and that do not need the user */
+export interface PmStands extends CallCounts {
+  /** the items at a stage where something is being done (every stage but Queued), and on which nothing calls the user */
   working: number;
   /** nothing new is started, until the user says so or the week is over. Of a project: for none of its PMs */
   paused: boolean;
@@ -189,53 +212,56 @@ export interface ProjectStands extends PmStands {
   pausedPms: number;
 }
 
-/**
- * `waiting`, for the row of a project: an item whose session needs the user for
- * another reason (it crashed, it goes round in circles, a review came back) is
- * not one that is worked on either. The row says it, because it stands for what
- * is folded away under it; the board shows the session itself.
- */
-export const needingOf =
-  (waiting: WaitingOf, needy: readonly string[]): WaitingOf =>
-  (cardId) =>
-    waiting(cardId) ?? (needy.includes(cardId) ? 'question' : undefined);
+/** A session in the list that calls the user, and why. */
+export interface CallingSession {
+  id: string;
+  call: SessionCall;
+}
 
 /** One PM, and what of the list is its own. */
 export interface PmFacts {
   record: PmRecord | undefined;
   /**
-   * The PM itself and the sessions under it that need the user, for whatever
-   * reason. Counted one by one, as the list's own total and Needs you count
-   * them, so two on one item are two.
+   * The PM itself and the sessions under it that call the user. Counted one by
+   * one, as the list's own total and Needs you count them, so two on one item
+   * are two.
    */
-  needy: readonly string[];
+  calls: readonly CallingSession[];
   /** its own session is at work */
   busy: boolean;
 }
 
-interface Tally extends Pick<PmStands, 'needs' | 'working' | 'paused'> {
+interface Tally extends Pick<PmStands, 'working' | 'paused'> {
+  counts: CallCounts;
   /** a job of it goes on */
   going: boolean;
   /** an item of it has not ended */
   open: boolean;
 }
 
+/** How many of these sessions call the user for each reason. */
+function sessionsCounted(calls: readonly CallingSession[]): CallCounts {
+  const n: CallCounts = { needs: 0, crashed: 0, stuck: 0, looping: 0, waiting: 0 };
+  for (const c of calls) n[c.call]++;
+  return n;
+}
+
 /**
- * The stages are COUNTED BY `countsOf`, as the board and the Jobs strip are.
- * `counted`: every session that is counted by itself, whichever PM it is under,
- * so an item it is on is not counted once more.
+ * The items go by `boardRow`, as the board and the Jobs strip do. `counted`:
+ * every session that is counted by itself, whichever PM it is under, so an item
+ * is not counted once more for the same thing. An item whose session calls the
+ * user for whatever reason is not one that is being worked on.
  */
-function tallyOf({ record, needy }: PmFacts, waiting: WaitingOf, counted: readonly string[] = needy): Tally {
-  const jobs = currentJobs(record);
-  const asks = needingOf(waiting, counted);
-  const parts = jobs.length > 0 ? countsOf(jobs, asks).parts : [];
-  const items = jobs.flatMap((j) => j.items);
-  const said = items.filter((i) => needsYouOf(i, asks) && !i.sessions.some((s) => counted.includes(s.cardId)));
-  const needs = needy.length + said.length;
-  const working = parts.reduce((n, p) => n + (p.stage !== undefined && !isQueued(p.stage) ? p.count : 0), 0);
+function tallyOf({ record, calls }: PmFacts, waiting: WaitingOf, counted: readonly CallingSession[] = calls): Tally {
+  const rows = currentJobs(record).flatMap((j) => j.items.map((i) => boardRow(j, i, waiting)));
+  const has = (row: BoardRow, call?: Call): boolean =>
+    counted.some((c) => (call === undefined || c.call === call) && row.item.sessions.some((s) => s.cardId === c.id));
+  const counts = sessionsCounted(calls);
+  for (const row of rows) if (row.move && !has(row, row.move.tone)) counts[row.move.tone]++;
+  const working = rows.filter((r) => !isFlat(r.tone) && r.tone !== 'done' && !isQueued(r.job.template.stages[r.stageIndex] ?? '') && !has(r)).length;
   const open = openJobs(record);
   const paused = open.length > 0 && open.every((j) => j.state === 'paused');
-  return { needs, working, paused, going: open.length > 0 && !paused, open: items.some(isItemOpen) };
+  return { counts, working, paused, going: open.length > 0 && !paused, open: rows.some((r) => isItemOpen(r.item)) };
 }
 
 /** What is said when there is nothing to count. */
@@ -243,21 +269,59 @@ const wordOf = (busy: boolean, open: boolean): NonNullable<PmStands['word']> => 
 
 /** THE ONE COUNT of a PM's work. A project's is the sum of these (`projectStands`). */
 export function pmStands(pm: PmFacts, waiting: WaitingOf): PmStands {
-  const { needs, working, paused, open } = tallyOf(pm, waiting);
-  return { needs, working, paused, ...(needs + working > 0 || paused ? {} : { word: wordOf(pm.busy, open) }) };
+  const { counts, working, paused, open } = tallyOf(pm, waiting);
+  return { ...counts, working, paused, ...(callsIn(counts) + working > 0 || paused ? {} : { word: wordOf(pm.busy, open) }) };
 }
 
-/** Every PM of a project added up. `ownNeedy`: the user's own sessions in it that need them. */
-export function projectStands(pms: readonly PmFacts[], waiting: WaitingOf, ownNeedy: readonly string[] = []): ProjectStands {
-  const counted = [...ownNeedy, ...pms.flatMap((pm) => pm.needy)];
+/** Every PM of a project added up. `own`: the user's own sessions in it that call them. */
+export function projectStands(pms: readonly PmFacts[], waiting: WaitingOf, own: readonly CallingSession[] = []): ProjectStands {
+  const counted = [...own, ...pms.flatMap((pm) => pm.calls)];
   const all = pms.map((pm) => tallyOf(pm, waiting, counted));
-  const needs = all.reduce((n, x) => n + x.needs, ownNeedy.length);
+  const calls = sessionsCounted(own);
+  for (const x of all) for (const k of CALLS) calls[k] += x.counts[k];
   const working = all.reduce((n, x) => n + x.working, 0);
   const held = all.filter((x) => x.paused).length;
   // one with no job open has nothing that could go on
   const paused = held > 0 && !all.some((x) => x.going);
   const word = wordOf(pms.some((pm) => pm.busy), all.some((x) => x.open));
-  return { needs, working, paused, pausedPms: paused ? 0 : held, ...(needs + working + held > 0 ? {} : { word }) };
+  return { ...calls, working, paused, pausedPms: paused ? 0 : held, ...(callsIn(calls) + working + held > 0 ? {} : { word }) };
+}
+
+/** One thing a count counts: the item or the session, and why (issue 2298). */
+export interface Called {
+  call: Call;
+  /** the PM whose board it is on; absent for a session of the user's own */
+  pm?: string;
+  /** the item, as its row on the board */
+  row?: BoardRow;
+  /** the session that calls */
+  cardId?: string;
+}
+
+/**
+ * What the counts of these PMs count, in the order of their boards: the first of
+ * a kind is the one a click on its count goes to. `tallyOf`'s rule, by name.
+ */
+export function calledOf(pms: readonly (PmFacts & { cardId: string })[], waiting: WaitingOf, own: readonly CallingSession[] = []): Called[] {
+  const out: Called[] = [];
+  const counted = [...own, ...pms.flatMap((pm) => pm.calls)];
+  for (const pm of pms) {
+    const left = new Map(pm.calls.map((c) => [c.id, c.call]));
+    for (const row of boardRows(currentJobs(pm.record), waiting)) {
+      const on = row.item.sessions.filter((s) => left.has(s.cardId));
+      for (const { cardId } of on) {
+        out.push({ call: left.get(cardId)!, pm: pm.cardId, row, cardId });
+        left.delete(cardId);
+      }
+      const { move } = row;
+      if (move && !counted.some((c) => c.call === move.tone && row.item.sessions.some((s) => s.cardId === c.id))) {
+        out.push({ call: move.tone, pm: pm.cardId, row, ...(move.tone === 'needs' ? { cardId: move.cardId } : {}) });
+      }
+    }
+    // the PM itself, and what is under it and on no item
+    for (const [cardId, call] of left) out.push({ call, pm: pm.cardId, cardId });
+  }
+  return [...out, ...own.map(({ id, call }): Called => ({ call, cardId: id }))];
 }
 
 /** What the user can do with this PM's work now: the board's buttons, and the PM's menu. */
@@ -293,13 +357,12 @@ export function projectControls(records: readonly (PmRecord | undefined)[]): Pro
 export function countsOf(jobs: readonly Job[], waiting: WaitingOf): JobCounts {
   const all = jobs.map((j) => jobCounts(j, waiting));
   if (all.length === 1) return all[0];
-  const FLAT: readonly Tone[] = ['needs', 'failed', 'cancelled'];
   const rank = (p: CountPart): number =>
-    p.tone === 'done' ? 0 : FLAT.includes(p.tone) ? 2 + FLAT.indexOf(p.tone) : isQueued(p.stage ?? '') ? 9 : 1;
+    p.tone === 'done' ? 0 : isFlat(p.tone) ? 2 + FLAT.indexOf(p.tone) : isQueued(p.stage ?? '') ? 9 : 1;
   const together = (lists: CountPart[][]): CountPart[] => {
     const by = new Map<string, CountPart>();
     for (const p of lists.flat()) {
-      const key = `${FLAT.includes(p.tone) || p.tone === 'done' ? p.tone : ''}:${(p.stage ?? '').toLowerCase()}`;
+      const key = `${isFlat(p.tone) || p.tone === 'done' ? p.tone : ''}:${(p.stage ?? '').toLowerCase()}`;
       const had = by.get(key);
       by.set(key, had ? { ...had, count: had.count + p.count } : p);
     }

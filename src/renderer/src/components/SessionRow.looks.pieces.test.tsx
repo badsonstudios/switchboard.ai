@@ -44,7 +44,7 @@ async function row(look: ListLook, over: Partial<RowProps>): Promise<HTMLElement
   const host = await mount(
     look,
     <SessionRow
-      session={session('idle')} needsYou={false} selected={false} pinned={false} waiting={0}
+      session={session('idle')} selected={false} pinned={false} waiting={0}
       editing={false} draft="" onDraftChange={noop} onFocus={noop} onClose={noop} onRename={noop} onStartRename={noop} onEndRename={noop}
       {...over}
     />

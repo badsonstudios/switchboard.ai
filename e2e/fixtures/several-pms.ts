@@ -32,7 +32,12 @@ export interface SeveralPms {
   project: (name: string) => string;
 }
 
-export async function savedSeveralPms(opts: { review?: boolean } = {}): Promise<SeveralPms> {
+/** What a PM left for the user, as 0.9.1 saved it: one it was told to hold, and one whose finish command did not get through. */
+export const HOLD = 'On hold at your request. Tell me when to start it.';
+export const RED = 'the checks are red';
+export const CALLED = { hold: { id: '418', title: 'Search finds nothing' }, stuck: { id: '431', title: 'Tag the release' } };
+
+export async function savedSeveralPms(opts: { review?: boolean; calls?: boolean } = {}): Promise<SeveralPms> {
   const shop = makeRepo(SHOP, ['own']).repo;
   const billing = makeRepo(BILLING, ['own']).repo;
   const parent = path.dirname(shop);
@@ -92,7 +97,7 @@ export async function savedSeveralPms(opts: { review?: boolean } = {}): Promise<
   add(LOOSE, elsewhere);
 
   const on = (name: string, purpose = 'work'): unknown => ({ cardId: ids.get(name), name, at: AT, purpose });
-  const job = (text: string, items: { id: string; title: string; stage: string; sessions?: unknown[]; needsYou?: string }[]): unknown => ({
+  const job = (text: string, items: { id: string; title: string; stage: string; sessions?: unknown[]; needsYou?: { reason: string; at: string }; ending?: unknown; after?: unknown }[]): unknown => ({
     id: randomUUID(),
     text,
     folder: shop,
@@ -111,14 +116,28 @@ export async function savedSeveralPms(opts: { review?: boolean } = {}): Promise<
       job: job('The tickets for the spring release', [
         { id: '412', title: 'Gift cards at the checkout', stage: 'Working', sessions: [on(WORKERS.cards), ...(opts.review ? [on(WORKERS.review, 'review')] : [])] },
         { id: '415', title: 'Show the delivery date', stage: 'Working', sessions: [on(WORKERS.date)] },
-        { id: '418', title: 'Search finds nothing', stage: 'Queued' },
+        { ...CALLED.hold, stage: 'Queued', ...(opts.calls ? { needsYou: { reason: HOLD, at: AT } } : {}) },
       ]),
     },
     {
       cardId: ids.get(PMS.release),
       past: [],
       standing: true,
-      job: job('Publish 1.2', [{ id: '430', title: 'Publish the release', stage: 'Queued' }]),
+      job: job('Publish 1.2', [
+        { id: '430', title: 'Publish the release', stage: 'Queued' },
+        ...(opts.calls
+          ? [
+              {
+                ...CALLED.stuck,
+                stage: 'Done',
+                ending: { kind: 'done', at: AT },
+                // the words of 0.9.1, which nothing rewrites in the file
+                needsYou: { reason: `The finish command needs you: ${RED}`, at: AT },
+                after: { step: 'stuck', rule: 'close-keep', left: [] },
+              },
+            ]
+          : []),
+      ]),
     },
   ];
   delete ws.layout;

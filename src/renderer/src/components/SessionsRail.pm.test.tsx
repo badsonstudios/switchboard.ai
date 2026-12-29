@@ -91,7 +91,7 @@ async function mount(sessions = ALL, needing: string[] = []): Promise<void> {
     root.render(
       <SessionsRail
         sessions={sessions}
-        needing={new Set<string>(needing)}
+        calls={new Map(needing.map((id) => [id, 'needs'] as const))}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}

@@ -10,13 +10,16 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { answered } from '../../../shared/ipc/refusal';
 import { effectivePolicy, openJobs, ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem, type PmRecord } from '../../../shared/pm';
-import { jobControls, jobCounts, jobStands, type WaitingOf } from '../../../shared/pm-board';
+import { jobControls, jobCounts, jobStands, type UserMove, type WaitingOf } from '../../../shared/pm-board';
 import { resetWhen } from '../lib/plan-limit-view';
 import { usePmSettings } from '../lib/pm-records';
 import { pmRefusalWords } from '../lib/pm-role';
 import { summaryWords } from '../lib/pm-view';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
+
+/** what an item can wait for the user with, in the order it is said */
+const MOVES = ['needs', 'stuck', 'waiting'] as const satisfies readonly UserMove['tone'][];
 
 /** a glyph, not a word: hidden from a screen reader, which hears `aria-expanded` */
 const FOLD = '\u25BE';
@@ -138,7 +141,8 @@ export function JobsStrip(props: {
       <h3>{t('pmBoard.jobs.label')}</h3>
       <ul>
         {props.jobs.map((job) => {
-          const { left, needs } = jobStands(job, props.waiting);
+          const stands = jobStands(job, props.waiting);
+          const { left } = stands;
           const state = stateOf(job);
           const on = props.only === job.id;
           const inside = (
@@ -153,11 +157,11 @@ export function JobsStrip(props: {
                   {t('pmBoard.jobs.left', { n: left, total: job.items.length })}
                 </span>
               )}
-              {needs > 0 && (
-                <span className="pmb-jobs-needs" data-tone="needs" data-pm-job-needs={needs}>
-                  {t('pmBoard.count.needs', { n: needs })}
+              {MOVES.filter((m) => stands[m] > 0).map((m) => (
+                <span key={m} className="pmb-jobs-needs" data-tone={m} data-pm-job-move={m} data-pm-job-needs={m === 'needs' ? stands.needs : undefined}>
+                  {t(`pmBoard.count.${m}`, { n: stands[m] })}
                 </span>
-              )}
+              ))}
               {state && (
                 <span className="pmb-jobs-state" data-pm-job-state={state}>
                   {t(`pmBoard.jobs.state.${state}`)}
@@ -193,25 +197,29 @@ export function JobsStrip(props: {
 }
 
 /**
- * Which job is shown alone, the way back, and what is out of sight that needs the
- * user. The status line is there without a filter too, empty: words that come
+ * Which job is shown alone, the way back, and what is out of sight that is the
+ * user's move. The status line is there without a filter too, empty: words that come
  * together with their live region are often not read out.
  */
-export function FilterBar(props: { job?: Job; needs: number; onAll: () => void }): React.JSX.Element {
+export function FilterBar(props: { job?: Job; moves: readonly Record<UserMove['tone'], number>[]; onAll: () => void }): React.JSX.Element {
   const { t } = useTranslation();
   const { job } = props;
   return (
     <div className={job && 'pmb-filter'} data-pm-filter={job?.id}>
       <span role="status">
         {job && t('pmBoard.filter.only', { job: jobLabel(t, job) ?? job.text })}
-        {job && props.needs > 0 && (
-          <>
-            {' '}
-            <span data-tone="needs" data-pm-filter-needs={props.needs}>
-              {t('pmBoard.filter.needs', { n: props.needs })}
-            </span>
-          </>
-        )}
+        {job &&
+          MOVES.map((m) => {
+            const n = props.moves.reduce((sum, s) => sum + s[m], 0);
+            return n === 0 ? null : (
+              <React.Fragment key={m}>
+                {' '}
+                <span data-tone={m} data-pm-filter-move={m} data-pm-filter-needs={m === 'needs' ? n : undefined}>
+                  {t(`pmBoard.filter.${m}`, { n })}
+                </span>
+              </React.Fragment>
+            );
+          })}
       </span>
       {job && (
         <button type="button" data-pm-filter-all onClick={props.onAll}>

@@ -78,7 +78,7 @@ async function mount(
         urgency={new Map()}
         projects={BOXES.map((b) => b.project)}
         order={stripOrder(sessions, BOXES, pinned)}
-        needing={new Set()}
+        calls={new Map()}
         pinned={pinned}
         onNewSession={noop}
         onFocus={noop}

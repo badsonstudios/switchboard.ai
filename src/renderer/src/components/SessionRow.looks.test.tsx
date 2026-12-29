@@ -22,6 +22,7 @@ declare global {
 let root: Root | null = null;
 const noop = (): void => {};
 type RowProps = React.ComponentProps<typeof SessionRow>;
+const NONE = { needs: 0, crashed: 0, looping: 0, waiting: 0 };
 
 const session = (status: RailSession['status'], over: Partial<RailSession> = {}): RailSession => ({
   id: 'c1',
@@ -42,7 +43,6 @@ async function mountRow(look: ListLook, over: Partial<RowProps>): Promise<HTMLEl
       <ListLookContext.Provider value={{ look }}>
         <SessionRow
           session={session('idle')}
-          needsYou={false}
           selected={false}
           pinned={false}
           waiting={0}
@@ -110,7 +110,7 @@ describe.each(LIST_LOOKS)('a row in the %s look', (look) => {
     ['idle', 'other'],
     ['done', 'other'],
   ] as const)('%s, counted: a mark whose shape is its own (%s)', async (status, kind) => {
-    const row = await mountRow(look, { session: session(status), needsYou: true });
+    const row = await mountRow(look, { session: session(status), call: 'needs' });
     expect(row.dataset.needsYou).toBe('true');
     const mark = q(row, '[data-need-mark]');
     if (look === 'boxed') {
@@ -195,7 +195,7 @@ describe('what the two looks with no boxes leave out', () => {
 
   it('a folded row wears the mark of what is folded under it', async () => {
     for (const look of ['tree', 'column'] as const) {
-      const row = await mountRow(look, { hides: { needing: [], count: 1, need: 'question' } as unknown as RowProps['hides'] });
+      const row = await mountRow(look, { hides: { calls: NONE, need: 'question' } as unknown as RowProps['hides'] });
       expect(q(row, '[data-need-mark]')!.dataset.needMark, look).toBe('question');
     }
   });
@@ -203,8 +203,8 @@ describe('what the two looks with no boxes leave out', () => {
   it('its own reason goes first when it is the more urgent one', async () => {
     const row = await mountRow('tree', {
       session: session('needs-permission'),
-      needsYou: true,
-      hides: { needing: [], count: 1, need: 'question' } as unknown as RowProps['hides'],
+      call: 'needs',
+      hides: { calls: NONE, need: 'question' } as unknown as RowProps['hides'],
     });
     expect(q(row, '[data-need-mark]')!.dataset.needMark).toBe('approval');
   });
@@ -215,7 +215,7 @@ describe('what the two looks with no boxes leave out', () => {
     await act(async () => {
       root!.render(
         <SessionRow
-          session={session('needs-input')} needsYou selected={false} pinned={false} waiting={0}
+          session={session('needs-input')} call="needs" selected={false} pinned={false} waiting={0}
           editing={false} draft="" onDraftChange={noop} onFocus={noop} onClose={noop} onRename={noop}
           onStartRename={noop} onEndRename={noop}
         />
@@ -228,12 +228,14 @@ describe('what the two looks with no boxes leave out', () => {
 
 describe('the mark', () => {
   it('goes to a row that is counted, and to no other', () => {
-    expect(needKind(attentionPaint('needs-permission', false))).toBeUndefined();
-    expect(needKind(attentionPaint('done', false, true))).toBeUndefined();
-    expect(needKind(attentionPaint('needs-permission', true))).toBe('approval');
-    expect(needKind(attentionPaint('needs-input', true))).toBe('question');
-    expect(needKind(attentionPaint('crashed', true))).toBe('crashed');
-    expect(needKind(attentionPaint('ended', true))).toBe('other');
+    expect(needKind(attentionPaint('needs-permission', undefined))).toBeUndefined();
+    expect(needKind(attentionPaint('done', undefined, true))).toBeUndefined();
+    expect(needKind(attentionPaint('needs-permission', 'needs'))).toBe('approval');
+    expect(needKind(attentionPaint('needs-input', 'needs'))).toBe('question');
+    expect(needKind(attentionPaint('crashed', 'crashed'))).toBe('crashed');
+    expect(needKind(attentionPaint('working', 'looping'))).toBe('other');
+    // a review that came back only waits for you: the word says it (issue 2341)
+    expect(needKind(attentionPaint('done', 'waiting'))).toBeUndefined();
   });
 
   it('for several sessions is the most urgent one’s', () => {
@@ -245,8 +247,8 @@ describe('the mark', () => {
   it('has four shapes in Tree lines and one flag with four signs in Status column', async () => {
     const paths = async (look: ListLook): Promise<string[][]> => {
       const out: string[][] = [];
-      for (const s of ['needs-permission', 'needs-input', 'crashed', 'done'] as const) {
-        const row = await mountRow(look, { session: session(s), needsYou: true });
+      for (const [s, call] of [['needs-permission', 'needs'], ['needs-input', 'needs'], ['crashed', 'crashed'], ['working', 'looping']] as const) {
+        const row = await mountRow(look, { session: session(s), call });
         out.push([...q(row, '[data-need-mark]')!.querySelectorAll('path')].map((p) => p.getAttribute('d')!));
       }
       return out;

@@ -40,6 +40,11 @@
   --tone: var(--status-needs-input);
   --tone-ink: var(--status-needs-input-ink);
 }
+[data-tone='waiting'] {
+  --tone: var(--status-waiting);
+  --tone-ink: var(--status-waiting-ink);
+}
+[data-tone='stuck'],
 [data-tone='failed'] {
   --tone: var(--status-crashed);
   --tone-ink: var(--status-crashed-ink);
@@ -719,7 +724,7 @@ button.pmb-jobs-line:hover {
   overflow-wrap: anywhere;
   color: var(--muted);
 }
-[data-needs-you='true'] > * > .pmb-now {
+[data-call] > * > .pmb-now {
   color: var(--text);
 }
 .pmb-who {
@@ -778,6 +783,15 @@ button.pmb-jobs-line:hover {
 .pmb-row[data-needs-you='true']:hover {
   background: color-mix(in srgb, var(--status-needs-input) 8%, transparent);
   box-shadow: inset 3px 0 0 var(--status-needs-input);
+}
+/* the user's move, and nothing is held open: an edge in its colour, and no wash */
+.pmb-row:is([data-call='stuck'], [data-call='waiting']) {
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+/* the one a count in the Sessions list led to (issue 2298), for a moment */
+.pmb-item[data-revealed] {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
 }
 /* the branch and the pull request; the branch is one line, its title has it all */
 .pmb-place {
@@ -943,9 +957,9 @@ button.pmb-jobs-line:hover {
   color: var(--muted);
   font-size: 10.5px;
 }
-.pmb-card[data-needs-you='true'] {
-  border-color: var(--status-needs-input);
-  box-shadow: inset 3px 0 0 var(--status-needs-input);
+.pmb-card[data-call] {
+  border-color: var(--tone);
+  box-shadow: inset 3px 0 0 var(--tone);
 }
 
 /* ── a PM that has not started (issue 2254): what it is, and its first message ── */

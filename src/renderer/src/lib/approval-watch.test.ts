@@ -29,18 +29,18 @@ describe('who is waiting on an approval', () => {
   ];
 
   it('is a session the COUNT lists AND whose status is needs-permission', () => {
-    expect(waitingOnApproval(sessions, new Set(['a', 'b', 'c', 'd']))).toEqual(['a', 'c']);
+    expect(waitingOnApproval(sessions, new Map(['a', 'b', 'c', 'd'].map((id) => [id, 'needs'] as const)))).toEqual(['a', 'c']);
   });
 
   it('never a session the count has stopped listing (the stale-flash class, #1137)', () => {
     // its status still says needs-permission, but nothing is listed for it:
     // the pulse must not claim an approval nobody is being shown
-    expect(waitingOnApproval(sessions, new Set(['c']))).toEqual(['c']);
-    expect(waitingOnApproval(sessions, new Set())).toEqual([]);
+    expect(waitingOnApproval(sessions, new Map(['c'].map((id) => [id, 'needs'] as const)))).toEqual(['c']);
+    expect(waitingOnApproval(sessions, new Map())).toEqual([]);
   });
 
   it('a question is lit elsewhere, but has no clock and does not pulse', () => {
-    expect(waitingOnApproval([{ id: 'b', status: 'needs-input' }], new Set(['b']))).toEqual([]);
+    expect(waitingOnApproval([{ id: 'b', status: 'needs-input' }], new Map(['b'].map((id) => [id, 'needs'] as const)))).toEqual([]);
   });
 });
 

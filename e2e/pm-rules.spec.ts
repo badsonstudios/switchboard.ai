@@ -156,7 +156,7 @@ test.describe('project rules (issue 2145)', () => {
     };
     await told(w, worker.liveId);
 
-    // ── a command that is not there: nothing is sent, and the item needs you ──
+    // ── a command that is not there: nothing is sent, and the item is stuck ──
     const bare = path.join(path.dirname(repo), 'wt-13');
     git(repo, 'worktree', 'add', '-q', '-b', 'feat/13', bare);
     fs.rmSync(path.join(bare, '.claude', 'commands', 'start-ticket.md'));

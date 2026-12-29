@@ -133,7 +133,7 @@ async function draw(list: List, after: typeof written = null): Promise<void> {
       <SessionsRail
         key={mounts}
         sessions={list.sessions}
-        needing={new Set()}
+        calls={new Map()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set(list.pinned ?? [])}

@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRoot, Root } from 'react-dom/client';
 import { act } from 'react';
+import type { CallingCards } from '../lib/queue';
 import { SessionsRail } from './SessionsRail';
 import { RailSession } from '../model/types';
 import { initI18nForTests } from '../i18n/test-i18n';
@@ -50,13 +51,13 @@ const session = (over: Partial<RailSession> = {}): RailSession => ({
 async function mount(
   sessions: RailSession[],
   labelLines?: number,
-  needing = new Set<string>()
+  calls: CallingCards = new Map()
 ): Promise<void> {
   await act(async () => {
     root.render(
       <SessionsRail
         sessions={sessions}
-        needing={needing}
+        calls={calls}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}
@@ -140,7 +141,7 @@ describe('the rail row task label (#877)', () => {
     await mount(
       [session({ status: 'needs-permission', taskLabel: 'Wire up the stream transport' })],
       undefined,
-      new Set(['card-a'])
+      new Map([['card-a', 'needs']])
     );
     const name = rowName('card-a');
     expect(name).toContain('switchboard');

@@ -1896,7 +1896,7 @@ describe('the PM tools (issue 2143)', () => {
 
   it('update_item: where the item stands now', () => {
     const out = renderItem({ id: '12', title: 'Fix it', stage: 'QA', pr: 'https://x/1', needsYou: { reason: 'pick one' } });
-    expect(out).toBe('Item 12, "Fix it", is at QA; PR https://x/1; marked as needing the user: pick one.');
+    expect(out).toBe('Item 12, "Fix it", is at QA; PR https://x/1; marked as waiting for the user: pick one.');
     expect(renderItem({ id: '1', title: FORGED, stage: 'QA' }).split('\n')).toHaveLength(1);
     expect(renderItem({})).toMatch(/could not tell/);
   });

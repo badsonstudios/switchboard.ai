@@ -125,7 +125,7 @@ To have the PM use it:
 ### If the command is not there
 
 If Claude does not have the command in the worker session's folder, nothing is sent. The item
-needs you, and says which command is missing. Most often the command file is not committed.
+is marked **Stuck**, and says which command is missing. Most often the command file is not committed.
 Commit it, then tell the PM to start the item again in a new worktree: the one it has was
 made before the file was there.
 
@@ -206,7 +206,7 @@ If you quit Switchboard while it runs, it is not run again, and the report says 
 
 ### If the finish command does not get through
 
-**The item needs you, and nothing is closed.** The board says why. The usual reasons:
+**The item is marked Stuck, and nothing is closed.** The board says why. The usual reasons:
 
 - the session says that something failed, was left out or waits for you, or it does not answer
 - the command was stopped, ended with an error, or took more than 30 minutes
@@ -227,7 +227,7 @@ run a second time**, so run it yourself if it still has to.
 - It runs in the newest session that *worked* on the item, with or without a start command. It never
   runs in a reviewer's session, or for an item that Failed or was Cancelled.
 - It runs while the work is paused too, for an item that is Done. If you quit Switchboard while it runs, it is
-  not run again, and the item needs you.
+  not run again, and the item is marked **Stuck**.
 
 ## When the command makes its own worktree
 

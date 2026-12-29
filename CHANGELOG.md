@@ -140,12 +140,28 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.9.2 — unreleased
 
+### Changed
+
+- **"Needs you" now means one thing: a session asks for your approval or asks you a question.** With
+  nothing to approve and nothing to answer, it is nowhere in the window. An item that its PM left
+  for you, such as a pull request to merge, a sign-in or work you put on hold, says **Waiting for you**.
+  One where something broke, such as its finish command, says **Stuck**. A session that crashed or
+  keeps failing says so. The reason is beside the word on the board, and shows when you point at the
+  item in the Sessions list. (Issue 2341)
+- **The counts are apart as well**, such as **1 needs you · 1 stuck · 2 waiting for you**. The foot of the
+  Sessions list and the strip across the top now count what a PM left for you too, for all projects. The
+  number on the taskbar icon is approvals and questions only. What beeps, flashes or comes to the front is
+  as it was. (Issue 2341)
+
 ### Added
 
 - **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
   sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
   viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and
   a file that has been deleted since says so. (Issue 2358)
+- **Point at a count in the Sessions list to read what it counts, and click it to go there.** It names
+  each item with the reason, and opens the PM's board with the first one in view. With the keyboard, press
+  Tab from the project's heading. (Issue 2298)
 
 ### Changed
 

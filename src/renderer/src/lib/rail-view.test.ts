@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   attentionPaint,
+  callCounts,
   rollupLead,
   rollupParts,
   shownStatus,
@@ -21,6 +22,7 @@ import {
   RAIL_WIDTH_MAX,
   type StatusToken,
 } from './rail-view';
+import type { CallingCards } from './queue';
 
 describe('presentStatus', () => {
   it('marks exactly the four human-blocking states as needing you', () => {
@@ -114,29 +116,38 @@ describe('statusVars', () => {
   });
 });
 
+/** each of these asks something */
+const needs = (ids: string[]): CallingCards => new Map(ids.map((id) => [id, 'needs']));
+
 describe('needCount (#621)', () => {
   const group = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
 
   it('counts the members with an outstanding demand on them', () => {
-    expect(needCount(group, new Set(['a', 'c']))).toBe(2);
+    expect(needCount(group, needs(['a', 'c']))).toBe(2);
   });
 
   it('is zero for an empty group, and for one with nothing outstanding', () => {
-    expect(needCount([], new Set(['a']))).toBe(0);
-    expect(needCount(group, new Set())).toBe(0);
+    expect(needCount([], needs(['a']))).toBe(0);
+    expect(needCount(group, new Map())).toBe(0);
   });
 
   it('counts MEMBERS, not entries — a card elsewhere is not this one’s', () => {
     // the group summary is per-group and the set is workspace-wide, so a needy
     // session in the next group must not inflate this header
-    expect(needCount([{ id: 'a' }], new Set(['a', 'zz', 'yy']))).toBe(1);
+    expect(needCount([{ id: 'a' }], needs(['a', 'zz', 'yy']))).toBe(1);
   });
 
   it('counts each card once however often it appears in the set', () => {
     // a Set makes this true by construction; asserted so a future "list of
     // events" refactor cannot quietly start double-counting a session that
     // raised two
-    expect(needCount([{ id: 'a' }], new Set(['a']))).toBe(1);
+    expect(needCount([{ id: 'a' }], needs(['a']))).toBe(1);
+  });
+
+  it('is only what NEEDS YOU: the other calls are counted beside it, each by its own word (issue 2341)', () => {
+    const calls: CallingCards = new Map([['a', 'needs'], ['b', 'crashed'], ['c', 'looping'], ['d', 'waiting']]);
+    expect(needCount(group, calls)).toBe(1);
+    expect(callCounts(group, calls)).toEqual({ needs: 1, crashed: 1, looping: 1, waiting: 1 });
   });
 
   it('is NOT presentStatus — that is the bug it was (#621)', () => {
@@ -144,7 +155,7 @@ describe('needCount (#621)', () => {
     // may still be blocked, and the row still says so), and the counter must
     // not report it anyway
     expect(presentStatus('needs-input').needsYou).toBe(true);
-    expect(needCount([{ id: 'a' }], new Set())).toBe(0);
+    expect(needCount([{ id: 'a' }], new Map())).toBe(0);
   });
 });
 
@@ -252,8 +263,8 @@ describe("the row's short state word (#877)", () => {
 
 describe('attentionPaint — the one rule for who is lit (#1137)', () => {
   it('lights a counted session in its own ramp', () => {
-    expect(attentionPaint('done', true)).toMatchObject({ lit: true, token: 'waiting', stateInk: true });
-    expect(attentionPaint('needs-input', true)).toMatchObject({
+    expect(attentionPaint('done', 'needs')).toMatchObject({ lit: true, token: 'waiting', stateInk: true });
+    expect(attentionPaint('needs-input', 'needs')).toMatchObject({
       lit: true,
       token: 'needs-input',
       stateInk: true,
@@ -263,45 +274,51 @@ describe('attentionPaint — the one rule for who is lit (#1137)', () => {
   // looking at a finished session takes it off the count and leaves it `done`;
   // it is still WAITING for its next prompt, so its word keeps the gold (#1351)
   it('does not light a finished session nobody is counting, but keeps its word gold', () => {
-    expect(attentionPaint('done', false)).toMatchObject({ lit: false, token: 'waiting', stateInk: true });
+    expect(attentionPaint('done', undefined)).toMatchObject({ lit: false, token: 'waiting', stateInk: true });
   });
 
   // dismissing an ask does not answer it: the word keeps its colour
   it.each(['needs-input', 'needs-permission', 'crashed'])(
     'keeps the state word coloured for a dismissed %s',
     (status) => {
-      expect(attentionPaint(status, false)).toMatchObject({ lit: false, token: status, stateInk: true });
+      expect(attentionPaint(status, undefined)).toMatchObject({ lit: false, token: status, stateInk: true });
     }
   );
 
   // a returned review is filed on its author, who is usually idle
   it('lights a counted session whose status is calm, as finished work', () => {
-    expect(attentionPaint('idle', true)).toMatchObject({ lit: true, token: 'waiting', stateInk: true });
-    expect(attentionPaint('working', true).token).toBe('waiting');
+    expect(attentionPaint('idle', 'needs')).toMatchObject({ lit: true, token: 'waiting', stateInk: true });
+    expect(attentionPaint('working', 'needs').token).toBe('waiting');
+  });
+
+  it('says WHY it is lit, so only an approval or a question is "needs you" (issue 2341)', () => {
+    for (const call of ['needs', 'crashed', 'looping', 'waiting'] as const) expect(attentionPaint('idle', call).call).toBe(call);
+    expect(attentionPaint('crashed', 'crashed')).toMatchObject({ lit: true, token: 'crashed' });
+    expect(attentionPaint('done', undefined, true).call).toBeUndefined();
   });
 
   // #1219: finished work nobody has looked at is lit too, in the finished
   // ramp, but it is the OTHER count and says so
   it('lights FINISHED, unseen work, and marks it as not a demand', () => {
-    expect(attentionPaint('done', false, true)).toEqual({
+    expect(attentionPaint('done', undefined, true)).toEqual({
       lit: true,
       token: 'waiting',
       stateInk: true,
       finished: true,
     });
     // a demand wins: a card is in one count or the other, never both
-    expect(attentionPaint('needs-permission', true, true).finished).toBe(false);
-    expect(attentionPaint('done', true).finished).toBe(false);
-    expect(attentionPaint('done', false).finished).toBe(false);
+    expect(attentionPaint('needs-permission', 'needs', true).finished).toBe(false);
+    expect(attentionPaint('done', 'needs').finished).toBe(false);
+    expect(attentionPaint('done', undefined).finished).toBe(false);
   });
 
   it('fails open on a status it does not know', () => {
-    expect(attentionPaint('no-such-status', false)).toMatchObject({
+    expect(attentionPaint('no-such-status', undefined)).toMatchObject({
       lit: false,
       token: 'idle',
       stateInk: false,
     });
-    expect(attentionPaint(undefined, false).lit).toBe(false);
+    expect(attentionPaint(undefined, undefined).lit).toBe(false);
   });
 });
 
@@ -341,20 +358,20 @@ describe('waiting on you — the three states and their words (#1351)', () => {
 
   it('washes every waiting session, counted or not, and nothing calm', () => {
     for (const s of ['needs-permission', 'needs-input', 'done']) {
-      expect(waitPaint(s, attentionPaint(s, false)).washed, s).toBe(true);
-      expect(waitPaint(s, attentionPaint(s, true)).washed, s).toBe(true);
+      expect(waitPaint(s, attentionPaint(s, undefined)).washed, s).toBe(true);
+      expect(waitPaint(s, attentionPaint(s, 'needs')).washed, s).toBe(true);
     }
     for (const s of ['idle', 'working', 'suspended', 'crashed']) {
-      expect(waitPaint(s, attentionPaint(s, false)).washed, s).toBe(false);
+      expect(waitPaint(s, attentionPaint(s, undefined)).washed, s).toBe(false);
     }
     // a session lit for something its status does not show is washed in the
     // ramp it is lit in, so a lit row is never the one row left unexplained
-    expect(waitPaint('idle', attentionPaint('idle', true))).toEqual({
+    expect(waitPaint('idle', attentionPaint('idle', 'needs'))).toEqual({
       state: undefined,
       washed: true,
       token: 'waiting',
     });
-    expect(waitPaint('needs-input', attentionPaint('needs-input', false)).token).toBe('needs-input');
+    expect(waitPaint('needs-input', attentionPaint('needs-input', undefined)).token).toBe('needs-input');
   });
 });
 
@@ -366,6 +383,18 @@ describe('a held question is shown as one (#1351)', () => {
     for (const s of ['working', 'done', 'idle', 'needs-input', undefined]) {
       expect(shownStatus(s, true), String(s)).toBe(s);
     }
+  });
+});
+
+describe('a review that came back (issue 2341)', () => {
+  it('makes a calm session say "waiting for you", and changes nothing about one that is busy or asks', () => {
+    expect(shownStatus('idle', false, false, false, true)).toBe('done');
+    // its own finished turn was dismissed; the review is still there
+    expect(shownStatus('done', false, true, false, true)).toBe('done');
+    for (const s of ['working', 'needs-permission', 'needs-input', 'crashed', 'ended', undefined]) {
+      expect(shownStatus(s, false, false, false, true), String(s)).toBe(s);
+    }
+    expect(shownStatus('done', false, false, true, true)).toBe('background');
   });
 });
 
@@ -411,11 +440,12 @@ describe("a group's roll-up (#1351, #1196)", () => {
       approval: 1,
       question: 0,
       crashed: 0,
+      looping: 0,
       waiting: 2,
       working: 2,
       background: 0,
     });
-    expect(waitRollup([])).toEqual({ approval: 0, question: 0, crashed: 0, waiting: 0, working: 0, background: 0 });
+    expect(waitRollup([])).toEqual({ approval: 0, question: 0, crashed: 0, looping: 0, waiting: 0, working: 0, background: 0 });
   });
 
   it('a crashed session is its own part — never "waiting", never "calm", counted or not', () => {
@@ -442,6 +472,7 @@ describe("a group's roll-up (#1351, #1196)", () => {
       approval: 0,
       question: 1,
       crashed: 0,
+      looping: 0,
       waiting: 2,
       working: 0,
       background: 0,
@@ -451,10 +482,17 @@ describe("a group's roll-up (#1351, #1196)", () => {
       approval: 0,
       question: 1,
       crashed: 0,
+      looping: 0,
       waiting: 0,
       working: 1,
       background: 0,
     });
+  });
+
+  it('a session that goes round in circles is its own part, and not "working" or "waiting" (issue 2341)', () => {
+    const r = waitRollup([{ id: 'l', status: 'working' }, { id: 'd', status: 'done' }], (id) => id === 'l', undefined, undefined, undefined, (id) => id === 'l');
+    expect(r).toMatchObject({ looping: 1, waiting: 1, working: 0 });
+    expect(rollupLead(r)).toBe('looping');
   });
 
   it('leads with the most urgent: approval, question, waiting, working', () => {
@@ -474,6 +512,7 @@ describe("a group's roll-up (#1351, #1196)", () => {
       approval: 1,
       question: 1,
       crashed: 0,
+      looping: 0,
       waiting: 0,
       working: 0,
       background: 0,
@@ -519,7 +558,7 @@ describe('a session whose process has ended (#1362)', () => {
       [true, false],
       [false, true],
     ] as const) {
-      const paint = attentionPaint('ended', counted, finished);
+      const paint = attentionPaint('ended', counted ? 'waiting' : undefined, finished);
       const wait = waitPaint('ended', paint);
       expect(wait.washed, `counted=${counted} finished=${finished}`).toBe(false);
       expect(wait.state).toBeUndefined();
@@ -529,7 +568,7 @@ describe('a session whose process has ended (#1362)', () => {
       expect(paint.lit).toBe(counted || finished);
     }
     // its word is quiet unless something is counting it
-    expect(attentionPaint('ended', false).stateInk).toBe(false);
+    expect(attentionPaint('ended', undefined).stateInk).toBe(false);
   });
 
   it('is never "waiting" in a group roll-up, even lit — and the group around it is calm', () => {
@@ -538,7 +577,7 @@ describe('a session whose process has ended (#1362)', () => {
       { id: 'i', status: 'idle' },
     ];
     const r = waitRollup(members, (id) => id === 'e');
-    expect(r).toEqual({ approval: 0, question: 0, crashed: 0, waiting: 0, working: 0, background: 0 });
+    expect(r).toEqual({ approval: 0, question: 0, crashed: 0, looping: 0, waiting: 0, working: 0, background: 0 });
     expect(rollupParts(r)).toEqual([{ key: 'rail.calm' }]);
     // beside a finished turn, only the finished turn is waiting
     expect(waitRollup([{ id: 'e', status: 'ended' }, { id: 'd', status: 'done' }])).toMatchObject({ waiting: 1 });
@@ -552,14 +591,14 @@ describe('a session whose process has ended (#1362)', () => {
   it('a finished turn still reads waiting, exactly as #1351 built it', () => {
     expect(presentStatus('done').token).toBe('waiting');
     expect(waitState('done')).toBe('waiting');
-    expect(waitPaint('done', attentionPaint('done', false, true)).washed).toBe(true);
-    expect(attentionPaint('idle', false, true).token).toBe('waiting');
+    expect(waitPaint('done', attentionPaint('done', undefined, true)).washed).toBe(true);
+    expect(attentionPaint('idle', undefined, true).token).toBe('waiting');
   });
 });
 
 describe("the tab's word (#1351, #1362)", () => {
   const word = (status: string | undefined, counted = false) =>
-    tabWordFor(status, status === undefined ? undefined : waitPaint(status, attentionPaint(status, counted)));
+    tabWordFor(status, status === undefined ? undefined : waitPaint(status, attentionPaint(status, counted ? 'needs' : undefined)));
 
   it('says the waiting state in its colour', () => {
     expect(word('needs-permission')).toEqual({
@@ -625,7 +664,7 @@ describe('background: turn over, something still running (#1752)', () => {
       shortKey: 'status.background',
     });
     expect(waitState('background')).toBeUndefined();
-    const paint = attentionPaint('background', false);
+    const paint = attentionPaint('background', undefined);
     expect(paint).toMatchObject({ lit: false, token: 'working', stateInk: true });
     expect(waitPaint('background', paint).washed).toBe(false);
   });

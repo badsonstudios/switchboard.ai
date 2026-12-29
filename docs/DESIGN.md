@@ -2907,6 +2907,8 @@ the to-do list.
 > - **Quiet.** Not in `notifier.ts`'s `isAttention` (no beep, flash, toast,
 >   rule, push, webhook) and not in `RAISE_EVENT_KINDS`. It is queued in the
 >   same band as a returned review and counts as "needs you", as that row does.
+>   *(Changed 2026-12-28, issue 2341: it is counted as "keeps failing", and a
+>   returned review as "waiting for you". The band and the quiet are the same.)*
 > - **Host, don't reimplement / fail-open.** It reads the Feed blocks main
 >   already builds from the stream (`main/events/repeated-failure.ts`, wired to
 >   both Feed sources); no new CLI contract. Stop is the session's ordinary
@@ -6904,7 +6906,9 @@ does that. The user changes the number at once and whether the job runs
 (issue 2194, below), and talks to a worker session by opening it. What a
 worker session asks can be answered on the board (below).
 
-- **Needs you is a flag, not a stage**, so the columns are the job's stages and
+- *(Its words changed 2026-12-28, issue 2341: see "As built" in §5.40 part D. "Needs you" is now only an
+  open approval or question; the PM's mark says "waiting for you" or "stuck".)*
+  **Needs you is a flag, not a stage**, so the columns are the job's stages and
   nothing else. (The mockup has a sixth column for it.) An item that needs the
   user is first in its own column, and first in the list, in the needs-input
   colours. It counts as needing the user when the PM session said so OR when a
@@ -6932,7 +6936,7 @@ beside `stageTrail` in `src/shared/pm.ts`.
 
 - **The trail** hangs off the stage chip, for the pointer, the keyboard and a
   click. In the columns a card has a chip only when it says what the column does
-  not: needs you, failed, cancelled, or that the item has gone back.
+  not: needs you, waiting for you, stuck, failed, cancelled, or that the item has gone back.
 - **Who moves the item**, so that a round is never written that did not happen.
   With a separate reviewer the worker session stops short of the checking stage,
   the reviewer reports only that checking has begun, and the PM session moves
@@ -7240,7 +7244,8 @@ PM session, and `PmJobEdit` is the job form over the record of a job that runs.
 - **`success` is not success.** It says the turn ended by itself, also when the AI
   wrote "I could not merge this". The next step deletes a worktree, so the session
   is asked, in a second message, and answers with the tool `command_result`: done,
-  or needs the user and why. No answer is "not sure", and not sure is Needs you.
+  or needs the user and why. No answer is "not sure", and not sure is Stuck (until issue 2341 it said
+  Needs you).
   The last word counts: "done" is void when a second answer cannot be read, or when
   that turn is stopped. The tool is refused at any other time, and is no report. What this rests on is
   the AI's word. Reading its last message ourselves would be a guess on top of
@@ -7783,6 +7788,7 @@ From top to bottom:
 3. **Projects**: one heading per project *(changed 2026-12-27, issue 2350: the row was the
    project's one PM; nothing said so, issue 2331)*. A click folds it. It carries a
    short summary of all its PMs ("1 needs you · 3 working", "calm", "idle"), **+ PM** and its menu.
+   *(2026-12-28, issue 2341: "1 needs you · 1 stuck · 2 waiting for you · 3 working".)*
    - **Each PM has a row under it**: a PM badge, its name, its branch, how it stands in words, and
      the AI's icon with its ring. Clicking it opens the PM's conversation and its board.
    - Under each PM, one step in, is its work still running, one
@@ -7814,7 +7820,8 @@ Operator's row comes with step 16.
   foot of the list counts them, plus the items the PM says it of with no such session. An item
   with such a session is not "working" as well; the board, which shows the session itself,
   still has it at its stage. The words are the same folded and open, in every look: a folded
-  project never hides that something under it needs the user.
+  project never hides that something under it needs the user. *(Changed by issue 2341, below: each
+  reason is counted by its own word, and the foot of the list counts the PM's items too.)*
 - **An item is a line whether or not it has a session.** With a worker session the line is that
   session's row, under the item's title and stage. With none yet, or with a closed one, a click
   shows the board and starts nothing.
@@ -7835,6 +7842,40 @@ Operator's row comes with step 16.
   step 15.
 - **Until step 12** the worktrees were behind one line at the end of a project, and groups and
   project groups were still there.
+
+**As built (issue 2341, with issue 2298, 2026-12-28): "needs you" is only for approvals and questions.**
+The owner's table, which is `userMoveOf` and `SessionCall` in `src/shared/pm-board.ts` and `callOf` in
+the renderer's `lib/queue.ts`:
+
+| Reason | Said as |
+|---|---|
+| A session holds an approval, or asks a question | needs you |
+| The PM marked the item (`needs_you`): steps, a merge, a sign-in, parked at the user's request | waiting for you, with the PM's reason |
+| The finish command did not get through; the item's folder is gone; Claude has no such start command | stuck, with the reason |
+| The session crashed, or goes round in circles | its own word: crashed, keeps failing |
+| A review it sent out came back | waiting for you |
+| It finished its turn | waiting for you, as before |
+
+- **Only the words and the counts changed.** What beeps, flashes, pops up, is queued and comes forward
+  is what it was, and so is what is lit in the list. The number on the app's icon and "N need you"
+  count approvals and questions only.
+- **What calls the user and is not "needs you" is counted beside it, by its own word**, at the foot of
+  the list, on the first line of the strip, on a project's heading and on a folded PM. All of it is
+  `projectStands`; the foot is the same sum over every project. So a PM's mark on an item without a
+  session, which only the heading had, is now in every place.
+- **An open approval or question goes before the PM's mark on the same item**: it is the one the
+  user can answer now.
+- **Parked is not a state of its own.** "On hold until you say so" is the PM's mark like any other, and
+  says "waiting for you" with the PM's words. A second word would need a second rule for who may
+  take it away.
+- **Read, not migrated.** The record and the `needs_you` argument are as they were. Which of the two
+  words a mark gets is worked out from what is saved (`markOf` in `src/shared/pm.ts`), so jobs of 0.9.0 and
+  0.9.1, and an edited playbook, come out right.
+- **A count says what it counts** (`calledOf`): on hover, the items and sessions with the reasons; a
+  click opens the board of that PM with the first one in view, or the session when no item stands for
+  it. It starts nothing. A count stands inside the row's button and cannot be one itself, so for
+  the keyboard there is a button beside the row that is drawn only while it has the focus.
+- **Not in the Needs you block.** That block answers requests, and there is nothing to answer here.
 
 **As built (step 12, issue 2257, 2026-12-27):** the list has projects, their work and plain
 sessions, and nothing else. What this left open was settled so:

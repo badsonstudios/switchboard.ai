@@ -3,7 +3,7 @@
 import type { TFunction } from 'i18next';
 import type { WeekUsed } from '../../../shared/plan-limit';
 import { roundOf, type JobItem } from '../../../shared/pm';
-import { stageWord, type BoardRow, type CountPart, type JobCounts, type PmStands, type ProjectStands, type Tone } from '../../../shared/pm-board';
+import { CALLS, stageWord, type BoardRow, type Call, type CountPart, type JobCounts, type PmStands, type ProjectStands, type Tone } from '../../../shared/pm-board';
 import { resetWhen } from './plan-limit-view';
 
 /** "3 working", "1 QA", "1 needs you", "2 done". */
@@ -21,16 +21,22 @@ export function summaryWords(t: TFunction, c: JobCounts): { tone: Tone; text: st
 }
 
 export interface StandsWord {
-  key: 'needs' | 'paused' | 'pausedPms' | 'working' | 'busy' | 'calm' | 'idle';
+  key: Call | 'paused' | 'pausedPms' | 'working' | 'busy' | 'calm' | 'idle';
   tone?: Tone;
   text: string;
 }
+
+/** The colour each call is said in. */
+export const CALL_TONE: Readonly<Record<Call, Tone>> = { needs: 'needs', crashed: 'failed', stuck: 'stuck', looping: 'waiting', waiting: 'waiting' };
+
+/** "1 needs you", "2 waiting for you", "1 stuck", "1 crashed", "1 keeps failing": the same words wherever they are counted. */
+export const callWords = (t: TFunction, call: Call, n: number): string => t(`projects.stands.${call}`, { n });
 
 /** "1 needs you · 3 working": how a PM stands, or a project (issues 2256 and 2353). */
 export function standsWords(t: TFunction, s: PmStands & Partial<Pick<ProjectStands, 'pausedPms'>>): StandsWord[] {
   const word: 'busy' | 'calm' | 'idle' | undefined = s.word === 'working' ? 'busy' : s.word;
   return [
-    ...(s.needs > 0 ? [{ key: 'needs' as const, tone: 'needs' as const, text: t('projects.stands.needs', { n: s.needs }) }] : []),
+    ...CALLS.filter((c) => s[c] > 0).map((c) => ({ key: c, tone: CALL_TONE[c], text: callWords(t, c, s[c]) })),
     ...(s.paused ? [{ key: 'paused' as const, text: t('projects.stands.paused') }] : []),
     ...(s.pausedPms ? [{ key: 'pausedPms' as const, text: t('projects.stands.pausedPms', { n: s.pausedPms }) }] : []),
     ...(s.working > 0 ? [{ key: 'working' as const, tone: 'working' as const, text: t('projects.stands.working', { n: s.working }) }] : []),
@@ -38,15 +44,15 @@ export function standsWords(t: TFunction, s: PmStands & Partial<Pick<ProjectStan
   ];
 }
 
-/** What a chip says: how the item ended, that it needs the user, or its stage as the job spells it. */
+/** What a chip says: whose move it is when it is the user's, how the item ended, or its stage as the job spells it. */
 export function chipWord(t: TFunction, row: BoardRow): string {
-  // first: an ended item needs the user when its finish command did not go through
-  if (row.needsYou) return t('pmBoard.needsYou');
+  // first: an ended item is stuck when its finish command did not go through
+  if (row.move) return t(`pmBoard.move.${row.move.tone}`);
   return row.item.ending ? t(`pmBoard.ended.${row.item.ending.kind}`) : row.item.stage;
 }
 
-/** Is the chip's word the stage itself? Else it says that the item needs the user, or that it failed or was cancelled. */
-export const chipSaysStage = (row: BoardRow): boolean => !row.needsYou && (!row.item.ending || row.item.ending.kind === 'done');
+/** Is the chip's word the stage itself? Else it says that the item is the user's move, or that it failed or was cancelled. */
+export const chipSaysStage = (row: BoardRow): boolean => !row.move && (!row.item.ending || row.item.ending.kind === 'done');
 
 /** "Implement", and "Implement · round 2" when the item has come back to it. */
 export function stageAndRound(t: TFunction, item: Pick<JobItem, 'stage' | 'history'>, round = roundOf(item)): string {

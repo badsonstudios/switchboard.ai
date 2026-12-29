@@ -154,10 +154,10 @@ test.describe('the PM board (issue 2144)', () => {
 
     // ── the row: first, its worker sessions under it, the job on hover ───────
     const pmRow = (page: Page): Locator => page.locator('nav .rail-row[data-pm="true"]');
-    await expect(pmRow(w)).toHaveAttribute('title', /2 working · 1 needs you · 1 cancelled · 0 done of 4/, { timeout: 15_000 });
+    await expect(pmRow(w)).toHaveAttribute('title', /2 working · 1 waiting for you · 1 cancelled · 0 done of 4/, { timeout: 15_000 });
     await expect.poll(() => railTitles(w)).toEqual(['board-repo', 'First ticket', 'Second ticket', 'Third ticket']);
     await tool('setItemStage', (await cardOf('W-two')).liveId, { stage: 'QA' });
-    await expect(pmRow(w)).toHaveAttribute('title', /1 working · 1 QA · 1 needs you · 1 cancelled · 0 done of 4/);
+    await expect(pmRow(w)).toHaveAttribute('title', /1 working · 1 QA · 1 waiting for you · 1 cancelled · 0 done of 4/);
     await expect(sessionRow(w, 'W-two').locator('[data-rail-state]')).toHaveText('QA');
 
     // ── the list ─────────────────────────────────────────────────────────────
@@ -176,8 +176,10 @@ test.describe('the PM board (issue 2144)', () => {
     // ── a worker session that asks lifts its item, though the job said nothing
     await streamPrompter(a!)('W-two', '!ask');
     await expect(now(w, '#2')).toHaveAttribute('data-pm-now', 'question', { timeout: 15_000 });
-    expect((await ids()).slice(0, 2).sort()).toEqual(['#2', '#3']);
-    await expect(pmRow(w)).toHaveAttribute('title', /2 need you/);
+    expect((await ids()).slice(0, 2)).toEqual(['#2', '#3']);
+    await expect(pmRow(w)).toHaveAttribute('title', /1 needs you · 1 waiting for you/);
+    await expect(row(w, '#2').locator('[data-pm-chip]')).toHaveText('Needs you');
+    await expect(row(w, '#3').locator('[data-pm-chip]')).toHaveText('Waiting for you');
 
     // ── a click opens the worker session; an item nobody has says so ─────────
     await w.locator('[data-pm-open="#3"]').click();
@@ -189,8 +191,8 @@ test.describe('the PM board (issue 2144)', () => {
     // ── folded: the sessions go, and its row says what they come to ──────────
     await w.locator('nav [data-pm-fold]').click();
     await expect.poll(() => railTitles(w)).toEqual(['board-repo']);
-    // the one it said so of, and the one that asks
-    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('2 need you · 1 working');
+    // the one that asks, and the one it said so of
+    await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('1 needs you · 1 waiting for you · 1 working');
     await tool('endItem', pm.liveId, { item: '#3', ending: 'done' });
     await expect(pmRow(w).locator('[data-pm-words]')).toHaveText('1 needs you · 1 working');
     await expect(pmRow(w)).toHaveAttribute('title', /1 done of 4/);

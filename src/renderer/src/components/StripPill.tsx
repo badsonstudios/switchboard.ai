@@ -25,14 +25,15 @@ import { dismissWaiting, isDismissClick } from '../lib/seen';
 import { tint } from '../lib/tint';
 import { useBackgroundTasks } from '../lib/use-background';
 import { backgroundTooltip } from '../lib/background-view';
+import type { SessionCall } from '../../../shared/pm-board';
 import { sessionSpokenName } from './SessionRow';
 import { AiBadge, useAiName } from './AiBadge';
 import { RemoteControlBadge, useRemoteControlSpoken } from './RemoteControl';
 
 export function StripPill(props: {
   session: RailSession;
-  /** is this session one of the N the strip's total is counting (#1137) */
-  needsYou: boolean;
+  /** why the strip counts this session as calling the user, if it does (#1137, issue 2341) */
+  call?: SessionCall;
   /** finished, and nobody has looked (#1219): the OTHER count, never both */
   finished?: boolean;
   /** the card the grid is currently showing */
@@ -59,9 +60,8 @@ export function StripPill(props: {
   const shown = { ...props.session, status: useShownStatus(props.session.id, props.session.status) };
   const s = shown;
   const p = presentStatus(s.status);
-  // WHO NEEDS YOU is the count's own answer (#1137), not the status's: a pill
-  // is filled exactly when its session is one of the N in the line above.
-  const paint = attentionPaint(s.status, props.needsYou, props.finished);
+  // WHO CALLS YOU is the count's own answer (#1137), not the status's
+  const paint = attentionPaint(s.status, props.call, props.finished);
   // #1202: the same cue the row in the left list wears, from the same rule
   const approval = useApprovalWatch(
     s.status === 'needs-permission' ? [s.id] : NO_CARDS
@@ -69,7 +69,7 @@ export function StripPill(props: {
   // ...the CLOCK is read for every held approval (#1351: a dismissed one is
   // still held, and its word says how long it has left), but the PULSE stays
   // the count's (#1202): it never claims an approval the count has dropped
-  const pulse = paint.lit && !paint.finished ? approval : NO_APPROVAL;
+  const pulse = paint.call === 'needs' ? approval : NO_APPROVAL;
   // #1351: its STATE — approval, question, waiting — whether or not the count
   // is still on it. `paint.lit` keeps the 4px bar and the bold name.
   const wait = waitPaint(s.status, paint);
@@ -88,8 +88,9 @@ export function StripPill(props: {
   // (in its hue), never by the fill.
   const fill = props.selected ? tint(accent, 12) : props.folded ? 'transparent' : 'var(--rail-card)';
   const edge = props.selected ? accent : 'var(--group-frame)';
-  // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status
-  const dismissable = s.status === 'done';
+  // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status, which
+  // a review that came back can also say, and that is not dismissed here
+  const dismissable = s.status === 'done' && props.call !== 'waiting';
   // what it is waiting on, when that is background work (#1752)
   const background = useBackgroundTasks(s.id);
   const backgroundHint = s.status === 'background' ? backgroundTooltip(t, background) : undefined;
@@ -100,13 +101,13 @@ export function StripPill(props: {
       data-strip-pill={s.id}
       // hover shows this session's last prompt (#631, `LastPromptHover`)
       data-last-prompt-for={s.id}
-      // "needs you" is a DEMAND. Finished work is lit too, so its count
-      // leads to a row you can see, but it is the other count (#1219).
-      data-needs-you={paint.lit && !paint.finished}
+      // "needs you" is an approval or a question, and nothing else (issue 2341)
+      data-needs-you={paint.call === 'needs'}
+      data-call={paint.call}
       data-finished={paint.finished ? 'true' : undefined}
       {...approvalAttrs(pulse)}
       // read back by the strip when it measures what is off each end
-      data-strip-item-need={paint.lit && !paint.finished ? 1 : 0}
+      data-strip-item-need={paint.call === 'needs' ? 1 : 0}
       // background work is its own word, so the "working" looks leave it alone (#1752)
       data-session-status={s.status === 'background' ? 'background' : p.token}
       data-wait-state={wait.state}
@@ -296,7 +297,7 @@ export function StripPill(props: {
         </span>
       )}
       <RemoteControlBadge cardId={s.id} decorative />
-      <AiBadge providerId={s.providerId} status={s.status} needsYou={props.needsYou} />
+      <AiBadge providerId={s.providerId} status={s.status} call={props.call} />
     </button>
   );
 }

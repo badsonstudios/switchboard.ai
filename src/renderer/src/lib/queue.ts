@@ -9,6 +9,7 @@
 // Pure by construction (no React, no DOM, no IPC) so every rule below is a
 // unit test rather than an e2e guess.
 import { outcomeNeedsYou, type DispatchOutcome } from '../../../shared/dispatch-result';
+import { SESSION_CALLS, type SessionCall } from '../../../shared/pm-board';
 
 /** The subset of a feed event the queue orders on. */
 export interface AttentionEvent {
@@ -73,8 +74,8 @@ const PRIORITY: Readonly<Record<AttentionEvent['kind'], number>> = {
 /**
  * Is this event an OUTSTANDING DEMAND — something still waiting on a human?
  *
- * Exported since #621, because it is also the rule the "N need you" counters
- * read (see `needingCards`). One predicate, so the queue, the panel's reviewed
+ * Exported since #621, because it is also the rule the counters read
+ * (see `callingCards`). One predicate, so the queue, the panel's reviewed
  * tail and every counter cannot disagree about what "still needs me" means.
  */
 export function queueable(e: AttentionEvent): boolean {
@@ -90,94 +91,85 @@ export function queueable(e: AttentionEvent): boolean {
 }
 
 /**
- * The CARDS with an outstanding demand on them (#621) — the set every
- * "N need you" readout counts.
+ * Why an outstanding event calls the user, in the word that is said of it (issue
+ * 2341): only an approval and a question are "needs you". A crash and a loop
+ * keep words of their own, and a returned review is "waiting for you". Finished
+ * work is not here: it has a count of its own (`finishedCards`).
+ */
+const CALL_OF: Readonly<Partial<Record<AttentionEvent['kind'], SessionCall>>> = {
+  'needs-permission': 'needs',
+  'needs-input': 'needs',
+  crashed: 'crashed',
+  looping: 'looping',
+  'dispatch-result': 'waiting',
+};
+
+export function callOf(e: AttentionEvent): SessionCall | undefined {
+  return queueable(e) ? CALL_OF[e.kind] : undefined;
+}
+
+/** Card -> why it calls. The one map every row, mark and count reads. */
+export type CallingCards = ReadonlyMap<string, SessionCall>;
+/** Nothing calls: one stable map. */
+export const NO_CALLS: CallingCards = new Map();
+
+/**
+ * The CARDS that call the user, and why (#621, issue 2341): THE ONE DERIVATION
+ * behind every count of them. A card with two outstanding events is in it once,
+ * for the more urgent one.
  *
  * ── WHY THE FEED AND NOT THE STATUS ─────────────────────────────────────────
  *
- * The counters used to be `sessions.filter(s => presentStatus(s.status).needsYou)`,
- * which asks a different question from the one the Events window answers, and
- * the two disagreed the moment the user acted: dismissing an event calls
- * `EventFeed.forget` and acknowledging a finished one rewrites `done` -> `ready`
- * — neither of which moves the session's STATUS, because neither of them is a
- * thing the session did. So "3 need you" sat there over an empty Events list.
+ * The counters used to read the sessions' status, which asks a different
+ * question from the one the Events window answers, and the two disagreed the
+ * moment the user acted: dismissing an event calls `EventFeed.forget` and
+ * acknowledging a finished one rewrites `done` -> `ready`, and neither moves the
+ * session's STATUS, because neither is a thing the session did. So "3 need you"
+ * sat there over an empty Events list.
  *
  * The feed is the authority for "is this still calling for eyes": it is the
  * list the user is looking at when they dismiss, `ready` is a kind that exists
- * only in it (a `done` that has been looked at), and "resolved means gone"
- * (§5.12) is already how a granted permission leaves. The counters therefore
- * count exactly what the Events window lists, and dismissal decrements them by
- * construction rather than by a second rule that has to be kept in step.
+ * only in it, and "resolved means gone" (§5.12) is already how a granted
+ * permission leaves. Dismissal decrements the counts by construction rather than
+ * by a second rule that has to be kept in step.
  *
- * ── THE ROWS READ THIS SET TOO, SINCE #1137 ─────────────────────────────────
+ * ── THE ROWS READ THIS TOO, SINCE #1137 ─────────────────────────────────────
  *
- * This section used to say the rail row's tint, the lamp and `data-needs-you`
- * deliberately kept painting the session's real STATUS. That left two
- * user-visible answers to "who needs me" that could disagree, and they did:
- * looking at a finished session relaxes its event to `ready` and leaves its
- * status `done`, so "1 need you" sat over three identically lit rows.
- *
- * The treatment now follows this set (`rail-view`'s `attentionPaint`). What is
- * kept of the old argument — "§4's fail-open rule does not let a preference of
- * ours make a session's true state unknowable" — is the WORD on the row, which
- * still says and colours what the session is doing. A dismissal says "stop
- * counting this", not "the session is no longer blocked", and the word is
- * where you find that out.
- *
- * ⚠️ **THE "SAFE DIRECTION" CLAIM HELD UNTIL P2-E13-05 AND NO LONGER DOES.** It
- * used to read: *a queued event exists only for a session in an attention status,
- * so the count is never larger than the number of rows painted needy — there is
- * no "1 need you" over a calm rail.* That was true while every kind was a status.
- * A `dispatch-result` is filed on the AUTHOR, whose own status is usually `idle`,
- * so a calm-looking rail row can now carry a count.
- *
- * **Kept deliberately, rather than excluded from the count.** The claim was never
- * the point — the point is the paragraph above it: the tint answers "what is this
- * session doing", the count answers "what still needs me", and a finished review
- * nobody has injected genuinely needs somebody. Dropping it from the count to
- * preserve a coincidence would make the counter disagree with the list the user is
- * looking at, which is the whole defect #621 fixed. What the user sees is a count
- * that leads them to a row with a button on it — which is where they were going.
+ * A lit row is lit for a count (`rail-view`'s `attentionPaint`), so a count of N
+ * is N rows you can find. The WORD on the row is the session's own state: a
+ * dismissal says "stop counting this", not "the session is no longer blocked".
+ * The one word that comes from here is a returned review's, which is filed on
+ * its author, who is usually idle: that row says "waiting for you" as well
+ * (`shownStatus`).
  *
  * Keyed by CARD, not by live session: the counters count rail rows, and a card
  * outlives the live sessions bound to it. `cardIdFor` is the store's map.
- *
- * ── FINISHED WORK IS NOT IN THIS SET, SINCE #1219 ───────────────────────────
- *
- * The owner, of a session that had finished and was showing its summary: "It's
- * kind of waiting for anything, but it doesn't really need me." A `done` sat
- * in the same count, under the same words, as a held permission; those block
- * an agent and a finished turn blocks nothing. Asked directly, he chose two
- * readouts: "N need you" for what is blocked or has a button waiting, and
- * "N finished" for completed work nobody has looked at (`finishedCards`).
- *
- * `queueable` is unchanged, on purpose: the QUEUE (the Events list's order and
- * the jump hotkey's walk) still ends with finished work, after every demand.
- * What changed is which of two counts a row is in.
  */
-export function needingCards(
+export function callingCards(
   events: readonly AttentionEvent[],
   cardIdFor: (sessionId: string) => string
-): ReadonlySet<string> {
-  const cards = new Set<string>();
-  for (const e of events) if (demands(e)) cards.add(cardIdFor(e.sessionId));
+): CallingCards {
+  const cards = new Map<string, SessionCall>();
+  for (const e of events) {
+    const call = callOf(e);
+    if (!call) continue;
+    const card = cardIdFor(e.sessionId);
+    const had = cards.get(card);
+    if (!had || SESSION_CALLS.indexOf(call) < SESSION_CALLS.indexOf(had)) cards.set(card, call);
+  }
   return cards;
-}
-
-/** An outstanding demand that is NOT merely finished work: something is
- *  blocked, broken, or has a button waiting on its row. */
-export function demands(e: AttentionEvent): boolean {
-  return queueable(e) && e.kind !== 'done';
 }
 
 /**
  * The CARDS with finished work nobody has looked at (#1219): what every
  * "N finished" readout counts.
  *
- * A card is in AT MOST ONE of the two sets, and `needing` wins. A session can
- * own two rows in the feed (its own `done` and a returned review filed on it),
- * and a card counted once as "needs you" and again as "finished" would make
- * the two numbers add up to more rows than are lit.
+ * THE OWNER, of a session that had finished and was showing its summary: "It's
+ * kind of waiting for anything, but it doesn't really need me." So finished work
+ * has a count of its own beside the calls, and a card is in AT MOST ONE of the
+ * two: a call wins. A session can own two rows in the feed (its own `done` and a
+ * returned review filed on it), and counted twice it would make the numbers add
+ * up to more rows than are lit.
  *
  * It leaves this set the way it always left the count: the `done` is
  * acknowledged and becomes `ready` (looked at), or dismissed.
@@ -186,12 +178,12 @@ export function finishedCards(
   events: readonly AttentionEvent[],
   cardIdFor: (sessionId: string) => string
 ): ReadonlySet<string> {
-  const needing = needingCards(events, cardIdFor);
+  const calling = callingCards(events, cardIdFor);
   const cards = new Set<string>();
   for (const e of events) {
     if (e.kind !== 'done') continue;
     const card = cardIdFor(e.sessionId);
-    if (!needing.has(card)) cards.add(card);
+    if (!calling.has(card)) cards.add(card);
   }
   return cards;
 }

@@ -547,16 +547,20 @@ waiting.
 
 ### Which ones need you, and which have finished
 
-The Sessions list keeps **two counts**, because they are two different things:
+The Sessions list keeps **two counts** of your sessions, because they are two different things:
 
-- **N need you** is for a session that is stuck until you act: it is asking
-  permission, asking you a question, it crashed, or a review you sent for has
-  come back with a button waiting. It is in yellow.
+- **N need you** is for a session that can't go on until you answer: it is asking
+  permission or asking you a question. It is in yellow.
 - **N finished** is for a session that completed its work and that you have
   not looked at yet. Nothing is stuck. It is quieter, in the waiting gold.
   Dismissing a session's **waiting** takes it out of this count too.
 
-A row in either count is **highlighted**: its name in bold and a thicker
+What else calls you is said beside them, in smaller letters and in its own words, such as
+**1 crashed · 2 waiting for you**: a session that crashed or keeps failing, a review you sent for that
+has come back, and an item its PM left for you. See
+[Waiting for you, and what else calls you](09-notifications.md#waiting-for-you-and-what-else-calls-you).
+
+A row in any of these counts is **highlighted**: its name in bold and a thicker
 coloured bar at its left edge. The Sessions list totals them: at its foot when
 it is on the left, on its first line when it is across the top. The counts and
 the highlighted rows always match.
@@ -588,9 +592,9 @@ not two.
 
 **A session that needs you never clears by being looked at.** It leaves the
 count when you answer it, and not before: it stays in **N need you** for as
-long as it is waiting, whatever else it writes in the meantime. The two
-counts sit side by side, **need you** first, and neither takes the place of
-the other. If you dismiss its entry in **Events** instead, the
+long as it is waiting, whatever else it writes in the meantime. The
+counts sit side by side, **need you** first, and none takes the place of
+another. If you dismiss its entry in **Events** instead, the
 highlight and the count both drop, but the word on the row stays colored: it
 is still waiting.
 
@@ -621,10 +625,11 @@ How to read the two looks with no boxes:
 
 - **A PM.** A small **PM** badge stands in front of its name, where other rows have the AI's
   icon. The icon is at the far end of the row, in Boxed too.
-- **It needs you.** The name is in bold, what it asks is in words and in colour on a
+- **It needs you, or something broke.** The name is in bold, what it asks is in words and in colour on a
   line of its own, and there is a solid mark: at the right edge in Tree lines, a flag
   at the left edge in Status column. **!** is an approval, **?** a question, **×** a
-  crash, and a tick is something finished that has a button waiting for you. The mark
+  crash or an item that is stuck, and a tick is a session that keeps failing. What only waits for you has
+  no mark. The mark
   of an approval fades in and out, because an approval runs out. A folded project
   has the mark of the most urgent session in it.
 - **It is working.** The ring round the AI's icon turns. In Status column the word
@@ -976,8 +981,8 @@ What goes with it:
   put away, however deep. Each arrow folds only its own row, and it is still
   folded after a restart. **Collapse everything** and **Expand everything**, in
   the list's **⋯** menu, take these arrows along.
-- **A folded row tells you when something under it needs you**: "1 session under
-  it needs you". Open the arrow to see which.
+- **A folded row tells you when something under it calls you**: "1 session under
+  it needs you", or "1 session under it crashed". Open the arrow to see which.
 - **When you close a session that has others under it, they stay.** They move up
   one level, to where the closed one stood.
 - You can drag a row above or below the others under the same session. Dragging a

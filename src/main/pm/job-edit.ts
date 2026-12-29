@@ -1,7 +1,6 @@
 // The settings a job goes by, and changing them while it runs (issue 2194; a
 // change is asked for in words since issue 2254, through `update_job`). Pure.
-import { jobSettings, ranInOwnTree, type Job, type JobItem, type JobSettings } from '../../shared/pm';
-import { saysNoCommand } from './job-record';
+import { jobSettings, ranInOwnTree, saysNoCommand, type Job, type JobItem, type JobSettings } from '../../shared/pm';
 
 const recordOf = (v: unknown): Record<string, unknown> | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;

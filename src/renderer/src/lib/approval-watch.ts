@@ -17,6 +17,7 @@
 // clock to a session that rule has already lit.
 import type { TFunction } from 'i18next';
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
+import type { CallingCards } from './queue';
 
 /** "none of mine": one stable array, so a calm row's hook input never changes */
 export const NO_CARDS: readonly string[] = Object.freeze([]);
@@ -43,15 +44,15 @@ export function earliestDeadline(
 
 /**
  * Which of these sessions are waiting on an approval: lit by the count's own
- * rule (`needing`, #1137) AND on the `needs-permission` status. A session that
+ * rule (`callingCards`, #1137) AND on the `needs-permission` status. A session that
  * is asking a QUESTION is lit too, but nothing about it runs out.
  */
 export function waitingOnApproval(
   sessions: ReadonlyArray<{ id: string; status?: string }>,
-  needing: ReadonlySet<string>
+  calls: CallingCards
 ): string[] {
   return sessions
-    .filter((s) => needing.has(s.id) && s.status === 'needs-permission')
+    .filter((s) => calls.get(s.id) === 'needs' && s.status === 'needs-permission')
     .map((s) => s.id);
 }
 

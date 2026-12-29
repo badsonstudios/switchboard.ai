@@ -42,7 +42,7 @@ async function mount(): Promise<void> {
     root.render(
       <SessionsRail
         sessions={SESSIONS}
-        needing={new Set()}
+        calls={new Map()}
         palette={[...GROUP_PALETTE]}
         pinned={new Set()}
         plainOrder={[]}

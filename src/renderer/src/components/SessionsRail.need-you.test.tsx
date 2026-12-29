@@ -47,7 +47,7 @@ async function mount(
     root.render(
       <SessionsRail
         sessions={sessions}
-        needing={new Set<string>(needing)}
+        calls={new Map(needing.map((id) => [id, 'needs'] as const))}
         finished={new Set<string>(finished)}
         palette={['var(--status-working)']}
         selectedId={null}
@@ -211,7 +211,7 @@ describe('a session waiting on an approval is marked, with its clock (#1202)', (
       root.render(
         <SessionsRail
           sessions={[session('boss', 'idle'), session('a', 'needs-permission')]}
-          needing={new Set(['a'])}
+          calls={new Map(['a'].map((id) => [id, 'needs'] as const))}
           palette={['var(--status-working)']}
           pinned={new Set<string>()}
           plainOrder={[]}

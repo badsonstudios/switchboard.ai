@@ -67,7 +67,7 @@ async function mount(world: World, over: Partial<StripProps> = {}): Promise<HTML
         urgency={new Map(world.urgency ?? [])}
         projects={(world.boxes ?? []).map((b) => b.project)}
         order={stripOrder(world.sessions, world.boxes ?? [], pinned)}
-        needing={new Set(world.needing ?? [])}
+        calls={new Map((world.needing ?? []).map((id) => [id, 'needs'] as const))}
         pinned={pinned}
         onNewSession={noop}
         onFocus={noop}

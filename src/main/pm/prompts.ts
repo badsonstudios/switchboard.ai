@@ -20,6 +20,7 @@ import {
   YOU_CLOSED_IT,
   effectivePolicy,
   lineOf,
+  markOf,
   ranInOwnTree,
   workerOf,
   type AfterEnding,
@@ -154,7 +155,7 @@ function endLines(job: Job): string[] {
       : [
           `Finish command: ${job.finish || 'it cannot be read any more'}. Switchboard runs it by itself in an item's worker ` +
             'session once you have ended the item as done, before it closes anything. Do not run it, and do not ask a worker ' +
-            'session to. If it does not get through, the item needs the user and nothing is closed: tell the user what it ' +
+            'session to. If it does not get through, the item is stuck and nothing is closed: tell the user what it ' +
             'says, and clear needs_you once they have told you here that it is put right; before that it is refused. Switchboard then ' +
             'closes the sessions and does not run it again. ' +
             'An item that no worker session worked on has none run.',
@@ -243,6 +244,12 @@ function leftWords(l: ItemLeft): string {
     : `WORKTREE KEPT${l.folder ? ` (${l.folder})` : ''}: ${WORKTREE_LEFT[l.why]}. Leave it for the user`;
 }
 
+/** The user's move, as the board calls it (issue 2341). */
+function moveWords(item: JobItem): string[] {
+  const mark = markOf(item);
+  return mark ? [`${mark.tone === 'stuck' ? 'STUCK UNTIL THE USER ACTS' : 'WAITING FOR THE USER'}: ${mark.reason}`] : [];
+}
+
 /** The user was the last to message this worker session: what that means for the PM session. */
 function userIn(s: ItemSession, state: string): string[] {
   // nobody is in a session that is gone, and the PM session must not wait for it
@@ -279,7 +286,7 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string): stri
       ...(yours.at(-1) ?? []),
       ...(i.pr ? [`PR ${i.pr}`] : []),
       ...(i.from?.own && !i.ending ? [`belongs on the branch "${i.from.own}"`] : []),
-      ...(i.needsYou ? [`NEEDS THE USER: ${i.needsYou.reason}`] : []),
+      ...moveWords(i),
       ...(i.after?.step === 'finish' ? ['the finish command is running, and nothing is closed before it is over'] : []),
       ...(i.after?.step === 'stuck' ? ['nothing is closed until you clear needs_you'] : []),
       // a session that was closed since is not open any more, whoever closed it

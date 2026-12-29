@@ -145,7 +145,7 @@ describe('the finish command', () => {
     expect(w.commands.commandResult('s-w', { outcome: 'perhaps' })).toMatchObject({ ok: false });
     expect(w.commands.commandResult('s-w', { outcome: 'needs_user', reason: 'The checks\nare red' })).toEqual({ ok: true, value: { done: false } });
     await w.over();
-    expect(w.why()).toBe('The finish command needs you: The checks are red');
+    expect(w.why()).toBe('The finish command stopped: The checks are red');
   });
 
   it('another turn that ends in that session is not its end', async () => {

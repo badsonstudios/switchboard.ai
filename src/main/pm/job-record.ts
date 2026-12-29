@@ -7,8 +7,10 @@ import {
   ITEM_SESSIONS_MAX,
   WORKER_TRIES,
   ranInOwnTree,
+  FOLDER_GONE,
   lineOf,
   openJobs,
+  saysNoCommand,
   stageNamed,
   stageOnStart,
   webAddressOf,
@@ -120,11 +122,6 @@ export function noCommandReason(name: string): string {
       'command, change it in Project settings and tell the PM that this job is to follow it',
     ITEM_REASON_MAX
   );
-}
-
-/** By its first sentence: the job's command may be another one since, and an older version said the rest differently. */
-export function saysNoCommand(item: JobItem): boolean {
-  return /^Claude has no command \/\S+ in this project, so nothing was sent to the worker session\./.test(item.needsYou?.reason ?? '');
 }
 
 function finish(job: Job, now: string): void {
@@ -320,7 +317,7 @@ export function setStarting(job: Job, itemId: string, starting: ItemStart | unde
 /** What the user reads on an item whose worktree is gone. */
 export function folderGoneReason(folder: string, who = 'the PM'): string {
   return lineOf(
-    `The folder it needs is gone: ${folder}. Nothing was started for it. Put the folder back, or tell ${who} what to do with this item`,
+    `${FOLDER_GONE}${folder}. Nothing was started for it. Put the folder back, or tell ${who} what to do with this item`,
     ITEM_REASON_MAX
   );
 }

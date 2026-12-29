@@ -629,7 +629,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
     name: 'update_item',
     description:
       "Only for a project's PM in switchboard: change one item on the board. Set its stage, its pull request, its title or its " +
-      'link, or mark that it needs the user. Give only what changes. Ending an item is end_item.',
+      'link, or mark that it waits for the user. Give only what changes. Ending an item is end_item.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -644,7 +644,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
         [ITEM_NEEDS_YOU_ARG]: {
           type: 'string',
           description:
-            'What the user has to do or decide, in one line. Empty clears it once they have. On a done item whose finish command ' +
+            'What the user has to do or decide, in one line: the item then says "Waiting for you" and this line. Also for one ' +
+            'they asked you to hold. Empty clears it once they have. On a done item whose finish command ' +
             'did not get through, that is refused until the user has written to you since.',
         },
         [ITEM_TITLE_ARG]: { type: 'string', description: 'A new title.' },
@@ -1256,7 +1257,7 @@ export function renderItem(payload: unknown): string {
   const bits = [
     `at ${flat(p.stage)}`,
     ...(typeof p.pr === 'string' ? [`PR ${flat(p.pr)}`] : []),
-    ...(typeof needs.reason === 'string' ? [`marked as needing the user: ${flat(needs.reason)}`] : []),
+    ...(typeof needs.reason === 'string' ? [`marked as waiting for the user: ${flat(needs.reason)}`] : []),
   ];
   return `Item ${flat(p.id)}, "${flat(p.title)}", is ${bits.join('; ')}.`;
 }

@@ -176,7 +176,7 @@
 [data-plain-list] [data-under-pm] [data-rail-title] {
   font-weight: 400;
 }
-[data-plain-list] .rail-row:is([data-selected='true'], [data-needs-you='true'], [data-finished='true']) [data-rail-title] {
+[data-plain-list] .rail-row:is([data-selected='true'], [data-call], [data-finished='true']) [data-rail-title] {
   font-weight: 700;
 }
 /* the word goes on to a second line before it runs over the edge, whatever the
@@ -204,15 +204,16 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
-/* a row that needs you: the ask has a line of its own, and the marks its end */
-[data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-row-tail] {
+/* a row that calls you: the ask has a line of its own, and the marks its end. Not
+   one that only waits for you, which is as calm as a finished one */
+[data-plain-list] .rail-row[data-call]:not([data-call='waiting'], [data-pm]) [data-row-tail] {
   flex: 1 1 100%;
   align-items: flex-start;
 }
-[data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-row-tail] > :not([data-rail-state]) {
+[data-plain-list] .rail-row[data-call]:not([data-call='waiting'], [data-pm]) [data-row-tail] > :not([data-rail-state]) {
   margin-block-start: 2px;
 }
-[data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-rail-state] {
+[data-plain-list] .rail-row[data-call]:not([data-call='waiting'], [data-pm]) [data-rail-state] {
   order: -1;
   flex: 1 1 0 !important;
   /* a second line before it loses its end: how long is left is the end */
@@ -620,7 +621,7 @@
   [data-plain-list] .rail-row[data-under-pm] [data-rail-state] {
     max-inline-size: 100%;
   }
-  [data-plain-list] .rail-row[data-under-pm]:not([data-needs-you='true']) [data-rail-state] {
+  [data-plain-list] .rail-row[data-under-pm]:is(:not([data-call]), [data-call='waiting']) [data-rail-state] {
     flex: 0 1 auto !important;
   }
   /* all of the name on its line, if the line is long enough for it */
@@ -637,7 +638,7 @@
   [data-list-look='tree'][data-plain-list] .rail-row > .need-mark {
     margin-inline-start: 3px;
   }
-  [data-plain-list] .rail-row[data-needs-you='true']:not([data-pm]) [data-rail-state] {
+  [data-plain-list] .rail-row[data-call]:not([data-call='waiting'], [data-pm]) [data-rail-state] {
     font-size: 10.5px !important;
   }
   /* a worker session: its name has line 1, with the marks, and line 2 is its
@@ -674,31 +675,31 @@
  * of light, `!important` against the row's inline styles. Here a busy row has
  * its ring on the icon and nothing round it, whichever of the six is set, so
  * each thing they paint is put back. The strip keeps its own. */
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']) {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call]) {
   overflow: visible;
   outline: none;
   border-color: transparent !important;
   box-shadow: none;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true'], [data-selected='true'], [data-flash='true'], :hover) {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call], [data-selected='true'], [data-flash='true'], :hover) {
   background: none !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true'], [data-selected='true'], [data-flash='true']):hover {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call], [data-selected='true'], [data-flash='true']):hover {
   background: var(--look-hover) !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true'])[data-selected='true'] {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call])[data-selected='true'] {
   background: var(--look-sel) !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true'])[data-flash='true'] {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call])[data-flash='true'] {
   background: color-mix(in srgb, var(--text) 28%, var(--rail-card)) !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-pm], [data-finished='true']) [data-rail-title] {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call]):not([data-selected='true'], [data-pm], [data-finished='true']) [data-rail-title] {
   font-weight: 600 !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-under-pm][data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-finished='true']) [data-rail-title] {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-under-pm][data-session-status='working']:not([data-call]):not([data-selected='true'], [data-finished='true']) [data-rail-title] {
   font-weight: 400 !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']) .ai-badge .status-ring {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call]) .ai-badge .status-ring {
   display: block !important;
   inline-size: 16px !important;
   block-size: 16px !important;
@@ -707,7 +708,7 @@
 [data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working'] .status-bars {
   display: none !important;
 }
-[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-needs-you='true']):not([data-selected='true'], [data-flash='true']) [data-rail-state] {
+[data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working']:not([data-call]):not([data-selected='true'], [data-flash='true']) [data-rail-state] {
   color: var(--word) !important;
 }
 [data-plain-list='true'][data-plain-list='true'] .rail-row[data-session-status='working'] [data-rail-state][data-tone='done'] {

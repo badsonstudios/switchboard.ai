@@ -10,7 +10,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import type { PermissionRequestDto } from '../../../shared/ipc/permissions';
-import type { ItemSession, JobItem } from '../../../shared/pm';
+import { FOLDER_GONE, type ItemSession, type JobItem } from '../../../shared/pm';
+import { CALLS, type Call, type SessionCall } from '../../../shared/pm-board';
 import { pathKey } from '../../../shared/projects';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { LIST_LOOKS, resetListLookForTests } from '../lib/list-look';
@@ -70,7 +71,7 @@ const held = (cardId: string): PermissionRequestDto => ({
   input: { command: 'ls' },
 });
 
-/** What a session can be in the middle of. `stays`: has it a row, its item being over? `needs`: is it one of the N? */
+/** What a session can be in the middle of. `stays`: has it a row, its item being over? `call`: which count is it in? */
 interface State {
   status: string;
   events?: EventDto['kind'][];
@@ -78,7 +79,7 @@ interface State {
   held?: true;
   pinned?: true;
   stays: boolean;
-  needs?: true;
+  call?: SessionCall;
 }
 const STATES: Record<string, State> = {
   'not running': { status: 'suspended', stays: false },
@@ -90,11 +91,12 @@ const STATES: Record<string, State> = {
   starting: { status: 'starting', stays: true },
   working: { status: 'working', stays: true },
   'a background job runs on': { status: 'done', events: ['done'], background: true, stays: true },
-  'waits for an approval': { status: 'needs-permission', events: ['needs-permission'], held: true, stays: true, needs: true },
-  'waits for an answer': { status: 'needs-input', events: ['needs-input'], held: true, stays: true, needs: true },
-  crashed: { status: 'crashed', events: ['crashed'], stays: true, needs: true },
-  'goes round in circles': { status: 'idle', events: ['looping'], stays: true, needs: true },
-  'a review came back': { status: 'done', events: ['dispatch-result'], stays: true, needs: true },
+  'waits for an approval': { status: 'needs-permission', events: ['needs-permission'], held: true, stays: true, call: 'needs' },
+  'waits for an answer': { status: 'needs-input', events: ['needs-input'], held: true, stays: true, call: 'needs' },
+  crashed: { status: 'crashed', events: ['crashed'], stays: true, call: 'crashed' },
+  'goes round in circles': { status: 'idle', events: ['looping'], stays: true, call: 'looping' },
+  'a review came back': { status: 'idle', events: ['dispatch-result'], stays: true, call: 'waiting' },
+  'a review came back to a finished turn': { status: 'done', events: ['done', 'dispatch-result'], stays: true, call: 'waiting' },
   pinned: { status: 'idle', pinned: true, stays: true },
 };
 
@@ -134,7 +136,7 @@ async function draw(): Promise<void> {
   const st = sessionStore;
   const state = st.getState();
   const shared = {
-    needing: st.getNeedingCards(), finished: st.getFinishedCards(), pinned: st.getPins(), palette: [], projects: [SHOP],
+    calls: st.getCalls(), finished: st.getFinishedCards(), pinned: st.getPins(), palette: [], projects: [SHOP],
     onFocus: noop, onClose: noop, onDiff: noop, onRename: noop, onTogglePin: noop, onReorder: noop, pms: st.getPmCards(),
   };
   await act(async () =>
@@ -165,20 +167,32 @@ async function draw(): Promise<void> {
     )
   );
 }
-/** what each place says there is, and how many of them need the user */
-const places = (): Record<string, number> => {
-  const needing = sessionStore.getNeedingCards();
+/** what each place says of one kind of call: the five that count must say one number */
+const places = (call: Call = 'needs'): Record<string, number> => {
+  const calls = sessionStore.getCalls();
+  const { listed } = sessionStore.getRailOrder();
   const rows = [...host.querySelectorAll<HTMLElement>('nav [data-rail-open]')].map((r) => r.dataset.railOpen!);
   expect(new Set(rows).size).toBe(rows.length);
+  const at = (sel: string): number => number($(sel)?.textContent);
   return {
-    rows: rows.filter((id) => needing.has(id)).length,
-    foot: number($('nav [data-rail-need]')?.textContent),
-    strip: number($('[data-strip-need]')?.textContent),
-    // `useAttentionBadge` in App
-    badge: needCount(sessionStore.getRailOrder().listed, needing),
-    project: number($('[data-project-need]')?.textContent),
+    rows: rows.filter((id) => calls.get(id) === call).length,
+    project: at(`[data-project-summary] [data-call-count="${call}"]`),
+    ...(call === 'needs'
+      ? // `badge`: `useAttentionBadge` in App
+        { foot: at('nav [data-rail-need]'), strip: at('[data-strip-need]'), badge: needCount(listed, calls) }
+      : { foot: at(`nav [data-other-calls] [data-call-count="${call}"]`), strip: at(`[data-strip-line] [data-other-calls] [data-call-count="${call}"]`) }),
   };
 };
+/** the count of this call, and that every other is nothing, everywhere */
+const expectCounts = (call: Call | undefined, n = 1): void => {
+  for (const c of CALLS) {
+    const said = places(c);
+    expect(said, c).toEqual(Object.fromEntries(Object.keys(said).map((k) => [k, c === call ? n : 0])));
+  }
+};
+/** every word on screen, in a hover or for a screen reader */
+const allWords = (): string =>
+  [host.textContent, ...[...host.querySelectorAll('[title], [aria-label]')].flatMap((el) => [el.getAttribute('title'), el.getAttribute('aria-label')])].join('\n');
 const isListed = (id: string): boolean => $(`nav [data-rail-open="${id}"]`) !== null;
 
 beforeAll(async () => {
@@ -210,8 +224,12 @@ describe('a session whose item has ended', () => {
   it.each(Object.entries(STATES))('%s: every place agrees on whether it is there', async (_name, state) => {
     await lay('end', state);
     expect(isListed('end')).toBe(state.stays);
-    const total = state.needs ? 1 : 0;
-    expect(places()).toEqual({ rows: total, foot: total, strip: total, badge: total, project: total });
+    expectCounts(state.call);
+    // with no approval and no question open, the words are nowhere (issue 2341)
+    if (state.call !== 'needs') {
+      expect(allWords()).not.toMatch(/needs? you(?! on Claude)/i);
+      expect($('[data-needs-you="true"]')).toBeNull();
+    }
     const order = sessionStore.getRailOrder();
     expect(order.listed.some((x) => x.id === 'end')).toBe(state.stays);
     expect(sessionStore.getNumbered().some((x) => x.id === 'end')).toBe(state.stays);
@@ -239,21 +257,23 @@ describe('a session whose item has ended', () => {
 });
 
 describe('a folded project', () => {
-  const needy = Object.entries(STATES).filter(([, x]) => x.needs);
-  const cases = LIST_LOOKS.flatMap((look) => needy.flatMap(([name, x]) => (['run', 'end'] as const).map((id) => ({ look, name, id, x }))));
+  const calling = Object.entries(STATES).filter(([, x]) => x.call);
+  const SAYS: Partial<Record<SessionCall, string>> = { needs: '1 needs you', crashed: '1 crashed', looping: '1 keeps failing', waiting: '1 waiting for you' };
+  const cases = LIST_LOOKS.flatMap((look) => calling.flatMap(([name, x]) => (['run', 'end'] as const).map((id) => ({ look, name, id, x }))));
   it.each(cases)('$look: $id, $name: the row says so in words, as the foot does', async ({ look, id, x }) => {
     resetListLookForTests(look);
     await lay(id, x);
     const says = (): string => $('[data-project-summary]')!.textContent;
     const open = says();
-    expect(open).toMatch(/^1 needs you/);
-    // an item that needs the user is not said to be worked on as well
-    expect(open).toBe(id === 'run' ? '1 needs you' : '1 needs you · 1 working');
+    const words = SAYS[x.call!]!;
+    // an item whose session calls the user is not said to be worked on as well
+    expect(open).toBe(id === 'run' ? words : `${words} \u00b7 1 working`);
     await act(async () => $('[data-project-toggle="shop"]')!.click());
     expect(isListed(id)).toBe(false);
     expect(says()).toBe(open);
-    const { foot, project, badge } = places();
-    expect([foot, project, badge]).toEqual([1, 1, 1]);
+    const said: Partial<Record<string, number>> = places(x.call);
+    delete said.rows;
+    expect(new Set(Object.values(said))).toEqual(new Set([1]));
   });
 
   it('two on one item are two, as they are at the foot; the plain ones in its folder count too', async () => {
@@ -263,17 +283,25 @@ describe('a folded project', () => {
       sessionStore.setEvents([event('run', 'crashed'), event('end', 'crashed'), event('mine', 'needs-input')]);
     });
     await draw();
-    expect(places()).toEqual({ rows: 3, foot: 3, strip: 3, badge: 3, project: 3 });
+    expect(places()).toEqual({ rows: 1, foot: 1, strip: 1, badge: 1, project: 1 });
+    expect(places('crashed')).toEqual({ rows: 2, foot: 2, strip: 2, project: 2 });
   });
 
-  // the one exception, and it is meant (DESIGN 5.40 D): the four others count
-  // sessions, and there is none here. The row says it, for the board it opens.
-  it('an item the PM marks as needing the user, with no session that does, is on the project’s row alone', async () => {
+  // no session stands for it, so no row does; every place that counts still says one number
+  it.each([
+    ['waiting', item('3', [], { needsYou: { reason: 'On hold at your request.', at: AT } })],
+    ['stuck', item('3', [], { needsYou: { reason: `${FOLDER_GONE}C:/shop-3.`, at: AT } })],
+    ['stuck', item('3', [], { stage: 'Done', ending: { kind: 'done', at: AT }, needsYou: { reason: 'The finish command stopped: red', at: AT }, after: { step: 'stuck', rule: 'keep', left: [] } })],
+  ] as const)('an item that is %s, with no session on it, is counted once everywhere, and needs nobody', async (call, marked) => {
     await lay('run', STATES.idle);
-    const marked = item('3', [], { needsYou: { reason: 'Which printer?', at: AT } });
     const record = pmRecordFor('pm')!;
     await act(async () => setPmRecord({ cardId: 'pm', record: { ...record, job: { ...record.job!, items: [...ITEMS, marked] } } }));
     await draw();
-    expect(places()).toEqual({ rows: 0, foot: 0, strip: 0, badge: 0, project: 1 });
+    for (const c of CALLS) expect(places(c), c).toMatchObject({ rows: 0, foot: c === call ? 1 : 0, strip: c === call ? 1 : 0, project: c === call ? 1 : 0 });
+    expect(places().badge).toBe(0);
+    expect(allWords()).not.toMatch(/needs? you/i);
+    expect($('[data-item-line="3"] [data-rail-state]')!.textContent).toBe(call === 'stuck' ? 'stuck' : 'waiting for you');
+    expect($('[data-item-line="3"]')!.title).toContain(marked.needsYou!.reason);
+    expect($('[data-item-open="j/3"]')!.getAttribute('aria-label')).toContain(marked.needsYou!.reason);
   });
 });

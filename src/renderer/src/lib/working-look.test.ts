@@ -56,7 +56,7 @@ describe('the stylesheet, for every look', () => {
     // waiting session would be painting over the one colour that means "you".
     expect(selectors.length).toBeGreaterThan(12);
     for (const s of selectors) {
-      expect(s, s).toContain(":not([data-needs-you='true'])");
+      expect(s, s).toContain(":not([data-call]");
     }
   });
 

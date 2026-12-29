@@ -7,7 +7,7 @@
 // session cannot be on one AI in one place and another AI in the next.
 //
 // THE RING IS THE OLD MARK'S STATUS, UNCHANGED. Its colour is
-// `attentionPaint(status, needsYou).token`, the same call `StatusMark` makes,
+// `attentionPaint(status, call).token`, the same call `StatusMark` makes,
 // so a row that was lit orange is still lit orange; and a busy session's ring
 // still spins on the surfaces whose mark spun (`.status-ring`, which the six
 // working looks of #718 restyle: bigger in look 3, swapped for `.status-bars`
@@ -27,6 +27,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AiIcon } from './AiIcon';
 import { aiLook, getAisState, subscribeAis } from '../lib/ais-store';
+import type { SessionCall } from '../../../shared/pm-board';
 import { attentionPaint, presentStatus } from '../lib/rail-view';
 import { tint } from '../lib/tint';
 
@@ -65,8 +66,8 @@ export function AiBadge(props: {
   /** the provider the session is on; absent = not known yet (neutral glyph) */
   providerId?: string;
   status: string | undefined;
-  /** is this session one of the N being counted (#1137) — it decides the hue */
-  needsYou: boolean;
+  /** why this session is lit, if it is (#1137) — it decides the hue */
+  call?: SessionCall;
   /** spin while busy, as the rail's and the strip's mark always did. Default on. */
   spin?: boolean;
   /**
@@ -98,7 +99,7 @@ export function AiBadge(props: {
   const ais = React.useSyncExternalStore(subscribeAis, getAisState);
   const look = aiLook(ais, props.providerId, t('aiBadge.unknownAi'));
   const p = presentStatus(props.status);
-  const paint = attentionPaint(props.status, props.needsYou);
+  const paint = attentionPaint(props.status, props.call);
   const ink = `var(--status-${paint.token}-ink)`;
   const base = t('aiBadge.label', { ai: look.name, status: t(p.shortKey) });
   const label = props.extraArgs

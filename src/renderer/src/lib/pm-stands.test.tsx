@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Whose a session that needs the user is, with several PMs in a project (issue
+// Whose a session that calls the user is, with several PMs in a project (issue
 // 2353): each is counted once, under its PM or as the user's own there, and the
 // project is the sum. The counting itself is `shared/pm-board`'s own test.
 import { act } from 'react';
@@ -51,6 +51,8 @@ const job = (id: string, items: JobItem[], over: Partial<Job> = {}): Job => ({
 const hold = (cardId: string, items: JobItem[], over?: Partial<Job>): void =>
   act(() => setPmRecord({ cardId, record: { cardId, past: [], job: job(`j-${cardId}`, items, over) } }));
 
+const NONE = { needs: 0, crashed: 0, stuck: 0, looping: 0, waiting: 0 };
+
 let root: Root;
 let host: HTMLElement;
 let of: Record<string, PmStands>;
@@ -62,7 +64,7 @@ function Probe(props: { pms: string[] }): React.JSX.Element {
   return <>{props.pms.map((id) => <One key={id} id={id} />)}</>;
 }
 function One({ id }: { id: string }): null {
-  of[id] = usePmStands(id);
+  of[id] = usePmStands(id).stands;
   return null;
 }
 const draw = (): void => act(() => root.render(<Probe pms={['a', 'b']} />));
@@ -99,10 +101,15 @@ describe('how the PMs of a project stand', () => {
     hold('b', [item('1', 'Working', 'wb')]);
     hold('z', [item('1', 'Working')]);
     draw();
-    expect(of.a).toEqual({ needs: 1, working: 1, paused: false });
-    expect(of.b).toEqual({ needs: 1, working: 1, paused: false });
-    expect(sum.stands).toEqual({ needs: 3, working: 2, paused: false, pausedPms: 0 });
-    expect(sum.pms.map((p) => [p.cardId, p.needy])).toEqual([['a', ['wa']], ['b', ['b']]]);
+    expect(of.a).toEqual({ ...NONE, needs: 1, working: 1, paused: false });
+    expect(of.b).toEqual({ ...NONE, needs: 1, working: 1, paused: false });
+    expect(sum.stands).toEqual({ ...NONE, needs: 3, working: 2, paused: false, pausedPms: 0 });
+    expect(sum.pms.map((p) => [p.cardId, p.calls.map((c) => c.id)])).toEqual([['a', ['wa']], ['b', ['b']]]);
+    expect(sum.called.map((c) => [c.call, c.pm, c.cardId, c.row?.item.id])).toEqual([
+      ['needs', 'a', 'wa', '1'],
+      ['needs', 'b', 'b', undefined],
+      ['needs', undefined, 'mine', undefined],
+    ]);
   });
 
   it('a pause of one is said of that one, and the sum counts it', () => {
@@ -110,8 +117,8 @@ describe('how the PMs of a project stand', () => {
     hold('a', [item('1', 'Queued')], { state: 'paused' });
     hold('b', []);
     draw();
-    expect(of.a).toEqual({ needs: 0, working: 0, paused: true });
-    expect(of.b).toEqual({ needs: 0, working: 0, paused: false, word: 'working' });
+    expect(of.a).toEqual({ ...NONE, working: 0, paused: true });
+    expect(of.b).toEqual({ ...NONE, working: 0, paused: false, word: 'working' });
     expect(sum.stands).toMatchObject({ paused: false, pausedPms: 1 });
   });
 

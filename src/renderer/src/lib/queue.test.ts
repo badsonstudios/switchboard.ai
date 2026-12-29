@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   AttentionEvent,
   attentionQueue,
-  demands,
+  callOf,
   finishedCards,
-  needingCards,
+  callingCards,
   nextInQueue,
   panelOrder,
   queueable,
@@ -174,13 +174,27 @@ describe('panelOrder — what the Events panel renders', () => {
   });
 });
 
-describe('needingCards — what every "N need you" counts (#621)', () => {
+describe('callingCards — what every count of calls counts (#621, issue 2341)', () => {
   /** the app's map: live session id -> the card it is bound to */
   const bound = (m: Record<string, string>) => (liveId: string) => m[liveId] ?? liveId;
 
   it('is the set of cards with an outstanding demand', () => {
     const events = [ev('needs-permission', 'l1', 1), ev('crashed', 'l2', 2)];
-    expect([...needingCards(events, bound({ l1: 'c1', l2: 'c2' }))].sort()).toEqual(['c1', 'c2']);
+    expect([...callingCards(events, bound({ l1: 'c1', l2: 'c2' })).keys()].sort()).toEqual(['c1', 'c2']);
+  });
+
+  it('ONLY an approval and a question are "needs you"; the others say what they are', () => {
+    const call = (kind: AttentionEvent['kind']) => callingCards([ev(kind, 'l1', 1)], bound({})).get('l1');
+    expect(call('needs-permission')).toBe('needs');
+    expect(call('needs-input')).toBe('needs');
+    expect(call('crashed')).toBe('crashed');
+    expect(call('looping')).toBe('looping');
+    expect(call('dispatch-result')).toBe('waiting');
+    expect(call('done')).toBeUndefined();
+    expect(call('ready')).toBeUndefined();
+    // two on one card: the more urgent, in whichever order they came
+    const two = [ev('looping', 'l1', 1), ev('needs-input', 'l1', 2), ev('dispatch-result', 'l1', 3)];
+    for (const events of [two, [...two].reverse()]) expect([...callingCards(events, bound({}))]).toEqual([['l1', 'needs']]);
   });
 
   it('does NOT hold finished work: that is the other count (#1219)', () => {
@@ -188,9 +202,9 @@ describe('needingCards — what every "N need you" counts (#621)', () => {
     // anything, but it doesn't really need me."
     const events = [ev('needs-permission', 'l1', 1), ev('done', 'l2', 2)];
     const map = bound({ l1: 'c1', l2: 'c2' });
-    expect([...needingCards(events, map)]).toEqual(['c1']);
+    expect([...callingCards(events, map).keys()]).toEqual(['c1']);
     expect([...finishedCards(events, map)]).toEqual(['c2']);
-    expect(demands(ev('done', 'l2', 2))).toBe(false);
+    expect(callOf(ev('done', 'l2', 2))).toBeUndefined();
     // ...while the QUEUE still ends with it: the list's order and the hotkey's
     // walk are unchanged
     expect(queueable(ev('done', 'l2', 2))).toBe(true);
@@ -203,13 +217,13 @@ describe('needingCards — what every "N need you" counts (#621)', () => {
     // counter went on reporting it.
     const events = [ev('needs-permission', 'l1', 1), ev('needs-input', 'l2', 2)];
     const afterDismiss = events.filter((e) => e.sessionId !== 'l1');
-    expect([...needingCards(afterDismiss, bound({ l1: 'c1', l2: 'c2' }))]).toEqual(['c2']);
+    expect([...callingCards(afterDismiss, bound({ l1: 'c1', l2: 'c2' })).keys()]).toEqual(['c2']);
   });
 
   it('drops an ACKNOWLEDGED done — `ready` is not a demand', () => {
     // EventFeed.acknowledge rewrites done -> ready when you open the session.
     // "Finished, and you have looked at it" is not something still waiting.
-    expect([...needingCards([ev('ready', 'l1', 1)], bound({ l1: 'c1' }))]).toEqual([]);
+    expect([...callingCards([ev('ready', 'l1', 1)], bound({ l1: 'c1' })).keys()]).toEqual([]);
     expect(queueable(ev('ready', 'l1', 1))).toBe(false);
   });
 
@@ -217,7 +231,7 @@ describe('needingCards — what every "N need you" counts (#621)', () => {
     // a restarted session is a new live id under the same card; the rail draws
     // one row for it and the header must say 1, not 2
     const events = [ev('done', 'l1', 1), ev('needs-input', 'l2', 2)];
-    expect([...needingCards(events, bound({ l1: 'c1', l2: 'c1' }))]).toEqual(['c1']);
+    expect([...callingCards(events, bound({ l1: 'c1', l2: 'c1' })).keys()]).toEqual(['c1']);
   });
 
   it('agrees with the queue about what is outstanding', () => {
@@ -225,13 +239,13 @@ describe('needingCards — what every "N need you" counts (#621)', () => {
     // describe different work
     // ...across the TWO counts since #1219: every queued row is in exactly one
     const events = [ev('ready', 'l1', 1), ev('crashed', 'l2', 2), ev('done', 'l3', 3)];
-    expect(needingCards(events, bound({})).size + finishedCards(events, bound({})).size).toBe(
+    expect(callingCards(events, bound({})).size + finishedCards(events, bound({})).size).toBe(
       attentionQueue(events).length
     );
   });
 
   it('is empty for an empty feed', () => {
-    expect(needingCards([], bound({})).size).toBe(0);
+    expect(callingCards([], bound({})).size).toBe(0);
   });
 });
 
@@ -246,26 +260,26 @@ describe('finishedCards — what every "N finished" counts (#1219)', () => {
   it('LOOKING clears it: an acknowledged done is `ready`, and is in neither count', () => {
     const map = bound({ l1: 'c1' });
     expect(finishedCards([ev('ready', 'l1', 1)], map).size).toBe(0);
-    expect(needingCards([ev('ready', 'l1', 1)], map).size).toBe(0);
+    expect(callingCards([ev('ready', 'l1', 1)], map).size).toBe(0);
   });
 
   it('a card is in AT MOST ONE count, and a demand wins', () => {
     // one card, two rows: a restarted session's old done, and a live question.
-    // Counted once, as needing you: the two numbers must add up to lit rows.
+    // Counted once, for the question: the two numbers must add up to lit rows.
     const events = [ev('done', 'l1', 1), ev('needs-input', 'l2', 2)];
     const map = bound({ l1: 'c1', l2: 'c1' });
-    expect([...needingCards(events, map)]).toEqual(['c1']);
+    expect([...callingCards(events, map).keys()]).toEqual(['c1']);
     expect(finishedCards(events, map).size).toBe(0);
     // ...and the same for an author whose own turn is done with a review waiting
     const author = [ev('done', 'a', 1), ev('dispatch-result', 'a', 2)];
     expect(finishedCards(author, bound({})).size).toBe(0);
-    expect(needingCards(author, bound({})).size).toBe(1);
+    expect(callingCards(author, bound({})).size).toBe(1);
   });
 
   it('only a done: looking can never take a blocked session out of a count', () => {
     for (const kind of ['needs-permission', 'needs-input', 'crashed'] as const) {
       expect(finishedCards([ev(kind, 'l1', 1)], bound({})).size).toBe(0);
-      expect(needingCards([ev(kind, 'l1', 1)], bound({})).size).toBe(1);
+      expect(callingCards([ev(kind, 'l1', 1)], bound({})).size).toBe(1);
     }
   });
 });
@@ -290,9 +304,9 @@ describe('dispatch-result in the queue (P2-E13-05)', () => {
     ]);
   });
 
-  it('counts its CARD as needing you', () => {
+  it('counts its CARD as waiting for you', () => {
     const events = [ev('dispatch-result', 'author', 1)];
-    expect([...needingCards(events, (id) => (id === 'author' ? 'c1' : id))]).toEqual(['c1']);
+    expect([...callingCards(events, (id) => (id === 'author' ? 'c1' : id))]).toEqual([['c1', 'waiting']]);
   });
 
   it("walks with the rest of the queue rather than beside it", () => {
@@ -323,8 +337,8 @@ describe('a DELIVERED dispatch result (P2-E13-05)', () => {
     expect(ordered.map((e) => e.kind)).toEqual(['done', 'dispatch-result']);
   });
 
-  it('stops counting its card as needing you', () => {
-    expect([...needingCards([delivered(1)], () => 'c1')]).toEqual([]);
+  it('stops counting its card', () => {
+    expect([...callingCards([delivered(1)], () => 'c1').keys()]).toEqual([]);
   });
 
   // The three that are not `delivered` all still want a human — "your reviewer

@@ -100,11 +100,13 @@ afterEach(async () => {
 });
 
 describe('the two layouts are one record', () => {
-  it('the list: what needs the user first, then what is open, then what ended', async () => {
+  it('the list: what is the user\u2019s move first, then what is open, then what ended', async () => {
     await show(job());
     expect(rowIds()).toEqual(['T-4', 'T-2', 'T-3', 'T-5', 'T-6', 'T-1']);
-    expect(rowOf('T-4').dataset.needsYou).toBe('true');
-    expect(rowOf('T-4').querySelector('[data-pm-chip]')!.textContent).toBe('Needs you');
+    // the PM marked it: nothing holds an approval or asks (issue 2341)
+    expect(rowOf('T-4').dataset.call).toBe('waiting');
+    expect(rowOf('T-4').dataset.needsYou).toBeUndefined();
+    expect(rowOf('T-4').querySelector('[data-pm-chip]')!.textContent).toBe('Waiting for you');
     expect(rowOf('T-4').textContent).toContain('Merge it');
     // the chip stopped saying the stage, so the row says it in words
     expect(rowOf('T-4').textContent).toContain('at PR');
@@ -118,7 +120,9 @@ describe('the two layouts are one record', () => {
     expect(all('[data-pm-column]').map((c) => c.dataset.pmColumn)).toEqual(['Queued', 'Working', 'QA', 'PR', 'Done']);
     expect([...rowIds()].sort()).toEqual([...listed].sort());
     expect(all('[data-pm-column-count]').map((c) => c.textContent)).toEqual(['1', '2', '1', '1', '1']);
-    expect($('[data-pm-column="PR"] [data-pm-row="T-4"]').dataset.needsYou).toBe('true');
+    expect($('[data-pm-column="PR"] [data-pm-row="T-4"]').dataset.call).toBe('waiting');
+    expect($('[data-pm-column="PR"] [data-pm-chip]').textContent).toBe('Waiting for you');
+    expect($('[data-pm-board]').textContent).not.toMatch(/needs? you/i);
   });
 
   it('the job’s own stages, whatever the template setting says now', async () => {
@@ -187,7 +191,7 @@ describe('rounds and the trail', () => {
     await show(job({ template: OWN, items }));
     for (const layout of ['list', 'columns']) {
       await click($(`[data-board-layout="${layout}"]`));
-      expect(said('needs'), layout).toEqual(['Needs you', 'at Implement · round 2']);
+      expect(said('needs'), layout).toEqual(['Waiting for you', 'at Implement · round 2']);
       expect(said('failed'), layout).toEqual(['Failed', 'at Implement · round 2']);
       expect(said('done'), layout).toEqual(['Done', undefined]);
     }
@@ -360,6 +364,7 @@ describe('opening an item', () => {
     sessionStore.setSessions(SESSIONS.map((s) => (s.id === 'w3' ? { ...s, status: 'needs-input' } : s)));
     await show(job());
     expect(rowOf('T-3').dataset.needsYou).toBe('true');
+    expect(rowOf('T-3').querySelector('[data-pm-chip]')!.textContent).toBe('Needs you');
     expect(rowIds().slice(0, 2)).toEqual(['T-3', 'T-4']);
     await click($('[data-pm-open="T-3"]'));
     expect(opened).toEqual(['w3']);
@@ -415,7 +420,7 @@ describe('what a row says about its worker session', () => {
       'T-1': 'done',
       'T-2': 'working',
       'T-3': 'working',
-      'T-4': 'needsYou',
+      'T-4': 'waiting',
       'T-5': 'notStarted',
       'T-6': 'closed',
     });
@@ -505,7 +510,7 @@ describe('a record with less in it', () => {
     expect(all('[data-pm-chip]').map((c) => c.textContent)).toEqual(['Done', 'Failed', 'Cancelled']);
     expect(rowOf('b').textContent).toContain('Failed: because b');
     expect(rowOf('c').textContent).toContain('Cancelled: because c');
-    expect(all('[data-needs-you]')).toEqual([]);
+    expect(all('[data-needs-you], [data-call]')).toEqual([]);
   });
 });
 
@@ -620,9 +625,11 @@ describe('under the items (issue 2147)', () => {
     expect($('[data-pm-left]')).toBeNull();
   });
 
-  it('an item whose finish command did not go through is Done and needs the user', async () => {
+  it('an item whose finish command did not go through is Done and stuck, with the reason', async () => {
     await show(job({ items: [ended('A', { needsYou: { reason: 'the deploy failed', at: AT }, after: { step: 'stuck', rule: 'keep', left: [] } })] }));
-    expect(rowOf('A').dataset.needsYou).toBe('true');
+    expect(rowOf('A').dataset.call).toBe('stuck');
+    expect(rowOf('A').dataset.needsYou).toBeUndefined();
+    expect(rowOf('A').querySelector('[data-pm-chip]')!.textContent).toBe('Stuck');
     expect(rowOf('A').textContent).toContain('the deploy failed');
   });
 
@@ -715,13 +722,13 @@ describe('several jobs on one board (issue 2254)', () => {
     expect(all('[data-pm-column="Working"] [data-pm-row]').map((r) => r.dataset.pmRow)).toEqual(['A-1', 'B-1']);
   });
 
-  it('the strip says each in its own words, with who asked, what is left, and what needs the user', async () => {
+  it('the strip says each in its own words, with who asked, what is left, and what is the user\u2019s move', async () => {
     const needs = item('B-2', 'PR', { needsYou: { reason: 'Merge it', at: AT } });
     const over = item('B-3', 'Done', { ending: { kind: 'done', at: AT } });
     await two({}, { by: 'operator', items: [item('B-1', 'Working'), needs, over] });
     const said = (id: string): string[] => [...$(`[data-pm-job="${id}"] .pmb-jobs-line`).children].map((c) => c.textContent);
     expect(said('j')).toEqual(['Job 1', 'Close the export tickets', 'asked by you', '2 of 2 left']);
-    expect(said('k')).toEqual(['Job 2', 'The import tickets', 'asked by the Operator', '2 of 3 left', '1 needs you']);
+    expect(said('k')).toEqual(['Job 2', 'The import tickets', 'asked by the Operator', '2 of 3 left', '1 waiting for you']);
     await two({ items: [] }, { state: 'finished', report: 'wrap-up', items: [over] });
     expect(all('[data-pm-job-state]').map((s) => s.dataset.pmJobState)).toEqual(['splitting', 'wrap-up']);
   });
@@ -770,14 +777,20 @@ describe('several jobs on one board (issue 2254)', () => {
     expect(all('[data-pm-past-job]').map((j) => j.dataset.pmPastJob)).toEqual(['late', 'mid', 'held']);
   });
 
-  it('an item that needs the user is never out of sight without a word, and the filter ends with its job', async () => {
+  it('an item that is the user\u2019s move is never out of sight without a word, and the filter ends with its job', async () => {
     await two({ items: [item('A-1', 'Working', { sessions: [work('w2')] }), item('A-2', 'QA')] });
     await click(pick('k'));
-    expect($('[data-pm-filter-needs]')).toBeNull();
+    expect($('[data-pm-filter-move]')).toBeNull();
     // it begins to need him while it is hidden: a session that asks, and the PM's own word
     await act(async () => sessionStore.setSessions(SESSIONS.map((s) => (s.id === 'w2' ? { ...s, status: 'needs-permission' as const } : s))));
-    expect($('[data-pm-filter-needs]').textContent).toBe('1 item of another job needs you.');
-    expect($('[data-pm-job="j"] [data-pm-job-needs]').textContent).toBe('1 needs you');
+    expect($('[data-pm-filter-move="needs"]').textContent).toBe('1 item of another job needs you.');
+    expect($('[data-pm-job="j"] [data-pm-job-move="needs"]').textContent).toBe('1 needs you');
+    expect($('[data-pm-filter-move="waiting"]')).toBeNull();
+    // a second one, which the PM marks: in words of its own
+    const marked = item('A-2', 'QA', { needsYou: { reason: 'Sign in', at: AT } });
+    await put({ cardId: PM, job: job({ no: 1, items: [item('A-1', 'Working', { sessions: [work('w2')] }), marked] }), also: [job({ id: 'k', no: 2, items: [item('B-1', 'Working')] })], past: [] });
+    expect($('[data-pm-filter-move="needs"]').textContent).toBe('1 item of another job needs you.');
+    expect($('[data-pm-filter-move="waiting"]').textContent).toBe('1 item of another job is waiting for you.');
     // the job is reported and leaves the board: nothing is filtered by something that is not there
     await put({ cardId: PM, job: job({ no: 1, items: [item('A-1', 'Working')] }), past: [job({ id: 'k', no: 2, state: 'finished', items: [] })] });
     expect($('[data-pm-filter]')).toBeNull();

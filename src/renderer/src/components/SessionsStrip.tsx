@@ -40,6 +40,7 @@ import { planReorder } from '../lib/rail-order';
 import { getDraggedCard } from '../lib/drag-context';
 import { DND_TYPE } from '../lib/rail-dnd';
 import { edgeAtX, insertIndex } from '../lib/strip-drag';
+import type { CallingCards } from '../lib/queue';
 import { finishedCount, needCount } from '../lib/rail-view';
 import { dismissWaiting, markAllSeen } from '../lib/seen';
 import { sessionStore } from '../store/session-store';
@@ -53,6 +54,7 @@ import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { projectWorkItems } from '../lib/pm-role';
+import { OtherCalls } from './CallCounts';
 import { SessionRow } from './SessionRow';
 import { LAST_CHORD, StripProjectEntry } from './StripProjectEntry';
 import { StripPill } from './StripPill';
@@ -102,7 +104,7 @@ export interface SessionsStripProps {
    */
   order: RailOrderResult<RailSession>;
   /** the cards with an outstanding demand (#621) — REQUIRED for the rail's reason */
-  needing: ReadonlySet<string>;
+  calls: CallingCards;
   /** finished work nobody has looked at (#1219); absent = none */
   finished?: ReadonlySet<string>;
   pinned: ReadonlySet<string>;
@@ -517,7 +519,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // `setEdges` keeps the old object when nothing changed, so this settles.
   React.useLayoutEffect(() => {
     measure();
-  }, [measure, order, props.needing, props.finished, props.folded, props.pinned, waiting, edges]);
+  }, [measure, order, props.calls, props.finished, props.folded, props.pinned, waiting, edges]);
   React.useEffect(() => {
     window.addEventListener('resize', measure);
     // fail-open: no ResizeObserver costs the re-measure when a banner above
@@ -810,7 +812,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     if (menuHasNothing) setMenu(null);
   }, [menuHasNothing]);
 
-  const total = needCount(order.listed, props.needing);
+  const total = needCount(order.listed, props.calls);
   const totalFinished = props.finished ? finishedCount(order.listed, props.finished) : 0;
   const nothing = entries.length === 0 && order.plain.length === 0;
 
@@ -820,7 +822,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
       <SessionRow
         key={s.id}
         session={s}
-        needsYou={props.needing.has(s.id)}
+        call={props.calls.get(s.id)}
         finished={props.finished?.has(s.id)}
         selected={s.id === props.selectedId}
         pinned={props.pinned.has(s.id)}
@@ -957,6 +959,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
             {t('urgency.needYou', { n: total })}
           </span>
         )}
+        <OtherCalls />
         {totalFinished > 0 && (
           // THE SECOND NUMBER (#1219), and the quieter one: no tint, the
           // waiting gold its rows are washed in (#1351), never yellow. A
@@ -1038,7 +1041,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
               name={e.name}
               color={e.color}
               members={e.members}
-              needing={props.needing}
+              calls={props.calls}
               finished={props.finished}
               waiting={waiting}
               ordinalOf={ordinalOf}
@@ -1084,7 +1087,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
               <StripPill
                 key={s.id}
                 session={s}
-                needsYou={props.needing.has(s.id)}
+                call={props.calls.get(s.id)}
                 finished={props.finished?.has(s.id)}
                 selected={s.id === props.selectedId}
                 pinned={props.pinned.has(s.id)}

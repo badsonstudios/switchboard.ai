@@ -44,8 +44,10 @@ import {
 } from '../lib/dispatch-ephemeral';
 import {
   attentionQueue,
+  callingCards,
   finishedCards,
-  needingCards,
+  NO_CALLS,
+  type CallingCards,
   nextInQueue,
   withoutBackground,
   withVisit,
@@ -317,6 +319,10 @@ const EMPTY: SessionState = {
   backgroundTasks: new Map(),
 };
 
+function sameCalls(a: CallingCards, b: CallingCards): boolean {
+  return a.size === b.size && [...a].every(([card, call]) => b.get(card) === call);
+}
+
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
   for (const x of a) if (!b.has(x)) return false;
@@ -370,17 +376,17 @@ export class SessionStore {
   // recomputing the filter at each of those call sites is how two of them end
   // up disagreeing about which sessions are silenced.
   private derivedAttention: readonly EventDto[] = [];
-  // The cards every "N need you" readout counts (#621) — one per session with
-  // an outstanding item in the Events window.
+  // The cards that call the user, and why (#621, issue 2341): one per session
+  // with an outstanding item in the Events window.
   //
   // Derived from the RAW feed, not from `derivedAttention`: `lib/focus-policy`
   // states in as many words that a `none` session's rail row, lamp and "N need
   // you" count keep reporting it, because `none` silences the WORKSPACE
   // response, not the session's existence. Filtering here would make a held
   // permission invisible rather than quiet — §4's fail-open rule.
-  private derivedNeeding: ReadonlySet<string> = new Set();
+  private derivedCalls: CallingCards = NO_CALLS;
   private derivedStaying: ReadonlySet<string> = NONE_STAY;
-  /** finished work nobody has looked at (#1219): never overlaps `derivedNeeding` */
+  /** finished work nobody has looked at (#1219): never overlaps `derivedCalls` */
   private derivedFinished: ReadonlySet<string> = new Set();
   /** the same, before dismissed "waiting" is taken out of it (#1413) */
   private feedFinished: ReadonlySet<string> = this.derivedFinished;
@@ -452,14 +458,15 @@ export class SessionStore {
   }
 
   /**
-   * The cards with an outstanding demand — what the rail's project summaries, its
-   * footer and the urgency strip's aggregate all count (#621).
+   * The cards that call the user, and why: what the project summaries, the
+   * footer of the list, the strip and the badge all count (#621). Only `needs`
+   * is said as "needs you" (issue 2341).
    *
-   * A stored set with a stable identity, like every other derived value here:
+   * A stored map with a stable identity, like every other derived value here:
    * three `useSyncExternalStore` readers compare it by reference.
    */
-  getNeedingCards(): ReadonlySet<string> {
-    return this.derivedNeeding;
+  getCalls(): CallingCards {
+    return this.derivedCalls;
   }
 
   /** The sessions of ended items that are in the list all the same (issue 2256): `stayingOf`. */
@@ -491,7 +498,7 @@ export class SessionStore {
 
   /**
    * The cards with FINISHED work nobody has looked at: what every "N finished"
-   * readout counts (#1219). Never overlaps `getNeedingCards`.
+   * readout counts (#1219). Never overlaps `getCalls`.
    */
   getFinishedCards(): ReadonlySet<string> {
     return this.derivedFinished;
@@ -502,14 +509,14 @@ export class SessionStore {
    * to acknowledge when the user looks at it or presses its "seen" mark.
    * Usually one; a card that was resumed can briefly hold an old one too.
    *
-   * Answers for a card in EITHER count: a card that also has a demand on it (a
-   * returned review beside its own finished turn) is counted as needing you,
+   * Answers for a card in EITHER count: a card that also has a call on it (a
+   * returned review beside its own finished turn) is counted for that,
    * and a direct ask still clears its `done`. The watch in lib/seen only asks
    * about cards in the finished count, so for such a card looking clears
    * nothing until the demand is dealt with.
    */
   unseenDoneFor(cardId: string): string[] {
-    if (!this.derivedFinished.has(cardId) && !this.derivedNeeding.has(cardId)) return [];
+    if (!this.derivedFinished.has(cardId) && !this.derivedCalls.has(cardId)) return [];
     const out: string[] = [];
     for (const e of this.state.events) {
       if (e.kind === 'done' && this.cardIdForLive(e.sessionId) === cardId) out.push(e.sessionId);
@@ -746,7 +753,7 @@ export class SessionStore {
   private rederiveStaying(): boolean {
     const next = stayingOf(this.state.sessions, this.state.pmWork, {
       pinned: this.state.pinned,
-      needing: this.derivedNeeding,
+      calling: this.derivedCalls,
       background: this.state.backgroundTasks,
       held: this.state.pendingPermissions,
     });
@@ -788,13 +795,12 @@ export class SessionStore {
   private rederiveAttention(): void {
     this.relist();
     this.rederiveQueue();
-    // …and the counters' set, off the UNfiltered feed — see `derivedNeeding`.
+    // …and the counters' set, off the UNfiltered feed — see `derivedCalls`.
     // Same three inputs as above, so it belongs in the same recompute: a card
     // bound after its first event landed would otherwise be counted under the
     // live id `cardIdForLive` falls back to, which no rail row carries.
-    this.derivedNeeding = needingCards(this.state.events, (liveId) =>
-      this.cardIdForLive(liveId)
-    );
+    const calls = callingCards(this.state.events, (liveId) => this.cardIdForLive(liveId));
+    if (!sameCalls(calls, this.derivedCalls)) this.derivedCalls = calls;
     // ...and its quieter sibling (#1219), from the same feed in the same
     // recompute, so "N need you" and "N finished" can never be a push apart
     this.feedFinished = finishedCards(this.state.events, (liveId) =>

@@ -20,9 +20,8 @@ ID.
 
 - **Click an entry** to jump straight to that session.
 - **✕** dismisses it. The entry goes, and so does its share of every
-  **"N need you"** count — the tab's number, the Sessions list's total and the row of
-  its project all drop by one, and the total disappears altogether at
-  zero.
+  count: the tab's number, the total at the foot of the Sessions list and the one on the
+  heading of its project all drop by one, and a total that comes to zero disappears.
 - Entries use the same words as the Sessions list: **approval** (Claude wants
   permission to run something), **question** (Claude has asked you something),
   **crashed**, or **waiting** (it finished its turn). A finished session relaxes
@@ -182,7 +181,7 @@ output (one line, shortened if it's long).
 That's all it does. **switchboard never stops, retries or redirects the
 session on its own** — it only tells you. The entry makes no sound and no
 pop-up; it sits in the list (and **Ctrl+Space** can walk to it) like any other
-entry, and its session counts as needing you.
+entry. The Sessions list counts its session apart, as **"1 keeps failing"**.
 
 **What counts as "the same failure".** The same command (for a shell command,
 the command line itself), failing with the same first error line, again and
@@ -252,11 +251,38 @@ Good to know:
   whole request in a window, with its own **Allow** and **Deny**. **Deny** always works.
 - **The buttons do nothing for a blink** when a line has just opened or has just moved, so
   that a click meant for something else can't answer it.
-- **Only requests and questions are listed.** A session that has finished its turn and
-  waits for your next prompt is marked on its own row, as before.
+- **Only requests and questions are listed.** Everything else that is your move has other
+  words: see [Waiting for you, and what else calls you](#waiting-for-you-and-what-else-calls-you).
 - **It is part of the list on the left.** With the sessions
   [across the top](07-workspace.md#listing-sessions-across-the-top-instead), or with the
   list put away, use the Events drawer.
+
+## Waiting for you, and what else calls you
+
+**Needs you** means one thing: a session asks for permission or asks you a question. Until you
+answer, it can't go on. With nothing to approve and nothing to answer, the words are not there.
+
+What else is your move says what it is:
+
+| You see | What happened | What to do |
+|---|---|---|
+| **waiting for you**, on a session | It finished its turn | Read it, and write what comes next |
+| **waiting for you**, on a session, and its name is bold | [A review you sent for](20-dispatch.md) has come back | Open the session and read it |
+| **waiting for you**, on an [item](26-projects.md#when-an-item-needs-you) | Its PM left something for you: steps to do, a pull request to merge, a sign-in, or work you put on hold | Do what it says, then tell the PM |
+| **stuck**, on an item | Something broke: its finish command did not get through, its worktree is gone, or Claude does not have its start command | Read the reason, put it right, then tell the PM |
+| **crashed** | The session ended by itself | Open it and press **Restart** |
+| **keeps failing** | The session runs into the same error again and again | Open it. [Peek and Stop](#when-a-session-keeps-hitting-the-same-failure) are in Events |
+
+They are counted apart, too: **2 need you**, and beside it in smaller letters
+**1 stuck · 3 waiting for you**. You see that at the foot of the Sessions list, or on the first line of
+the strip. A project's heading and a folded PM say it for their own.
+
+**Point at a count** to read which ones it means, and why. **Click it** to go to the first one:
+an item is shown on its PM's board, a session opens. **With the keyboard**, press `Tab` from the
+heading or from the folded PM's row. The same list opens under it, and `Enter` goes there.
+
+**A session that only finished its turn is not in these counts.** It is in
+[**N finished**](02-sessions.md#which-ones-need-you-and-which-have-finished) until you have looked at it.
 
 ## Awaiting PRs: the pull requests that wait on you
 
@@ -302,7 +328,7 @@ Good to know:
 
 The [Sessions list](34-sessions-list.md) is where you see every
 session you have and what each one is doing. A project's heading says how many things in it need
-you, also when it is folded. It works the same whether you keep
+you and how many wait for you, also when it is folded. It works the same whether you keep
 it down the left or
 [across the top](07-workspace.md#listing-sessions-across-the-top-instead).
 
@@ -336,9 +362,10 @@ it has its own, quieter count, **"N finished"**, and it clears when you look at
 it (see [Which ones need you, and which have
 finished](02-sessions.md#which-ones-need-you-and-which-have-finished)). The
 sound, the spoken announcement and the notification for a finished session are
-unchanged. The list also totals the ones that need you
+unchanged. The list also totals the ones that ask you something
 up as **"2 need you"**: at the foot of the list on the left, or on the strip's
-first line when the list is across the top. When nobody is waiting there is no
+first line when the list is across the top. What else is your move is said beside it, in
+[words of its own](#waiting-for-you-and-what-else-calls-you). When nothing calls you there is no
 total at all.
 
 **Click any row or pill to go to that session.** If its card was folded away
@@ -422,7 +449,8 @@ until Claude has woken up and finished.
 circle with the number sits on switchboard's taskbar icon: the same number as
 **N need you** in the window, so you can see it with switchboard minimised or
 behind something else. It changes as sessions start and stop needing you, shows
-**9+** past nine, and goes away when nothing needs you. It makes no sound and
+**9+** past nine, and goes away when nothing needs you. It counts approvals and questions
+only, not a session that crashed or an item that waits for you. It makes no sound and
 doesn't move. To turn it off, untick **Settings ▸ Attention ▸ Count on the app
 icon**. On a Mac the count is the Dock's red badge instead.
 

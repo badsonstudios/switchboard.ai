@@ -68,7 +68,7 @@ async function mount(sessions: RailSession[]): Promise<void> {
     root.render(
       <SessionsRail
         sessions={sessions}
-        needing={new Set<string>()}
+        calls={new Map()}
         palette={['var(--status-working)']}
         selectedId={null}
         pinned={new Set<string>()}

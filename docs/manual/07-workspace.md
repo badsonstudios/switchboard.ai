@@ -66,10 +66,10 @@ you** row back to normal without answering it, click the words **waiting for
 you** (see [Dismissing "waiting"](02-sessions.md#dismissing-waiting)); every
 count it was in drops by one straight away.
 
-A project that is **folded shut** still says how many sessions in it need you, and is
+A project that is **folded shut** still says how many things in it need you or wait for you, and is
 marked as busy while one of them works, so you never have to open it to see that. The bar at
 the bottom of the list totals **N need you** and **N finished** for the whole
-workspace. When there is
+workspace, with what else calls you beside them (**1 stuck · 2 waiting for you**). When there is
 nothing to count, there is no total there at all. See [Which ones need you,
 and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished). Those counts count exactly what the [Events
 drawer](09-notifications.md#the-events-drawer) is listing, so dismissing an
@@ -239,8 +239,10 @@ effect the moment you pick one, and it is remembered when you restart.
 Along the top of the strip, in this order:
 
 - **+ session** opens a new session. It is the only "+ session" button there is.
-- **N need you** appears beside them when any session is waiting on you, and
+- **N need you** appears beside them when a session asks for permission or asks you a question, and
   is the same number the list on the left shows at its foot.
+- **What else is your move** follows in smaller letters, such as **1 crashed · 2 waiting for you**: see
+  [what the words mean](09-notifications.md#waiting-for-you-and-what-else-calls-you).
 - **N finished** appears beside that when sessions have completed and you have
   not looked at them yet. Click it to mark them all as seen: each one also
   stops saying **waiting**, as if you had clicked the word on it (see

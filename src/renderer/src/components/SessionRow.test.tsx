@@ -36,8 +36,7 @@ async function mountRow(over: Partial<RowProps> = {}): Promise<HTMLElement> {
     root!.render(
       <SessionRow
         session={SESSION}
-        needsYou={false}
-        selected={false}
+                selected={false}
         pinned={false}
         waiting={0}
         editing={false}
@@ -96,7 +95,7 @@ describe('the session row on its own (issue 1143)', () => {
     // #1137's rule, restated at the row's own boundary: the list decides who
     // needs you and the row paints the answer. An idle session that is one of
     // the N is lit; the row never consults the status to overrule that.
-    const host = await mountRow({ needsYou: true });
+    const host = await mountRow({ call: 'needs' });
     expect(row(host).dataset.needsYou).toBe('true');
   });
 

@@ -59,10 +59,12 @@ import { jumpToAgentSoon } from '../lib/prompt-port';
 import { setStarterOpener } from '../lib/started-sessions';
 import { type DropSpot, planDrop } from '../lib/rail-order';
 import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
+import { OtherCalls } from './CallCounts';
 import { mostUrgent, needKind, type NeedKind } from './NeedMark';
 import { AwaitingPrs } from './AwaitingPrs';
 import { NeedsYou } from './NeedsYou';
-import { attentionPaint, finishedCount, needCount, shownStatus } from '../lib/rail-view';
+import type { CallingCards } from '../lib/queue';
+import { attentionPaint, callCounts, finishedCount, needCount, shownStatus } from '../lib/rail-view';
 import { sessionStore } from '../store/session-store';
 import { waitingOnApproval } from '../lib/approval-watch';
 import { useApprovalLookup } from '../lib/use-approval-watch';
@@ -146,15 +148,15 @@ const menuItemStyle: React.CSSProperties = {
 export function SessionsRail(props: {
   sessions: readonly RailSession[];
   /**
-   * The cards with an outstanding demand — what a folded row's marks and
-   * the footer count (#621). The store's `getNeedingCards()`, so the rail, the
+   * The cards that call the user, and why: what lights a row, and what a folded
+   * row's marks and the footer count (#621). The store's `getCalls()`, so the rail, the
    * urgency strip and the Events window are three views of one derivation.
    *
    * REQUIRED, and deliberately not defaulted to "every needy status": a mount
    * that forgot it would silently go back to counting statuses, which is the
    * bug — the counters would ignore dismissal again and nothing would fail.
    */
-  needing: ReadonlySet<string>;
+  calls: CallingCards;
   /** finished work nobody has looked at (#1219); absent = none */
   finished?: ReadonlySet<string>;
   onRename: (id: string, title: string) => void;
@@ -272,7 +274,7 @@ export function SessionsRail(props: {
    *
    * OPTIONAL, and the omission reads as "nothing was dispatched" — which is the
    * truth for every render test that predates this, and is a state the app itself
-   * is in until the first dispatch. Unlike `needing`, forgetting it cannot make
+   * is in until the first dispatch. Unlike `calls`, forgetting it cannot make
    * the rail quietly answer a different question: there is simply no nesting.
    */
   lineage?: LineageMap;
@@ -357,13 +359,13 @@ export function SessionsRail(props: {
   };
   // #1202: the approval cue of what is folded away (the rows have their own)
   const approvalOf = useApprovalLookup(
-    collapsed.size > 0 && waitingOnApproval(props.sessions, props.needing).length > 0
+    collapsed.size > 0 && waitingOnApproval(props.sessions, props.calls).length > 0
   );
   /** the mark for sessions out of sight (issue 2198): the one a row of the most urgent of them would wear */
   const needOf = (members: readonly RailSession[]): NeedKind | undefined =>
     mostUrgent(
       members.map((m) =>
-        needKind(attentionPaint(shownStatus(m.status, sessionStore.hasHeldQuestion(m.id)), props.needing.has(m.id)))
+        needKind(attentionPaint(shownStatus(m.status, sessionStore.hasHeldQuestion(m.id)), props.calls.get(m.id)))
       )
     );
   // #559: which row a rail drag started on. A REF and not state — nothing
@@ -872,8 +874,8 @@ export function SessionsRail(props: {
       {...(pm.hides
         ? {
             hides: {
-              needing: pm.hides.filter((w) => props.needing.has(w.id)).map((w) => w.id),
-              approval: approvalOf(waitingOnApproval(pm.hides, props.needing)),
+              calls: callCounts(pm.hides, props.calls),
+              approval: approvalOf(waitingOnApproval(pm.hides, props.calls)),
               need: needOf(pm.hides),
             },
           }
@@ -881,7 +883,7 @@ export function SessionsRail(props: {
       {...(order.underPm.has(s.id) ? { underPm: order.underPm.get(s.id)!.pm } : {})}
       {...(pm.line ? { line: true } : {})}
       helpers={pm.helpers}
-      needsYou={props.needing.has(s.id)}
+      call={props.calls.get(s.id)}
       finished={props.finished?.has(s.id)}
       selected={s.id === props.selectedId}
       pinned={props.pinned.has(s.id)}
@@ -1109,7 +1111,7 @@ export function SessionsRail(props: {
     );
   };
 
-  const totalNeed = needCount(listed, props.needing);
+  const totalNeed = needCount(listed, props.calls);
   const totalFinished = props.finished ? finishedCount(listed, props.finished) : 0;
   // ── what can fold, by kind (issue 1725) ──────────────────────────────────
   // Only what is DRAWN, and "is there anything to do" is asked of the same
@@ -1513,7 +1515,7 @@ export function SessionsRail(props: {
             // what is out of sight while it is folded, and is said on its heading
             const hides: ProjectHides | undefined = folded
               ? {
-                  approval: approvalOf(waitingOnApproval(op.members, props.needing)),
+                  approval: approvalOf(waitingOnApproval(op.members, props.calls)),
                   need: needOf(op.members),
                   waiting: op.members.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
                   flash: !!props.urgency && op.members.some((m) => isLit(props.urgency!, m.id, now)),
@@ -1590,41 +1592,48 @@ export function SessionsRail(props: {
           fontFamily: 'var(--font-mono)',
           fontSize: 10,
           color: 'var(--muted)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          // ONE LINE, at any width the list can be dragged to: a third item
-          // (#1219) must not grow the footer by a line on a narrow list.
-          // The session count gives way first; the totals never do.
-          whiteSpace: 'nowrap',
-          gap: 8,
         }}
       >
-        <span style={{ minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {t('rail.footerSessions', { count: listed.length })}
-        </span>
-        {/* the two totals sit together at the end of the line (#1219) */}
-        <span style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
-          {totalNeed > 0 && (
-            // the ONE total in this placement since the lamps row went (#1164);
-            // named so a spec can read the count without parsing the words
-            <span data-rail-need={totalNeed} style={{ color: 'var(--status-needs-input-ink)' }}>
-              {t('rail.footerNeed', { count: totalNeed })}
-            </span>
-          )}
-          {totalFinished > 0 && (
-            // the second number (#1219), quieter, and a BUTTON: the one place
-            // to say "I have seen all of these" at once
-            <button
-              type="button"
-              className="rail-footer-finished"
-              data-rail-finished={totalFinished}
-              title={t('seen.clearAllHint')}
-              onClick={markAllSeen}
-            >
-              {t('rail.footerFinished', { count: totalFinished })}
-            </button>
-          )}
-        </span>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            // ONE LINE, at any width the list can be dragged to: a third item
+            // (#1219) must not grow the footer by a line on a narrow list.
+            // The session count gives way first; the totals never do.
+            whiteSpace: 'nowrap',
+            gap: 8,
+          }}
+        >
+          <span style={{ minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {t('rail.footerSessions', { count: listed.length })}
+          </span>
+          {/* the two totals sit together at the end of the line (#1219) */}
+          <span style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
+            {totalNeed > 0 && (
+              // the ONE total in this placement since the lamps row went (#1164);
+              // named so a spec can read the count without parsing the words
+              <span data-rail-need={totalNeed} style={{ color: 'var(--status-needs-input-ink)' }}>
+                {t('rail.footerNeed', { count: totalNeed })}
+              </span>
+            )}
+            {totalFinished > 0 && (
+              // the second number (#1219), quieter, and a BUTTON: the one place
+              // to say "I have seen all of these" at once
+              <button
+                type="button"
+                className="rail-footer-finished"
+                data-rail-finished={totalFinished}
+                title={t('seen.clearAllHint')}
+                onClick={markAllSeen}
+              >
+                {t('rail.footerFinished', { count: totalFinished })}
+              </button>
+            )}
+          </span>
+        </div>
+        {/* what else calls the user (issue 2341): quieter, on a line of its own, so it cuts none of these short */}
+        <OtherCalls />
       </div>
 
       {/* A move made from the keyboard is otherwise SILENT: the project simply

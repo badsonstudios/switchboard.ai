@@ -45,11 +45,11 @@ async function render(node: React.ReactNode): Promise<HTMLElement> {
   return host;
 }
 
-const mountRow = (status: string, needsYou = false, selected = false): Promise<HTMLElement> =>
+const mountRow = (status: string, counted = false, selected = false): Promise<HTMLElement> =>
   render(
     <SessionRow
       session={session(status)}
-      needsYou={needsYou}
+      call={counted ? (status === 'crashed' ? 'crashed' : 'needs') : undefined}
       selected={selected}
       pinned={false}
       waiting={0}
@@ -64,11 +64,11 @@ const mountRow = (status: string, needsYou = false, selected = false): Promise<H
     />
   ).then((h) => h.querySelector<HTMLElement>('.rail-row')!);
 
-const mountPill = (status: string, needsYou = false, selected = false): Promise<HTMLElement> =>
+const mountPill = (status: string, counted = false, selected = false): Promise<HTMLElement> =>
   render(
     <StripPill
       session={session(status)}
-      needsYou={needsYou}
+      call={counted ? (status === 'crashed' ? 'crashed' : 'needs') : undefined}
       selected={selected}
       pinned={false}
       waiting={0}
@@ -290,7 +290,7 @@ describe("a project's box on the strip (#1196's twin)", () => {
         name="Backend"
         color="var(--accent-teal)"
         members={members}
-        needing={new Set()}
+        calls={new Map()}
         waiting={new Map()}
         ordinalOf={new Map()}
         open={false}

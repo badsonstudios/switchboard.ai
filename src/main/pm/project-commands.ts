@@ -21,7 +21,7 @@
 // TRANSPORT-FREE like its neighbours: sessions and the window arrive as functions.
 import crypto from 'crypto';
 import { errorText } from '../../shared/error-text';
-import { commandIdOf, lineOf, workerOf } from '../../shared/pm';
+import { FINISH_STOPPED, commandIdOf, lineOf, workerOf } from '../../shared/pm';
 import { ITEM_SLOT, commandName, fillCommand } from '../../shared/pm-rules';
 import {
   COMMAND_OUTCOMES,
@@ -63,8 +63,6 @@ export interface ProjectCommandsDeps {
 }
 
 type Kind = 'finish' | 'wrap-up';
-/** What is in front of the reason a session gives, which is clipped to fit with it. */
-const NEEDS_YOU = 'The finish command needs you: ';
 /** Why a run stopped, as the rest of a sentence. */
 class Stopped extends Error {}
 
@@ -121,7 +119,7 @@ export class ProjectCommands implements PmHooks {
       run.asked = true;
       await this.turn(run, howDidItGo(command, item.id), 'it could not be asked whether the command worked');
       if (!run.answer) throw new Stopped('it did not say whether the command worked');
-      return run.answer.done ? { ok: true } : { ok: false, needsYou: `${NEEDS_YOU}${run.answer.reason}` };
+      return run.answer.done ? { ok: true } : { ok: false, needsYou: `${FINISH_STOPPED}${run.answer.reason}` };
     });
   }
 
@@ -157,7 +155,7 @@ export class ProjectCommands implements PmHooks {
     const outcome = COMMAND_OUTCOMES.find((o) => o === args[COMMAND_OUTCOME_ARG]);
     if (!outcome) return refuse(`the outcome must be one of: ${COMMAND_OUTCOMES.join(', ')}`);
     const said = args[COMMAND_REASON_ARG];
-    const reason = typeof said === 'string' ? lineOf(said, ITEM_REASON_MAX - NEEDS_YOU.length) : '';
+    const reason = typeof said === 'string' ? lineOf(said, ITEM_REASON_MAX - FINISH_STOPPED.length) : '';
     if (outcome === 'needs_user' && reason === '') {
       return refuse('say in "reason", in one plain sentence, what the user has to know or do');
     }
