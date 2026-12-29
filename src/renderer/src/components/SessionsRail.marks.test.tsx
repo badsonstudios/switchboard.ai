@@ -37,7 +37,7 @@ async function mountRail(over: Partial<RailProps> = {}): Promise<HTMLElement> {
     root!.render(
       <SessionsRail
         sessions={SESSIONS}
-        needing={new Set<string>()}
+        calls={new Map()}
         palette={['var(--status-working)']}
         onRename={noop}
         onFocus={noop}
@@ -125,7 +125,7 @@ describe('the session the last jump landed on (issue 1164)', () => {
 
 describe('how many need you (issue 1164)', () => {
   it('is at the foot of the list, as a number a spec can read', async () => {
-    const host = await mountRail({ needing: new Set(['a', 'c']) });
+    const host = await mountRail({ calls: new Map([['a', 'needs'], ['c', 'needs']]) });
     expect(host.querySelector<HTMLElement>('[data-rail-need]')!.dataset.railNeed).toBe('2');
   });
 

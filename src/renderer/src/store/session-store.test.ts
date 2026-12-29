@@ -191,7 +191,7 @@ describe('SessionStore', () => {
 // the Events window and left "3 need you" standing over it. The set below is
 // what the rail's group summaries, the rail footer and the urgency strip's
 // aggregate all count now.
-describe('the needing-cards set — every "N need you" readout (#621)', () => {
+describe('the calling cards — every count of them (#621)', () => {
   let store: SessionStore;
   beforeEach(() => {
     store = new SessionStore();
@@ -203,7 +203,7 @@ describe('the needing-cards set — every "N need you" readout (#621)', () => {
     store.setEvents([event(1, 'live-1', 'needs-permission'), event(2, 'live-2', 'done')]);
     // two counts since #1219: the held permission needs you, the finished
     // turn is finished
-    expect([...store.getNeedingCards()]).toEqual(['card-A']);
+    expect([...store.getCalls().keys()]).toEqual(['card-A']);
     expect([...store.getFinishedCards()]).toEqual(['card-B']);
   });
 
@@ -217,27 +217,42 @@ describe('the needing-cards set — every "N need you" readout (#621)', () => {
     expect(store.unseenDoneFor('nobody')).toEqual([]);
   });
 
-  it('DISMISSING clears the card, though its status has not moved', () => {
+  it('DISMISSING clears a crash, a loop and a returned review, though the status has not moved', () => {
     store.mapLiveToCard('live-1', 'card-A');
-    store.setSessions([session('card-A', { status: 'needs-input' })]);
-    store.setEvents([event(1, 'live-1', 'needs-input')]);
-    expect(store.getNeedingCards().has('card-A')).toBe(true);
+    store.setSessions([session('card-A', { status: 'crashed' })]);
+    for (const kind of ['crashed', 'looping', 'dispatch-result'] as const) {
+      store.setEvents([event(1, 'live-1', kind)]);
+      expect(store.getCalls().has('card-A')).toBe(true);
+      // main's `EventFeed.forget` pushes the list back without the item
+      store.setEvents([]);
+      expect(store.getCalls().has('card-A')).toBe(false);
+    }
+  });
 
-    // main's `EventFeed.forget` pushes the list back without the item; the
-    // session is still `needs-input`, because dismissing is not answering
+  it.each(['needs-permission', 'needs-input'] as const)('%s: still counted when its entry is dismissed, until it is answered (issue 2341)', (status) => {
+    store.mapLiveToCard('live-1', 'card-A');
+    store.setSessions([session('card-A', { status })]);
+    store.setEvents([event(1, 'live-1', status)]);
+    const calls = store.getCalls();
     store.setEvents([]);
-    expect(store.getNeedingCards().has('card-A')).toBe(false);
-    expect(store.getState().sessions[0].status).toBe('needs-input');
+    // dismissing is not answering, and nothing moved: the same map
+    expect(store.getCalls()).toBe(calls);
+    expect([...calls]).toEqual([['card-A', 'needs']]);
+    expect(store.getFinishedCards().has('card-A')).toBe(false);
+    // off the to-do list all the same: `Ctrl+Space` does not go there again
+    expect(store.getQueue()).toEqual([]);
+    store.setSessions([session('card-A', { status: 'working' })]);
+    expect(store.getCalls().size).toBe(0);
   });
 
   it('ACKNOWLEDGING a done clears it too — `ready` is not a demand', () => {
     store.mapLiveToCard('live-1', 'card-A');
     store.setEvents([event(1, 'live-1', 'done')]);
     expect(store.getFinishedCards().has('card-A')).toBe(true);
-    expect(store.getNeedingCards().has('card-A')).toBe(false);
+    expect(store.getCalls().has('card-A')).toBe(false);
     store.setEvents([event(2, 'live-1', 'ready')]);
     expect(store.getFinishedCards().has('card-A')).toBe(false);
-    expect(store.getNeedingCards().has('card-A')).toBe(false);
+    expect(store.getCalls().has('card-A')).toBe(false);
   });
 
   it('counts a `none`-silenced session — `none` quiets the workspace, not the rail', () => {
@@ -248,16 +263,16 @@ describe('the needing-cards set — every "N need you" readout (#621)', () => {
     store.setFocusPolicies(withFocusCard(DEFAULT_FOCUS_BOOK, 'card-A', 'none'));
     store.setEvents([event(1, 'live-1', 'needs-permission')]);
     expect(store.getQueue()).toHaveLength(0); // off the to-do list…
-    expect(store.getNeedingCards().has('card-A')).toBe(true); // …still counted
+    expect(store.getCalls().has('card-A')).toBe(true); // …still counted
   });
 
   it('re-derives when a live id is BOUND, not only when events arrive', () => {
     // a session that finished before `sessions:create` resolved: the event
     // lands first and maps to the live id, which no rail row carries
     store.setEvents([event(1, 'live-1', 'needs-input')]);
-    expect(store.getNeedingCards().has('card-A')).toBe(false);
+    expect(store.getCalls().has('card-A')).toBe(false);
     store.mapLiveToCard('live-1', 'card-A');
-    expect(store.getNeedingCards().has('card-A')).toBe(true);
+    expect(store.getCalls().has('card-A')).toBe(true);
     // ...and the finished set with it
     store.setEvents([event(2, 'live-9', 'done')]);
     expect(store.getFinishedCards().has('card-Z')).toBe(false);
@@ -267,12 +282,14 @@ describe('the needing-cards set — every "N need you" readout (#621)', () => {
 
   it('keeps a stable identity until events change it', () => {
     // three useSyncExternalStore readers compare it by reference
-    store.setEvents([event(1, 'live-1', 'done')]);
-    const n = store.getNeedingCards();
+    store.setEvents([event(1, 'live-1', 'crashed')]);
+    const n = store.getCalls();
     store.setSessions([session('a')]); // unrelated write
-    expect(store.getNeedingCards()).toBe(n);
+    expect(store.getCalls()).toBe(n);
+    store.setEvents([event(1, 'live-1', 'crashed'), event(2, 'live-2', 'done')]); // calls nobody
+    expect(store.getCalls()).toBe(n);
     store.setEvents([]);
-    expect(store.getNeedingCards()).not.toBe(n);
+    expect(store.getCalls()).not.toBe(n);
   });
 });
 
@@ -1895,12 +1912,12 @@ describe('background work (#1752)', () => {
   });
 
   it('is never in "N need you" either, the number on the app icon (#1764)', () => {
-    // the taskbar badge is `needCount` over this set; a finished turn is not a
+    // the taskbar badge counts this set; a finished turn is not a
     // demand (#1219), with or without a background job
     store.setBackgroundTasks('a', [task('x')]);
-    expect(store.getNeedingCards().has('a')).toBe(false);
+    expect(store.getCalls().has('a')).toBe(false);
     store.setBackgroundTasks('a', []);
-    expect(store.getNeedingCards().has('a')).toBe(false);
+    expect(store.getCalls().has('a')).toBe(false);
     expect(store.getFinishedCards().has('a')).toBe(true);
   });
 

@@ -742,6 +742,13 @@ describe('the tools', () => {
     expect(w.records.get('pm')?.job?.state).toBe('finished');
   });
 
+  it('read_job says of an item where something broke that it is stuck, not that it waits (issue 2341)', async () => {
+    const w = await running();
+    w.pm.updateItem('s-pm', { item: '13', needs_you: 'The folder it needs is gone: /wt/13. Nothing was started for it.' });
+    const got = w.pm.readJob('s-pm', {});
+    expect(got.ok ? got.value.text : '').toContain('- [13] Second: at Queued; no worker session yet; STUCK UNTIL THE USER ACTS: The folder it needs is gone: /wt/13.');
+  });
+
   it('read_job says what stands, and gives the playbook only when asked', async () => {
     const w = await running();
     worker(w, 'w1', '12');
@@ -750,7 +757,7 @@ describe('the tools', () => {
     const got = w.pm.readJob('s-pm', {});
     const text = got.ok ? got.value.text : '';
     expect(text).toContain('Do tickets 12 and 13');
-    expect(text).toContain('- [12] First: at Working; worker session "w1" (working); reviewer "r1" (working); PR https://x.test/1; NEEDS THE USER: pick a colour');
+    expect(text).toContain('- [12] First: at Working; worker session "w1" (working); reviewer "r1" (working); PR https://x.test/1; WAITING FOR THE USER: pick a colour');
     expect(text).toContain('- [13] Second: at Queued; no worker session yet');
     expect(text).toContain('2 items, 2 still open');
     expect(text).toContain('Worker sessions at once, for all jobs together: 5');

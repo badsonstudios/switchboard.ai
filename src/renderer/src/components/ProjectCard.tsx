@@ -335,7 +335,7 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
             </span>
           )}
           <span data-project-line>
-            <ProjectSummary projectId={project.id} id={summaryId} folded={props.collapsed} />
+            <ProjectSummary projectId={project.id} name={project.name} id={summaryId} folded={props.collapsed} />
             {hides && hides.waiting > 0 && <WaitingCount cardId={project.id} count={hides.waiting} />}
             {notes.length > 0 && (
               <NotesBadge

@@ -73,7 +73,7 @@ afterEach(async () => {
 describe('the AI badge (#1293)', () => {
   it("draws the catalog's icon for the provider, and names AI and status", async () => {
     resetAisStoreForTests(WITH_LIST);
-    const badge = await render(<AiBadge providerId="claude-code" status="idle" needsYou={false} />);
+    const badge = await render(<AiBadge providerId="claude-code" status="idle" />);
     expect(badge.getAttribute('role')).toBe('img');
     expect(badge.getAttribute('aria-label')).toBe('Claude Code, calm');
     expect(badge.getAttribute('title')).toBe('Claude Code, calm');
@@ -90,12 +90,12 @@ describe('the AI badge (#1293)', () => {
   it('says on its hover which of your own options the session was started with (issue 1651)', async () => {
     resetAisStoreForTests(WITH_LIST);
     const badge = await render(
-      <AiBadge providerId="claude-code" status="idle" needsYou={false} extraArgs="--model opus  --brief" />
+      <AiBadge providerId="claude-code" status="idle" extraArgs="--model opus  --brief" />
     );
     expect(badge.getAttribute('title')).toBe('Claude Code, calm\nStarted with: --model opus  --brief');
     expect(badge.getAttribute('data-ai-extra-args')).toBe('--model opus  --brief');
     // none: exactly the old name, and no attribute
-    const plain = await render(<AiBadge providerId="claude-code" status="idle" needsYou={false} extraArgs="" />);
+    const plain = await render(<AiBadge providerId="claude-code" status="idle" extraArgs="" />);
     expect(plain.getAttribute('title')).toBe('Claude Code, calm');
     expect(plain.hasAttribute('data-ai-extra-args')).toBe(false);
   });
@@ -106,7 +106,7 @@ describe('the AI badge (#1293)', () => {
     // two are kept apart by space rather than by hue: the icon is smaller than
     // the ring's inside by at least a pixel each side
     resetAisStoreForTests(WITH_LIST);
-    const badge = await render(<AiBadge providerId="claude-code" status="working" needsYou={false} />);
+    const badge = await render(<AiBadge providerId="claude-code" status="working" />);
     const icon = badge.querySelector<HTMLElement>('.ai-icon')!;
     const ring = badge.querySelector<HTMLElement>('.status-ring')!;
     const ringWidth = parseFloat(ring.style.border);
@@ -117,27 +117,27 @@ describe('the AI badge (#1293)', () => {
   it('paints the ring by the same rule the status glyph used, in the status INK', async () => {
     resetAisStoreForTests(WITH_LIST);
     // needs-permission, counted: the needs-permission ramp
-    let badge = await render(<AiBadge providerId="claude-code" status="needs-permission" needsYou />);
+    let badge = await render(<AiBadge providerId="claude-code" status="needs-permission" call="needs" />);
     expect(badge.getAttribute('data-ring')).toBe('needs-permission');
     const ring = badge.querySelector<HTMLElement>('[data-ai-ring]')!;
     expect(ring.style.border).toContain('var(--status-needs-permission-ink)');
     // counted but not itself a needs-you status (a working session with an
     // outstanding event): `attentionPaint` lights it in the `waiting` ramp
     // (`done` until #1351), and the ring follows the rule, not the raw status
-    badge = await render(<AiBadge providerId="claude-code" status="working" needsYou />);
+    badge = await render(<AiBadge providerId="claude-code" status="working" call="looping" />);
     expect(badge.getAttribute('data-ring')).toBe('waiting');
     // a finished turn nobody is counting any more is still WAITING (#1351):
     // the gold ring, not the green one
-    badge = await render(<AiBadge providerId="claude-code" status="done" needsYou={false} />);
+    badge = await render(<AiBadge providerId="claude-code" status="done" />);
     expect(badge.getAttribute('data-ring')).toBe('waiting');
     // not counted: the status's own ramp
-    badge = await render(<AiBadge providerId="claude-code" status="crashed" needsYou={false} />);
+    badge = await render(<AiBadge providerId="claude-code" status="crashed" />);
     expect(badge.getAttribute('data-ring')).toBe('crashed');
   });
 
   it("fills the inside of the ring with the session's colour when given one, never the ring itself (#1319)", async () => {
     resetAisStoreForTests(WITH_LIST);
-    let badge = await render(<AiBadge providerId="claude-code" status="idle" needsYou={false} accent="var(--status-crashed)" decorative />);
+    let badge = await render(<AiBadge providerId="claude-code" status="idle" accent="var(--status-crashed)" decorative />);
     const track = badge.querySelector<HTMLElement>('[data-ai-track]')!;
     expect(track).not.toBeNull();
     expect(track.style.background).toContain('var(--status-crashed)');
@@ -148,19 +148,19 @@ describe('the AI badge (#1293)', () => {
     // drawn BEFORE the ring and the icon, so both sit on top of it
     expect(badge.firstElementChild).toBe(track);
     // and clear of the SPINNING ring, whose border is a little wider
-    badge = await render(<AiBadge providerId="claude-code" status="working" needsYou={false} accent="var(--status-crashed)" />);
+    badge = await render(<AiBadge providerId="claude-code" status="working" accent="var(--status-crashed)" />);
     const spinner = badge.querySelector<HTMLElement>('.status-ring')!;
     expect(parseFloat(badge.querySelector<HTMLElement>('[data-ai-track]')!.style.inset)).toBeGreaterThanOrEqual(
       parseFloat(spinner.style.border)
     );
     // no accent, no disc: every surface but the tab
-    badge = await render(<AiBadge providerId="claude-code" status="idle" needsYou={false} />);
+    badge = await render(<AiBadge providerId="claude-code" status="idle" />);
     expect(badge.querySelector('[data-ai-track]')).toBeNull();
   });
 
   it('spins while busy where the mark always spun, and carries the look-6 bars beside it', async () => {
     resetAisStoreForTests(WITH_LIST);
-    const badge = await render(<AiBadge providerId="claude-code" status="working" needsYou={false} />);
+    const badge = await render(<AiBadge providerId="claude-code" status="working" />);
     expect(badge.getAttribute('data-ring-spin')).toBe('true');
     const ring = badge.querySelector<HTMLElement>('.status-ring')!;
     expect(ring.style.animation).toContain('sb-spin');
@@ -169,7 +169,7 @@ describe('the AI badge (#1293)', () => {
 
   it('stands still on the surfaces whose mark never moved (spin={false})', async () => {
     resetAisStoreForTests(WITH_LIST);
-    const badge = await render(<AiBadge providerId="claude-code" status="working" needsYou={false} spin={false} />);
+    const badge = await render(<AiBadge providerId="claude-code" status="working" spin={false} />);
     expect(badge.getAttribute('data-ring-spin')).toBe('false');
     expect(badge.querySelector('.status-ring')).toBeNull();
     expect(host.querySelector('.status-bars')).toBeNull();
@@ -181,7 +181,7 @@ describe('the AI badge (#1293)', () => {
 
   it('draws the initial for an AI with no icon, as CSS and not as text', async () => {
     resetAisStoreForTests(WITH_LIST);
-    const badge = await render(<AiBadge providerId="fake-acp" status="idle" needsYou={false} />);
+    const badge = await render(<AiBadge providerId="fake-acp" status="idle" />);
     expect(badge.getAttribute('aria-label')).toBe('Fake ACP, calm');
     const glyph = badge.querySelector<HTMLElement>('[data-ai-icon="initial"]')!;
     expect(glyph.getAttribute('data-initial')).toBe('F');
@@ -203,7 +203,7 @@ describe('the AI badge (#1293)', () => {
       }
     } as unknown as typeof Image;
     try {
-      const badge = await render(<AiBadge providerId="claude-code" status="idle" needsYou={false} />);
+      const badge = await render(<AiBadge providerId="claude-code" status="idle" />);
       expect(badge.querySelector('[data-ai-icon="mask"]')).not.toBeNull();
       const probe = probes.find((p) => /claude-code\.svg$/.test(p.src))!;
       await act(async () => {
@@ -217,14 +217,14 @@ describe('the AI badge (#1293)', () => {
   });
 
   it('keeps the ring and the words with no list at all (no bridge)', async () => {
-    const badge = await render(<AiBadge providerId="codex" status="needs-input" needsYou />);
+    const badge = await render(<AiBadge providerId="codex" status="needs-input" call="needs" />);
     expect(badge.getAttribute('data-ring')).toBe('needs-input');
     // the provider id is the best name there is
     expect(badge.getAttribute('aria-label')).toBe('codex, question');
   });
 
   it('says "AI" for a card that has no provider yet', async () => {
-    const badge = await render(<AiBadge status="suspended" needsYou={false} />);
+    const badge = await render(<AiBadge status="suspended" />);
     expect(badge.getAttribute('aria-label')).toBe('AI, suspended');
   });
 });

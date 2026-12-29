@@ -13,8 +13,9 @@ import { MAX_RAIL_DEPTH } from '../lib/dispatch-lineage';
 import { useListLook } from '../lib/list-look';
 import { usePmRecord, useWaiting } from '../lib/pm-records';
 import { showBoard } from '../lib/pm-role';
+import { revealItem } from '../lib/board-reveal';
 import { chipWord } from '../lib/pm-view';
-import { NeedMark } from './NeedMark';
+import { NeedMark, type NeedKind } from './NeedMark';
 import { FOLD_ROOM, namesItem } from './PmRow';
 
 export function ItemLine(props: { pm: string; /** `jobId/itemId` */ itemKey: string; depth: number }): React.JSX.Element | null {
@@ -27,11 +28,19 @@ export function ItemLine(props: { pm: string; /** `jobId/itemId` */ itemKey: str
   if (!job || !item) return null;
   const row = boardRow(job, item, waiting);
   const title = item.title.trim() || item.id;
-  const stage = !row.needsYou && !item.ending;
+  const { move } = row;
+  const stage = !move && !item.ending;
   // spelled as on a line with a session on it
-  const word = stage ? stageWord(chipWord(t, row)) : chipWord(t, row);
-  const why = t(item.sessions.length > 0 ? 'rail.itemClosed' : 'rail.itemNotStarted');
-  const need = plain && row.needsYou ? <NeedMark kind="other" /> : null;
+  const word = stage ? stageWord(chipWord(t, row)) : chipWord(t, row).toLowerCase();
+  const reason = move && move.tone !== 'needs' ? [move.reason] : [];
+  const why = [...reason, t(item.sessions.length > 0 ? 'rail.itemClosed' : 'rail.itemNotStarted')];
+  // one that only waits for the user has the word and no mark
+  const kind: NeedKind | undefined = !plain || !move || move.tone === 'waiting' ? undefined : move.tone === 'needs' ? move.why : 'crashed';
+  const need = kind && <NeedMark kind={kind} />;
+  const open = (): void => {
+    revealItem(props.pm, job.id, item.id);
+    showBoard(props.pm);
+  };
   const id = !namesItem(title, item.id) && (
     <span className="pm-item-id" data-pm-item={item.id}>
       {item.id}
@@ -56,12 +65,13 @@ export function ItemLine(props: { pm: string; /** `jobId/itemId` */ itemKey: str
       className="rail-row"
       data-item-line={item.id}
       data-under-pm={props.pm}
-      data-needs-you={!!row.needsYou}
-      data-need={plain && row.needsYou ? 'other' : undefined}
+      data-needs-you={move?.tone === 'needs'}
+      data-call={move?.tone}
+      data-need={kind}
       data-rail-depth={props.depth}
-      onClick={() => showBoard(props.pm)}
+      onClick={open}
       // its title first: the row may have cut it
-      title={`${title}\n${why}`}
+      title={[title, ...why].join('\n')}
       style={
         plain
           ? { ['--lvl' as string]: Math.min(props.depth, MAX_RAIL_DEPTH) }
@@ -84,10 +94,10 @@ export function ItemLine(props: { pm: string; /** `jobId/itemId` */ itemKey: str
         type="button"
         className="rail-row-open"
         data-item-open={props.itemKey}
-        aria-label={t('rail.itemSpoken', { id: item.id, title, state: word, why })}
+        aria-label={t('rail.itemSpoken', { id: item.id, title, state: word, why: why.join(' ') })}
         onClick={(e) => {
           e.stopPropagation();
-          showBoard(props.pm);
+          open();
         }}
         style={{
           flex: 1,
@@ -117,7 +127,7 @@ export function ItemLine(props: { pm: string; /** `jobId/itemId` */ itemKey: str
                   flex: 1,
                   minInlineSize: 0,
                   fontSize: 11.5,
-                  fontWeight: row.needsYou ? 700 : 500,
+                  fontWeight: move ? 700 : 500,
                   color: 'var(--text)',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',

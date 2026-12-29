@@ -63,7 +63,7 @@ const w = (over: Partial<WorkerNow> = {}): WorkerNow => ({ open: true, running: 
 
 describe('which fact "Now" says', () => {
   it('how it ended, before anything else, with the reason when there is one', () => {
-    const r = row({ ending: { kind: 'failed', reason: 'gave up', at: AT } }, { needsYou: { why: 'said', reason: 'x' } });
+    const r = row({ ending: { kind: 'failed', reason: 'gave up', at: AT } }, { move: { tone: 'waiting', reason: 'x' } });
     expect(nowOf(r, w({ activity: { kind: 'tests' } }))).toEqual({ key: 'failedWhy', what: 'gave up', at: AT });
     expect(nowOf(row({ ending: { kind: 'done', at: AT } }), undefined)).toEqual({ key: 'done', at: AT });
   });
@@ -71,12 +71,13 @@ describe('which fact "Now" says', () => {
   it('Done with its finish command still running says so, and what that asks of the user', () => {
     const at = { ending: { kind: 'done' as const, at: AT }, after: { step: 'finish' as const, rule: 'close-keep' as const, left: [] } };
     expect(nowOf(row(at), w())).toEqual({ key: 'finishing' });
-    expect(nowOf(row(at, { needsYou: { why: 'approval', cardId: 'w' } }), w())).toEqual({ key: 'approval' });
+    expect(nowOf(row(at, { move: { tone: 'needs', why: 'approval', cardId: 'w' } }), w())).toEqual({ key: 'approval' });
   });
 
   it('what the user has to do, before what the session is doing', () => {
-    expect(nowOf(row({}, { needsYou: { why: 'said', reason: 'merge it' } }), w())).toEqual({ key: 'needsYou', what: 'merge it' });
-    expect(nowOf(row({}, { needsYou: { why: 'approval', cardId: 'w' } }), w())).toEqual({ key: 'approval' });
+    expect(nowOf(row({}, { move: { tone: 'waiting', reason: 'merge it' } }), w())).toEqual({ key: 'waiting', what: 'merge it' });
+    expect(nowOf(row({}, { move: { tone: 'stuck', reason: 'folder gone' } }), w())).toEqual({ key: 'stuck', what: 'folder gone' });
+    expect(nowOf(row({}, { move: { tone: 'needs', why: 'approval', cardId: 'w' } }), w())).toEqual({ key: 'approval' });
   });
 
   it('a live tool call; "working" until there is one; a new turn after a report is work again', () => {

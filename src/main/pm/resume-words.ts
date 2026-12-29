@@ -88,7 +88,7 @@ function sessionWords(s: SessionNow): string {
     case 'user-closed':
       return `the user closed ${who} before it had reported. Do not start another one in its place unless the user asks`;
     case 'gone':
-      return `${who} cannot go on, because its folder is gone. The item is marked as needing the user. Start nothing for it, and go on with the others`;
+      return `${who} cannot go on, because its folder is gone. The item is marked as stuck. Start nothing for it, and go on with the others`;
     case 'not-back':
       return `${who} could not be opened again. REPLACE IT`;
     case 'fresh':

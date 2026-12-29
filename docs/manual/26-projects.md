@@ -76,7 +76,9 @@ You don't have to use it. Your own sessions in the project work as they always d
 | **Worker session** | A session the PM started to work on one item |
 | **Stage** | Where an item is, such as *Working*, *QA* (being checked) or *PR* (pull request) |
 | **Board** | The page with all the items of a PM's jobs, and their stages. Each PM has its own |
-| **Needs you** | The mark on an item that is stuck until you do something |
+| **Needs you** | The mark on an item whose session asks for your approval or asks you a question |
+| **Waiting for you** | The mark on an item that waits for you to do something, with what that is |
+| **Stuck** | The mark on an item where something broke, with what that is |
 | **To report** | What a worker session does when it has finished, or can't: it tells the PM |
 
 A worker session is an ordinary session. You can open it, read it, type in it and
@@ -180,7 +182,7 @@ on without it. How often you are asked depends on the *mode*:
 
 You can leave it alone. Look at the board now and then, and:
 
-- **An item says Needs you:** read why, beside it, and see
+- **An item says Needs you, Waiting for you or Stuck:** read why, beside it, and see
   [When an item needs you](#when-an-item-needs-you).
 - **You want something changed:** type it to the PM, as to any session.
 - **You want no new work started:** press **Pause** on the board.
@@ -231,7 +233,7 @@ by itself where you took them away.
 - **They don't talk to each other**, and none sees the board of another.
 - **A piece of work is for one of them.** If a PM starts an item whose ticket, branch or worktree
   another PM of the project has at work, Switchboard does not start it. The PM is told which PM has
-  it, asks you what to do, and marks its own item as needing you.
+  it, asks you what to do, and marks its own item as waiting for you.
 - Two PMs can call different work by the same short number. The PM that is stopped by that adds
   its item again under another one.
 - **At once** counts for each PM by itself. Two PMs with 5 each can have 10 worker sessions
@@ -353,13 +355,13 @@ At the top is what counts for all the jobs on it:
 
 Under that is **Jobs**: the jobs that are not finished, one line each. A line has the job's
 number, your own words, who asked for it, and how many of its items are left. It also says
-when items of it need you, and shows what you said
+when items of it need you, are stuck or wait for you, and shows what you said
 [for this job only](#something-for-one-job-only). With many jobs the list has its own scroll,
 so that the items under it stay in view.
 
 **Click a job to see only its items.** A line then says **Showing only Job 2**. Press **Show
 all items** in that line, or click the job again, to see everything. If an item of another job
-needs you meanwhile, the line says so, so you don't miss it.
+needs you or waits for you meanwhile, the line says so, so you don't miss it.
 
 ![One job shown alone](img/pm-board-one-job.png)
 
@@ -383,7 +385,7 @@ There is a row for each item, of every job, with:
 - **Now**: what that session is doing this moment, such as the file it is editing.
 - its **pull request**, if there is one.
 
-Items that need you come first, in amber. Items that have ended come last. They stay on the
+Items that are your move come first: what needs you, then what is stuck, then what waits for you. Items that have ended come last. They stay on the
 board until their whole job is finished and the PM has reported on it.
 
 **Click an item to open its worker session.** If none has started yet, or it has
@@ -450,13 +452,15 @@ Each PM has a row under the project's heading. `Ctrl+1` goes to the first one, u
 pinned sessions, which count first.
 
 The project's heading says how the work stands, all jobs of all its PMs together:
-**1 needs you · 3 working**. A session that crashed counts as one that needs you there. Point at
-those words for the rest of the numbers, with several PMs for each of them by name. If some of
+**1 needs you · 2 waiting for you · 3 working**. What broke or crashed has words of its own there, such as
+**1 stuck**. Point at a number that calls you to read which items it means and why, and click it to go
+to the first one on its board. Point at
+the other words for the rest of the numbers, with several PMs for each of them by name. If some of
 them are paused and others are not, the heading says so: **1 PM paused · 3 working**.
 
-**The heading can say one more than the foot of the list.** The foot counts sessions that need you.
-The heading also counts an item that its PM marked as needing you and that has no such session, for
-example when the PM waits for a decision before it starts. The PM's board shows which item it is.
+**The foot of the list says the same for all your projects together.** An item that its PM left for you
+counts there too, also when it has no session, for example when the PM waits for a decision before it
+starts.
 
 The items that are still going are under their PM,
 one line each: number, title and stage. Click a line to open the worker session. An item
@@ -521,18 +525,25 @@ left alone.
 
 ### When an item needs you
 
-An item that is stuck until you act is marked **Needs you**, with the reason beside
-it. The other items carry on.
+An item that can't go on without you is marked, with the reason beside it. The other items carry on.
+The mark says what kind of thing it is:
 
-| Why | What to do |
-|---|---|
-| Its session is **asking you a question** | [Answer in the PM](#answering-from-the-pm), or click the item and answer there. It waits as long as it takes |
-| Its session is **waiting for your approval** | Allow or decline, in the same two places, within five minutes |
-| There is a **pull request to look at** | Click the pull request's number and read it. If it is good, merge it yourself, then tell the PM. If not, tell the PM what should change |
-| **Anything else**, such as a sign-in or a decision | Do what it says, then tell the PM |
+| Mark | Why | What to do |
+|---|---|---|
+| **Needs you** | Its session is **asking you a question** | [Answer in the PM](#answering-from-the-pm), or click the item and answer there. It waits as long as it takes |
+| **Needs you** | Its session is **waiting for your approval** | Allow or decline, in the same two places, within five minutes |
+| **Waiting for you** | There is a **pull request to look at** | Click the pull request's number and read it. If it is good, merge it yourself, then tell the PM. If not, tell the PM what should change |
+| **Waiting for you** | **You put it on hold**, or it waits for a sign-in, a decision or steps only you can do | Do what it says, then tell the PM |
+| **Stuck** | **Something broke**: its [finish command](33-project-rules.md#if-the-finish-command-does-not-get-through) did not get through, its worktree is gone, or Claude does not have its [start command](33-project-rules.md#if-the-command-is-not-there) | Put it right as the reason says, then tell the PM |
 
-The mark goes away by itself once you have answered a question or an approval. In the
-other two cases the PM takes it away, after you told it. When an item is done and
+**Where you see it.** On the board, the item's stage makes way for the mark and the reason is written out. In the
+Sessions list the item's line has the same word, and the reason shows when you point at the line. The
+project's heading counts it, a folded PM's row does too, and so does the foot of the list. **Click such a
+count** and the board opens with the item in view. **Needs you** at the top of the list has
+only approvals and questions, so an item that waits for you has no line there.
+
+**How it goes away.** Needs you goes by itself once you have answered. In the
+other cases the PM takes the mark away, after you told it. When an item is done and
 only its [finish command](33-project-rules.md#if-the-finish-command-does-not-get-through)
 is stuck, it can't take the mark away before you have written to it.
 
@@ -756,7 +767,7 @@ Some jobs wait:
 - **A job with no worker session open** waits until you open the PM. So does a final
   report that was cut off.
 
-If a worktree is gone, its item needs you and the others go on. Put the folder back and
+If a worktree is gone, its item is marked **Stuck** and the others go on. Put the folder back and
 open Switchboard again, or tell the PM what to do with the item.
 
 ### If something goes wrong with a job

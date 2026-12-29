@@ -1,4 +1,4 @@
-// The mark on a row that needs you, in the two looks of the Sessions list that
+// The mark on a row that calls you for something you should not miss, in the two looks of the Sessions list that
 // have no boxes (issue 2198, `lib/list-look`). There it stands in for the edge
 // bar, the outline and the pulse round the row, so it has to be found without
 // reading and without colour: each reason has a SHAPE and a character of its
@@ -11,13 +11,14 @@ import React from 'react';
 import type { AttentionPaint } from '../lib/rail-view';
 import { useListLook } from '../lib/list-look';
 
-/** Why a row needs you, most urgent first. `other`: a returned review, a session going round in circles. */
+/** What a row is marked for, most urgent first. `other`: a session going round in circles. */
 export const NEED_KINDS = ['approval', 'question', 'crashed', 'other'] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 
-/** The mark a row wears, from the paint every "N need you" is counted by. */
+/** The mark a row wears. None for what only waits for you (issue 2341): the word and the lit row say that. */
 export function needKind(paint: AttentionPaint): NeedKind | undefined {
-  if (!paint.lit || paint.finished) return undefined;
+  if (!paint.call || paint.call === 'waiting') return undefined;
+  if (paint.call === 'looping') return 'other';
   if (paint.token === 'needs-permission') return 'approval';
   if (paint.token === 'needs-input') return 'question';
   return paint.token === 'crashed' ? 'crashed' : 'other';

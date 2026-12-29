@@ -30,7 +30,7 @@ async function mountRail(onNewSession?: () => void): Promise<HTMLElement> {
     root!.render(
       <SessionsRail
         sessions={[]}
-        needing={new Set<string>()}
+        calls={new Map()}
         palette={['var(--status-working)']}
         onRename={noop}
         onFocus={noop}

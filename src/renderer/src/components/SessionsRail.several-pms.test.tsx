@@ -82,7 +82,7 @@ async function mount(project: RailProject, sessions = ALL, needing: string[] = [
     root.render(
       <SessionsRail
         sessions={sessions}
-        needing={new Set(needing)}
+        calls={new Map(needing.map((id) => [id, 'needs'] as const))}
         palette={['red']}
         selectedId={null}
         pinned={new Set<string>()}

@@ -115,13 +115,13 @@ const AT_WORK: ReadonlySet<string | undefined> = new Set(['starting', 'working',
 
 /**
  * The sessions of ended items that stay in the list (issue 2256): one the user
- * pinned, one in which anything still runs, and one that needs the user, for
+ * pinned, one in which anything still runs, and one that calls the user, for
  * whatever reason. THE ONE ANSWER: the list, its totals, the list across the
  * top, the badge on the app's icon, the number keys and Needs you all go by it,
  * so none of them counts a session that another says is not there.
  *
- * `needing`: the cards every "N need you" counts, so a crash, a returned review
- * and a session going round in circles are in it. `background`: what runs on
+ * `calling`: the cards that call the user (`callingCards`), so a crash, a returned
+ * review and a session going round in circles are in it. `background`: what runs on
  * after a turn. `held`: the requests Needs you has a line for.
  */
 export function stayingOf(
@@ -129,7 +129,7 @@ export function stayingOf(
   work: WorkByPm,
   by: {
     pinned: ReadonlySet<string>;
-    needing: ReadonlySet<string>;
+    calling: ReadonlyMap<string, unknown>;
     background: ReadonlyMap<string, readonly unknown[]>;
     held: ReadonlyArray<{ cardId?: string; sessionId: string }>;
   }
@@ -141,7 +141,7 @@ export function stayingOf(
   const stay = sessions.filter(
     (s) =>
       ended.some((w) => w.ended.has(s.id)) &&
-      (by.pinned.has(s.id) || by.needing.has(s.id) || by.background.has(s.id) || AT_WORK.has(s.status) || asks(s))
+      (by.pinned.has(s.id) || by.calling.has(s.id) || by.background.has(s.id) || AT_WORK.has(s.status) || asks(s))
   );
   return stay.length === 0 ? NONE_STAY : new Set(stay.map((s) => s.id));
 }

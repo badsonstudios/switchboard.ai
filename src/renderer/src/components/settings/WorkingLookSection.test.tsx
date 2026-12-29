@@ -129,7 +129,7 @@ describe('the status mark, which two of the looks restyle', () => {
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
-      root!.render(<StatusMark status={status} needsYou={false} />);
+      root!.render(<StatusMark status={status} />);
     });
     return host;
   }

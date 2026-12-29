@@ -1,9 +1,9 @@
-// The "N need you" count on switchboard's own icon (#1605): the Windows
+// The count of the sessions that call the user on switchboard's own icon (#1605): the Windows
 // taskbar overlay first (Dan, 2026-11-17), the macOS Dock badge, and the Linux
 // launcher where Electron can set one.
 //
-// THE RENDERER COUNTS, THIS ONLY DRAWS. The number is the window's own
-// "N need you" total (`needCount`), sent here whenever it changes, so the icon
+// THE RENDERER COUNTS, THIS ONLY DRAWS. The number and its words are the
+// window's own (`badgeOf`), sent here whenever it changes, so the icon
 // and the window can never disagree. A setting in the window turns it off, and
 // "off" arrives here as a count of 0, which clears the badge.
 //

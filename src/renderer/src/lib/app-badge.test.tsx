@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { APP_BADGE_KEY, appBadgeOf, badgeText, resetAppBadgeForTests, setAppBadge, useAttentionBadge } from './app-badge';
+import i18next from 'i18next';
+import { initI18nForTests } from '../i18n/test-i18n';
+import { APP_BADGE_KEY, appBadgeOf, badgeOf, badgeText, resetAppBadgeForTests, setAppBadge, useAttentionBadge } from './app-badge';
 import { uiDelete, uiGet } from './ui-state';
 
 declare global {
@@ -53,6 +55,16 @@ describe('the count on the app icon (#1605)', () => {
     expect(badgeText(1)).toBe('1');
     expect(badgeText(9)).toBe('9');
     expect(badgeText(10)).toBe('9+');
+  });
+
+  // on main it was the one sign of a loop and of a returned review while the user is away
+  it('counts every session that calls the user, and names each kind in its own words (issue 2341)', async () => {
+    await initI18nForTests();
+    const sessions = ['a', 'b', 'c', 'd', 'e', 'calm'].map((id) => ({ id }));
+    const calls = new Map([['a', 'needs'], ['b', 'crashed'], ['c', 'looping'], ['d', 'waiting'], ['e', 'crashed'], ['gone', 'needs']] as const);
+    expect(badgeOf(i18next.t, sessions, calls)).toEqual({ count: 5, label: '1 needs you, 2 crashed, 1 keeps failing, 1 waiting for you' });
+    expect(badgeOf(i18next.t, sessions, new Map([['b', 'crashed']]))).toEqual({ count: 1, label: '1 crashed' });
+    expect(badgeOf(i18next.t, sessions, new Map())).toEqual({ count: 0, label: '' });
   });
 
   it('sends the count and its words when it changes, and 0 clears it', async () => {

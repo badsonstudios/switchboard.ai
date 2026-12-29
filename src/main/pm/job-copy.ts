@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 import { errorText } from '../../shared/error-text';
-import { workerOf, type Job, type JobItem } from '../../shared/pm';
+import { markOf, workerOf, type Job, type JobItem } from '../../shared/pm';
 import type { Logger } from '../log/logger';
 
 /** An address inside a table cell and a Markdown link: what would end either is written as its code. */
@@ -24,7 +24,8 @@ function standing(i: JobItem): string {
     const name = i.ending.kind[0].toUpperCase() + i.ending.kind.slice(1);
     return `${name}${i.ending.reason ? `: ${i.ending.reason}` : ''}`;
   }
-  return i.needsYou ? `${i.stage}. Needs you: ${i.needsYou.reason}` : i.stage;
+  const mark = markOf(i);
+  return mark ? `${i.stage}. ${mark.tone === 'stuck' ? 'Stuck' : 'Waiting for you'}: ${mark.reason}` : i.stage;
 }
 
 export function renderJob(job: Job, pmName: string): string {

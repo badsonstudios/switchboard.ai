@@ -22,7 +22,7 @@
     "soundsHint": "Give every session its own sound, so you can tell which one wants you without looking. Off, they all share the same beep. Change a session's sound from its ⋯ menu.",
     "speakOn": "🗣 announce",
     "speakOff": "🗣 silent",
-    "speakHint": "Say out loud which session needs you, by its name — \"BrainHarbor needs your input\" — but only while switchboard isn't the window you're in.",
+    "speakHint": "Say out loud which session is calling you, by its name — \"BrainHarbor needs your input\" — but only while switchboard isn't the window you're in.",
     "speakSample": "Announcements are on",
     "placementLabel": "Where sessions are listed",
     "placement": {
@@ -694,7 +694,7 @@
       "qaMode": "With a start command, no reviewer is started unless you choose one here.",
       "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, leave this unticked. Switchboard does not remove the command’s worktrees when an item ends.",
-      "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item needs you and nothing is closed.",
+      "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item is stuck and nothing is closed.",
       "wrapUpCommand": "When every item of a job has ended, the PM runs this once, before it writes its report.",
       "playbook": "The PMs of this project read this after the playbook.",
       "workerBrief": "Every worker session in this project reads this, with a start command too."
@@ -743,6 +743,10 @@
     "openHint": "Open a git repo as a project: each piece of work gets its own branch and folder",
     "stands": {
       "needs": "{n, plural, one {# needs you} other {# need you}}",
+      "crashed": "{n} crashed",
+      "stuck": "{n} stuck",
+      "looping": "{n, plural, one {# keeps failing} other {# keep failing}}",
+      "waiting": "{n} waiting for you",
       "working": "{n} working",
       "paused": "paused",
       "pausedPms": "{n, plural, one {# PM paused} other {# PMs paused}}",
@@ -830,7 +834,12 @@
     "tree": {
       "fold": "Sessions under {name}",
       "under": "Under {name}",
-      "needYou": "{n, plural, one {# session under it needs you} other {# sessions under it need you}}"
+      "calls": {
+        "needs": "{n, plural, one {# session under it needs you} other {# sessions under it need you}}",
+        "crashed": "{n, plural, one {# session under it crashed} other {# sessions under it crashed}}",
+        "looping": "{n, plural, one {# session under it keeps failing} other {# sessions under it keep failing}}",
+        "waiting": "{n, plural, one {# session under it is waiting for you} other {# sessions under it are waiting for you}}"
+      }
     },
     "eyebrow": "Sessions · {count}",
     "empty": "No sessions yet",
@@ -853,6 +862,8 @@
       "approval": "{count, plural, one {# approval} other {# approvals}}",
       "question": "{count, plural, one {# question} other {# questions}}",
       "crashed": "{count} crashed",
+      "stuck": "{count} stuck",
+      "looping": "{count, plural, one {# keeps failing} other {# keep failing}}",
       "waiting": "{count} waiting"
     },
     "rollupJoin": " · ",
@@ -929,6 +940,21 @@
     "minutes": "{count} min",
     "hours": "{hours} h {minutes} min",
     "hint": "Something this session started is still running. It carries on by itself, and the session picks up again when it finishes; this goes away then."
+  },
+  "calls": {
+    "line": "{who}: {why}",
+    "more": "and {n} more",
+    "openBoard": "Click for the first one on its board.",
+    "openSession": "Click to go to the first one.",
+    "spoken": "{of}: {count}. {lines} {go}",
+    "join": ", ",
+    "why": {
+      "question": "asks you a question",
+      "approval": "asks for your approval",
+      "crashed": "its session crashed",
+      "looping": "keeps hitting the same failure",
+      "waiting": "a review it asked for has come back"
+    }
   },
   "urgency": {
     "needYou": "{n, plural, one {# needs you} other {# need you}}",
@@ -2255,7 +2281,7 @@
   },
   "events": {
     "eyebrow": "Events",
-    "empty": "Nothing needs you right now",
+    "empty": "Nothing to deal with right now",
     "unknownSession": "(closed session)",
     "reconnectOffer": "A saved monitor is back — restore its pop-out layout?",
     "restore": "Restore",
@@ -3521,7 +3547,7 @@
     "pillFoldedHint": "Folded away. Click to bring it back.",
     "edgeStartIcon": "‹",
     "edgeEndIcon": "›",
-    "edgeNeed": "{count, plural, one {# session that needs you is} other {# sessions that need you are}} past this end. Scroll there.",
+    "edgeCalls": "Past this end: {calls}. Scroll there.",
     "edgeMore": "More sessions past this end. Scroll there.",
     "edgeNone": "Nothing more past this end"
   },
@@ -3599,9 +3625,8 @@
   },
   "appBadge": {
     "title": "Count on the app icon",
-    "label": "{count, plural, one {# session needs you} other {# sessions need you}}",
-    "check": "Show how many sessions need you on switchboard's taskbar icon",
-    "note": "The same number as \"N need you\" in the window. It goes away when nothing needs you."
+    "check": "Show how many sessions call you on switchboard's taskbar icon",
+    "note": "It counts the sessions that need you, crashed or keep failing, and those with a review back for you. It goes away when there are none."
   },
   "keepAwake": {
     "title": "Keep the computer awake",
@@ -4483,12 +4508,18 @@
   "pmBoard": {
     "tab": "Board",
     "label": "Board of {name}",
-    "needsYou": "Needs you",
+    "move": {
+      "needs": "Needs you",
+      "stuck": "Stuck",
+      "waiting": "Waiting for you"
+    },
     "pr": "PR",
     "prNumber": "PR {number}",
     "count": {
       "stage": "{n} {stage}",
       "needs": "{n, plural, one {# needs you} other {# need you}}",
+      "stuck": "{n} stuck",
+      "waiting": "{n} waiting for you",
       "failed": "{n} failed",
       "cancelled": "{n} cancelled",
       "done": "{n} done",
@@ -4640,6 +4671,8 @@
     "filter": {
       "only": "Showing only {job}.",
       "needs": "{n, plural, one {# item of another job needs you.} other {# items of other jobs need you.}}",
+      "stuck": "{n, plural, one {# item of another job is stuck.} other {# items of other jobs are stuck.}}",
+      "waiting": "{n, plural, one {# item of another job is waiting for you.} other {# items of other jobs are waiting for you.}}",
       "all": "Show all items"
     },
     "finished": {
@@ -4680,7 +4713,8 @@
       "failedWhy": "Failed: {what}",
       "cancelled": "Cancelled {when}",
       "cancelledWhy": "Cancelled: {what}",
-      "needsYou": "{what}",
+      "stuck": "{what}",
+      "waiting": "{what}",
       "finishing": "Done. The finish command is running",
       "question": "Its session is asking you a question",
       "approval": "Its session is waiting for your approval",

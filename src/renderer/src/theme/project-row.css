@@ -180,9 +180,44 @@
   align-self: center;
   margin-block-start: 0;
 }
+/* what calls the user is never cut (issue 2341): beside the name where both fit, else under it */
+.rail-row[data-pm]:has([data-pm-words] [data-call-count]) {
+  align-items: flex-start !important;
+}
+.rail-row[data-pm]:has([data-pm-words] [data-call-count]) > :is(.pm-fold, .pm-tag, .ai-badge) {
+  align-self: flex-start !important;
+  margin-block-start: 0 !important;
+}
+.rail-row[data-pm]:has([data-pm-words] [data-call-count]) [data-row-line] {
+  flex-wrap: wrap !important;
+  row-gap: 0;
+}
+.rail-row[data-pm]:has([data-pm-words] [data-call-count]) [data-row-name] {
+  flex-basis: 84px;
+}
+.rail-row[data-pm]:has([data-pm-words] [data-call-count]) [data-row-tail] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+.rail-row[data-pm] [data-pm-words]:has([data-call-count]) {
+  flex-shrink: 1;
+  min-inline-size: 0;
+  line-height: 15px;
+  white-space: normal;
+}
+/* a line ends between two of them, never inside one */
+:is([data-pm-words], [data-project-summary], [data-other-calls]) > * {
+  white-space: nowrap;
+}
+/* ...but for one that has not the room even on a line of its own, in a wide font: in two, not under the marks */
+[data-pm-words] > [data-call-count] {
+  display: inline-block;
+  max-inline-size: 100%;
+  white-space: normal;
+}
 @container rail-list (max-width: 240px) {
-  /* one thing of them, and the first is the one that matters most */
-  .rail-row[data-pm] [data-pm-word] ~ * {
+  /* all that calls the user; else one thing, and the first is the one that matters most */
+  .rail-row[data-pm] [data-pm-word] ~ *:not([data-call-count], .pm-dot:has(+ wbr + [data-call-count]), wbr) {
     display: none;
   }
   .rail-row[data-pm] {
@@ -201,6 +236,12 @@
   }
   [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
     align-items: flex-start !important;
+  }
+  /* from under the tag, not the name: "1 waiting for you" has to fit beside the marks, in any font */
+  [data-list-look='tree'] .rail-row[data-pm] [data-row-tail]:has([data-call-count]),
+  [data-list-look='boxed'] .rail-row[data-pm] [data-pm-words]:has([data-call-count]) {
+    max-inline-size: calc(100% + 28px);
+    margin-inline-start: -28px;
   }
 }
 /* ...and in the boxes the ✕ gives its room to the name: it comes up in the place of
@@ -394,4 +435,71 @@
   padding: 5px 7px;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* ── a count that calls the user, and what it counts (issue 2298) ─────────── */
+[data-call-count] {
+  cursor: pointer;
+}
+[data-call-count]:hover {
+  text-decoration: underline;
+}
+/* the keyboard's way to the same: out of sight, and out of the row's layout,
+   until the focus is on it. In the list's own stacking, so under every menu */
+.calls-peek {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 100%;
+  inset-inline: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--group-frame);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: 11px/1.4 var(--font-ui);
+  text-align: start;
+  cursor: pointer;
+}
+.calls-peek:not(:focus-visible) {
+  inset: 0 auto auto 0;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.calls-peek > * {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.calls-peek > b {
+  color: var(--tone-ink);
+}
+.calls-peek > i {
+  color: var(--muted);
+  font-style: normal;
+}
+/* the foot of the list, on a line of its own, and the line across the top, beside "N need you" */
+[data-other-calls] {
+  font-size: 10px;
+}
+nav [data-other-calls] {
+  display: block;
+  margin-block-start: 3px;
+  line-height: 15px;
+}
+[data-strip-line] [data-other-calls] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-other-call] {
+  color: var(--tone-ink);
 }

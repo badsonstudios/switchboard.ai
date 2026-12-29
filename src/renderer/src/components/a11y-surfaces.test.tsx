@@ -82,7 +82,7 @@ function rail(
       projects={over.withProject ? [project] : []}
       projectActions={{ open: noop, rename: noop, recolor: noop, remove: noop }}
       starters={new Map(over.withProject ? [['w1', 'pm']] : [])}
-      needing={new Set<string>()}
+      calls={new Map()}
       selectedId={'selectedId' in over ? (over.selectedId ?? null) : 'c1'}
       palette={['var(--status-working)', 'var(--status-crashed)']}
       onRename={noop}

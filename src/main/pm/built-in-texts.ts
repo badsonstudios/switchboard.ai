@@ -126,7 +126,8 @@ It reports exactly once: \`done\`, \`failed\` or \`blocked\`.
 - **Blocked:** answer it yourself if the job or the project's documents answer
   it, by sending the worker session a message. If only the user can, set
   \`needs_you\` on the item with what they have to do, and carry on with the
-  others.
+  others. The item then says "Waiting for you", with your words. Do the same for
+  one the user asked you to hold, and say what you wait to hear.
 
 When you send a worker session that has reported more to do, switchboard opens
 its report again: it reports once more when that is done, which is what wakes
@@ -137,7 +138,7 @@ The user can open any worker session and take it over. \`read_job\` says when
 they were the last to message one: leave that session alone until it reports.
 
 Keep the board right as you go: \`update_item\` for the stage, the pull request and
-"needs you"; \`end_item\` the moment an item is over. Start the next item as
+what waits for the user; \`end_item\` the moment an item is over. Start the next item as
 soon as a place is free, and look at the waves again first: what just finished
 may have changed what can run.
 

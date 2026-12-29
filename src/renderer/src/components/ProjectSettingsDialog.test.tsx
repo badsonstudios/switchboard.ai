@@ -252,7 +252,7 @@ describe('the project rules', () => {
     const said = document.body.textContent ?? '';
     expect(said).not.toContain('does not run it yet');
     expect(said).toContain('Once an item is Done, its worker session runs this, and only then is anything closed');
-    expect(said).toContain('the item needs you and nothing is closed');
+    expect(said).toContain('the item is stuck and nothing is closed');
     expect(said).toContain('the PM runs this once, before it writes its report');
     // the slot is shown as it is typed
     expect(said).toContain('{item} is the item’s id');

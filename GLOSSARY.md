@@ -47,8 +47,16 @@ The three ways an **item** ends. Done means it reached the last **stage**; Faile
 _Avoid_: closed, complete, abandoned
 
 **Needs you**:
-The mark on an **item** that is stuck until the user acts, such as a sign-in, a question or a decision. It sits on top of the item's **stage**; it is not a stage of its own. Also the block at the top of the Sessions list that collects everything waiting on the user, from every **project**.
-_Avoid_: blocked (as a stage), waiting, inbox
+A session holds an approval or asks a question, and cannot go on until the user answers. Said of that session, of the **item** it works on and in the counts; also the block at the top of the Sessions list that has a line for each such request, from every **project**. On an item it sits on top of the **stage**; it is not a stage of its own.
+_Avoid_: blocked (as a stage), inbox; using it for anything that is not an approval or a question (that is **Waiting for you** or **Stuck**)
+
+**Waiting for you**:
+Everything else that is the user's move. On an **item**: the **PM** marked it, with the reason, such as a pull request to merge, a sign-in, steps only the user can do, or work parked at their request. On a session: it finished its turn, or a review it asked for came back.
+_Avoid_: on hold (as a state), blocked, needs you
+
+**Stuck**:
+Something broke on an **item** and only the user can put it right: its finish command did not get through, its worktree is gone, or Claude does not have its start command.
+_Avoid_: failed (that is a way an item ends), needs you
 
 **Awaiting PRs**:
 The block beside **Needs you** that lists the pull requests waiting on the user.

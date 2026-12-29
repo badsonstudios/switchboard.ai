@@ -13,8 +13,9 @@ import { ShowingMark } from './ShowingMark';
 import { useTranslation } from 'react-i18next';
 import { RailSession } from '../model/types';
 import {
+  callCounts,
   finishedCount,
-  needCount,
+  itemCalls,
   rollupLead,
   waitRollup,
   ROLLUP_TOKEN,
@@ -26,6 +27,10 @@ import { approvalAttrs, approvalHint, waitingOnApproval } from '../lib/approval-
 import { useApprovalWatch } from '../lib/use-approval-watch';
 import { useWaitDismissed } from '../lib/use-wait-dismissed';
 import { useInBackground } from '../lib/use-background';
+import { CALLS } from '../../../shared/pm-board';
+import { useProjectStands } from '../lib/pm-records';
+import { stripCallAttrs } from '../lib/strip-overflow';
+import type { CallingCards } from '../lib/queue';
 import { StatusMark } from './StatusMark';
 import { tint } from '../lib/tint';
 
@@ -62,8 +67,8 @@ export function StripProjectEntry(props: {
   name: string;
   color: string;
   members: readonly RailSession[];
-  /** the cards with an outstanding demand — the count's whole input (#621) */
-  needing: ReadonlySet<string>;
+  /** the cards that call the user, and why: the counts' whole input (#621) */
+  calls: CallingCards;
   /** finished work nobody has looked at (#1219); absent = none */
   finished?: ReadonlySet<string>;
   /** messages other sessions have left, per card (#774) */
@@ -89,16 +94,19 @@ export function StripProjectEntry(props: {
   const waitDismissed = useWaitDismissed();
   const inBackground = useInBackground(); // #1752: its own count, not "waiting"
   const cell = React.useRef<HTMLDivElement | null>(null);
-  // THE COUNT AND THE ROWS AGREE (#1137): this is `needCount` over the same
-  // `needing` set the rows in the list are lit from, so "2 need you" is exactly
+  // THE COUNT AND THE ROWS AGREE (#1137): this is counted over the same
+  // `calls` the rows in the list are lit from, so "2 need you" is exactly
   // two highlighted rows. It is never re-derived from the members' statuses.
-  const need = needCount(props.members, props.needing);
+  const counts = callCounts(props.members, props.calls);
+  // ...and what its PMs left for the user on items no session calls for, which
+  // the line above counts too (issue 2341)
+  const items = itemCalls(useProjectStands(props.projectId).called, props.calls);
   // ...and the second number, from its own set (#1219). A session is in one
   // or the other, so the two add up to the rows that are lit.
   const done = props.finished ? finishedCount(props.members, props.finished) : 0;
   // #1202: a project drawn as one box is the only thing on screen for the
   // sessions inside it, so it carries their approval cue, on the soonest clock
-  const approval = useApprovalWatch(waitingOnApproval(props.members, props.needing));
+  const approval = useApprovalWatch(waitingOnApproval(props.members, props.calls));
   // #1179: something inside is working, and the closed box says so: it wears the
   // same "working" look a session does (tokens.css, "a working session"), in the
   // PROJECT's colour, since it is the project being marked.
@@ -109,16 +117,20 @@ export function StripProjectEntry(props: {
   // time, and the thing that needs you wins.
   const rollup = waitRollup(
     props.members,
-    (id) => props.needing.has(id) || (props.finished?.has(id) ?? false),
+    (id) => props.calls.has(id) || (props.finished?.has(id) ?? false),
     (id) => sessionStore.hasHeldQuestion(id),
     waitDismissed,
-    inBackground
+    inBackground,
+    (id) => props.calls.get(id) === 'looping',
+    items
   );
+  // the most urgent call in it: it is lit for that, and not animated as "working"
+  const call = CALLS.find((c) => (c !== 'stuck' && counts[c] > 0) || ((c === 'stuck' || c === 'waiting') && items[c] > 0));
   const lead = rollupLead(rollup);
   const leadToken =
     lead === undefined ? undefined : lead === 'working' ? 'working' : ROLLUP_TOKEN[lead];
   const waitingLead = lead !== undefined && lead !== 'working';
-  const showsWorking = lead === 'working' && need === 0 && done === 0;
+  const showsWorking = lead === 'working' && !call && done === 0;
   const waitingHere = props.members.reduce((n, m) => n + (props.waiting.get(m.id) ?? 0), 0);
   const range = chordRange(props.members, props.ordinalOf);
   const foldedHere = props.folded ? props.members.filter((m) => props.folded!.has(m.id)).length : 0;
@@ -132,10 +144,11 @@ export function StripProjectEntry(props: {
       ref={cell}
       data-strip-project={props.projectId}
       onContextMenu={props.onContextMenu}
-      data-needs-you={need > 0}
+      data-needs-you={counts.needs > 0}
+      data-call={call}
       {...approvalAttrs(approval)}
       // read back by the strip when it measures what is off each end
-      data-strip-item-need={need}
+      {...stripCallAttrs(counts)}
       data-strip-project-finished={done}
       // the handle the "working" looks hang off, exactly as on a row or a pill
       data-session-status={showsWorking ? 'working' : undefined}
@@ -266,7 +279,7 @@ export function StripProjectEntry(props: {
           {/* the spinner (or, in look 6, the bars) a working session has, for
               a project that has one inside. Not while it needs you: its
               one mark then is the yellow words. */}
-          {showsWorking && <StatusMark status="working" needsYou={false} />}
+          {showsWorking && <StatusMark status="working" />}
           <span
             data-strip-project-summary
             style={{

@@ -22,13 +22,14 @@ import {
   type PmRecord,
   type PmSettings,
   projectAtOnce,
+  saysNoCommand,
 } from '../../shared/pm';
 import type { SessionStatus } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import type { NoticeText } from '../sessions/started-sessions';
 import { settingsTold } from './job-edit';
 import type { JobBook } from './job-ends';
-import { pausedWords, saysNoCommand } from './job-record';
+import { pausedWords } from './job-record';
 import { AFTER_WORDS, STILL_WAITING, choice, settingsBlock } from './prompts';
 
 // ── the words ───────────────────────────────────────────────────────────────

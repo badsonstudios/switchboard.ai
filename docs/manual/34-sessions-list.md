@@ -41,8 +41,12 @@ At the end of the heading, a few words say how the project stands, with all its 
 
 | You see | It means |
 |---|---|
-| **1 needs you** | One thing in this project needs you: a session that waits for an answer, crashed, goes round in circles or has a review for you, or an item the PM says you have to look at. Your own sessions in its folders count too |
-| **3 working** | Three items are being worked on or checked, and none of those needs you |
+| **1 needs you** | One session in this project asks for your approval or asks you a question. Your own sessions in its folders count too |
+| **1 crashed** | A session ended by itself |
+| **1 stuck** | Something broke on an item, such as its finish command |
+| **1 keeps failing** | A session runs into the same error again and again |
+| **2 waiting for you** | Two things are your move: an item its PM left for you, such as a pull request to merge or work you put on hold, or a review that has come back |
+| **3 working** | Three items are being worked on or checked, and none of those calls you |
 | **paused** | The work is paused or stopped. Nothing new is started |
 | **1 PM paused** | One of its PMs is paused, and others are not |
 | **PM replied** | The project is folded, and a PM in it finished what it was doing and waits for you to read it |
@@ -50,8 +54,12 @@ At the end of the heading, a few words say how the project stands, with all its 
 | **calm** | There is work, and right now nobody is working on it |
 | **idle** | There is no work |
 
-A folded project says the same, so nothing in it can need you without the heading saying so.
-Point at the words to read the jobs behind them, for each PM by its name.
+**Point at a count that calls you** to read which ones it means and why. **Click it** to go to the first one:
+an item opens on its PM's board, a session opens itself. With the keyboard, press `Tab` from the heading: the
+same list opens under it, and `Enter` goes there.
+
+A folded project says the same, so nothing in it can call you without the heading saying so.
+Point at the other words to read the jobs behind them, for each PM by its name.
 
 ## A PM's row
 
@@ -68,7 +76,7 @@ words, and the icon of its AI, with a ring that turns while the PM is busy.
   click does not start it.
 - **paused**: this PM starts nothing new. The other PMs go on.
 - **Fold a PM's work** with the small arrow in front. Its row then says what is under it, such as
-  **1 needs you · 3 working**.
+  **1 needs you · 1 waiting for you · 3 working**. You can point at those counts and click them, as on the heading.
 - **Right-click the row** for the PM's own menu: **Show the board**, **Pause the work**, **Close
   session** and more.
 
@@ -87,10 +95,13 @@ number, its title and its stage.
   too. Clicking it shows the board, and starts nothing. (Close a worker session *before* it
   reported and its item is [cancelled](26-projects.md#if-you-close-a-worker-session-yourself),
   so its line goes.)
+- **An item that waits for you, or is stuck, says so** in the place of its stage. Point at the line to
+  read why. Clicking the line shows it on the board when it has no session. See
+  [When an item needs you](26-projects.md#when-an-item-needs-you).
 - **A finished item leaves the list.** It is on the board, with everything else that is done.
   Its sessions leave the list with it, and are not counted in it any more. One that is still
   busy, that needs you or that you pinned stays until that is over. Something it left running
-  in the background keeps it busy, and one that crashed needs you.
+  in the background keeps it busy, and one that crashed stays too.
 - **A review** is one step further in, under the item it checks.
 
 The branch, the pull request and the worktree of an item are on the
@@ -116,7 +127,7 @@ It stands one step in, under the one it was started for. That is the only rule:
 
 Good to know:
 
-- **Fold them away** with the small arrow on the row above. If one of them then needs you, the
+- **Fold them away** with the small arrow on the row above. If one of them then calls you, the
   row above says so: **1 session under it needs you**.
 - **Nothing gets lost.** Close the session above and the ones under it move up one level.
 - Moving a session takes what is under it along.

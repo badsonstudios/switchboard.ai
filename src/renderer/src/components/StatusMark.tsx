@@ -16,17 +16,18 @@
 // one a session that is NOT working ever has.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SessionCall } from '../../../shared/pm-board';
 import { attentionPaint, presentStatus } from '../lib/rail-view';
 import { tint } from '../lib/tint';
 
 export function StatusMark(props: {
   status: string | undefined;
-  /** is this session one of the N being counted (#1137) — it decides the hue */
-  needsYou: boolean;
+  /** why this session is lit, if it is (#1137) — it decides the hue */
+  call?: SessionCall;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const p = presentStatus(props.status);
-  const paint = attentionPaint(props.status, props.needsYou);
+  const paint = attentionPaint(props.status, props.call);
   const hue = `var(--status-${paint.token})`;
   const ink = `var(--status-${paint.token}-ink)`;
   return p.spinner ? (

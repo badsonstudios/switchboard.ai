@@ -57,6 +57,7 @@ import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
 import { WorkerAsks } from './WorkerAsks';
 import { WorktreeRow } from './WorktreeRow';
+import { revealed, useWish } from '../lib/board-reveal';
 import '../theme/pm-board.css';
 
 const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
@@ -69,6 +70,37 @@ function useCard(cardId: string | undefined): RailSession | undefined {
 const openWeb = (url: string): void => {
   void window.switchboard?.files?.openExternal?.(url)?.catch(() => false);
 };
+
+/**
+ * Brings the item that a count in the Sessions list stands for into view (issue
+ * 2298), and marks it for a moment. `clear`: may that job's items be seen? If not
+ * it ends the filter, and the next drawing has them.
+ */
+function useReveal(root: React.RefObject<HTMLElement | null>, pm: string, visible: boolean, clear: (jobId: string) => boolean): void {
+  const wish = useWish(pm);
+  const [lit, setLit] = React.useState<HTMLElement | null>(null);
+  React.useEffect(() => {
+    if (!wish || !visible || !clear(wish.jobId)) return;
+    const row = [...(root.current?.querySelectorAll<HTMLElement>('[data-pm-row]') ?? [])].find(
+      (r) => r.dataset.pmRow === wish.itemId && r.dataset.pmRowJob === wish.jobId
+    );
+    if (!row) return;
+    row.scrollIntoView?.({ block: 'center' });
+    row.querySelector<HTMLElement>('[data-pm-open]')?.focus({ preventScroll: true });
+    setLit(row);
+    revealed(wish);
+  });
+  React.useEffect(() => {
+    if (!lit) return;
+    lit.dataset.revealed = 'true';
+    const done = setTimeout(() => setLit(null), REVEALED_MS);
+    return () => {
+      clearTimeout(done);
+      delete lit.dataset.revealed;
+    };
+  }, [lit]);
+}
+const REVEALED_MS = 1_800;
 
 export function PmBoard(props: {
   cardId: string;
@@ -116,11 +148,16 @@ export function PmBoard(props: {
     root.current?.querySelector<HTMLElement>('[data-pm-job-pick][aria-pressed="true"]')?.focus();
     pick(null);
   };
+  useReveal(root, props.cardId, props.visible ?? true, (jobId) => {
+    if (!one || one.id === jobId) return true;
+    pick(null);
+    return false;
+  });
   const asks = { pmCardId: props.cardId, visible: props.visible ?? true, colorScheme: props.colorScheme };
 
   const open = (row: BoardRow): void => {
     // the session that is asking, when that is why the item needs the user
-    const asking = row.needsYou && row.needsYou.why !== 'said' ? row.needsYou.cardId : undefined;
+    const asking = row.move?.tone === 'needs' ? row.move.cardId : undefined;
     const on = [asking, sessionOnItem(row)?.cardId, row.worker?.cardId].filter((c): c is string => c !== undefined);
     if (on.some((cardId) => openSessionLink(cardId, 'pm-board'))) return setSaid('');
     setSaid(t(on.length === 0 ? 'pmBoard.openNone' : 'pmBoard.openClosed', { item: row.item.id }));
@@ -159,7 +196,7 @@ export function PmBoard(props: {
         </p>
       ) : (
         <>
-          <FilterBar job={one} needs={hidden.reduce((n, j) => n + jobStands(j, waiting).needs, 0)} onAll={showAll} />
+          <FilterBar job={one} moves={hidden.map((j) => jobStands(j, waiting))} onAll={showAll} />
           {shown.length === 1 && <JobFacts job={shown[0]} />}
           {/* a column can be too narrow to read a request in. Of every job: a filter hides no request */}
           {layout === 'columns' && jobs.some((j) => j.items.length > 0) && <WorkerAsks {...asks} place="columns" />}
@@ -382,7 +419,8 @@ function ListRow(props: {
       data-pm-row={row.item.id}
       data-pm-row-job={row.job.id}
       data-tone={row.tone}
-      data-needs-you={row.needsYou ? 'true' : undefined}
+      data-needs-you={row.move?.tone === 'needs' ? 'true' : undefined}
+      data-call={row.move?.tone}
       onClick={() => props.onOpen(row)}
     >
       <div role="cell" className="pmb-cell-item">
@@ -449,7 +487,8 @@ function ColumnCard(props: {
       data-pm-row={row.item.id}
       data-pm-row-job={row.job.id}
       data-tone={row.tone}
-      data-needs-you={row.needsYou ? 'true' : undefined}
+      data-needs-you={row.move?.tone === 'needs' ? 'true' : undefined}
+      data-call={row.move?.tone}
       onClick={() => props.onOpen(row)}
     >
       <Title row={row} onOpen={props.onOpen} />
@@ -690,7 +729,7 @@ function Who(props: { row: BoardRow }): React.JSX.Element | null {
   return (
     <>
       <span className="pmb-who" data-pm-who={on.cardId}>
-        <StatusMark status={status} needsYou={!!props.row.needsYou} />
+        <StatusMark status={status} call={props.row.move?.tone === 'needs' ? 'needs' : undefined} />
         <span className="pmb-who-name" title={card.title}>
           {props.row.reviewer ? t('pmBoard.reviewer', { name: card.title }) : card.title}
         </span>

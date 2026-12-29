@@ -246,7 +246,7 @@ describe('folding it (issue 2323), in the Sessions list', () => {
       root.render(
         <SessionsRail
           sessions={sessionStore.getState().sessions}
-          needing={new Set<string>()}
+          calls={new Map()}
           palette={['var(--status-working)']}
           selectedId={null}
           pinned={new Set<string>()}

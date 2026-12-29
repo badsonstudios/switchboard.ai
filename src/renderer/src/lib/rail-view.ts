@@ -12,20 +12,24 @@
 //                             of STATUS. Its `needsYou` is "is this a status
 //                             that waits on a human", which the layout rules
 //                             still read (a blocked card is not folded away).
+//                             It is a LAYOUT word: on screen "needs you" is only
+//                             an approval or a question (issue 2341).
 //   attentionPaint()          whether the row and the lamp are LIT (tint, 4px
 //                             bar, name at 700, filled lamp). Since #1137 that
 //                             is the count's own answer, not the status's, so
-//                             "N need you" is exactly N lit rows.
-//   needCount()               how many demands are still ON YOUR PLATE. Drives
-//                             the per-group summary, the rail footer and the
-//                             strip's aggregate — and it counts the Events
-//                             window's own list, so dismissing an event
-//                             decrements it. See `lib/queue`'s `needingCards`.
+//                             a count of N is N rows you can find.
+//   callCounts()              how many demands are still ON YOUR PLATE, by what
+//                             is said of them. Drives the footer, the strip's
+//                             line and the app's badge, and it counts the
+//                             Events window's own list, so dismissing an event
+//                             decrements it. See `lib/queue`'s `callingCards`.
 //
 // Kept free of React and of colors: the component turns `token` into
 // var(--status-<token>) / var(--status-<token>-ink), which is the only place
 // the theme is allowed to matter (§5.20).
+import { SESSION_CALLS, type Call, type Called, type SessionCall } from '../../../shared/pm-board';
 import type { RailCardStatus } from '../../../shared/sessions';
+import type { CallingCards } from './queue';
 
 import type { WritingDirection } from './writing-direction';
 
@@ -300,6 +304,8 @@ export interface AttentionPaint {
    * "N finished", not "N need you", and it clears by being looked at.
    */
   finished: boolean;
+  /** why it is lit, when it is not for finished work. `needs` is the only "needs you" (issue 2341) */
+  call?: SessionCall;
 }
 
 /** Statuses a session cannot leave on its own: someone has to act. */
@@ -318,11 +324,11 @@ const BLOCKED: ReadonlySet<string> = new Set(['needs-input', 'needs-permission',
 const QUIET: ReadonlySet<string> = new Set(['ended']);
 
 /**
- * THE ONE RULE for the needs-you treatment on a row or a lamp (#1137).
+ * THE ONE RULE for whether a row or a lamp is LIT, and for what (#1137).
  *
- * `counted` is "is this session in `needingCards`" — the same set every
- * "N need you" readout counts. So a count of N is exactly N lit rows, by
- * construction: there is no second derivation to keep in step.
+ * `call` is this session's entry in `callingCards`, the map every count reads.
+ * So a count of N is exactly N lit rows, by construction: there is no second
+ * derivation to keep in step.
  *
  * ── WHAT THIS REPLACED ─────────────────────────────────────────────────────
  *
@@ -347,7 +353,7 @@ const QUIET: ReadonlySet<string> = new Set(['ended']);
  */
 export function attentionPaint(
   status: string | undefined,
-  counted: boolean,
+  call: SessionCall | undefined,
   /** in `finishedCards` (#1219): the other count, and never both */
   finished = false
 ): AttentionPaint {
@@ -355,8 +361,8 @@ export function attentionPaint(
   // lit for the count, but never in the waiting gold for a session that has
   // ended (#1362): its own neutral ramp
   const litToken: StatusToken = QUIET.has(status ?? '') ? p.token : 'waiting';
-  if (counted) {
-    return { lit: true, token: p.needsYou ? p.token : litToken, stateInk: true, finished: false };
+  if (call) {
+    return { lit: true, token: p.needsYou ? p.token : litToken, stateInk: true, finished: false, call };
   }
   // FINISHED, UNSEEN: lit in the `waiting` ramp so the count leads to a row you
   // can see, exactly as "N need you" does. The same invariant, a second number.
@@ -442,10 +448,17 @@ export function shownStatus<S extends string | undefined>(
    * finished turn is SHOWN as "background" while it is so. Ahead of a
    * dismissal: there is nothing to dismiss while the work is still going.
    */
-  background = false
-): S | 'needs-input' | 'idle' | 'background' {
+  background = false,
+  /**
+   * A review this session sent out has come back, and nobody has dealt with it
+   * (issue 2341). It is the user's move, so a calm session is SHOWN as waiting
+   * for them. One that is at work, or asks something, says that.
+   */
+  reviewBack = false
+): S | 'needs-input' | 'idle' | 'background' | 'done' {
   if (status === 'done' && background) return 'background';
-  if (status === 'done' && waitDismissed) return 'idle';
+  if (reviewBack && status === 'idle') return 'done';
+  if (status === 'done' && waitDismissed) return reviewBack ? 'done' : 'idle';
   return status === 'needs-permission' && heldQuestion ? 'needs-input' : status;
 }
 
@@ -530,6 +543,10 @@ export interface WaitRollup {
    * "calm". Its own part, in the alarm's colour.
    */
   crashed: number;
+  /** at work, and hitting the same failure again and again (#1668) */
+  looping: number;
+  /** items of its PMs on which something broke; only for a project (issue 2341) */
+  stuck?: number;
   waiting: number;
   /** busy and not waiting on you: the strip's "N working" (#1179) */
   working: number;
@@ -550,10 +567,10 @@ export interface WaitRollup {
  * invariant, kept): a session in one of the three states counts as that
  * state, and a session the count lit for something its status does not show —
  * a returned review on an idle author, which `waitPaint` washes in the
- * waiting gold — counts as waiting. `lit` is the union of the two counted
- * sets (`needing`, `finished`); omitted, only the states are counted. The "N
- * need you" totals (the rail's footer, the strip's own line, the status bar)
- * still count the Events window's list, which is the other question (#621).
+ * waiting gold — counts as waiting. `lit`: is it in a count (`callingCards`,
+ * `finishedCards`); omitted, only the states are counted. The totals (the rail's
+ * footer, the strip's own line, the badge) count the Events window's list, which
+ * is the other question (#621).
  */
 export function waitRollup(
   sessions: ReadonlyArray<{ id?: string; status?: string }>,
@@ -563,9 +580,14 @@ export function waitRollup(
   /** the store's `isWaitDismissed` (#1413): a dismissed "waiting" is calm here too */
   waitDismissed?: (id: string) => boolean,
   /** the store's `isInBackground` (#1752): not "waiting", its own count */
-  background?: (id: string) => boolean
+  background?: (id: string) => boolean,
+  /** it goes round in circles (issue 2341): its own word, not "waiting" */
+  looping?: (id: string) => boolean,
+  /** what its PMs left for the user, on items no session calls for */
+  items?: ItemCalls
 ): WaitRollup {
-  const r: WaitRollup = { approval: 0, question: 0, crashed: 0, waiting: 0, working: 0, background: 0 };
+  const r: WaitRollup = { approval: 0, question: 0, crashed: 0, looping: 0, waiting: items?.waiting ?? 0, working: 0, background: 0 };
+  if (items && items.stuck > 0) r.stuck = items.stuck;
   for (const s of sessions) {
     const status = shownStatus(
       s.status,
@@ -588,29 +610,52 @@ export function waitRollup(
     // so `lit` only still holds it for a demand of its own)
     const w =
       waitState(status) ??
+      (s.id !== undefined && looping?.(s.id) ? 'looping' : undefined) ??
       (s.id !== undefined && !QUIET.has(status ?? '') && lit?.(s.id) ? 'waiting' : undefined);
+    // its turn is over and its item is the user's move: one thing, said by the item
+    if (w === 'waiting' && s.id !== undefined && items?.by.has(s.id)) continue;
     if (w) r[w] += 1;
     else if (presentStatus(status).spinner) r.working += 1;
   }
   return r;
 }
 
-/** A roll-up's parts, most urgent first: the three waiting states, with a crash after a question. */
-export type RollupPart = 'approval' | 'question' | 'crashed' | 'waiting';
-const ROLLUP_ORDER: readonly RollupPart[] = ['approval', 'question', 'crashed', 'waiting'];
+/** The marks a project's roll-up counts beside its sessions, so that its box says what the line above it says. */
+export interface ItemCalls {
+  stuck: number;
+  waiting: number;
+  /** the PMs that left them and the sessions on those items: a finished turn of one of these is not counted once more */
+  by: ReadonlySet<string>;
+}
+
+/** ...from what the project's counts count (`calledOf`): the items no session calls for. */
+export function itemCalls(called: readonly Called[], calls: CallingCards): ItemCalls {
+  const marked = called.filter((c) => c.cardId === undefined && c.row !== undefined);
+  const of = (call: Call): number => marked.filter((c) => c.call === call).length;
+  const by = marked.flatMap((c) => [c.pm ?? '', ...c.row!.item.sessions.map((s) => s.cardId)]);
+  // one that calls for a reason of its own is counted for that
+  return { stuck: of('stuck'), waiting: of('waiting'), by: new Set(by.filter((id) => !calls.has(id))) };
+}
+
+/** A roll-up's parts, most urgent first, in the order of `CALLS`: "needs you" is said as what is asked. */
+export type RollupPart = 'approval' | 'question' | 'crashed' | 'stuck' | 'looping' | 'waiting';
+const ROLLUP_ORDER: readonly RollupPart[] = ['approval', 'question', 'crashed', 'stuck', 'looping', 'waiting'];
+const partOf = (r: WaitRollup, part: RollupPart): number => r[part] ?? 0;
 
 /** The ramp position each part is painted in. */
 export const ROLLUP_TOKEN: Readonly<Record<RollupPart, StatusToken>> = {
   ...WAIT_TOKEN,
   crashed: 'crashed',
+  stuck: 'crashed',
+  looping: 'waiting',
 };
 
 /**
- * The most urgent thing in a roll-up: approval > question > crashed > waiting
- * > working. Undefined when the group is calm.
+ * The most urgent thing in a roll-up: approval > question > crashed > stuck
+ * > looping > waiting > working. Undefined when the group is calm.
  */
 export function rollupLead(r: WaitRollup): RollupPart | 'working' | undefined {
-  for (const w of ROLLUP_ORDER) if (r[w] > 0) return w;
+  for (const w of ROLLUP_ORDER) if (partOf(r, w) > 0) return w;
   return r.working > 0 ? 'working' : undefined;
 }
 
@@ -641,7 +686,7 @@ export interface RollupWordPart {
  * most urgent first ("1 approval · 2 waiting").
  */
 export function rollupWaitingParts(r: WaitRollup): RollupWordPart[] {
-  return ROLLUP_ORDER.filter((w) => r[w] > 0).map((w) => ({ key: `rail.rollup.${w}`, count: r[w], state: w }));
+  return ROLLUP_ORDER.filter((w) => partOf(r, w) > 0).map((w) => ({ key: `rail.rollup.${w}`, count: partOf(r, w), state: w }));
 }
 
 /**
@@ -655,26 +700,28 @@ export function rollupQuietParts(r: WaitRollup): RollupWordPart[] {
 }
 
 /**
- * How many of these sessions have an OUTSTANDING DEMAND on them — the one rule
- * behind every "N need you" readout: the group-header summary, the rail footer
- * and the urgency strip's aggregate.
+ * How many of these sessions call the user, for each reason: the one rule behind
+ * the footer of the list, the strip's line, the app's badge and what a folded row
+ * says of what is under it.
  *
- * `needing` is `lib/queue`'s `needingCards` — the cards the Events window still
- * lists something for. It is NOT `presentStatus(status).needsYou`, which is
- * what this function used to count and what #621 was: dismissing an event took
- * it out of the Events window without moving the session's status, so the
- * counters went on reporting a demand nobody was still being shown. See
- * `needingCards` for why the feed is the authority here. The ROW treatment
- * reads the same set since #1137 — see `attentionPaint`.
- *
- * A set rather than a predicate so all three call sites are provably reading
- * the same derivation — the store computes it once, per push.
+ * `calls` is `lib/queue`'s `callingCards`: the cards the Events window still
+ * lists something for, and those that hold an approval or a question now.
  */
-export function needCount(
-  sessions: ReadonlyArray<{ id: string }>,
-  needing: ReadonlySet<string>
-): number {
-  return sessions.reduce((n, s) => (needing.has(s.id) ? n + 1 : n), 0);
+export function callCounts(sessions: ReadonlyArray<{ id: string }>, calls: CallingCards): Record<SessionCall, number> {
+  const n: Record<SessionCall, number> = { needs: 0, crashed: 0, looping: 0, waiting: 0 };
+  for (const s of sessions) {
+    const call = calls.get(s.id);
+    if (call) n[call]++;
+  }
+  return n;
+}
+
+/** ...of whatever kind: the number on the app's icon, and at the ends of the strip. */
+export const callTotal = (counts: Readonly<Record<SessionCall, number>>): number => SESSION_CALLS.reduce((n, c) => n + counts[c], 0);
+
+/** ...and how many NEED YOU, which is an approval or a question that is open now, and nothing else (issue 2341). */
+export function needCount(sessions: ReadonlyArray<{ id: string }>, calls: CallingCards): number {
+  return callCounts(sessions, calls).needs;
 }
 
 /**

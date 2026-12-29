@@ -56,7 +56,7 @@ async function mount(over: Partial<React.ComponentProps<typeof SessionsRail>> = 
     root.render(
       <SessionsRail
         sessions={SESSIONS}
-        needing={new Set<string>(['kid', 'one', 'g-a'])}
+        calls={new Map(['kid', 'one', 'g-a'].map((id) => [id, 'needs'] as const))}
         palette={['var(--status-working)']}
         selectedId="boss"
         pinned={new Set<string>()}

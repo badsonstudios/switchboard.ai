@@ -126,16 +126,31 @@ test.describe('sessions rail', () => {
     await expect(rail(w).getByText('need you')).toHaveCount(0);
   });
 
-  test('dismissing the event clears every "N need you" (#621)', async () => {
-    // The owner's dogfood report: he dismissed the events and the counters sat
-    // there. They counted the session's STATUS, and dismissing an event calls
-    // `EventFeed.forget` — which moves the Events window and nothing else. So
-    // the two surfaces disagreed about what "addressed" meant.
-    //
+  // The owner's dogfood report (#621): events were dismissed and the counters sat
+  // there. That holds for what is only something to look at, such as a crash. An
+  // approval that is still open is counted until it is answered since issue 2341:
+  // the board and the project's heading said "needs you" while the rest did not.
+  test('dismissing a crash clears its count and its row (#621)', async () => {
+    const { w, title } = await oneSession();
+    await streamPrompter(a)(title, '!exit 3');
+    const r = row(w, title);
+    await expect(r).toHaveAttribute('data-call', 'crashed', { timeout: 15_000 });
+    await expect(rail(w).locator('[data-other-calls]')).toHaveText('1 crashed');
+
+    await openEventsDrawer(w);
+    const items = w.getByTestId('events-drawer').locator('[data-event-kind]');
+    await items.first().locator('.event-dismiss').click();
+    await expect(items).toHaveCount(0, { timeout: 15_000 });
+
+    await expect(rail(w).locator('[data-other-calls]')).toHaveCount(0);
+    await expect(r).not.toHaveAttribute('data-call', /./);
+    // what the row SAYS is the session's own state, and that did not move
+    await expect(r).toHaveAttribute('data-session-status', 'crashed');
+  });
+
+  test('dismissing the entry of an approval that is still open takes it out of no count (issue 2341)', async () => {
     // Driven end to end on purpose: a real `can_use_tool` request raises it, the
-    // real ✕ dismisses it, and the assertion is the three readouts a human reads.
-    // The stimulus moved from a hook Notification to `!perm` in #952 — see the
-    // file header — which makes "end to end" more true than it was.
+    // real ✕ dismisses it, and the assertion is what a human reads.
     const { w, title } = await oneSession();
     await streamPrompter(a)(title, '!perm dismiss.sh');
 
@@ -154,23 +169,20 @@ test.describe('sessions rail', () => {
       timeout: 15_000,
     });
 
-    // ...and they follow it down. This is the regression: before #621 they
-    // stayed at 1 for as long as the session lived.
-    await expect(rail(w).getByText('need you')).toHaveCount(0, { timeout: 15_000 });
-    await expect(w.locator('nav [data-rail-need]')).toHaveCount(0);
-    // ...while the header, which says the STATE, still says it: the approval
-    // is held whether or not it is on your plate (#1351)
-
-    // The row follows the count down too (#1137): "0 need you" over a lit row
-    // is the same disagreement from the other side. What does NOT move is what
-    // the row SAYS — the CLI is still waiting for permission, and §4's
-    // fail-open rule does not let a dismissal make that unknowable. Dismissing
-    // takes the item off your plate; it does not answer it.
-    await expect(r).toHaveAttribute('data-needs-you', 'false');
+    // off the to-do list, and still counted, with its row lit for the count
+    await expect(w.getByTestId('events-tab')).toHaveAttribute('data-count', '0');
+    await expect(w.locator('nav [data-rail-need]')).toHaveAttribute('data-rail-need', '1');
+    await expect(r).toHaveAttribute('data-needs-you', 'true');
     await expect(r).toHaveAttribute('data-session-status', 'needs-permission');
     await expect
       .poll(() => r.locator('[data-rail-state]').evaluate((el) => (el as HTMLElement).style.color))
       .toBe('var(--status-needs-permission-ink)');
+
+    // the answer is what clears it
+    await w.keyboard.press('Escape');
+    await w.getByRole('button', { name: 'Allow', exact: true }).first().click();
+    await expect(w.locator('nav [data-rail-need]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(r).toHaveAttribute('data-needs-you', 'false');
   });
 
   test("the row's ✕ ends the session, and only after the confirm", async () => {

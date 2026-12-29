@@ -3,7 +3,7 @@
 // it), in the band of a returned review, and it counts as "needs you" the way
 // that row does: a row with buttons on it, nothing blocked.
 import { describe, it, expect } from 'vitest';
-import { AttentionEvent, attentionQueue, demands, needingCards, queueable } from './queue';
+import { AttentionEvent, attentionQueue, callOf, callingCards, queueable } from './queue';
 
 const ev = (kind: AttentionEvent['kind'], sessionId: string, minute: number, id: number): AttentionEvent => ({
   id,
@@ -15,8 +15,8 @@ const ev = (kind: AttentionEvent['kind'], sessionId: string, minute: number, id:
 describe('looping in the queue', () => {
   it('is queueable and a demand', () => {
     expect(queueable(ev('looping', 'a', 1, 1))).toBe(true);
-    expect(demands(ev('looping', 'a', 1, 1))).toBe(true);
-    expect([...needingCards([ev('looping', 'a', 1, 1)], (s) => `card-${s}`)]).toEqual(['card-a']);
+    expect(callOf(ev('looping', 'a', 1, 1))).toBe('looping');
+    expect([...callingCards([ev('looping', 'a', 1, 1)], (s) => `card-${s}`).keys()]).toEqual(['card-a']);
   });
 
   it('sits below a blocked or crashed session and above finished work', () => {

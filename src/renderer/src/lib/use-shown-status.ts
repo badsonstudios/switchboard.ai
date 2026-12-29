@@ -9,6 +9,9 @@
 // ...and with a finished turn whose background work is still running shown as
 // "background" (#1752): the store's `isInBackground`, read here for the same
 // reason.
+//
+// ...and with a review that came back to a calm session shown as "waiting for
+// you" (issue 2341): the store's `getCalls`.
 import React from 'react';
 import { sessionStore } from '../store/session-store';
 import { shownStatus } from './rail-view';
@@ -18,7 +21,7 @@ const subscribe = (cb: () => void): (() => void) => sessionStore.subscribe(cb);
 export function useShownStatus<S extends string | undefined>(
   cardId: string | undefined,
   status: S
-): S | 'needs-input' | 'idle' | 'background' {
+): S | 'needs-input' | 'idle' | 'background' | 'done' {
   const question = React.useSyncExternalStore(subscribe, () =>
     cardId !== undefined && status === 'needs-permission' ? sessionStore.hasHeldQuestion(cardId) : false
   );
@@ -30,5 +33,8 @@ export function useShownStatus<S extends string | undefined>(
   const background = React.useSyncExternalStore(subscribe, () =>
     cardId !== undefined && status === 'done' ? sessionStore.backgroundTasksFor(cardId).length > 0 : false
   );
-  return shownStatus(status, question, dismissed, background);
+  const reviewBack = React.useSyncExternalStore(subscribe, () =>
+    cardId !== undefined && (status === 'idle' || status === 'done') ? sessionStore.getCalls().get(cardId) === 'waiting' : false
+  );
+  return shownStatus(status, question, dismissed, background, reviewBack);
 }

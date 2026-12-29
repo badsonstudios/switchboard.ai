@@ -45,11 +45,11 @@ async function render(node: React.ReactNode): Promise<HTMLElement> {
   return host;
 }
 
-const mountRow = (status: string, needsYou = false, selected = false): Promise<HTMLElement> =>
+const mountRow = (status: string, counted = false, selected = false): Promise<HTMLElement> =>
   render(
     <SessionRow
       session={session(status)}
-      needsYou={needsYou}
+      call={counted ? (status === 'crashed' ? 'crashed' : 'needs') : undefined}
       selected={selected}
       pinned={false}
       waiting={0}
@@ -64,11 +64,11 @@ const mountRow = (status: string, needsYou = false, selected = false): Promise<H
     />
   ).then((h) => h.querySelector<HTMLElement>('.rail-row')!);
 
-const mountPill = (status: string, needsYou = false, selected = false): Promise<HTMLElement> =>
+const mountPill = (status: string, counted = false, selected = false): Promise<HTMLElement> =>
   render(
     <StripPill
       session={session(status)}
-      needsYou={needsYou}
+      call={counted ? (status === 'crashed' ? 'crashed' : 'needs') : undefined}
       selected={selected}
       pinned={false}
       waiting={0}
@@ -106,8 +106,8 @@ const STATES = [
 
 describe('the row in the left list', () => {
   it.each(STATES)('%s: no fill, an edge bar in its colour, and the word "%s"', async (status, state, word, _pill, token) => {
-    // NOT counted: a dismissed ask is still asking, a looked-at finished turn
-    // is still waiting — the mark is the state's, not the count's
+    // NOT counted: a looked-at finished turn is still waiting — the mark is
+    // the state's, not the count's
     const r = await mountRow(status, false);
     expect(r.dataset.waitState).toBe(state);
     // #1405: waiting is a word, not a fill
@@ -290,7 +290,7 @@ describe("a project's box on the strip (#1196's twin)", () => {
         name="Backend"
         color="var(--accent-teal)"
         members={members}
-        needing={new Set()}
+        calls={new Map()}
         waiting={new Map()}
         ordinalOf={new Map()}
         open={false}

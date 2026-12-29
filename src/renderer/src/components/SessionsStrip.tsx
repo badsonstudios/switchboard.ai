@@ -40,19 +40,23 @@ import { planReorder } from '../lib/rail-order';
 import { getDraggedCard } from '../lib/drag-context';
 import { DND_TYPE } from '../lib/rail-dnd';
 import { edgeAtX, insertIndex } from '../lib/strip-drag';
-import { finishedCount, needCount } from '../lib/rail-view';
+import type { CallingCards } from '../lib/queue';
+import { callTotal, finishedCount, needCount } from '../lib/rail-view';
 import { dismissWaiting, markAllSeen } from '../lib/seen';
 import { sessionStore } from '../store/session-store';
 import { useHeldCounts } from '../lib/sibling-inbox';
-import { edgeOverflow, EdgeState, sameEdges } from '../lib/strip-overflow';
+import { edgesByCall, sameEdgesByCall, type EdgesByCall } from '../lib/strip-overflow';
+import { callsText } from '../lib/pm-view';
 import { isLit, UrgencyMarks } from '../lib/urgency';
 import { tint } from '../lib/tint';
 import { directionOf } from '../lib/writing-direction';
+import type { SessionCall } from '../../../shared/pm-board';
 import type { SessionsPlacement } from '../lib/sessions-placement';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
 import { copyText, sessionMenuItems } from '../lib/session-menu';
 import { projectWorkItems } from '../lib/pm-role';
+import { OtherCalls } from './CallCounts';
 import { SessionRow } from './SessionRow';
 import { LAST_CHORD, StripProjectEntry } from './StripProjectEntry';
 import { StripPill } from './StripPill';
@@ -102,7 +106,7 @@ export interface SessionsStripProps {
    */
   order: RailOrderResult<RailSession>;
   /** the cards with an outstanding demand (#621) — REQUIRED for the rail's reason */
-  needing: ReadonlySet<string>;
+  calls: CallingCards;
   /** finished work nobody has looked at (#1219); absent = none */
   finished?: ReadonlySet<string>;
   pinned: ReadonlySet<string>;
@@ -166,27 +170,37 @@ export function SessionsStrip(props: SessionsStripProps): React.JSX.Element | nu
   return <Strip {...props} />;
 }
 
-const NO_EDGE: EdgeState = { cut: false, need: 0 };
-const NO_EDGES = { before: NO_EDGE, after: NO_EDGE };
+const NO_EDGES = edgesByCall([], 0, 0);
+/** how many sessions that call the user are past this end, for each reason */
+const callsPast = (edges: EdgesByCall, end: 'before' | 'after'): Record<SessionCall, number> => ({
+  needs: edges.needs[end].need,
+  crashed: edges.crashed[end].need,
+  looping: edges.looping[end].need,
+  waiting: edges.waiting[end].need,
+});
 
 /**
  * The fixed cell at one end of the row: what is past that edge.
  *
- * Amber with a number when a session that needs you is off that way; quiet
+ * Amber with a number when a session that calls you is off that way; quiet
  * when sessions are cut off but none is waiting; inert when nothing is. A
  * click scrolls that way. It is a sibling of the scrolling row, never laid
  * over it, so it cannot sit on top of a pill.
  */
 function EdgeCell(props: {
   side: 'start' | 'end';
-  edge: EdgeState;
+  /** something is past this end */
+  cut: boolean;
+  /** ...and how many of it call the user, for each reason */
+  calls: Record<SessionCall, number>;
   onScroll: () => void;
   /** something is being dragged over it: nudge the row along, so a drop
    *  target that is off this edge can be reached without letting go */
   onDragNear: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const { cut, need } = props.edge;
+  const { cut, calls } = props;
+  const need = callTotal(calls);
   const amber = 'var(--status-needs-input)';
   return (
     <button
@@ -204,7 +218,7 @@ function EdgeCell(props: {
       aria-disabled={cut ? undefined : true}
       aria-label={
         need > 0
-          ? t('strip.edgeNeed', { count: need })
+          ? t('strip.edgeCalls', { calls: callsText(t, calls) })
           : cut
             ? t('strip.edgeMore')
             : t('strip.edgeNone')
@@ -262,6 +276,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // what is past each end of the row, by INLINE direction: `before` is the
   // start edge, wherever that is
   const [edges, setEdges] = React.useState(NO_EDGES);
+  const [rtl, setRtl] = React.useState(false);
   const [menu, setMenu] = React.useState<StripMenu | null>(null);
   // ── dragging ───────────────────────────────────────────────────────────────
   //
@@ -490,24 +505,21 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   //
   // Measured, because it cannot be derived: it depends on how wide the window
   // is, how long each name is and how far the row has been scrolled. Each entry
-  // carries `data-strip-item-need` — how many waiting sessions it stands for — so
-  // the measurement reads the same number the entry is showing.
+  // carries `stripCallAttrs`, how many sessions that call the user it stands for, so
+  // the measurement reads the same numbers the entry is showing.
   const measure = React.useCallback((): void => {
     const sc = scrollerRef.current;
     if (!sc) return;
     const view = sc.getBoundingClientRect();
     const items = Array.from(sc.querySelectorAll<HTMLElement>('[data-strip-item-need]')).map((el) => {
       const r = el.getBoundingClientRect();
-      return { from: r.left, to: r.right, need: Number(el.dataset.stripItemNeed) || 0 };
+      return { from: r.left, to: r.right, calls: JSON.parse(el.dataset.stripItemCalls ?? '{}') as Partial<Record<SessionCall, number>> };
     });
-    const physical = edgeOverflow(items, view.left, view.right);
+    const next = edgesByCall(items, view.left, view.right);
+    setEdges((was) => (sameEdgesByCall(was, next) ? was : next));
     // the arithmetic is in pixels, left to right; "start" is the right-hand
     // end when the page reads the other way
-    const next =
-      directionOf(sc) === 'rtl'
-        ? { before: physical.after, after: physical.before }
-        : physical;
-    setEdges((was) => (sameEdges(was, next) ? was : next));
+    setRtl(directionOf(sc) === 'rtl');
   }, []);
   // Re-measured when something that MOVES A BOX changed — who is where and
   // what they are called (`order`), who is lit, folded, pinned or has messages
@@ -517,7 +529,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // `setEdges` keeps the old object when nothing changed, so this settles.
   React.useLayoutEffect(() => {
     measure();
-  }, [measure, order, props.needing, props.finished, props.folded, props.pinned, waiting, edges]);
+  }, [measure, order, props.calls, props.finished, props.folded, props.pinned, waiting, edges]);
   React.useEffect(() => {
     window.addEventListener('resize', measure);
     // fail-open: no ResizeObserver costs the re-measure when a banner above
@@ -529,7 +541,10 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
       ro?.disconnect();
     };
   }, [measure]);
-  const overflowing = edges.before.cut || edges.after.cut;
+  const [startEnd, endEnd] = rtl ? (['after', 'before'] as const) : (['before', 'after'] as const);
+  // what is cut off is the same whichever kind is counted
+  const { before, after } = edges.needs;
+  const overflowing = before.cut || after.cut;
   const scrollToward = (side: 'start' | 'end', share = 0.8): void => {
     const sc = scrollerRef.current;
     if (!sc) return;
@@ -810,7 +825,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     if (menuHasNothing) setMenu(null);
   }, [menuHasNothing]);
 
-  const total = needCount(order.listed, props.needing);
+  const total = needCount(order.listed, props.calls);
   const totalFinished = props.finished ? finishedCount(order.listed, props.finished) : 0;
   const nothing = entries.length === 0 && order.plain.length === 0;
 
@@ -820,7 +835,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
       <SessionRow
         key={s.id}
         session={s}
-        needsYou={props.needing.has(s.id)}
+        call={props.calls.get(s.id)}
         finished={props.finished?.has(s.id)}
         selected={s.id === props.selectedId}
         pinned={props.pinned.has(s.id)}
@@ -957,6 +972,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
             {t('urgency.needYou', { n: total })}
           </span>
         )}
+        <OtherCalls />
         {totalFinished > 0 && (
           // THE SECOND NUMBER (#1219), and the quieter one: no tint, the
           // waiting gold its rows are washed in (#1351), never yellow. A
@@ -987,7 +1003,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         {overflowing && (
           <EdgeCell
             side="start"
-            edge={edges.before}
+            cut={edges.needs[startEnd].cut}
+            calls={callsPast(edges, startEnd)}
             onScroll={() => scrollToward('start')}
             onDragNear={() => nudge('start')}
           />
@@ -1038,7 +1055,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
               name={e.name}
               color={e.color}
               members={e.members}
-              needing={props.needing}
+              calls={props.calls}
               finished={props.finished}
               waiting={waiting}
               ordinalOf={ordinalOf}
@@ -1084,7 +1101,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
               <StripPill
                 key={s.id}
                 session={s}
-                needsYou={props.needing.has(s.id)}
+                call={props.calls.get(s.id)}
                 finished={props.finished?.has(s.id)}
                 selected={s.id === props.selectedId}
                 pinned={props.pinned.has(s.id)}
@@ -1116,7 +1133,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
         {overflowing && (
           <EdgeCell
             side="end"
-            edge={edges.after}
+            cut={edges.needs[endEnd].cut}
+            calls={callsPast(edges, endEnd)}
             onScroll={() => scrollToward('end')}
             onDragNear={() => nudge('end')}
           />

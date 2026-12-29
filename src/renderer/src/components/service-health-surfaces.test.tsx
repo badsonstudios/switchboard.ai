@@ -165,9 +165,9 @@ describe('the incident notice in the Events panel', () => {
   });
 
   it('does not leave the panel claiming there is nothing to see', async () => {
-    // "Nothing needs you right now" under an open provider incident reads as a
+    // "Nothing to deal with right now" under an open provider incident reads as a
     // panel that has not noticed
     await mount(panel([{ id: 'a', name: 'Elevated API errors', status: 'investigating' }]));
-    expect(host.textContent).not.toContain('Nothing needs you right now');
+    expect(host.textContent).not.toContain('Nothing to deal with right now');
   });
 });

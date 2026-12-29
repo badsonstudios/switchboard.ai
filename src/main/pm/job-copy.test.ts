@@ -46,6 +46,18 @@ describe('the readable copy', () => {
     expect(out).toContain('> Do it | all\n> \n> and carefully');
   });
 
+  // the words of the board (issue 2341), over what 0.9.1 saved too
+  it('says of what is the user’s move that it waits for them, or is stuck, and why', () => {
+    const line = (reason: string): string => {
+      const j = job();
+      j.items.find((i) => i.id === '12')!.needsYou = { reason, at: AT };
+      return renderJob(j, 'Runner').split('\n').find((l) => l.startsWith('| 12 |'))!;
+    };
+    expect(line('Merge it')).toContain('Working. Waiting for you: Merge it');
+    expect(line('The folder it needs is gone: /wt/12. Nothing was started for it.')).toContain('Working. Stuck: The folder it needs is gone: /wt/12');
+    expect(line('Merge it') + line('The folder it needs is gone: /x.')).not.toMatch(/needs you/i);
+  });
+
   it('goes to the app’s own folder, and nothing into the repository', async () => {
     const dir = path.join(tempDir('sb-pm-'), 'jobs');
     const copies = new JobCopies(dir, log);

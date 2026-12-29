@@ -111,7 +111,7 @@ that. Those in no project are at the bottom, under **Plain sessions**. See
 [The Sessions list](34-sessions-list.md) and [the project's PM](26-projects.md#the-projects-pm).
 
 The **Events** panel on the right lists whatever is waiting on you across all
-your sessions. When it says *"Nothing needs you right now"*, nothing does.
+your sessions. When it says *"Nothing to deal with right now"*, nothing is.
 
 To pick up a conversation you had before — including ones you had in a plain
 terminal — click **🕘** in the card's header.

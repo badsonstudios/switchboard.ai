@@ -220,7 +220,7 @@ export class JobEnds {
       this.deps.tell(
         ref.pmCard,
         `[switchboard: item "${ref.itemId}" is done, but the project's finish command did not go through, so nothing was ` +
-          `closed. It says: ${why}. The item is marked as needing the user. Tell them. Once they have told you here that it is ` +
+          `closed. It says: ${why}. The item is marked as stuck. Tell them. Once they have told you here that it is ` +
           'put right, clear needs_you on the item with update_item, and switchboard closes its sessions the way the settings ' +
           'say. Before they have written to you, that is refused.]'
       );
