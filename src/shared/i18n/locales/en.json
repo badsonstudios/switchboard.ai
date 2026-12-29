@@ -3149,6 +3149,9 @@
   },
   "notification": {
     "permissionDetail": "Allow {tool}? {detail}",
+    "permissionReason": "{question} Reason: {reason}",
+    "permissionPart": "{question} Open the session to see all of it.",
+    "open": "Open session",
     "unknownTool": "a tool",
     "question": "A question for you: {question}{more, plural, =0 {} other { (+# more)}}",
     "questionFallback": "This session is asking you a question",

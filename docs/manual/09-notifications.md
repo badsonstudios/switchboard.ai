@@ -644,18 +644,34 @@ fix itself while you read another card.
 ## Answering a permission from the pop-up itself
 
 When a session asks permission to run something and you're in another app, the
-pop-up doesn't just tell you — it **asks**, with **Allow** and **Deny** on it.
-Press one and that's the answer: the tool runs, or Claude is told no, and the
-session carries on. You never had to come back to switchboard at all.
+pop-up doesn't just tell you — it **asks**. When it can show you all you would be
+allowing, it has **Allow** and **Deny** on it. Press one and that's the answer: the
+tool runs, or Claude is told no, and the session carries on. You never had to come
+back to switchboard at all.
 
-**The pop-up tells you what you'd be allowing.** It reads *"Allow Bash? npm run
-build"* — the same question the approval bar inside the app asks, with the
-actual command, file, or address in it. A button that granted something you
-couldn't see would be worse than no pop-up.
+**There is an Allow button only when the pop-up shows everything.** It reads
+*Allow Bash? “npm run build”*: the same question the approval bar inside the app
+asks. When there is more to it than fits, the pop-up says **Open the session to see
+all of it** and has **Open session** where Allow would be. That button brings you
+to the question, and answers nothing. **Deny** is there either way.
+
+| What the session wants | On the pop-up |
+|---|---|
+| A short command of one line, a web page, a web search, or to read a file | **Allow**, with all of it in the text. The reason the approval bar gives is there too |
+| The same, but too long for about three short lines | **Open session** |
+| A command with something unusual about it: extra permissions, no sandbox, in the background | **Open session** |
+| A command or path with letters that can look like others (another alphabet, an i without its dot), a web address with any letter outside a to z, or characters you can't see | **Open session**, because it might not be what it looks like |
+| To change, create or delete a file | **Open session**: you need to see the change |
+| Its plan approved | **Open session**: you need to read the plan |
+| To use a tool of a connected (MCP) server, or anything switchboard doesn't know | **Open session** |
+| An answer to a question it asks you | No buttons. Click the pop-up to go to the question |
+
+What the session wrote itself stands in “quotation marks”. The words around them
+are switchboard's.
 
 **A click on the pop-up itself is not an answer.** Clicking the body (rather
-than a button) brings switchboard to the front and lands you on the card that's
-asking, with its approval bar open. Dismissing notifications by reflex is a real
+than a button) does what **Open session** does: it brings switchboard to the front
+and lands you on the card that's asking, with its approval bar open. Dismissing notifications by reflex is a real
 thing people do, and reflex should not be able to grant a tool call.
 
 **Answer it anywhere and the pop-up goes away.** If you come back to the window
@@ -673,8 +689,8 @@ one honestly differs by platform:
 
 | | What you get |
 |---|---|
-| **Windows 10/11** | **Allow** and **Deny** buttons on the pop-up. In an installed build these work as described. Running switchboard from a development checkout, Windows may show the pop-up without its buttons — it only offers them to apps it has a Start-menu registration for — in which case clicking the pop-up still takes you straight to the request. **Allow** and **Deny** also work on a pop-up that has already slid away into the notification centre (the panel the bell or the date in the taskbar opens). If switchboard has been closed since, pressing either just opens switchboard: the request died with it. |
-| **macOS** | **Allow** and **Deny** buttons, on a signed build. An unsigned local build gets a plain pop-up; clicking it still takes you to the request. |
+| **Windows 10/11** | The buttons described above. In an installed build these work as described. Running switchboard from a development checkout, Windows may show the pop-up without its buttons — it only offers them to apps it has a Start-menu registration for — in which case clicking the pop-up still takes you straight to the request. The buttons also work on a pop-up that has already slid away into the notification centre (the panel the bell or the date in the taskbar opens). If switchboard has been closed since, pressing any of them just opens switchboard: the request died with it. |
+| **macOS** | The same buttons, on a signed build. An unsigned local build gets a plain pop-up; clicking it still takes you to the request. |
 | **Linux** | No buttons — Electron doesn't offer notification actions there. Clicking the pop-up brings switchboard forward onto the card that's asking, which is still one gesture. |
 
 Whatever your desktop does, **nothing is lost**: the approval bar inside the app
@@ -689,7 +705,7 @@ have the same shape:
 > **when** [something happens] **in** [this session, or any session], **and**
 > [the window is / isn't in front] → **do** [something]
 
-A rule can pop up a desktop notification — with **Allow** / **Deny** on it
+A rule can pop up a desktop notification — with buttons on it
 when the thing that happened was a permission request, as above — play a
 **per-session sound**, **say it out loud**, send a notification to your
 **phone**, or **POST an event to a webhook** (all below). **Quiet hours** are a
@@ -714,7 +730,7 @@ appear on a shared screen.
 ### Pop-ups follow the language you picked
 
 Everything switchboard writes in a pop-up — "needs input", "Allow Bash?", the
-**Allow** and **Deny** buttons on it, and the sentence it **says out loud** if
+buttons on it, and the sentence it **says out loud** if
 you have announcements on — is in the language set in
 [Settings › Language](10-settings.md#language). It is the same
 setting, and the same words, as the ones in the window: the **Allow** on a
@@ -726,15 +742,16 @@ nothing to restart and nothing to wait for.
 
 Two things stay as they are, on purpose:
 
-- **What Claude Code said, and what it wants to run.** In "Allow Bash? `npm run
-  build`", the `npm run build` half is the command itself. Translating it would
+- **What Claude Code said, and what it wants to run.** In *Allow Bash? “npm run
+  build”*, the part in quotation marks is the command itself. Translating it would
   be a lie about what pressing **Allow** would do. The same goes for a file
   path, a URL, or a reason Claude Code gave in its own words.
 - **Your session's name or task label**, which is the pop-up's heading — those
   are your words (or the conversation's), not ours.
 
-The phone and webhook messages carry exactly the same text, so a translated
-pop-up means a translated notification on your phone too.
+The phone and webhook messages are in the same language. They have no buttons, so
+for a permission they can say less than the pop-up does, often just "needs
+permission".
 
 *The **menus** at the top of the window (File, View, Window, Help) and the
 "sessions are mid-task" box you get when quitting are still English whatever

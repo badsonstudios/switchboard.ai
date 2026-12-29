@@ -163,14 +163,12 @@ import type { NotificationPrefs } from '../shared/notifications';
 import { RuleActionRegistry, RulesEngine } from './events/rules-engine';
 import { NeedsYouReminder } from './events/needs-you-reminder';
 import {
-  answerableFromToast,
-  DECIDE_BUTTONS,
-  decideButtonActions,
   PermissionToasts,
-  permissionSummary,
   toastActionsSupported,
+  toastButtonActions,
   toastTag,
 } from './events/permission-toast';
+import { permissionToastText } from './events/permission-toast-text';
 import { stampToastActivator, startMenuShortcutPath } from './toast-shortcut';
 import { notificationBody, sessionNameAmong } from './events/notification-text';
 import { createMainI18n } from './i18n';
@@ -2912,25 +2910,26 @@ app
       // desktop took it. A silent early return was the one outcome that could
       // not be debugged, and "why didn't it pop?" is a real support question.
       const shown = Notification.isSupported();
-      // A QUESTION gets no buttons (#563). `answerableFromToast` carries the
-      // measurement: an allow with no answers is read by the CLI as "the user
-      // did not answer", so Allow here would silently discard the question
-      // rather than grant it. The click path below still raises the card, which
-      // is the only place the question can actually be answered.
-      const decidable = !!req && answerableFromToast(req) && toastActionsSupported(process.platform);
+      // THE TEXT AND THE BUTTONS COME FROM THE SAME REQUEST (issue 2397), and
+      // not the text from `ctx.body`: that was made when the rule fired, which is
+      // before a request is registered (see the end of this handler) and can be
+      // before the one ahead of it was answered. An Allow under those words
+      // would allow something they do not say.
+      const says = req ? permissionToastText(req, i18n.t) : null;
+      const buttons = says && toastActionsSupported(process.platform) ? says.buttons : [];
       let muted = false;
       if (shown) {
         const toast = new Notification({
           // the Windows Tag an Action Center press names us by (#675)
           ...(req ? { id: toastTag(req.requestId) } : {}),
           title: ctx.title,
-          body: ctx.body,
+          body: says?.body ?? ctx.body,
           silent: true, // the Notifier's beep is the sound cue
           // Labels resolved per toast, never hoisted to a module constant
           // (#471): they have to be in the language the user is in NOW, and
           // anything computed once at boot would still be saying "Allow" after
           // they switched.
-          ...(decidable ? { actions: decideButtonActions(i18n.t) } : {}),
+          ...(buttons.length > 0 ? { actions: toastButtonActions(buttons, i18n.t) } : {}),
         });
         // A toast the desktop refused is not a toast: without this line the
         // failure is invisible, and "it worked yesterday" has nowhere to look.
@@ -2941,18 +2940,18 @@ app
           const requestId = req.requestId;
           // `details.actionIndex` rather than the positional argument, which
           // electron.d.ts marks deprecated.
-          if (decidable) {
+          if (buttons.length > 0) {
             // ...unless the COM report of the same press got there first (#675)
             toast.on('action', (details) => permissionToasts.pressed(requestId, details.actionIndex));
           }
           // Clicking the BODY is a shortcut, never a verdict — wired on every
           // platform, because it is the whole gesture on Linux and the fallback
           // wherever the buttons do not render.
-          toast.on('click', () => permissionToasts.clicked(requestId, ctx.cardId ?? null));
+          toast.on('click', () => permissionToasts.clicked(requestId));
           // Deliberately NOT unhooked on `close`: a Windows toast that times
           // out fires `close` and then sits in the Action Center, where
           // `close()` still removes it. See `PermissionToasts.withdraw`.
-          permissionToasts.track(requestId, toast, ctx.cardId ?? null);
+          permissionToasts.track(requestId, toast, ctx.cardId ?? null, buttons);
         }
         // the one `show()` in main — muted under e2e, everything above still ran
         muted = showOsToast(toast, { muted: toastMuted }).muted;
@@ -2970,10 +2969,11 @@ app
         // still proves the platform half and says why nothing popped.
         shown,
         muted,
-        // How many Allow/Deny buttons went on it, and which request they
+        // How many buttons went on it, which ones, and which request they
         // answer. Zero with a requestId present means this desktop cannot
         // carry buttons — the click path is what the user gets.
-        buttons: decidable ? DECIDE_BUTTONS.length : 0,
+        buttons: buttons.length,
+        offers: buttons.join(','),
         requestId: req?.requestId ?? '',
       });
       };
@@ -3215,7 +3215,7 @@ app
       bodyFor: (e) => {
         if (e.kind === 'needs-permission') {
           const req = sessionIpcRef?.pendingPermissionFor(e.sessionId);
-          if (req) return permissionSummary(req, i18n.t);
+          if (req) return permissionToastText(req, i18n.t).body;
         }
         // a finished job is told by the PM session's own "done" (issue 2147):
         // the first line of its report says more than "finished"

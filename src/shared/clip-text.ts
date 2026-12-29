@@ -42,6 +42,21 @@ export function clipCodeUnits(text: string, max: number): string {
 }
 
 /**
+ * At most `max` code units of a path, with the cut at its FRONT: what a person
+ * decides on is the file's name, at the end. It starts at a folder where it can,
+ * never in the middle of a name.
+ */
+export function clipPathStart(path: string, max: number): string {
+  if (path.length <= max) return path;
+  const tail = path.slice(-(max - 1));
+  const cut = tail.search(/[\\/]/);
+  if (cut >= 0 && cut < tail.length - 1) return `…${tail.slice(cut)}`;
+  // no folder in it: only see to it that no character is cut in half
+  const first = tail.charCodeAt(0);
+  return `…${first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail}`;
+}
+
+/**
  * At most `max` code points of `text`.
  *
  * Walks only as far as the cut, so a short cap on a long string costs the cap,

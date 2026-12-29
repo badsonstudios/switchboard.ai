@@ -88,7 +88,7 @@ export type I18nPlugin = Parameters<I18nInstance['use']>[0];
  * A translation function, narrowed to what this codebase actually asks of one.
  *
  * Deliberately NOT i18next's `TFunction`: functions that only need to say a
- * sentence (`permissionSummary`, the toast wiring in `main/index.ts`) should be
+ * sentence (`permissionToastText`, the toast wiring in `main/index.ts`) should be
  * testable with a three-line fake, and should not drag i18next's generics
  * through every signature they appear in.
  */

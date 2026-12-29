@@ -203,6 +203,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   only that session's project is read again, and coming back to the window doesn't read again what was
   read in the last few seconds. What you ask for yourself, such as a commit or a merge, doesn't wait
   for any of it. (Issue 2376)
+- **A notification has an Allow button only when it shows all you would be allowing.** It could say less
+  than the approval bar, or only "needs permission", and still let you allow it. Now a short command, a
+  web page or search, or a file read is shown whole, with **Allow** and **Deny**. For anything else, such
+  as a file change, a plan, a connected server's tool or a long command, it has **Open session**, which
+  takes you to the question, and **Deny**. (Issue 2397)
 
 ### Internal
 

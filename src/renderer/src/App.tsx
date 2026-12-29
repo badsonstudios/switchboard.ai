@@ -85,6 +85,7 @@ import { holdSiblingMessage } from './lib/sibling-hold';
 import { initPresentation, seedPlainOrder } from './lib/presentation-boot';
 import { boxOnAnyDisplay, type LostDispatch, RescuedPopout } from './lib/layout';
 import { rendererRegistry } from './extensibility/registry-instance';
+import { DEFAULT_PANEL_ID } from './extensibility/contributions';
 import { buildContributedCommands } from './extensibility/commands';
 import { bindingFor, classifyTarget, dispatch, dispatchAccelerator, formatBinding, Platform } from './lib/commands';
 import { focusedElementIn } from './lib/focus-target';
@@ -2928,7 +2929,10 @@ export function App(): React.JSX.Element {
   // test must not throw out of a passive effect and tear the app down).
   useEffect(() => {
     const off = window.switchboard?.sessions?.onRevealCard?.((r) => {
-      if (r?.cardId) focusCard(r.cardId, 'toast');
+      if (!r?.cardId) return;
+      focusCard(r.cardId, 'toast');
+      // the question is on the conversation's tab, whichever tab the card was left on
+      sessionStore.setPresentation(r.cardId, { view: DEFAULT_PANEL_ID });
     });
     return off;
   }, [focusCard]);

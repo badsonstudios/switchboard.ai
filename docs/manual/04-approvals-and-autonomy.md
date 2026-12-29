@@ -116,7 +116,7 @@ from the others.
 | **The project's PM**, above its message box and on its board | What its worker sessions ask. See [When a worker session asks](#when-a-worker-session-asks) |
 | **The Events drawer** | **Allow**, **Allow all** and **Deny**. See [Answering a permission without leaving the drawer](09-notifications.md#answering-a-permission-without-leaving-the-drawer) |
 | **The card above the workspace** | One answer for several sessions that ask the same thing. See [When several sessions ask the same thing](#when-several-sessions-ask-the-same-thing) |
-| **A notification** | **Allow** and **Deny**, if you turned them on. See [Answering a permission from the pop-up itself](09-notifications.md#answering-a-permission-from-the-pop-up-itself) |
+| **A notification** | **Deny**, and **Allow** when it can show all you would allow. Only if you turned them on. See [Answering a permission from the pop-up itself](09-notifications.md#answering-a-permission-from-the-pop-up-itself) |
 
 Wherever you answer, your answer goes straight to the session that asked. No AI sees the
 request or answers it for you, and the five minutes below are the same everywhere.
@@ -136,7 +136,7 @@ straight away rather than waiting five minutes for an answer nobody can give.
 (Some monitors stay listed while they sleep; the window then counts as visible,
 and requests wait as usual.) A **minimized** window still counts as one you can
 reach: its taskbar button flashes, and if you have notifications turned on the
-notification's **Allow** and **Deny** buttons work, so those requests wait for
+notification's buttons work, so those requests wait for
 you as normal. So does everything while any popped-out window of yours is on a
 monitor you can see, even if the main window has wandered off.
 
@@ -281,8 +281,9 @@ advances as you answer. The card surfaces its Session tab automatically when a
 request arrives, even if you were looking at another tab.
 
 **You can also answer without coming back at all.** If desktop pop-ups are on
-and you're in another app, the pop-up for a permission request carries **Allow**
-and **Deny** of its own, and it names what it would allow. Answering it here or
+and you're in another app, the pop-up for a permission request has buttons of its
+own: **Deny**, and **Allow** when the pop-up shows all you would be allowing. When
+it can't, **Open session** takes you to the question. Answering it here or
 there is the same decision — whichever you use, the other goes away. See
 [Notifications › Answering a permission from the pop-up
 itself](09-notifications.md#answering-a-permission-from-the-pop-up-itself),

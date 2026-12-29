@@ -22,6 +22,7 @@ import {
   parseAskUserQuestion,
 } from '../../../shared/ask-user-question';
 import { AttentionEvent, panelOrder, queueable } from './queue';
+import { clipPathStart } from '../../../shared/clip-text';
 import { argumentDetail } from './permission-batches';
 
 /** The three views §5.12 names (from the main-window-v1 mockup). */
@@ -90,11 +91,7 @@ const PATH_ROOM = 42;
  */
 export function rowArgument(input: Record<string, unknown>): string {
   const detail = argumentDetail(input);
-  if (typeof input.file_path !== 'string' || detail.length <= PATH_ROOM) return detail;
-  const tail = detail.slice(-(PATH_ROOM - 1));
-  // start the tail at a separator, so it never opens mid-folder-name
-  const cut = tail.search(/[\\/]/);
-  return '…' + (cut > 0 && cut < tail.length - 1 ? tail.slice(cut) : tail);
+  return typeof input.file_path === 'string' ? clipPathStart(detail, PATH_ROOM) : detail;
 }
 
 /** What one session is holding, as an Events row wants it. */

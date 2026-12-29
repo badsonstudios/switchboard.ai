@@ -2054,10 +2054,19 @@ or sits idle awaiting input, and `Stop` when it finishes. On top:
   the buttons call `SessionIpcHandle.decidePermission` — literally the function
   `sessions:decidePermission` calls — so the toast is a fourth button on the
   path the approval bar, the Events panel and the batch band already share,
-  not a second route to the CLI. **The toast names what it would allow**
-  ("Allow Bash? npm run build"); an Allow beside the words "needs permission"
-  would ask the user to grant a call they cannot see, which is the one thing an
-  off-screen decision path may not do. **Clicking the body is not a verdict** —
+  not a second route to the CLI. **The toast shows ALL it would allow, or has no
+  Allow** (rewritten 2026-12-29, issue 2397; it used to name the command and
+  offer Allow whatever else the bar said). One rule,
+  `main/events/permission-toast-text.ts`: Allow only for a tool on a short list
+  (a command, a web page or search, a file read) whose every field that matters
+  stands in the text whole, in plain characters, within three short lines, with
+  the reason the bar gives; and of an ACP agent only when the `kind` of its call
+  fits the title, which is free text. Everything else (a file change, a plan, an MCP tool,
+  extra permissions, a field or tool the app does not know, text that is cut)
+  has **Open session** in Allow's place, which decides nothing. An agent's words
+  stand in quotation marks that a text with an Allow can not contain. Text and
+  buttons are made in one call from the held request, when the toast is shown,
+  and a press is read against the buttons that one toast had. **Clicking the body is not a verdict** —
   it raises the window onto the asking card, because dismissing a notification
   by reflex must not be able to grant a tool call, and because that click is the
   whole gesture on a desktop that cannot render buttons.*

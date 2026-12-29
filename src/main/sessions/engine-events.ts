@@ -229,6 +229,11 @@ export interface PermissionRequestEvent {
   reasonType?: string;
   /** a human name for the tool, when the engine has one */
   displayName?: string;
+  /**
+   * What an ACP agent says the call IS (`read`, `execute`, `delete`, …), `other`
+   * when it does not say. Its title is free text, this is not. Claude sends none.
+   */
+  agentKind?: string;
   /** the call it is about, as its `tool-run` names it, when the engine says (E43 step 6c) */
   toolCallId?: string;
   /** the engine's suggested standing rules, passed through unread */

@@ -1,6 +1,6 @@
 // What a notification SAYS, for the kinds that are not a permission (#471).
 //
-// The permission case is `permission-toast.ts` → `permissionSummary`, because
+// The permission case is `permission-toast-text.ts` → `permissionToastText`, because
 // naming what an **Allow** button would allow is a safety requirement rather
 // than copy. Everything else is one word about a session's state, and until
 // #471 main produced it by de-hyphenating the enum member —
@@ -11,7 +11,7 @@
 // `ctx.body` verbatim, so this is also the sentence that lands on a phone.
 //
 // Kept out of `main/index.ts` so the mapping can be tested, and out of
-// `permission-toast.ts` because it belongs to every toast rather than that one.
+// `permission-toast-text.ts` because it belongs to every toast rather than that one.
 import type { FeedKind } from './feed';
 import { clipCodeUnits } from '../../shared/clip-text';
 import type { Translate } from '../../shared/i18n';
