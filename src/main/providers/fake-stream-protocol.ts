@@ -2377,7 +2377,8 @@ export class FakeStreamProtocol {
           : {
               description: asDisplayString(input.file_path),
               // ...and a command that is asked about by an ordinary rule has no
-              // reason (read in CLI 2.1.332: `rule` and `subcommandResults` send none)
+              // reason (read in CLI 2.1.332: `rule` sends none, and `subcommandResults`
+              // only that of a part with one of its own, such as a safety check)
               ...(typeof input.file_path === 'string'
                 ? {
                     decision_reason: `Claude requested permissions to edit ${input.file_path}, which is a sensitive file.`,

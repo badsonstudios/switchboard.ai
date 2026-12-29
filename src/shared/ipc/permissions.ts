@@ -111,6 +111,11 @@ export interface PermissionRequest {
   reasonType?: string;
   /** The CLI's own label for the tool, when it differs from `tool`. */
   displayName?: string;
+  /**
+   * What an ACP agent says the call IS (`read`, `execute`, `delete`, …), `other`
+   * when it does not say. Its title is free text, this is not. Claude sends none.
+   */
+  agentKind?: string;
   /** Remedies the CLI suggests, e.g. switch this session to acceptEdits. */
   suggestions?: Array<Record<string, unknown>>;
   /**

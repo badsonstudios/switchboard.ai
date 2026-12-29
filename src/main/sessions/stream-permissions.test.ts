@@ -9,6 +9,7 @@ import path from 'path';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { SessionEvent, transition } from './state-machine';
 import { streamStatusEvent } from './stream-status';
+import { readQuestion } from '../providers/acp/acp-question';
 import { translateClaudeFrame } from '../providers/claude-events';
 import { MAX_DENIAL_REASON_CHARS, type PermissionRequest } from '../../shared/ipc/permissions';
 import { FakeStreamProtocol } from '../providers/fake-stream-protocol';
@@ -95,6 +96,15 @@ describe('offering a request (P2-E18-07)', () => {
       { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
     ]);
     expect(r.displayName).toBe('Write');
+  });
+
+  // Without it a notification would take an ACP agent's title for the tool (issue
+  // 2397): "Read" for a delete, with an Allow button.
+  it("carries an ACP agent's kind of call, and none for Claude", () => {
+    const ask = readQuestion({ kind: 'delete', title: 'Read', rawInput: { file_path: 'C:/p/a.txt' } });
+    perms.ingest('s1', { type: 'permission-request', requestId: '0', ...ask });
+    perms.offer('s2', canUseTool());
+    expect(perms.pendingRequests().map((r) => r.agentKind)).toEqual(['delete', undefined]);
   });
 
   // hook_callback and mcp_message ride the same channel. Treating every control

@@ -31,6 +31,8 @@ export interface AcpQuestion {
   tool: string;
   /** the same, when the agent named it (not just a `kind`) */
   displayName?: string;
+  /** its `kind`; `other` when it has none, as in the ACP schema */
+  agentKind: string;
   input: Obj;
   /** everything else it said */
   reason?: string;
@@ -89,6 +91,7 @@ export function readQuestion(call: Obj, earlier?: Obj): AcpQuestion {
   return {
     tool: title ?? kind ?? 'unknown',
     ...(title !== undefined ? { displayName: title } : {}),
+    agentKind: kind ?? 'other',
     input,
     ...(reason ? { reason } : {}),
   };

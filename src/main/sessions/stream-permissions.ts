@@ -604,6 +604,7 @@ export class StreamPermissions {
       reason: ev.reason,
       reasonType: ev.reasonType,
       displayName: ev.displayName,
+      agentKind: ev.agentKind,
       suggestions: ev.suggestions,
     };
 

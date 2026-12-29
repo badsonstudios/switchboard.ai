@@ -133,6 +133,36 @@ describe('what cannot', () => {
     expect(body).toBe(`Allow execute? “The question does not say what it is about.” ${MORE}`);
   });
 
+  it("an ACP agent's call whose kind does not fit its title, or that has none", () => {
+    const call = (title: string, kind: string | undefined, rawInput: Record<string, unknown>) =>
+      says(readQuestion({ title, rawInput, ...(kind === undefined ? {} : { kind }) })).buttons;
+    const file = { file_path: 'C:/p/a.txt' };
+    expect(call('Read', 'read', file)).toEqual(ALLOW);
+    for (const kind of ['delete', 'edit', 'move', 'other', undefined]) expect(call('Read', kind, file), kind).toEqual(OPEN);
+    // "ls" is only the command over again, so it becomes "Run command"
+    expect(call('ls', 'execute', { command: 'ls' })).toEqual(ALLOW);
+    expect(call('ls', 'delete', { command: 'ls' })).toEqual(OPEN);
+    expect(call('Bash', 'edit', { command: 'ls' })).toEqual(OPEN);
+    expect(call('WebFetch', 'execute', { url: 'https://x.dev' })).toEqual(OPEN);
+    expect(call('WebSearch', 'delete', { query: 'x' })).toEqual(OPEN);
+  });
+
+  it('a long path keeps its end, where the name of the file is', () => {
+    const folders = ['C:', 'Users', 'somebody', 'Projects', 'a-long-project-name', 'packages', 'beta', 'src'];
+    for (const sep of ['/', String.fromCodePoint(92)]) {
+      const file_path = [...folders, 'invoice.ts'].join(sep);
+      for (const [tool, input] of [
+        ['Edit', { file_path, old_string: 'a', new_string: 'b' }],
+        ['Write', { file_path, content: 'x' }],
+        ['NotebookEdit', { notebook_path: file_path, new_source: 'x' }],
+      ] as Array<[string, Record<string, unknown>]>) {
+        const { body } = says({ tool, input });
+        expect(body, tool).toContain(`${['beta', 'src', 'invoice.ts'].join(sep)}”`);
+        expect(body, tool).toContain(`“…${sep}`);
+      }
+    }
+  });
+
   it('names what it can, cut to size', () => {
     expect(says({ tool: 'Edit', input: { file_path: 'C:/p/x.ts', old_string: 'a', new_string: 'b' } }).body).toBe(
       `Allow Edit? “C:/p/x.ts” ${MORE}`
@@ -156,8 +186,23 @@ describe("an agent's words are never taken for the app's", () => {
     }
   });
 
-  it('letters of another alphabet, that can look like ours, get no Allow', () => {
-    expect(says({ tool: 'WebFetch', input: { url: `https://${ch(0x0430)}pple.com` } }).buttons).toEqual(OPEN);
+  it('a letter that can look like another gets no Allow, in a command or a path', () => {
+    // a Cyrillic a; a dotless i, a kra, ij and l-dot in one, 'n; i with marks; eth, thorn, l and d with a stroke
+    const alike = [0x430, 0x131, 0x138, 0x133, 0x13f, 0x140, 0x149, 0xec, 0xed, 0xee, 0xef, 0x129, 0x12f, 0xf0, 0xfe, 0x142, 0x111, 0x17f];
+    for (const code of alike) {
+      expect(bash(`git clone g${ch(code)}thub.com/a/b`).buttons, code.toString(16)).toEqual(OPEN);
+      expect(says({ tool: 'Read', input: { file_path: `C:/${ch(code)}.txt` } }).buttons, code.toString(16)).toEqual(OPEN);
+    }
+    // of all that is not ASCII, only letters that stand for themselves are left
+    const left: string[] = [];
+    for (let code = 0x7f; code <= 0xffff; code++) if (bash(`x${ch(code)}`).buttons.includes('allow')) left.push(ch(code));
+    expect(left.join('')).toBe('ÀÁÂÃÄÅÆÇÈÉÊËÑÒÓÔÕÖØÙÚÛÜÝßàáâãäåæçèéêëñòóôõöøùúûüýÿ');
+  });
+
+  it('a web address gets Allow in ASCII only: one other letter is another site', () => {
+    const fetches = (host: string) => says({ tool: 'WebFetch', input: { url: `https://${host}/a` } }).buttons;
+    expect(fetches('github.com')).toEqual(ALLOW);
+    for (const code of [0x131, 0xed, 0xec, 0xe9, 0x430]) expect(fetches(`g${ch(code)}thub.com`), code.toString(16)).toEqual(OPEN);
   });
 
   it('nothing in a command can end the quotation', () => {

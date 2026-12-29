@@ -660,7 +660,7 @@ to the question, and answers nothing. **Deny** is there either way.
 | A short command of one line, a web page, a web search, or to read a file | **Allow**, with all of it in the text. The reason the approval bar gives is there too |
 | The same, but too long for about three short lines | **Open session** |
 | A command with something unusual about it: extra permissions, no sandbox, in the background | **Open session** |
-| A command, address or path with letters that aren't Latin, or with characters you can't see | **Open session**, because it might not be what it looks like |
+| A command or path with letters that can look like others (another alphabet, an i without its dot), a web address with any letter outside a to z, or characters you can't see | **Open session**, because it might not be what it looks like |
 | To change, create or delete a file | **Open session**: you need to see the change |
 | Its plan approved | **Open session**: you need to read the plan |
 | To use a tool of a connected (MCP) server, or anything switchboard doesn't know | **Open session** |

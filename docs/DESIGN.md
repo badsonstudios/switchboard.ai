@@ -2060,7 +2060,8 @@ or sits idle awaiting input, and `Stop` when it finishes. On top:
   `main/events/permission-toast-text.ts`: Allow only for a tool on a short list
   (a command, a web page or search, a file read) whose every field that matters
   stands in the text whole, in plain characters, within three short lines, with
-  the reason the bar gives. Everything else (a file change, a plan, an MCP tool,
+  the reason the bar gives; and of an ACP agent only when the `kind` of its call
+  fits the title, which is free text. Everything else (a file change, a plan, an MCP tool,
   extra permissions, a field or tool the app does not know, text that is cut)
   has **Open session** in Allow's place, which decides nothing. An agent's words
   stand in quotation marks that a text with an Allow can not contain. Text and

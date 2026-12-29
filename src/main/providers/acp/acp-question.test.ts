@@ -16,6 +16,7 @@ describe('every kind of question Codex can ask', () => {
     expect(asked('network')).toEqual({
       tool: 'https network access to example.test',
       displayName: 'https network access to example.test',
+      agentKind: 'execute',
       input: FAKE_QUESTIONS.network.call.rawInput,
       reason: 'https access to example.test',
     });
@@ -41,6 +42,7 @@ describe('every kind of question Codex can ask', () => {
     expect(q).toEqual({
       tool: 'Edit files',
       displayName: 'Edit files',
+      agentKind: 'edit',
       input: {
         edits: [
           { old_string: 'one', new_string: 'two' },
@@ -57,6 +59,7 @@ describe('every kind of question Codex can ask', () => {
     expect(asked('tool')).toEqual({
       tool: 'tracker: close_ticket',
       displayName: 'tracker: close_ticket',
+      agentKind: 'execute',
       input: { server: 'tracker', tool: 'close_ticket', arguments: { id: 7 } },
     });
   });
@@ -81,6 +84,7 @@ describe('every kind of question Codex can ask', () => {
     expect(asked('planreview')).toEqual({
       tool: 'Implement this plan',
       displayName: 'Implement this plan',
+      agentKind: 'switch_mode',
       input: { plan: 'Step one. Step two.' },
     });
   });
@@ -88,10 +92,11 @@ describe('every kind of question Codex can ask', () => {
   it('a question that says nothing at all says that', () => {
     expect(readQuestion({ kind: 'execute' })).toEqual({
       tool: 'execute',
+      agentKind: 'execute',
       input: {},
       reason: 'The question does not say what it is about.',
     });
-    expect(readQuestion({}).tool).toBe('unknown');
+    expect(readQuestion({})).toMatchObject({ tool: 'unknown', agentKind: 'other' });
   });
 
   it('permissions in a shape we do not know are shown as they came', () => {

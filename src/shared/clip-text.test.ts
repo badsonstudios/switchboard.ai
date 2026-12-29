@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clipCodePoints, clipCodeUnits } from './clip-text';
+import { clipCodePoints, clipCodeUnits, clipPathStart } from './clip-text';
 
 // Built from code points, never typed: an escape in test source has been
 // decoded into the wrong bytes in this repo more than once.
@@ -78,6 +78,21 @@ describe('clipCodePoints (#1715)', () => {
   it('answers empty for a cap of zero or less', () => {
     expect(clipCodePoints('abc', 0)).toBe('');
     expect(clipCodePoints('abc', -2)).toBe('');
+  });
+});
+
+describe('clipPathStart (issue 2397)', () => {
+  it('keeps the end, from a folder on', () => {
+    expect(clipPathStart('src/a.ts', 8)).toBe('src/a.ts');
+    expect(clipPathStart('C:/one/two/three/a.ts', 12)).toBe('…/three/a.ts');
+    expect(clipPathStart('C:/one/two/three/a.ts', 11)).toBe('…/a.ts');
+  });
+
+  it('a name longer than the room keeps its end, and no half of a character', () => {
+    expect(clipPathStart('C:/abcdefghij.ts', 7)).toBe('…hij.ts');
+    const cut = clipPathStart('x'.repeat(9) + EMOJI + '.ts', 5);
+    expect(hasLoneSurrogate(cut)).toBe(false);
+    expect(cut).toBe('….ts');
   });
 });
 

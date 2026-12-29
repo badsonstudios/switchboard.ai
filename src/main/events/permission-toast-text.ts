@@ -5,6 +5,7 @@
 // there. That means ALL of:
 //
 //   - the tool is in `KINDS`, so the app knows which of its fields matter
+//   - an ACP agent, whose title is free text, says it is that kind of call too
 //   - it has no other field, bar the ones that change nothing (`quiet-fields`)
 //   - each text is made of plain characters (`PLAIN`)
 //   - with the reason the bar would show, it fits in what is really visible
@@ -15,10 +16,10 @@
 // AN AGENT'S WORDS STAND IN “ ”, and `PLAIN` has no such marks, so nothing an
 // agent writes can end the quotation and go on as if the app were speaking.
 //
-// The phone and the webhook get the same text (`bodyFor` in `main/index.ts`).
-// They have no buttons.
+// The phone and the webhook have no buttons. `bodyFor` in `main/index.ts` uses
+// this text for them too, but often too early to have a request (issue 2405).
 import { ASK_USER_QUESTION_TOOL, parseAskUserQuestion } from '../../shared/ask-user-question';
-import { clipCodeUnits } from '../../shared/clip-text';
+import { clipCodeUnits, clipPathStart } from '../../shared/clip-text';
 import type { Translate } from '../../shared/i18n';
 import type { PermissionRequest } from '../../shared/ipc/permissions';
 import { EXIT_PLAN_MODE_TOOL } from '../../shared/plan-mode';
@@ -38,28 +39,35 @@ const MUST_OPEN: readonly ToastButton[] = ['open', 'deny'];
 
 /**
  * The tools that can be allowed from a notification: the field that says what
- * the call does, and the ones that may stand beside it, by their names.
+ * the call does, the ones that may stand beside it, by their names, and the
+ * `kind` an ACP agent has to give a call with this title.
  *
  * Not here on purpose: a change to a file and a plan (nobody can read those in
  * three lines), and every MCP tool (nobody knows which argument matters).
  * "Run command" is what `acp-question` calls a command that has no other title.
  */
-const KINDS: Readonly<Record<string, { says: string; beside: readonly string[] }>> = {
-  Bash: { says: 'command', beside: [] },
-  PowerShell: { says: 'command', beside: [] },
-  'Run command': { says: 'command', beside: ['cwd'] },
-  WebFetch: { says: 'url', beside: ['prompt'] },
-  WebSearch: { says: 'query', beside: [] },
-  Read: { says: 'file_path', beside: ['offset', 'limit'] },
+const KINDS: Readonly<Record<string, { says: string; beside: readonly string[]; acp: readonly string[] }>> = {
+  Bash: { says: 'command', beside: [], acp: ['execute'] },
+  PowerShell: { says: 'command', beside: [], acp: ['execute'] },
+  'Run command': { says: 'command', beside: ['cwd'], acp: ['execute'] },
+  WebFetch: { says: 'url', beside: ['prompt'], acp: ['fetch'] },
+  WebSearch: { says: 'query', beside: [], acp: ['fetch', 'search'] },
+  Read: { says: 'file_path', beside: ['offset', 'limit'], acp: ['read'] },
 };
 
 /**
- * Text that is read as it is written: printable ASCII and the accented Latin
- * letters, one space at a time. So nothing that turns the text round, has no
- * width, or looks like a letter of ours; and no line break or run of spaces,
- * which Windows would draw differently from what will run.
+ * Text that is read as it is written: printable ASCII and the accented letters
+ * of Western Europe, one space at a time. So nothing that turns the text round,
+ * has no width, or looks like another letter; and no line break or run of
+ * spaces, which Windows would draw differently from what will run.
+ *
+ * Not here, though they are letters: every i with something on it in place of
+ * its dot, eth and thorn, and all after ÿ (a dotless i, a kra, an l with a dot,
+ * an n after an apostrophe, …).
  */
-const PLAIN = /^[!-~À-ÖØ-öø-ž]+(?: [!-~À-ÖØ-öø-ž]+)*$/;
+const PLAIN = /^[!-~À-ËÑ-ÖØ-Ýß-ëñ-öø-ýÿ]+(?: [!-~À-ËÑ-ÖØ-Ýß-ëñ-öø-ýÿ]+)*$/;
+/** A web address: one other letter is another site, so ASCII and nothing else. */
+const PLAIN_ADDRESS = /^[!-~]+$/;
 
 /**
  * What is really visible of a notification's text.
@@ -100,9 +108,11 @@ const quoted = (text: string): string => `“${text}”`;
 function allOfIt(req: PermissionRequest): string | null {
   const kind = Object.hasOwn(KINDS, req.tool) ? KINDS[req.tool] : undefined;
   if (!kind) return null;
+  if (req.agentKind !== undefined && !kind.acp.includes(req.agentKind)) return null;
   const input = req.input ?? {};
   const main = input[kind.says];
-  if (typeof main !== 'string' || !PLAIN.test(main)) return null;
+  const plain = kind.says === 'url' ? PLAIN_ADDRESS : PLAIN;
+  if (typeof main !== 'string' || !plain.test(main)) return null;
   const parts = [quoted(main)];
   for (const [field, value] of Object.entries(input)) {
     if (field === kind.says || isNotSet(field, value)) continue;
@@ -144,13 +154,17 @@ const MAX_TOOL = 40;
 const MAX_DETAIL = 60;
 const MAX_QUESTION = 90;
 
+/** Of these the end is kept: that is where the file's name is. */
+const PATHS: readonly string[] = ['file_path', 'path', 'notebook_path'];
+
 /** An agent's text for a line that shows a PART of it: one line, nothing unseen in it, cut to size. */
-function partOf(text: string, max: number): string {
+function partOf(text: string, max: number, isPath = false): string {
   const line = text
     .replace(/\s+/g, ' ')
     .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .replace(/[“”]/g, '"')
     .trim();
+  if (isPath) return clipPathStart(line, max);
   return line.length > max ? `${clipCodeUnits(line, max - 1)}…` : line;
 }
 
@@ -164,8 +178,10 @@ function nameOf(tool: string, t: Translate): string {
 function questionOf(req: PermissionRequest, t: Translate): string {
   if (req.tool === EXIT_PLAN_MODE_TOOL) return t('approval.planTitle');
   const input = req.input ?? {};
-  const texts = [...TELLING.map((field) => input[field]), req.reason];
-  const detail = texts.map((v) => (typeof v === 'string' ? partOf(v, MAX_DETAIL) : '')).find((v) => v !== '');
+  const said: Array<[string, unknown]> = [...TELLING.map((f): [string, unknown] => [f, input[f]]), ['reason', req.reason]];
+  const detail = said
+    .map(([field, v]) => (typeof v === 'string' ? partOf(v, MAX_DETAIL, PATHS.includes(field)) : ''))
+    .find((v) => v !== '');
   const tool = nameOf(req.tool, t);
   // two keys, not a concatenation: word order is a translator's business
   return detail
