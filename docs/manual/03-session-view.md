@@ -547,6 +547,47 @@ of more than 24 million pixels is also a **Not shown** box. GIF and WebP
 pictures are shown as they are when they are under 1 MB, and as that box when
 they are larger. Hover the box for the reason in full.
 
+### Files a session sends you
+
+Claude can hand you a file: a picture of a screen it planned, a report, a
+drawing. Ask for it in your own words ("send me a picture of it"), or let Claude
+decide. What it sends is shown in the conversation, in a box that says **Sent you
+a file**, with the line Claude wrote about it.
+
+- **A picture is drawn there**, without a click: up to 640 pixels wide and 420
+  high. **Click it** to open the whole picture in whatever your system uses for
+  pictures. PNG, JPEG, GIF, WebP and SVG are drawn. An SVG opens in the
+  [document viewer](15-document-viewer.md) instead, where it stays a picture and
+  no script in it can run.
+- **Any other file is a card** with its name and size. **Click it** to open it in
+  the document viewer. A file the viewer has nothing to show of, such as a
+  spreadsheet or an archive, opens in the app your system uses for it. A program
+  is never run by that click: a script is shown as text, and for anything else you
+  get its folder, with the file selected.
+- **A very large picture is a card too**: over 20 MB, or 24 million pixels; over
+  5 MB for a GIF or WebP, 2 MB for an SVG.
+
+The box is never folded into a group of steps, and you see it at every detail
+setting, also at the quietest. The one exception is a file sent by a subagent: at
+the quietest setting it is hidden, with the rest of what a subagent does. From the
+keyboard, walk the conversation with the arrow keys: each picture and card is a
+stop, and Enter opens it.
+
+**The file is read where it lies; no copy is kept.** It is often in a temporary
+folder that your system empties now and then. So after a restart the box is still
+there, and shows the file as it is *now*. A file that was deleted, moved or
+renamed since says **This file is no longer there**, and nothing else is lost. Now
+and then Claude names a file without its folder, and Claude Code does not say where
+it was. Then the box says that instead: switchboard.ai does not guess.
+
+These files are often outside your session's folder, where switchboard.ai
+otherwise opens nothing. It opens only a file Claude really sent, that one file
+and not its folder, and only for reading. A file on another computer (an address
+that starts with two slashes) is not looked at.
+
+If Claude Code refused to send a file, or it could not find it, no file is shown:
+the step stays an ordinary line marked **failed**.
+
 ### Opening a link a session gives you
 
 **Click a link in an answer and it opens in your normal web browser.** It never

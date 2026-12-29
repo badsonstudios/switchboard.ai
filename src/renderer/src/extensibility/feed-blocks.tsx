@@ -82,6 +82,7 @@ import {
   type CliNoticeKind,
 } from '../../../shared/cli-notice';
 import { MentionProse } from '../components/MentionProse';
+import { SentFileList } from '../components/SentFileList';
 import { resetWhen } from '../lib/plan-limit-view';
 import { mentionBriefs, mentionParts, mentionsAsNames } from '../lib/mention-chips';
 
@@ -1501,6 +1502,76 @@ function ToolRow({ b }: { b: FeedBlockDto }): React.JSX.Element {
 }
 
 /**
+ * Files the session sent (issue 2358), shown where they were sent: the caption,
+ * then each file (`SentFileList`). The call itself, and what the CLI answered,
+ * are behind the expander every tool row has.
+ */
+function SentFilesBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = React.useState(false);
+  // find jumped here: the raw call unfolds (§5.31), as on every tool row
+  const revealed = useRevealed(b.seq);
+  const open = expanded || revealed;
+  const rawId = React.useId();
+  const sent = b.tool?.sent;
+  const count = (sent?.files.length ?? 0) + (sent?.more ?? 0);
+  const raw = [b.tool?.detail, b.tool?.out].filter(Boolean).join(String.fromCharCode(10, 10));
+  return (
+    <ToolBox kind="sent-files" onToggle={() => setExpanded(!open)}>
+      <FeedExpander
+        open={open}
+        onToggle={() => setExpanded(!open)}
+        controls={open ? rawId : undefined}
+        style={{
+          display: 'flex',
+          gap: 6,
+          alignItems: 'baseline',
+          padding: '1px 0',
+          inlineSize: '100%',
+          fontSize: 11,
+        }}
+      >
+        <span style={{ color: 'var(--muted)', fontSize: 8 }}>{open ? '▾' : '▸'}</span>
+        <span style={{ color: 'var(--status-working-ink)', fontWeight: 600 }}>
+          {t('feedView.sentFiles.title', { count })}
+        </span>
+      </FeedExpander>
+      {b.tool?.caption && (
+        <div data-sent-caption {...NO_TOGGLE} className="feed-sent-caption">
+          {b.tool.caption}
+        </div>
+      )}
+      <div {...NO_TOGGLE} style={{ cursor: 'auto' }}>
+        <SentFileList sent={sent} />
+      </div>
+      {open && raw !== '' && (
+        <pre
+          id={rawId}
+          {...NO_TOGGLE}
+          style={{
+            margin: '2px 0 4px 14px',
+            padding: 6,
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 4,
+            fontSize: 10,
+            fontFamily: 'var(--font-mono)',
+            color: 'var(--muted)',
+            maxBlockSize: 240,
+            overflow: 'auto',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-all',
+          }}
+        >
+          {raw}
+        </pre>
+      )}
+      <ToolPictures b={b} />
+    </ToolBox>
+  );
+}
+
+/**
  * A question the session asked, read back (#1201).
  *
  * The owner: "when you go back into the session and scroll up to where the
@@ -2456,6 +2527,14 @@ export const feedBlockRenderers: FeedBlockRendererContribution[] = [
       b.tool?.name === ASK_USER_QUESTION_TOOL &&
       (b.tool.questions?.length ?? 0) > 0,
     render: (b) => <QuestionBlock b={b} />,
+  },
+  {
+    // BEFORE the generic row. Only once the CLI said the files went: a call
+    // still running, refused or failed stays the plain row it is.
+    manifest: manifest('feed-block-sent-files', 'Files a session sent you'),
+    order: 36,
+    matches: (b) => b.kind === 'tool' && (b.tool?.sent?.files.length ?? 0) > 0,
+    render: (b) => <SentFilesBlock b={b} />,
   },
   {
     manifest: manifest('feed-block-tool', 'Generic tool row'),

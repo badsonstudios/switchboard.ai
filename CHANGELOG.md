@@ -140,6 +140,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.9.2 — unreleased
 
+### Added
+
+- **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
+  sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
+  viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and
+  a file that has been deleted since says so. (Issue 2358)
+
 ### Fixed
 
 - **A PM you never opened stays off the screen when you change the layout.** Focus and then Grid, picked

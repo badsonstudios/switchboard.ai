@@ -2801,6 +2801,18 @@
     "pictureFromToolNth": "Picture {n} from {tool}",
     "pictureAttached": "Attached picture",
     "pictureAttachedNth": "Attached picture {n}",
+    "sentFiles": {
+      "title": "{count, plural, one {Sent you a file} other {Sent you # files}}",
+      "more": "{count, plural, one {# more file was sent} other {# more files were sent}}. They are listed in the details above.",
+      "openPicture": "Open {name} at full size",
+      "open": "Open {name}",
+      "fileHint": "Click to open",
+      "gone": "This file is no longer there. It was moved, renamed or deleted after it was sent.",
+      "unknownPlace": "This file was sent without saying which folder it is in, so it cannot be shown.",
+      "network": "This file is on another computer, so it is not opened from here.",
+      "notAFile": "This is not a file, so there is nothing to show.",
+      "unreadable": "This file is there, but it could not be read."
+    },
     "pictureGone": "Not shown",
     "pictureGoneHint": "This picture cannot be shown. Either it is an older one this app has let go of (recent pictures are kept in memory only), or it is of a kind or size this app does not draw. It may still be in the AI's own copy of the conversation.",
     "pictureNotShown": "Not shown: it is missing, too large, not a picture this app can draw, or outside the folders this app can read.",

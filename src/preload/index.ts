@@ -25,6 +25,7 @@ import type { HtmlInput, HtmlPreviewEvent, HtmlPreviewMessage, HtmlPreviewReques
 import type { OrderFrom, ReadOnlyWhy, UpgradeSummary } from '../shared/upgrade';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import type { SessionNote, SessionNoteChange } from '../shared/session-note';
+import type { SentFileLook, SentFileOpen } from '../shared/sent-file';
 import type { BackgroundTask, BackgroundTasksChange } from '../shared/background-tasks';
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-maker';
@@ -2347,6 +2348,13 @@ const api = {
      * its block carries. Resolves false when the picture is no longer held.
      */
     openPicture: (id: string): Promise<boolean> => ipcRenderer.invoke('feed:openPicture', id),
+    /** What a file a session sent is now (issue 2358), by the handle its block carries. */
+    sentFile: (id: string): Promise<SentFileLook> => ipcRenderer.invoke('feed:sentFile', id),
+    /**
+     * Let this one sent file be opened, and say where it is. The caller then
+     * uses the ordinary routes: `files.openViewable`, the viewer, `files.openFromReply`.
+     */
+    openSentFile: (id: string): Promise<SentFileOpen> => ipcRenderer.invoke('feed:openSentFile', id),
     /**
      * The CLI's own summary behind a compaction divider (#1374), by the handle
      * the divider carries (`CompactionMark.summaryId`). Asked only when the

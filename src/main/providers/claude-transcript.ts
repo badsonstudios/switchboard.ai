@@ -30,6 +30,7 @@
 import { asDisplayString } from '../../shared/display-string';
 import { clipCodeUnits } from '../../shared/clip-text';
 import { toolCategory } from '../../shared/tool-taxonomy';
+import { attachmentPathsOf, sendCallOf, sentCaptionOf } from '../../shared/sent-file';
 import { ASK_USER_QUESTION_TOOL, settledQuestions } from '../../shared/ask-user-question';
 import { classifyInjected, describeInjectedTurn } from '../feed/injected';
 import { picturesIn } from '../feed/picture-data';
@@ -383,7 +384,8 @@ export function deriveIntents(
       message.content,
       ts,
       caps,
-      typeof message.id === 'string' ? message.id : undefined
+      typeof message.id === 'string' ? message.id : undefined,
+      entry.cwd
     );
   }
   return [];
@@ -504,6 +506,9 @@ function userIntents(
   // is the tool's, and is collected with that result below.
   const attached = picturesIn(items, caps.pictures ?? 0);
   const shown = attached.length > 0 ? { pictures: attached } : {};
+  // where the CLI says the files it just sent are (issue 2358). It is on the
+  // LINE and not on a result, so it says nothing when the line holds several
+  const beside = items.filter((c) => c?.type === 'tool_result').length === 1 ? attachmentPathsOf(entry) : undefined;
   // The counts belong to the MESSAGE, so exactly ONE block wears them — the
   // first prose block, which is the prompt the attachments were sent with.
   // (`userMessage` puts attachments first and the typed text last, so in
@@ -540,6 +545,7 @@ function userIntents(
       const returned = picturesIn(c.content, caps.pictures ?? 0);
       out.push({
         ...(returned.length > 0 ? { pictures: returned } : {}),
+        ...(beside ? { attached: beside } : {}),
         t: 'tool-result',
         toolUseId: c.tool_use_id,
         out: clipCodeUnits(toolResultText(c.content), caps.detail),
@@ -586,7 +592,9 @@ function assistantIntents(
   content: unknown[],
   ts: string | undefined,
   caps: DerivationCaps,
-  messageId?: string
+  messageId?: string,
+  /** where the CLI was when it wrote this; only a saved line says (issue 2358) */
+  cwd?: unknown
 ): BlockIntent[] {
   const out: BlockIntent[] = [];
   // A MESSAGE id, not a block id, and the difference matters — measured on the
@@ -628,7 +636,7 @@ function assistantIntents(
         index,
       });
     } else if (c?.type === 'tool_use' && typeof c.name === 'string') {
-      out.push(toolIntent(c, index, ts, caps));
+      out.push(toolIntent(c, index, ts, caps, cwd));
     }
   }
   return out;
@@ -638,7 +646,8 @@ function toolIntent(
   c: { name?: string; id?: unknown; input?: Record<string, unknown> },
   index: number,
   ts: string | undefined,
-  caps: DerivationCaps
+  caps: DerivationCaps,
+  cwd?: unknown
 ): EmitIntent {
   // a call by the tool's earlier name reads as the tool it is (issue 2258)
   const name = c.name === OLD_REPORT_TOOL_FULL ? REPORT_TOOL_FULL : String(c.name);
@@ -715,5 +724,10 @@ function toolIntent(
     const questions = settledQuestions(input);
     if (questions) tool.questions = questions;
   }
-  return { t: 'block', block: { kind: 'tool', tool, ts, ...srcId }, index, toolUseId };
+  // files it asks to send the user (issue 2358). The paths go on the intent, and
+  // on the block only once the result says they went (`FeedBuffer.attachResult`)
+  const sends = sendCallOf(name, input, cwd);
+  const caption = sends ? sentCaptionOf(input) : undefined;
+  if (caption !== undefined) tool.caption = caption;
+  return { t: 'block', block: { kind: 'tool', tool, ts, ...srcId }, index, toolUseId, ...(sends ? { sends } : {}) };
 }

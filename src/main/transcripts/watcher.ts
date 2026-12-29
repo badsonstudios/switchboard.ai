@@ -2357,11 +2357,11 @@ export class TranscriptWatcher {
     }
     for (const intent of deriveIntents(e, DISPLAY_CAPS, ctx)) {
       if (intent.t === 'tool-result') {
-        w.feed.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures);
+        w.feed.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures, intent.attached);
         continue;
       }
       const block = w.feed.push(intent.block, origin, intent.pictures);
-      if (intent.toolUseId) w.feed.remember(intent.toolUseId, block);
+      if (intent.toolUseId) w.feed.remember(intent.toolUseId, block, intent.sends);
     }
   }
 
