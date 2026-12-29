@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { EventEmitter } from 'events';
 import type { ChildProcess } from 'child_process';
-import { trackChild, liveChildren } from './live-children';
+import { trackChild, liveChildren, noteGitStart, takeGitStarts } from './live-children';
 
 const fakeChild = (): ChildProcess => new EventEmitter() as unknown as ChildProcess;
 
@@ -46,5 +46,30 @@ describe('live-children (#719)', () => {
     snap.git = 999;
     expect(liveChildren().git).toBe(before.git + 1);
     c.emit('exit', 0, null);
+  });
+});
+
+describe('what starting git cost, for the heartbeat (issue 2376)', () => {
+  it('counts one minute, numbers only, and begins the next one at what is still running', () => {
+    takeGitStarts();
+    const still = fakeChild();
+    const over = fakeChild();
+    const before = liveChildren().git;
+    trackChild('git', still);
+    noteGitStart(4.4);
+    trackChild('git', over);
+    noteGitStart(30.2);
+    over.emit('exit', 0);
+    expect(takeGitStarts()).toEqual({ started: 2, startMs: 35, startMaxMs: 30, mostAlive: before + 2 });
+    expect(takeGitStarts()).toEqual({ started: 0, startMs: 0, startMaxMs: 0, mostAlive: before + 1 });
+    still.emit('exit', 0);
+  });
+
+  it('other kinds of child are not git', () => {
+    takeGitStarts();
+    const c = fakeChild();
+    trackChild('stream', c);
+    expect(takeGitStarts().mostAlive).toBe(liveChildren().git);
+    c.emit('exit', 0);
   });
 });

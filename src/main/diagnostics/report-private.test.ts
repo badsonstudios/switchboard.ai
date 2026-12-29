@@ -129,7 +129,7 @@ const BEAT = line(
   'cpu heartbeat',
   {
     coreCount: 32, totalCores: 2.4, lagMaxMs: 1889, procs: [{ type: 'Browser', pid: 57604, cores: 0.4, rssMb: 249 }],
-    children: { stream: 17, git: 3 }, sysTop: { 'svchost.exe': 97, 'Malarkey.exe': 12 }, loopP99Ms: 265.4,
+    children: { stream: 17, git: 3 }, git: { started: 47, startMs: 335, startMaxMs: 25, mostAlive: 6 }, sysTop: { 'svchost.exe': 97, 'Malarkey.exe': 12 }, loopP99Ms: 265.4,
   },
   'warn'
 );

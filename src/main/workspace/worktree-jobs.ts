@@ -41,6 +41,7 @@ import { MAX_SESSION_TITLE } from '../../shared/sessions';
 import { clipCodeUnits } from '../../shared/clip-text';
 import type { GitWriteResult } from '../git/git-write';
 import { errorText } from '../../shared/error-text';
+import { asUserStep } from '../git/git-gate';
 import { isRev } from '../git/git-log';
 import { isBranchName } from '../git/git-remote';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
@@ -322,7 +323,7 @@ export class WorktreeJobs {
     const repo = (await isDirectory(primary)) ? primary : project.commonDir;
     // a new branch from a remote's branch: that branch is fetched first (#1709)
     const base = req.newBranch && typeof req.base === 'string' ? req.base : null;
-    const fetch = base ? remoteBranchOf(base, (await this.deps.git.remoteNames(repo).catch(() => null)) ?? []) : null;
+    const fetch = base ? remoteBranchOf(base, (await asUserStep(() => this.deps.git.remoteNames(repo)).catch(() => null)) ?? []) : null;
     const state: JobState = {
       job: {
         id: randomUUID(),
@@ -444,7 +445,8 @@ export class WorktreeJobs {
     this.phase(s, 'discarding');
     // locked is somebody's deliberate keep, said before a link is touched (issue 2166)
     const mine = (w: WorktreeInfo): boolean => pathKey(w.path) === (s.madeKey ?? pathKey(s.job.path));
-    const list = (): Promise<WorktreeInfo[] | null> => git.worktreeList(s.repo).catch(() => null);
+    const list = (): Promise<WorktreeInfo[] | null> =>
+      asUserStep(() => git.worktreeList(s.repo)).catch(() => null);
     const locked = (await list())?.find((w) => w.locked && mine(w));
     if (locked) {
       const reason = locked.lockReason ? ` (${clipCodeUnits(locked.lockReason, 200)})` : '';
@@ -487,7 +489,7 @@ export class WorktreeJobs {
         return false;
       }
       // the branch this build made goes only with the whole worktree
-      const branch = s.newBranch && gone.why === 'folder-left' && (await git.revParse(s.repo, s.job.branch));
+      const branch = s.newBranch && gone.why === 'folder-left' && (await asUserStep(() => git.revParse(s.repo, s.job.branch)));
       const why = (branch ? `The new branch ${s.job.branch} is still there. ` : '') + notRemovedWords(gone);
       // git has dropped it: there is no worktree to start a session in or to
       // discard again, only words that say what is where, to be dismissed
@@ -500,7 +502,7 @@ export class WorktreeJobs {
       return false;
     }
     if (s.newBranch && s.madeAt) {
-      const tip = await git.revParse(s.repo, s.job.branch);
+      const tip = await asUserStep(() => git.revParse(s.repo, s.job.branch));
       if (tip === s.madeAt) await git.deleteBranch(s.repo, s.job.branch);
     }
     if (s.madeKey) this.forget(s.job.projectId, s.madeKey);
@@ -549,12 +551,12 @@ export class WorktreeJobs {
       })
     );
     if (!added.ok) return this.fail(s, added.reason ?? 'git could not make the worktree');
-    s.madeAt = await git.revParse(s.job.path, 'HEAD');
+    s.madeAt = await asUserStep(() => git.revParse(s.job.path, 'HEAD'));
     // Recorded in GIT's spelling, because the card matches it against `git
     // worktree list`: on Windows our own path can be an 8.3 short name
     // (`RUNNER~1`) where git answers the long one, and the two would never
     // match (#1506, Windows CI). Our spelling only when git cannot say.
-    const top = await git.root(s.job.path);
+    const top = await asUserStep(() => git.root(s.job.path));
     s.madeKey = pathKey(top ? path.normalize(top) : s.job.path);
     s.job.key = s.madeKey;
     // what it is for (#1638): the dialog's "What's it for?", which prefills the PR title
@@ -620,7 +622,7 @@ export class WorktreeJobs {
     const to = path.join(s.job.path, rel);
     try {
       if (!(await isDirectory(from))) return this.warn(s, { code: 'share-missing', entry: rel });
-      const ignored = await this.deps.git.isIgnored(s.primary, rel);
+      const ignored = await asUserStep(() => this.deps.git.isIgnored(s.primary, rel));
       if (ignored !== true) return this.warn(s, { code: 'share-not-ignored', entry: rel });
       if (await exists(to)) return this.warn(s, { code: 'share-exists', entry: rel });
       await linkDir(from, to);

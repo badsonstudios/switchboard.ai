@@ -574,6 +574,16 @@ programs can slow a computer down just as badly as one busy one:
 - **`children`** is how many programs switchboard itself has running right now,
   sorted by what started them: `stream` for your sessions, `git` for the
   changes pane, `oneshot` for small background jobs such as naming a session.
+- **`git`** is about the whole minute, where `children` is one look at the end of it.
+  `started` is how many `git` programs switchboard started, `startMs` how long starting
+  them held the app up altogether, and `startMaxMs` the longest single one, both in
+  thousandths of a second. `mostAlive` is the most that ran at the same moment.
+  Switchboard reads with at most 6 at once, so a higher number means something you asked
+  for, such as a commit, was running beside them, or that a read took more than half a
+  minute. In a folder where `git` hangs, on a drive that is gone for example, at most two
+  `git status` run at a time, and they are ended after five minutes.
+  A `startMaxMs` in the hundreds means that starting any program is slow on this
+  computer, which usually is the antivirus.
 - **`sysProcs`** is how many programs are running on the whole machine, and
   **`sysTop`** lists the most common ones by name, for example
   `"node.exe": 122`. If that number climbs over a day, something is leaving

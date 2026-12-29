@@ -39,7 +39,12 @@ name:
 | **No session in it. Last used 3 days ago.** | Nobody is known to have made it, and this is when anything last changed in it |
 | **No sessions here yet** | Switchboard knows neither |
 
-The numbers are refreshed whenever you switch back to the app.
+The numbers of a project are refreshed when a session in it finishes a turn, after you
+do something with one of its worktrees, and when you switch back to the app. Switch back
+within about ten seconds of the last refresh, and the next one comes at the end of those
+ten seconds instead of at once. With many worktrees the numbers can take a few seconds to
+fill in: Switchboard reads only a few at a time, so that it doesn't slow your computer
+down.
 
 **⋯** on a worktree (or a right-click) has what you can do with it:
 
