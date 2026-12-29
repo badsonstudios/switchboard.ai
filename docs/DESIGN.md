@@ -7996,6 +7996,15 @@ start from the project's base. What was left open was settled so:
   file that git ignores there, which git would write over without a word. Else the menu item is dimmed, or the merge
   refused, and says why. It runs with git's `merge.directoryRenames` off: a file moved after a folder that the PM's
   branch renamed lands under a name that was not looked at.
+  Since issue 2364 (2026-12-29) the local merge into the main folder has the same check
+  (`GitService.mergeOverwrites`), and both hold whatever the repository's settings are:
+  `branch.<name>.mergeOptions` and `pull.twohead` can move files to other names as well, so they do not
+  count for this merge. What a merge writes is asked of git beforehand (`git merge-tree --write-tree`, git 2.38;
+  an older one is compared with the branch itself, which refuses more), and the commit that was checked is the one
+  that is merged. Git moves a file added in a folder that the other side renamed, or stops there; here it stays under
+  the old name, and the result lists such files. A refusal changes nothing. Files that only a merge which fails would cost
+  (`git/merge-keep.ts`) are copied into the repository's `.git` first, and without a copy the merge does not start.
+  Update from main, Pull and switching branches do not have the check yet (issue 2399).
 - **A branch that moves under the PM** is told to it beside its next message (`PmRecord.branch` is what
   it was last told). Until then a new worktree is refused. A branch that is gone, and a folder on no
   branch, are refused too, never replaced by the project's base.

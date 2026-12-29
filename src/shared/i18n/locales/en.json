@@ -245,6 +245,10 @@
         "has-remote": "This repo has a remote, so the merge happens on a pull request.",
         "primary-not-on-base": "The main folder isn't on {detail}. Switch it to {detail} first.",
         "primary-dirty": "The main folder has changes that aren't committed. Commit them first.",
+        "primary-overwrites": "Nothing was merged: it brings files that are already in the main folder, where Git ignores them, and would write over them. Move or rename them first, then try again.",
+        "primary-hidden": "Nothing was merged: it changes files that you changed in the main folder too, and Git was told not to look at them there (git update-index). Save your version somewhere else, then let Git see them again (--no-assume-unchanged or --no-skip-worktree) and commit or undo the change.",
+        "not-kept": "Nothing was merged. If the merge failed, Git could write over your version of these files, and Switchboard could not make a copy of them first. Check that no other program has them open, and that there is room on the disk.",
+        "kept-copy": "The merge did not go through, and Git may have changed these files, which it does not show as changed. Switchboard could not put your version back. It is in {detail}: copy it from there.",
         "target-gone": "This work belongs on {detail}, the branch of its PM, and Git has no branch of that name any more: it was renamed or deleted. Nothing was done, and it does not go to the project's main branch instead. Make a branch of that name again (git branch), or open the pull request yourself into the right branch (gh pr create --base …).",
         "target-unusable": "This work belongs on {detail}, the branch of its PM, and Switchboard can't use a branch with that name. Rename the branch, or do this step in a terminal. Nothing was done.",
         "target-not-pushed": "This work goes into {detail}, the branch of its PM, and that branch is not on the remote. Push it first (git push -u origin …), then try again. Nothing was pushed.",
@@ -291,6 +295,7 @@
         "confirm": "Merge {branch} into {base} in the main folder? This repo has no remote, so this is the merge.",
         "confirmThere": "Merge {branch} into {base}? It happens in the folder that has {base} checked out, which is mostly its PM's. This repo has no remote, so this is the merge.",
         "merged": "Merged {branch} into {base}.",
+        "strays": "The merge is done, but look at where these files are. Their folder has another name on {base} by now, and they are still under the old one. If they belong in the new folder, move them there and commit.",
         "refusedTitle": "Couldn't merge {branch}"
       },
       "remove": {

@@ -27,7 +27,13 @@ import { newWorktreeProject, useLastClicked } from './lib/clicked-place';
 import { watchSessionUse } from './lib/session-use';
 import { takeBackFirst } from './lib/pm-first';
 import { isPmCard, openPmOnly } from './lib/hand-to-pm';
-import { PullRequestDialog, RemoveWorktreeDialog, UpdateStoppedDialog, refusalWords } from './components/FinishWorktreeDialogs';
+import {
+  PullRequestDialog,
+  RemoveWorktreeDialog,
+  UpdateStoppedDialog,
+  type UpdateStoppedDialogProps,
+  refusalWords,
+} from './components/FinishWorktreeDialogs';
 import { conflictFileLines, handOffSession, sessionsInWorktree } from './lib/worktree-finish';
 import { bulkRemoveWords, removeEach, removeWorktreeSteps, type RemoveStepsOutcome } from './lib/worktree-remove';
 import { WorktreesDialog } from './components/WorktreesDialog';
@@ -255,7 +261,6 @@ import {
   type ProjectPullRequests,
   type ProjectStats,
   type RemoveOutcome,
-  type UpdateOutcome,
   type WorktreeJob,
 } from '../../shared/projects';
 
@@ -411,7 +416,7 @@ export function App(): React.JSX.Element {
         action: 'update' | 'merge';
         projectId: string;
         folder: string;
-        outcome: Extract<UpdateOutcome, { kind: 'conflicts' | 'refused' }>;
+        outcome: UpdateStoppedDialogProps['outcome'];
       }
     | null
   >(null);
@@ -3388,7 +3393,7 @@ export function App(): React.JSX.Element {
       ?.mergeLocal?.(projectId, folder)
       .then((r) => {
         const o = answered(r);
-        if (o?.kind === 'merged') announce(tr('worktrees.finish.merge.merged', { branch, base: o.base }));
+        if (o?.kind === 'merged' && !o.files) announce(tr('worktrees.finish.merge.merged', { branch, base: o.base }));
         else if (o) setFinishing({ kind: 'stopped', action: 'merge', projectId, folder, outcome: o });
         else announce(tr('worktrees.finish.refusal.git-failed', { detail: '' }));
       })

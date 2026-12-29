@@ -314,6 +314,59 @@ describe('UpdateStoppedDialog', () => {
     );
     expect(q('[data-update-words]')?.textContent).toContain('Nothing was changed');
     expect(q('[data-update-files]')?.textContent).toBe('a.txt');
+    expect(q('[data-update-more]')).toBeNull();
     expect(q('[data-update-abort]')).toBeNull();
+  });
+
+  it('a merge that would write over ignored files says which, how many more, and what to do (issue 2364)', async () => {
+    await render(
+      <UpdateStoppedDialog
+        branch="feat/x"
+        action="merge"
+        outcome={{ kind: 'refused', code: 'primary-overwrites', detail: 'main', files: ['local.cfg', 'my settings.json'], more: 180 }}
+        sessionName={null}
+        onAskSession={() => {}}
+        onAbort={() => {}}
+        onClose={() => {}}
+      />
+    );
+    expect(q('[data-update-words]')?.textContent).toMatch(/Nothing was merged.*in the main folder.*Move or rename them first/);
+    expect([...document.querySelectorAll('[data-update-files] li')].map((l) => l.textContent)).toEqual(['local.cfg', 'my settings.json']);
+    expect(q('[data-update-more]')?.textContent).toBe('… and 180 more');
+    expect(q('[data-update-abort]')).toBeNull();
+  });
+
+  it('a merge that is done, with files under the old name of a folder: it says so and lists them (issue 2364)', async () => {
+    await render(
+      <UpdateStoppedDialog
+        branch="feat/x"
+        action="merge"
+        outcome={{ kind: 'merged', base: 'main', files: ['lib/a.txt'] }}
+        sessionName={null}
+        onAskSession={() => {}}
+        onAbort={() => {}}
+        onClose={() => {}}
+      />
+    );
+    expect(document.body.textContent).toContain('Merged feat/x into main.');
+    expect(q('[data-update-words]')?.textContent).toMatch(/another name on main.*still under the old one/);
+    expect(q('[data-update-files]')?.textContent).toBe('lib/a.txt');
+    expect(q('[data-update-abort]')).toBeNull();
+  });
+
+  it('files that could not be put back: it says where the copies are (issue 2364)', async () => {
+    await render(
+      <UpdateStoppedDialog
+        branch="feat/x"
+        action="merge"
+        outcome={{ kind: 'refused', code: 'kept-copy', detail: 'C:/r/.git/switchboard-kept/merge-1', files: ['set.json'] }}
+        sessionName={null}
+        onAskSession={() => {}}
+        onAbort={() => {}}
+        onClose={() => {}}
+      />
+    );
+    expect(q('[data-update-words]')?.textContent).toContain('It is in C:/r/.git/switchboard-kept/merge-1');
+    expect(q('[data-update-files]')?.textContent).toBe('set.json');
   });
 });

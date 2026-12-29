@@ -482,6 +482,18 @@ test.describe('projects (#1637)', () => {
     const menu = w.getByTestId('worktree-menu');
     await expect(menu.locator('[data-group-menu-item="merge-local"]')).toBeVisible();
     await expect(menu.locator('[data-group-menu-item="pr"]')).toHaveCount(0);
+    // it brings a file that git ignores in the main folder: refused, by name (issue 2364)
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'new.txt\n');
+    fs.writeFileSync(path.join(repo, 'new.txt'), 'mine\n');
+    w.once('dialog', (d) => void d.accept());
+    await menu.locator('[data-group-menu-item="merge-local"]').click();
+    const stopped = w.getByTestId('update-stopped-dialog');
+    await expect(stopped.locator('[data-update-words]')).toContainText('already in the main folder', { timeout: 30_000 });
+    await expect(stopped.locator('[data-update-files]')).toHaveText('new.txt');
+    expect(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('mine\n');
+    await stopped.getByRole('button', { name: 'Close' }).click();
+    await expect(stopped).toBeHidden();
+    await wt.locator('[data-worktree-menu]').click();
     await menu.locator('[data-group-menu-item="remove-worktree"]').click();
 
     const dlg = w.getByTestId('remove-worktree-dialog');
