@@ -231,6 +231,11 @@
   [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] {
     align-items: flex-start !important;
   }
+  /* from under the tag, not the name: "1 waiting for you" has to fit beside the marks, in any font */
+  [data-list-look='tree'] .rail-row[data-pm] [data-row-tail]:has([data-call-count]),
+  [data-list-look='boxed'] .rail-row[data-pm] [data-pm-words]:has([data-call-count]) {
+    margin-inline-start: -28px;
+  }
 }
 /* ...and in the boxes the ✕ gives its room to the name: it comes up in the place of
    the icon. A beat late, as in the other two looks (list-look.css) */

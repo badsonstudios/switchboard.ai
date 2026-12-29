@@ -125,10 +125,15 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
       rail(w).evaluate((list) => {
         const edge = list.getBoundingClientRect();
         const out: string[] = [];
+        // what is in the part that scrolls can be below the edge: that is out of sight, not sticking out
+        const scrolls = (el: HTMLElement): boolean => {
+          for (let p = el.parentElement; p && p !== list; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return true;
+          return false;
+        };
         for (const sel of ['[data-project-summary]', '[data-pm-words]', '[data-other-calls]', '[data-rail-need]', '.calls-peek']) {
           for (const el of list.querySelectorAll<HTMLElement>(sel)) {
             const r = el.getBoundingClientRect();
-            if (r.right > edge.right + 0.5 || r.left < edge.left - 0.5 || r.bottom > edge.bottom + 0.5) out.push(`${sel} ${JSON.stringify(r)}`);
+            if (r.right > edge.right + 0.5 || r.left < edge.left - 0.5 || (r.bottom > edge.bottom + 0.5 && !scrolls(el))) out.push(`${sel} ${JSON.stringify(r)}`);
             if (sel !== '.calls-peek' && r.width < 8) out.push(`${sel} is not drawn`);
           }
         }
@@ -147,9 +152,25 @@ test.describe('waiting for you, stuck, and needs you (issue 2341)', () => {
         if (list.scrollWidth > list.clientWidth) out.push(`the list scrolls sideways by ${list.scrollWidth - list.clientWidth}`);
         return out;
       });
-    for (const px of [200, 286, 420]) {
-      await widen(w, px);
-      expect(await wrong(), `${px} px`).toEqual([]);
+    /** each letter this much wider, in percent of the count: Linux draws them about 5% wider, another font more */
+    const wider = (by: number): Promise<void> =>
+      rail(w).evaluate((list, percent) => {
+        for (const el of list.querySelectorAll<HTMLElement>('[data-call-count]')) {
+          el.style.letterSpacing = '';
+          el.style.letterSpacing = `${(el.getBoundingClientRect().width * percent) / 100 / el.textContent.length}px`;
+        }
+      }, by);
+    for (const value of ['boxed', 'tree']) {
+      await look(w, value);
+      await expect(words).toBeVisible();
+      for (const px of [200, 215, 216, 240, 241, 286, 420]) {
+        await widen(w, px);
+        for (const by of [0, 12]) {
+          await wider(by);
+          expect(await wrong(), `${value}, ${px} px, letters ${by}% wider`).toEqual([]);
+        }
+        await wider(0);
+      }
     }
 
     // ── with the keyboard: Tab from the PM's row, read it, Enter ─────────────
