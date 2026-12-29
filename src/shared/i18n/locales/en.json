@@ -2901,6 +2901,7 @@
   "report": {
     "title": "Report a problem",
     "intro": "This collects your logs into a zip and files a report. Nothing is sent until you press the button.",
+    "publicNote": "Anyone can read the ticket, and what you type above is posted as you typed it. The zip holds switchboard's log, your saved layout and settings, performance numbers and facts about this computer. Names, titles, folders and addresses in it are replaced by stand-ins such as \"project 1\", and your conversations are not in it.",
     "subject": "Subject",
     "subjectPlaceholder": "What went wrong, in a few words",
     "description": "What happened",

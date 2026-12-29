@@ -182,7 +182,9 @@ it works whether or not detailed capture has ever been on:
 - **The zip carries them too**, as a readable text file of its own, plus the
   detailed capture file and its `.1` sibling if they exist. That matters if the
   zip is what you are moving: drop it on the other computer and it explains
-  itself, with no app needed to read it.
+  itself, with no app needed to read it. The names of your projects, sessions
+  and folders [are replaced](11-troubleshooting.md#what-is-in-the-zip); the
+  numbers are not touched.
 - **Sending it to GitHub** files an issue with the numbers already in it — or,
   if this computer isn't signed in to GitHub, opens GitHub's new-issue form in
   your browser with them filled in. The zip cannot be attached automatically —

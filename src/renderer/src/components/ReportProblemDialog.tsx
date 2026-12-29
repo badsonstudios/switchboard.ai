@@ -339,6 +339,11 @@ export function ReportProblemDialog(props: ReportProblemDialogProps): React.JSX.
         </div>
       )}
 
+      {/* For BOTH destinations (issue 2378): a zip built on its own is dragged
+          onto the same public ticket a minute later. */}
+      <p data-report-public-note style={{ margin: 0, ...label }}>
+        {t('report.publicNote')}
+      </p>
       {/* Only for GitHub: it explains why the zip is not attached to an ISSUE,
           which is not a thing the zip destination makes. */}
       {destination === 'github' && <p style={{ margin: 0, ...label }}>{t('report.bundleNote')}</p>}

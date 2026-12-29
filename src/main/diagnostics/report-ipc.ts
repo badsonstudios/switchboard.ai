@@ -20,7 +20,7 @@ import { errorText } from '../../shared/error-text';
 import { shell } from 'electron';
 import { IpcBroker } from '../ipc/broker';
 import type { Logger } from '../log/logger';
-import { buildBundle, type BundleDeps } from './bundle';
+import { buildReport, type BundleDeps } from './bundle';
 import { composeBrowserIssue, composeIssueBody } from './report-body';
 import { sanitizeSummary } from '../../shared/perf';
 import { createIssue, type CreateIssueResult } from './github-issue';
@@ -149,7 +149,7 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
     const perf = sanitizeSummary(draft?.perf);
 
     const bundleDeps = { ...deps.bundleDeps(), ...(perf ? { perf } : {}) };
-    const bundle = await buildBundle(bundleDeps);
+    const { bundle, words } = await buildReport(bundleDeps);
     if (!bundle.ok) {
       // NOT a stop. A report with no zip is still worth filing — the inline
       // diagnostics are most of the value, and refusing here would lose the
@@ -177,6 +177,7 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
       version: bundleDeps.version,
       identity: bundleDeps.identity,
       logsDir: bundleDeps.logsDir,
+      words,
       bundlePath: bundle.path,
       uptimeMs: bundleDeps.uptimeMs,
       ...(perf ? { perf } : {}),

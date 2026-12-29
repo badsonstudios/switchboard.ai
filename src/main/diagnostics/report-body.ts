@@ -6,21 +6,17 @@
 //
 // WHAT IS INLINED, AND WHY IT IS THIS AND NOT THE LOG. The API cannot attach
 // the zip (see `github-issue.ts`), so the useful facts have to travel as text.
-// But pasting arbitrary log lines into an issue would paste FOLDER PATHS AND
-// COMMAND LINES — `docs/manual/11-troubleshooting.md` says as much about what
-// logs contain. So exactly two things are inlined:
+// Exactly two things are inlined:
 //
 //   • the build/machine facts, which are what every bug report needs and
 //     nobody remembers to include;
 //   • the `cpu heartbeat` lines #719 writes, filtered to the WARN ones.
 //
-// The heartbeat lines are safe to inline by construction: they carry process
-// types, pids, core counts and timings. THE FIELD TO WATCH IS `name` — it comes
-// from `app.getAppMetrics()`, and Electron fills it from the window/frame
-// title. Both of ours are static today, so nothing user-identifying escapes;
-// the day anyone sets `document.title` to a session or project name, project
-// names start travelling into issue bodies silently. Named here rather than
-// left as "no paths", because `name` is the one that could change under us.
+// THE TICKET IS PUBLIC (issue 2378), so the heartbeat lines go through the same
+// table as the zip's files: they name the busiest programs on the computer, and
+// any field added to them later must not be the one that leaks. Without that
+// table no line is sent. The zip is called by its file name, because its path
+// has the user's name in it.
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -34,6 +30,7 @@ import {
   wellFormed,
 } from '../../shared/feedback';
 import { clipCodeUnits } from '../../shared/clip-text';
+import { publicBranch, type ReportWords } from './report-files';
 
 /** how many warn-level heartbeats to carry; enough to show a shape, not a wall */
 export const MAX_HEARTBEAT_LINES = 12;
@@ -59,7 +56,9 @@ export interface ReportBodyDeps {
   version: string;
   identity: BuildIdentity;
   logsDir: string;
-  /** where the zip landed, so the reader knows one exists and where */
+  /** the table the zip was written with; null: it could not be made */
+  words: ReportWords | null;
+  /** where the zip landed; only its file name is ever sent */
   bundlePath: string | null;
   uptimeMs: number;
   now?: () => Date;
@@ -79,7 +78,12 @@ export interface ReportBodyDeps {
  * an unreadable log, or a log with no warnings all produce an empty list and a
  * sentence saying so, never an exception into the report path.
  */
-export function recentBusyMinutes(logsDir: string, max = MAX_HEARTBEAT_LINES): string[] {
+export function recentBusyMinutes(
+  logsDir: string,
+  words: ReportWords | null,
+  max = MAX_HEARTBEAT_LINES
+): string[] {
+  if (words === null) return [];
   let raw: string;
   try {
     raw = fs.readFileSync(path.join(logsDir, 'switchboard.log'), 'utf8');
@@ -89,8 +93,14 @@ export function recentBusyMinutes(logsDir: string, max = MAX_HEARTBEAT_LINES): s
   const hits = raw
     .split('\n')
     .filter((l) => l.includes('"msg":"cpu heartbeat"') && l.includes('"level":"warn"'));
-  return hits.slice(-max);
+  return hits.slice(-max).map((l) => words.logLine(l));
 }
+
+/** One sentence on what is in the zip, and who can read it (issue 2378). */
+export const ZIP_CONTENTS =
+  "This ticket is public, and the zip holds switchboard's log, the saved layout and settings, performance numbers and facts about the computer, with names, titles, folders and addresses replaced by stand-ins such as \"project 1\".";
+
+const zipName = (p: string): string => path.win32.basename(p);
 
 /** The issue body, as the API path POSTs it. */
 export function composeIssueBody(deps: ReportBodyDeps): string {
@@ -106,10 +116,9 @@ export function composeIssueBody(deps: ReportBodyDeps): string {
     // The honest sentence. GitHub's API cannot attach a file, so the zip is on
     // the reporter's disk and someone has to drag it on. Saying where it is
     // beats implying it came along.
-    out.push(`A zip of the logs, \`workspace.json\` and build info was written to:`);
-    out.push('', `\`${deps.bundlePath}\``, '');
+    out.push(`A zip was written on the reporter's computer: \`${zipName(deps.bundlePath)}\``, '');
     out.push('It is **not attached** — GitHub only accepts attachments through the web form.');
-    out.push('Drag the file onto this issue to attach it.');
+    out.push('Drag the file onto this issue to attach it.', '', ZIP_CONTENTS);
   } else {
     out.push('_The bundle could not be written; see the app log._');
   }
@@ -165,7 +174,7 @@ export function composeBrowserIssue(deps: BrowserIssueDeps): BrowserIssue {
   const attach = deps.bundlePath
     ? [
         '> **Before you submit:** drag the diagnostic zip onto this issue to attach it.',
-        `> It was written to \`${deps.bundlePath}\` and is open in your file manager.`,
+        `> It is \`${zipName(deps.bundlePath)}\`, open in your file manager. ${ZIP_CONTENTS}`,
       ]
     : ['> _The diagnostic zip could not be written; see the app log._'];
   const lead = [
@@ -190,13 +199,13 @@ export function composeBrowserIssue(deps: BrowserIssueDeps): BrowserIssue {
   // Every line starts with '\n' so it follows the lead's blockquote with a
   // blank line, whichever sections survive.
   const always = ['', ...buildSection(deps), ...responsivenessSection(deps)].join('\n');
-  const busy = recentBusyMinutes(deps.logsDir, deps.maxHeartbeats ?? MAX_HEARTBEAT_LINES);
+  const busy = recentBusyMinutes(deps.logsDir, deps.words, deps.maxHeartbeats ?? MAX_HEARTBEAT_LINES);
 
   // Most lines first: keep dropping the OLDEST heartbeat until the rest fit.
   for (let keep = busy.length; keep >= 0; keep--) {
     const kept = busy.slice(busy.length - keep);
     const trimmed = keep < busy.length;
-    const text = '\n' + [always, ...busySection(kept, busy.length > 0)].join('\n') + (trimmed ? note : '');
+    const text = '\n' + [always, ...busySection(kept, busy.length > 0, deps.words !== null)].join('\n') + (trimmed ? note : '');
     if (fixed + enc(text) <= budget) return { ok: true, url: url(text) };
   }
 
@@ -216,11 +225,11 @@ const MAX_BROWSER_TITLE_CHARS = 120;
  * a blank line before the first heading.
  */
 function diagnosticSections(deps: ReportBodyDeps): string[] {
-  const busy = recentBusyMinutes(deps.logsDir, deps.maxHeartbeats ?? MAX_HEARTBEAT_LINES);
+  const busy = recentBusyMinutes(deps.logsDir, deps.words, deps.maxHeartbeats ?? MAX_HEARTBEAT_LINES);
   return [
     '',
     ...buildSection(deps),
-    ...busySection(busy, busy.length > 0),
+    ...busySection(busy, busy.length > 0, deps.words !== null),
     ...responsivenessSection(deps),
   ];
 }
@@ -234,7 +243,7 @@ function buildSection(deps: ReportBodyDeps): string[] {
     '```',
     `version:       ${deps.version}`,
     `commit:        ${id.commit ?? 'unknown'}${id.dirty ? ' (dirty tree)' : ''}`,
-    `branch:        ${id.branch ?? 'unknown'}`,
+    `branch:        ${publicBranch(id.branch)}`,
     `built:         ${id.builtAt ?? 'unknown'}`,
     `collected:     ${at.toISOString()}`,
     `app uptime:    ${Math.round(deps.uptimeMs / 1000)}s`,
@@ -250,10 +259,12 @@ function buildSection(deps: ReportBodyDeps): string[] {
  * browser report that had to drop every line says so instead of claiming
  * nothing was busy.
  */
-function busySection(busy: string[], hadAny: boolean): string[] {
+function busySection(busy: string[], hadAny: boolean, looked: boolean): string[] {
   const out = ['', '### Recent busy minutes (CPU heartbeat, warnings only)', ''];
   if (busy.length > 0) {
     out.push('```json', ...busy, '```');
+  } else if (!looked) {
+    out.push('_Left out: the names in the log could not be replaced._');
   } else if (hadAny) {
     out.push('_Left out to fit in a link._');
   } else {

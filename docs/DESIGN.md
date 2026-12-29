@@ -4625,6 +4625,28 @@ dir, one pipeline fed by main process + all renderer windows.
 - **Diagnostics bundle**: one click → local zip (recent logs, app + provider CLI
   versions, OS/display topology, sanitized settings). Produced locally, sent
   nowhere unless the user sends it (P8-compatible).
+  *As built (issue 2378, 2026-12-28).* The tickets are public, so no file is
+  copied into the zip: each is written again with names, folders and addresses
+  replaced by stand-ins ("project 1", "folder 3"), one table for the whole zip
+  and for the ticket's text. `workspace.json` and the fields of a log line are
+  **allow-lists** (`main/diagnostics/report-files.ts`): a field nobody listed
+  comes out as "left out", so a new field can make a report less useful, never
+  less private. **A field's name does not say who wrote its value** (a custom AI's
+  id is made from the name the user typed), so a value in a "code" field stays
+  only when every word in it is one of ours (`known-words.ts`, a closed list) or
+  when it is an id with no words in it; anything else gets a stand-in. Commits
+  get one too, since a commit search leads back to a public repository. Free text (error messages) stays and is searched
+  (`stand-ins.ts`) for the names the files hold, for paths and addresses, and for
+  what git or ssh says plainly is a name; a search cannot know every name, which
+  is why nothing else relies on it, and an ordinary word that is a name stays
+  readable in the middle of a message. A word that a message puts in
+  quotes, or in a place where git says a name, is replaced there; it is looked for
+  in the rest of the zip only when git names it in quotes or it has a shape no
+  English word has (`fix/login`), or one word would spoil the log ("remote ref
+  does not exist"). An AI on the ACP route picks the names of its own messages, so
+  only the words of the ACP standard stay. A file
+  that cannot be rewritten is left out and named in the info file. The logs on
+  disk keep the real names: they are the user's own.
 - Fail-open: full disk / broken pipe degrades logging, never the app. Log level
   + per-subsystem debug toggles in settings.
 
