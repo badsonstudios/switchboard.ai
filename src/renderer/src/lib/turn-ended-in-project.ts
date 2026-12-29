@@ -30,17 +30,16 @@ export interface InRepo {
 }
 
 /**
- * True when the change takes a session out of `working` (its turn ended, it
- * stopped to ask, or it went away) and that session sits in a repo that is
- * open as a project.
+ * The repo (its path key) of the session this change takes out of `working` (its
+ * turn ended, it stopped to ask, or it went away), when that repo is open as a
+ * project; null for every other change. Only that project is read again (issue 2376).
  */
-export function turnEndedInProject(
+export function projectRepoOfTurnEnd(
   change: Pick<StatusChange, 'sessionId' | 'from' | 'to'>,
   sessions: readonly InRepo[],
   projectRepoKeys: ReadonlySet<string>
-): boolean {
-  if (change.from !== 'working' || change.to === 'working') return false;
-  if (projectRepoKeys.size === 0) return false;
+): string | null {
+  if (change.from !== 'working' || change.to === 'working') return null;
   const s = sessions.find((x) => x.liveId === change.sessionId);
-  return !!s?.repoKey && projectRepoKeys.has(s.repoKey);
+  return s?.repoKey && projectRepoKeys.has(s.repoKey) ? s.repoKey : null;
 }

@@ -56,7 +56,7 @@ import { CpuHeartbeat } from './diagnostics/cpu-heartbeat';
 import { wireKeepAwake } from './power/keep-awake-wiring';
 import { wireRepeatedFailure } from './events/repeated-failure-wiring';
 import { ProcessCensus } from './diagnostics/process-census';
-import { liveChildren } from './diagnostics/live-children';
+import { liveChildren, takeGitStarts } from './diagnostics/live-children';
 import { registerReportIpc } from './diagnostics/report-ipc';
 import { registerFeatureRequestIpc } from './feedback/feature-request-ipc';
 import { EventLoopDelay } from './diagnostics/event-loop';
@@ -2563,6 +2563,9 @@ app
         // common image names and how long counting them took. Ours small and
         // the machine's huge means someone else is spawning.
         children: liveChildren(),
+        // Issue 2376: `children.git` is one look a minute. This is the whole
+        // minute, and what starting them cost the main thread.
+        git: takeGitStarts(),
         ...processCensus.fields(),
         // E21 (#923). The heartbeat already wakes once a minute and already
         // writes one line; adding a second timer to report on SCHEDULING would

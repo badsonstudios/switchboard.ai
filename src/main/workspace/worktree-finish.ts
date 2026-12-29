@@ -61,6 +61,7 @@ import {
   type WorktreeStats,
 } from '../../shared/projects';
 import type { GitWriteResult } from '../git/git-write';
+import { asFigures, asUserStep } from '../git/git-gate';
 import { isRev } from '../git/git-log';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { refOfBranch, spelledAs } from '../../shared/pm-branch';
@@ -83,9 +84,16 @@ import {
   StillDeleting,
 } from './worktree-links';
 import { RepoGitQueue } from './repo-git-queue';
+import { OneMoreRead } from './one-more-read';
 
-/** A read that feeds the card gets this long; the card shows nothing past it. */
-const STATS_BUDGET_MS = 8_000;
+/**
+ * A read that feeds the card gets this long; the card shows nothing past it.
+ *
+ * EVERY call in `readStats` that can hang has it, and there is none for all of them
+ * together (issue 2376): the next read of the project waits for this one, so it has
+ * to end, and on a computer where each git takes seconds it has to be let finish.
+ */
+export const STATS_BUDGET_MS = 8_000;
 /** How long a project's default base is reused before it is asked again. */
 const BASE_TTL_MS = 60_000;
 /** How many worktrees the clean-up list checks at once (#1666). */
@@ -106,7 +114,9 @@ export interface FinishGit {
   branches(folder: string, budgetMs?: number, setting?: string): Promise<ProjectBranches | null>;
   status(
     folder: string,
-    budgetMs?: number
+    budgetMs?: number,
+    withStats?: boolean,
+    limitMs?: number
   ): Promise<{ branch?: string; files: ReadonlyArray<{ path: string }>; unreadable?: string }>;
   aheadBehind(folder: string, base: unknown, budgetMs?: number): Promise<{ ahead: number; behind: number } | null>;
   lineStats(folder: string, base: unknown, budgetMs?: number): Promise<{ added: number; removed: number } | null>;
@@ -225,6 +235,14 @@ async function lastWorkedIn(folder: string): Promise<number | null> {
   return known.length > 0 ? Math.max(...known) : null;
 }
 
+/** What `asked` says, or `otherwise` when it says nothing in the time a read for the card gets. */
+function inTime<T>(asked: Promise<T>, otherwise: T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(otherwise), STATS_BUDGET_MS);
+    asked.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 async function isDirectory(p: string): Promise<boolean> {
   try {
     return (await fs.promises.stat(p)).isDirectory();
@@ -268,6 +286,7 @@ export class WorktreeFinisher {
   /** each project's last PR read for the card's labels (issue 1667) */
   private readonly prLabels = new Map<string, { at: number; answer: Promise<Omit<ProjectPullRequests, 'projectId'> | null> }>();
   private readonly gitQueue: RepoGitQueue;
+  private readonly figures = new OneMoreRead<ProjectStats | null>();
 
   constructor(private readonly deps: WorktreeFinishDeps) {
     this.gitQueue = deps.queue ?? new RepoGitQueue();
@@ -275,11 +294,24 @@ export class WorktreeFinisher {
 
   // ── where each worktree stands ─────────────────────────────────────────────
 
-  /** `↑ahead ↓behind +added −removed` per worktree, for the card. Fail-open to nulls. */
-  async stats(projectId: unknown): Promise<ProjectStats | null> {
+  /**
+   * `↑ahead ↓behind +added −removed` per worktree, for the card. Fail-open to nulls.
+   *
+   * One read per project at a time (issue 2376): whoever asks during one gets the
+   * one after it, which every such caller shares. What they ask about may have
+   * changed since the running one looked.
+   */
+  stats(projectId: unknown): Promise<ProjectStats | null> {
+    const project = this.find(projectId);
+    if (!project) return Promise.resolve(null);
+    return this.figures.ask(project.id, () => asFigures(() => this.readStats(project.id)));
+  }
+
+  private async readStats(projectId: string): Promise<ProjectStats | null> {
     const project = this.find(projectId);
     if (!project) return null;
-    const repo = await repoFolder(project);
+    // (a folder on a dead drive may never say whether it is there)
+    const repo = await inTime(repoFolder(project), project.commonDir);
     const list = await this.deps.git.worktreeList(repo, STATS_BUDGET_MS);
     if (!list) return null;
     const projectBase = await this.baseOf(project, repo);
@@ -294,7 +326,7 @@ export class WorktreeFinisher {
     // several items of one PM go to the same checkout
     const hosts = new Map<string, ReturnType<WorktreeFinisher['mergeHost']>>();
     const hostOf = (to: Target, own: string): ReturnType<WorktreeFinisher['mergeHost']> => {
-      const asked = hosts.get(own) ?? this.mergeHost(project, list, to);
+      const asked = hosts.get(own) ?? this.mergeHost(project, list, to, STATS_BUDGET_MS);
       hosts.set(own, asked);
       return asked;
     };
@@ -305,9 +337,11 @@ export class WorktreeFinisher {
         const into = to.own === undefined ? {} : { into: to.own };
         const blocked =
           to.own !== undefined && w.branch && remotes?.length === 0 ? await hostOf(to, to.own).catch(() => null) : null;
-        const its = { ...into, ...(blocked && 'code' in blocked ? { mergeBlocked: blocked.code } : {}) };
+        // git could not say in time what lies there: that is no reason to call it dirty. The merge asks again
+        const unread = blocked && 'code' in blocked && blocked.code === 'target-dirty' && !blocked.files?.length;
+        const its = { ...into, ...(blocked && 'code' in blocked && !unread ? { mergeBlocked: blocked.code } : {}) };
         // how long an empty box has stood (issue 1884): three stats, no git
-        const touched = lastWorkedIn(w.path).catch(() => null);
+        const touched = inTime(lastWorkedIn(w.path).catch(() => null), null);
         if (!base) {
           return { path: w.path, base: null, ...its, ahead: null, behind: null, added: null, removed: null, lastTouched: await touched };
         }
@@ -553,7 +587,8 @@ export class WorktreeFinisher {
   private async mergeHost(
     project: ProjectRecord,
     all: readonly WorktreeInfo[],
-    to: Target
+    to: Target,
+    limitMs?: number
   ): Promise<{ at: WorktreeInfo } | { code: FinishRefusal; files?: string[] }> {
     if (to.not) return { code: to.not };
     const out = all.filter((w) => !w.bare && !w.prunable && w.branch);
@@ -561,7 +596,7 @@ export class WorktreeFinisher {
     if (!at) return { code: 'target-not-out' };
     // first: the files of a stopped merge read as changed ones
     if ((await this.deps.git.mergeInProgress(at.path)) !== false) return { code: 'target-merging' };
-    const dirty = await this.lostFiles(at.path, project);
+    const dirty = await this.lostFiles(at.path, project, limitMs);
     if (dirty === null || dirty.length > 0) return { code: 'target-dirty', files: dirty ?? [] };
     return { at };
   }
@@ -954,11 +989,21 @@ export class WorktreeFinisher {
    * What is left of a half-removed one (issue 2184) can only be removed
    * (`halfToo`): git, asked in it, answers for whatever repository is around it.
    */
-  private async exclusive<T extends { kind: string }>(
+  private exclusive<T extends { kind: string }>(
     projectId: unknown,
     folder: unknown,
     fn: (at: Located) => Promise<T>,
     halfToo = false
+  ): Promise<T | ReturnType<typeof refused>> {
+    // the user pressed it: nothing it asks git stands in line behind the reads (issue 2376)
+    return asUserStep(() => this.exclusiveNow(projectId, folder, fn, halfToo));
+  }
+
+  private async exclusiveNow<T extends { kind: string }>(
+    projectId: unknown,
+    folder: unknown,
+    fn: (at: Located) => Promise<T>,
+    halfToo: boolean
   ): Promise<T | ReturnType<typeof refused>> {
     const at = await this.locate(projectId, folder);
     if ('code' in at) {
@@ -1040,9 +1085,9 @@ export class WorktreeFinisher {
   }
 
   /** What a removal would lose: files changed and not committed, the ones git was told not to look at too (issue 2184). */
-  private async lostFiles(folder: string, project: ProjectRecord): Promise<string[] | null> {
+  private async lostFiles(folder: string, project: ProjectRecord, limitMs?: number): Promise<string[] | null> {
     const [open, hidden] = await Promise.all([
-      this.dirtyFiles(folder, project),
+      this.dirtyFiles(folder, project, limitMs),
       this.deps.git.changedHidden(folder).catch(() => null),
     ]);
     return open && hidden && [...new Set([...open, ...hidden])];
@@ -1054,8 +1099,8 @@ export class WorktreeFinisher {
    * DIRECTORY, so on Linux and macOS the symlink we made shows up untracked,
    * and that is not anyone's work (#1638, Linux CI).
    */
-  private async dirtyFiles(folder: string, project?: ProjectRecord): Promise<string[] | null> {
-    const st = await this.deps.git.status(folder).catch(() => null);
+  private async dirtyFiles(folder: string, project?: ProjectRecord, limitMs?: number): Promise<string[] | null> {
+    const st = await this.deps.git.status(folder, undefined, false, limitMs).catch(() => null);
     if (!st || st.unreadable) return null;
     const shared = new Set((project?.sharedDirs ?? []).map((r) => r.replace(/\/+$/, '')));
     const out: string[] = [];

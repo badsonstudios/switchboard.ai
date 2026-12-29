@@ -38,6 +38,7 @@ import {
   type RemoveRequest,
   type WorktreeInfo,
 } from '../../shared/projects';
+import { asShown } from '../git/git-gate';
 import { isRev } from '../git/git-log';
 import { isAbsoluteLocal } from '../git/worktree-git';
 import { longSpelling, worktreeRootFor, type WorktreeJobs } from './worktree-jobs';
@@ -102,6 +103,12 @@ function isLocalAbsolute(p: unknown): p is string {
   return isAbsoluteLocal(p);
 }
 
+/** For a box or a prompt the user has just opened: its git goes before the reads nobody is looking at (issue 2376). */
+const shown =
+  <A extends unknown[], T>(fn: (...args: A) => Promise<T>) =>
+  (...args: A): Promise<T> =>
+    asShown(() => fn(...args));
+
 const HIDDEN_MAX = 200;
 
 async function isDirectory(p: string): Promise<boolean> {
@@ -139,7 +146,7 @@ export function registerProjectIpc(
    * its worktrees. null when it is not a git repo (or git is missing), which
    * the dialog turns into "this folder isn't a git repository".
    */
-  const inspect = async (folder: string): Promise<ProjectInspection | null> => {
+  const inspect = shown(async (folder: string): Promise<ProjectInspection | null> => {
     const commonDir = await git.commonDir(folder, GIT_BUDGET_MS);
     if (!commonDir) return null;
     const worktrees = (await git.worktreeList(folder, GIT_BUDGET_MS)) ?? [];
@@ -157,7 +164,7 @@ export function registerProjectIpc(
       worktrees,
       ...(existing ? { existingProjectId: existing.id } : {}),
     };
-  };
+  });
 
   broker.handle('projects:list', () => store.listProjects());
 
@@ -374,11 +381,11 @@ function registerWorktreeIpc(
   const find = (id: unknown): ProjectRecord | undefined =>
     typeof id === 'string' ? store.listProjects().find((p) => p.id === id) : undefined;
 
-  broker.handle('projects:branches', async (_e, id: unknown): Promise<ProjectBranches | null> => {
+  broker.handle('projects:branches', shown(async (_e, id: unknown): Promise<ProjectBranches | null> => {
     const project = find(id);
     if (!project) return refuse('projects:branches', 'no such project', null);
     return extras.git.branches(await repoFolder(project), GIT_BUDGET_MS, project.baseRef);
-  });
+  }));
 
   broker.handle('projects:createWorktree', async (_e, req: NewWorktreeRequest) => {
     if (!req || typeof req !== 'object') return refuse('projects:createWorktree', 'no request', null);
@@ -511,7 +518,7 @@ function registerWorktreeIpc(
    * a plain session in: its checkout (git's toplevel), repo, branch and how
    * many files are changed. null for a folder that is not in a repo.
    */
-  broker.handle('projects:checkout', async (_e, folder: unknown): Promise<CheckoutInfo | null> => {
+  broker.handle('projects:checkout', shown(async (_e, folder: unknown): Promise<CheckoutInfo | null> => {
     if (!isLocalAbsolute(folder)) return refuse('projects:checkout', 'folder must be a local absolute path', null);
     if (!(await isDirectory(folder))) return null;
     const toplevel = await extras.git.root(folder, GIT_BUDGET_MS);
@@ -529,7 +536,7 @@ function registerWorktreeIpc(
       branch: st?.branch ?? null,
       dirty: st && !st.unreadable ? st.files.length : null,
     };
-  });
+  }));
 
   // ── step 3 (#1638): finishing a worktree ──
   // Capabilities: the stats and the PR context are `git.read`; update, abort,
@@ -555,12 +562,12 @@ function registerWorktreeIpc(
     broker.handle('projects:updateWorktree', (_e, id: unknown, folder: unknown) => fin.update(id, folder));
     broker.handle('projects:abortUpdate', (_e, id: unknown, folder: unknown) => fin.abortUpdate(id, folder));
     broker.handle('projects:prContext', (_e, id: unknown, folder: unknown) =>
-      safe('projects:prContext', null, () => fin.prContext(id, folder))()
+      safe('projects:prContext', null, () => asShown(() => fin.prContext(id, folder)))()
     );
     broker.handle('projects:openPr', (_e, req: unknown) => fin.openPr(req as never));
     broker.handle('projects:mergeLocal', (_e, id: unknown, folder: unknown) => fin.mergeLocal(id, folder));
     broker.handle('projects:removeCheck', (_e, id: unknown, folder: unknown) =>
-      safe('projects:removeCheck', null, () => fin.removeCheck(id, folder))()
+      safe('projects:removeCheck', null, () => asShown(() => fin.removeCheck(id, folder)))()
     );
     broker.handle('projects:removeWorktree', (_e, req: unknown) => {
       const { unusedBut, path: folder } = (req && typeof req === 'object' ? req : {}) as Partial<RemoveRequest>;
@@ -571,7 +578,7 @@ function registerWorktreeIpc(
       return fin.remove(req as never);
     });
     broker.handle('projects:cleanupList', (_e, id: unknown) =>
-      safe('projects:cleanupList', null, () => fin.cleanupList(id))()
+      safe('projects:cleanupList', null, () => asShown(() => fin.cleanupList(id)))()
     );
   }
 

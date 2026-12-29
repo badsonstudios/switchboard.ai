@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { gitLane } from '../git/git-gate';
 import { registerProjectIpc, type ProjectIpcExtras } from './project-ipc';
 import { WorkspaceStore } from './store';
 import { WorktreeJobs } from './worktree-jobs';
@@ -89,6 +90,31 @@ function harness(
   const call = (c: string, ...args: unknown[]) => handlers.get(c)!({}, ...args);
   return { call, warnings, worktrees, jobs };
 }
+
+it('what a click opens asks git as something the user is looking at (issue 2376)', async () => {
+  store.upsertProject({ id: 'p', name: 'P', color: '#5e9fe6', commonDir: path.join(repo, '.git'), primaryPath: repo, hiddenWorktrees: [] });
+  const lanes: string[] = [];
+  const note = <T>(v: T) => async (): Promise<T> => (lanes.push(gitLane()), v);
+  const h = harness(
+    { root: note(repo), branches: note({ local: [], remote: [], defaultBase: null }), status: note({ branch: 'main', files: [] }) },
+    undefined,
+    { prContext: note(null), removeCheck: note(null), cleanupList: note(null), stats: note(null) } as never
+  );
+  for (const [channel, ...args] of [
+    ['projects:branches', 'p'],
+    ['projects:checkout', repo],
+    ['projects:prContext', 'p', repo],
+    ['projects:removeCheck', 'p', repo],
+    ['projects:cleanupList', 'p'],
+  ]) {
+    lanes.length = 0;
+    await h.call(channel, ...args);
+    expect([channel, new Set(lanes)]).toEqual([channel, new Set(['shown'])]);
+  }
+  lanes.length = 0;
+  await h.call('projects:worktreeStats', 'p');
+  expect(lanes).toEqual(['read']);
+});
 
 it('dismisses a build, or only some of its notes, and refuses notes that are not strings (issue 2175)', async () => {
   const h = harness();

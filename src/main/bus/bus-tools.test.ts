@@ -42,7 +42,7 @@ import {
 import { Blackboard } from '../sessions/blackboard';
 import { SIBLING_MESSAGE_CHAR_CAP } from '../../shared/sibling-message';
 import { ANSWER_DEADLINE_MS } from './host-channel';
-import { DIFF_BUDGET_MS } from '../git/git-service';
+import { DIFF_BUDGET_MS, KILLED_WAIT_MS } from '../git/git-service';
 import { DEFAULT_HOST_TIMEOUT_MS } from './pipe-client';
 import { Dispatch, ToolResult, textResult } from './protocol';
 
@@ -362,7 +362,8 @@ describe('the tool surface', () => {
     // before the host gives up waiting on it, so the model is told "git did not
     // finish" rather than "switchboard gave up", and the in-flight slot comes
     // back with the answer instead of staying held by an orphaned git.
-    expect(DIFF_BUDGET_MS).toBeLessThan(ANSWER_DEADLINE_MS);
+    // (with the wait for a git that does not end when it is killed, issue 2376)
+    expect(DIFF_BUDGET_MS + KILLED_WAIT_MS).toBeLessThan(ANSWER_DEADLINE_MS);
     expect(ANSWER_DEADLINE_MS).toBeLessThan(SLOW_TOOL_TIMEOUT_MS);
     expect(SLOW_TOOL_TIMEOUT_MS).toBeLessThan(TOOL_DEADLINE_MS);
     // …and the ordinary client deadline is still the innermost for every other

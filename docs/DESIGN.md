@@ -1351,7 +1351,17 @@ parent's — not into the parent's transcript (corrected 2026-09-15, #807; see
   (`spike/findings/1638-parallel-branch-conflicts.md`: the branch is usually pushed
   with a PR open, and a rebase would force-push it); conflicts leave the folder
   mid-merge, are listed, and are handed to the worktree's session or the user, never
-  resolved silently. **Removal** refuses uncommitted work unless insisted on, keeps a
+  resolved silently. **The figures and git's cost** (issue 2376, 2026-12-28): the whole app
+  runs at most 6 git reads at once, 4 of them at most for these figures, and one process holds
+  one place, so reads cannot lock each other out (`git-gate.ts`). A step the user asked for
+  goes past them, with the reads it needs, and a read for what is on screen (a diff, the box
+  before a removal) is the first in line. A folder has at most two `git status` alive, which
+  have no time limit, so one on a dead drive cannot pile them up; nothing else waits for them.
+  Each git of the figures has a limit, and all of them together have none: where one git takes
+  seconds the figures come late, and they do come. The figures are read once at a time per project,
+  after a turn only for that session's project, and a window that gets the focus does not read
+  again what is under 10 s old but a little later (`project-reads.ts`). **Removal** refuses
+  uncommitted work unless insisted on, keeps a
   branch not merged (no merged PR) by default, refuses if a different checkout sits at
   the path, closes the worktree's sessions first and unlinks shared folders before any
   delete. **Links committed in the repository** (issue 2181) come out too, and git would

@@ -210,7 +210,8 @@ import { useUrgencyBeat } from './lib/use-urgency-beat';
 import { installSeenWatch, noteBroughtForward } from './lib/seen';
 import { installFrontCardReport } from './lib/front-card';
 import { GuardedRefresh, latestWins } from './lib/latest-wins';
-import { TURN_END_REFRESH_MS, turnEndedInProject } from './lib/turn-ended-in-project';
+import { projectReads, type ProjectReads } from './lib/project-reads';
+import { projectRepoOfTurnEnd, TURN_END_REFRESH_MS } from './lib/turn-ended-in-project';
 import { keepKeyboardAt } from './lib/list-keyboard';
 import { workFolderOf, type RowPlace } from './lib/list-order';
 import { movedProjects } from './lib/project-order';
@@ -1756,34 +1757,42 @@ export function App(): React.JSX.Element {
   // so one broken repo never empties the others (P6).
   // Bumped by every move of a project made here (#1801). A read that STARTED
   // before the edit is of the list as it was: landing it would put a card the
-  // user just dropped back where it came from until the next read. Such a read
+  // user just dropped back where it came from until the next read. Such a list
   // is thrown away; the edit's own re-read follows it.
   const [projectEdits] = useState(() => ({ n: 0 }));
-  const [refreshProjects] = useState<GuardedRefresh>(() =>
-    latestWins(
-      async () => {
-        const startedAt = projectEdits.n;
-        const list = answered(await bridge.projects?.list?.());
-        if (!list) return undefined;
-        const projects = await Promise.all(
-          list.map(async (p) => {
-            const wt = await bridge.projects?.worktrees?.(p.id).catch(() => null);
-            return { ...p, worktrees: answered(wt)?.worktrees ?? null };
-          })
-        );
-        if (startedAt !== projectEdits.n) return undefined;
-        return projects;
-      },
-      (got) => sessionStore.setProjects(got)
-    )
+  // Behind them, separately, so a slow repo never holds the card back: ahead,
+  // behind and line counts per worktree (#1638). A project whose numbers cannot
+  // be read shows none, or the ones it had (P6). WHICH projects are read again, and when, is
+  // `lib/project-reads.ts` (issue 2376): name the ones that changed, `[]` when it
+  // is only the records, and nothing only when it could be any of them.
+  const [reads] = useState<ProjectReads>(() =>
+    projectReads({
+      list: async () => answered(await bridge.projects?.list?.()),
+      worktrees: async (id) => answered(await bridge.projects?.worktrees?.(id))?.worktrees ?? null,
+      stats: async (id) => answered(await bridge.projects?.worktreeStats?.(id)) ?? null,
+      shown: () => sessionStore.getState().projects,
+      show: (got) => sessionStore.setProjects(got),
+      showStats: (id, stats) =>
+        setProjectStats((prev) => {
+          const there = new Set(sessionStore.getState().projects.map((p) => p.id));
+          const next = new Map([...prev].filter(([k]) => k !== id && there.has(k)));
+          if (there.has(id)) next.set(id, stats);
+          return next;
+        }),
+      edits: () => projectEdits.n,
+    })
   );
+  const refreshProjects = reads.refresh;
   useEffect(() => {
     void refreshProjects();
     // a worktree added or removed outside the app shows up when you come back
-    const onFocus = (): void => void refreshProjects();
+    const onFocus = (): void => reads.comeBack();
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [refreshProjects]);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      reads.stop();
+    };
+  }, [refreshProjects, reads]);
   // a project's PMs in another order (issue 2354): shown at once, as a moved
   // project is, and read again once main has written it
   useEffect(() => {
@@ -1792,7 +1801,7 @@ export function App(): React.JSX.Element {
       void bridge.projects
         ?.orderPms?.(projectId, ids)
         .catch(() => false)
-        .then(() => refreshProjects());
+        .then(() => refreshProjects([]));
     });
   }, [projectEdits, refreshProjects]);
   // a session became a PM, or is none any more: its project's list says so too
@@ -1801,7 +1810,7 @@ export function App(): React.JSX.Element {
     const st = sessionStore.getState();
     const listed = new Set(st.projects.flatMap(pmsOf));
     const moved = [...listed].some((id) => !pmCards.has(id)) || [...pmCards].some((id) => !listed.has(id));
-    if (st.projectsRead && moved) void refreshProjects();
+    if (st.projectsRead && moved) void refreshProjects([]);
   }, [pmCards, refreshProjects]);
   // a card was taken to its new folder, and its project with it (issue 2190)
   useEffect(() => {
@@ -1811,21 +1820,22 @@ export function App(): React.JSX.Element {
   // review): a worktree made while the window kept focus, or one the AI moved
   // the session into (#1616). Re-read once per new such session, rather than
   // leaving it under "somewhere in this repo" until the next focus.
-  const strayKey = sessions
-    .filter((s) => {
-      if (!s.repoKey) return false;
-      const p = projects.find((x) => pathKey(x.commonDir) === s.repoKey);
-      if (!p?.worktrees) return false;
-      const top = s.autoKey ? pathKey(s.autoKey) : null;
-      if (top && p.worktrees.some((w) => pathKey(w.path) === top)) return false;
-      const at = workFolderOf(s);
-      return !(at && worktreeFor(at, p.worktrees));
-    })
-    .map((s) => s.id)
-    .sort()
-    .join('|');
+  const strayKey = JSON.stringify(
+    sessions
+      .flatMap((s) => {
+        if (!s.repoKey) return [];
+        const p = projects.find((x) => pathKey(x.commonDir) === s.repoKey);
+        if (!p?.worktrees) return [];
+        const top = s.autoKey ? pathKey(s.autoKey) : null;
+        if (top && p.worktrees.some((w) => pathKey(w.path) === top)) return [];
+        const at = workFolderOf(s);
+        return at && worktreeFor(at, p.worktrees) ? [] : [[s.id, p.id]];
+      })
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+  );
   useEffect(() => {
-    if (strayKey) void refreshProjects();
+    const strays = JSON.parse(strayKey) as [string, string][];
+    if (strays.length > 0) void refreshProjects(strays.map(([, projectId]) => projectId));
   }, [strayKey, refreshProjects]);
   // A session can add or remove a worktree while the window keeps focus
   // (#1815): `git worktree remove` in a turn, /orchestrate, start_session.
@@ -1834,40 +1844,30 @@ export function App(): React.JSX.Element {
   // Refs, so the one subscription reads the lists as they are when it fires.
   // ONE re-read for a burst: an orchestrator's workers stop within moments of
   // each other, and a session that asks for approval leaves `working` several
-  // times a turn. Each re-read runs git per project and the stats after it.
+  // times a turn. Only the projects those sessions are in are read (issue 2376).
   const turnWatch = React.useRef({ sessions, projects });
   turnWatch.current = { sessions, projects };
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Set<string>();
     const off = bridge.sessions?.onStatus?.((change) => {
       const now = turnWatch.current;
       const repoKeys = new Set(now.projects.map((p) => pathKey(p.commonDir)));
-      if (!turnEndedInProject(change, now.sessions, repoKeys)) return;
+      const repo = projectRepoOfTurnEnd(change, now.sessions, repoKeys);
+      if (!repo) return;
+      ended.add(repo);
       clearTimeout(timer);
-      timer = setTimeout(() => void refreshProjects(), TURN_END_REFRESH_MS);
+      timer = setTimeout(() => {
+        const ids = turnWatch.current.projects.filter((p) => ended.has(pathKey(p.commonDir))).map((p) => p.id);
+        ended.clear();
+        void refreshProjects(ids);
+      }, TURN_END_REFRESH_MS);
     });
     return () => {
       clearTimeout(timer);
       off?.();
     };
   }, [refreshProjects]);
-
-  // Ahead/behind and line counts per worktree (#1638): read after every
-  // refresh of the list, separately, so a slow repo never holds the card back.
-  // A project whose numbers cannot be read simply shows none (P6).
-  useEffect(() => {
-    if (!bridge.projects?.worktreeStats || projects.length === 0) return;
-    let live = true;
-    void Promise.all(
-      projects.map(async (p) => answered(await bridge.projects?.worktreeStats?.(p.id).catch(() => null)) ?? null)
-    ).then((all) => {
-      if (!live) return;
-      setProjectStats(new Map(all.filter((x): x is ProjectStats => !!x).map((x) => [x.projectId, x])));
-    });
-    return () => {
-      live = false;
-    };
-  }, [projects]);
 
   // Each worktree's pull request (issue 1667): one `gh pr list` per project,
   // asked on app start, on coming back to the window, after a finish action
@@ -2199,7 +2199,10 @@ export function App(): React.JSX.Element {
       const title = typeof r.title === 'string' && r.title !== '' ? r.title : r.folder;
       void grid.current
         ?.addNamedSessionCard(r.folder, title, r.startId)
-        .then(() => refreshProjects())
+        .then(() => {
+          const at = sessionStore.getState().projects.find((p) => p.worktrees && worktreeFor(r.folder, p.worktrees));
+          return refreshProjects(at && [at.id]);
+        })
         .catch(() => undefined);
     });
     void sessions
@@ -3194,7 +3197,7 @@ export function App(): React.JSX.Element {
     const take = (j: WorktreeJob): void => {
       applyJob(j);
       // the worktree exists from here on: draw it
-      if (j.phase === 'copying' || j.phase === 'failed' || j.phase === 'setup-failed') void refreshProjects();
+      if (j.phase === 'copying' || j.phase === 'failed' || j.phase === 'setup-failed') void refreshProjects([j.projectId]);
       if (j.phase === 'ready') startJobRef.current(j.id);
     };
     const off = api.onJobChanged(take);
@@ -3275,7 +3278,7 @@ export function App(): React.JSX.Element {
         if (!j) return;
         // `done`, or `noted`: kept on the card for its warnings (#1709)
         applyJob(j);
-        await refreshProjects();
+        await refreshProjects([j.projectId]);
         // made for a new PM (issue 2355): it is added there, and not started
         if (j.for === 'pm') return addPmInTree(j);
         // `startId`: another session asked for this worktree (#1800), and its
@@ -3323,7 +3326,7 @@ export function App(): React.JSX.Element {
     if (!project) {
       // a worktree needs a project: open the repo as one (nothing is created by that)
       const opened = answered(await bridge.projects.open?.({ folder: info.toplevel }).catch(() => null));
-      await refreshProjects();
+      await refreshProjects([]);
       project = opened ? sessionStore.getState().projects.find((p) => p.id === opened.id) : undefined;
     }
     if (project) setNewWorktreeFor({ project: project.id });
@@ -3346,14 +3349,14 @@ export function App(): React.JSX.Element {
       projects.find((p) => p.id === projectId)?.worktrees ?? null,
       folder
     );
-  const afterFinish = (): void => {
-    void refreshProjects();
+  const afterFinish = (...projectIds: string[]): void => {
+    void refreshProjects(projectIds);
     // a PR opened or a worktree removed: its label is news
     setPrReads((n) => n + 1);
   };
   const tr = (k: string, o?: Record<string, unknown>): string => String(i18next.t(k, o));
   const hideWorktrees = (id: string, hiddenWorktrees: string[]): void =>
-    void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects());
+    void bridge.projects?.update?.(id, { hiddenWorktrees }).then(() => refreshProjects([]));
   const baseFor = (projectId: string, folder: string): string => {
     const stats = projectStats.get(projectId);
     return intoOf(stats, folder) ?? stats?.base ?? 'main';
@@ -3371,7 +3374,7 @@ export function App(): React.JSX.Element {
         else setFinishing({ kind: 'stopped', action: 'update', projectId, folder, outcome: o });
       })
       .catch(() => announce(tr('worktrees.finish.refusal.git-failed', { detail: '' })))
-      .finally(afterFinish);
+      .finally(() => afterFinish(projectId));
   };
   const mergeLocal = (projectId: string, folder: string): void => {
     const branch = branchOf(projectId, folder);
@@ -3387,7 +3390,7 @@ export function App(): React.JSX.Element {
         else announce(tr('worktrees.finish.refusal.git-failed', { detail: '' }));
       })
       .catch(() => announce(tr('worktrees.finish.refusal.git-failed', { detail: '' })))
-      .finally(afterFinish);
+      .finally(() => afterFinish(projectId));
   };
   const askSessionToResolve = (projectId: string, folder: string, files: readonly string[], base: string): void => {
     const target = handOffSession(hereSessions(projectId, folder), grid.current?.activeCardId() ?? null);
@@ -3436,7 +3439,7 @@ export function App(): React.JSX.Element {
       opts,
       closed
     ).finally(() => {
-      void refreshProjects().finally(() =>
+      void refreshProjects([projectId]).finally(() =>
         setRemovingWorktrees((now) => new Set([...now].filter((k) => k !== key)))
       );
     });
@@ -3469,7 +3472,7 @@ export function App(): React.JSX.Element {
     else announce(tr('worktrees.finish.remove.failed'));
     // the card is re-read whatever happened (since #1746 also after a refused
     // dry run, which used to skip it: a re-read shows what is really there)
-    afterFinish();
+    afterFinish(projectId);
   };
   // The bulk closes' removals (#1746): the ticked worktrees one after another,
   // each through the same steps, never forced, the branch always kept. One
@@ -3486,7 +3489,7 @@ export function App(): React.JSX.Element {
         working = true;
       })
     );
-    afterFinish();
+    afterFinish(...list.map((x) => x.projectId));
     const { said, problems } = bulkRemoveWords(results, tr, (code, detail) => refusalWords(tr, code, detail));
     if (said) announce(said);
     if (problems) nativeAlert(problems);
@@ -3521,7 +3524,7 @@ export function App(): React.JSX.Element {
         );
       }
     );
-    afterFinish();
+    afterFinish(projectId);
     const { said, problems } = bulkRemoveWords(
       results,
       tr,
@@ -3608,7 +3611,7 @@ export function App(): React.JSX.Element {
         folder,
         { force: false, keepBranch: true },
         closed
-      ).finally(() => afterFinish()),
+      ).finally(() => afterFinish(projectId)),
   };
 
   /** Close the Manage worktrees window, and only then do what was asked in it: that is somewhere else. */
@@ -3660,8 +3663,10 @@ export function App(): React.JSX.Element {
       startJob(jobId);
     },
     dismissJob: (jobId: string, notes?: string[]) => void bridge.projects?.dismissJob?.(jobId, notes),
-    discardJob: (jobId: string) =>
-      void bridge.projects?.discardJob?.(jobId).then(() => refreshProjects()),
+    discardJob: (jobId: string) => {
+      const at = getJobs().find((x) => x.id === jobId);
+      void bridge.projects?.discardJob?.(jobId).then(() => refreshProjects(at && [at.projectId]));
+    },
     // issue 1667: a click in Awaiting PRs. gh's answer is untrusted, so only a
     // GitHub PR page goes on to the house external-link path
     ...(bridge.files?.openExternal
@@ -3672,9 +3677,9 @@ export function App(): React.JSX.Element {
         }
       : {}),
     rename: (id: string, name: string) =>
-      void bridge.projects?.update?.(id, { name }).then(() => refreshProjects()),
+      void bridge.projects?.update?.(id, { name }).then(() => refreshProjects([])),
     recolor: (id: string, color: string) =>
-      void bridge.projects?.update?.(id, { color }).then(() => refreshProjects()),
+      void bridge.projects?.update?.(id, { color }).then(() => refreshProjects([])),
     // #1714: the order lives in main. The cards move AT ONCE, by the rule main
     // applies: the refresh after it runs git per project, and waiting on that
     // made a drop look as if it had not taken. Main's answer is re-read
@@ -3688,7 +3693,7 @@ export function App(): React.JSX.Element {
               projectEdits.n++;
               sessionStore.setProjects(ids.map((pid) => now.find((p) => p.id === pid)!));
             }
-            void bridge.projects?.move?.(id, beforeId).then(() => refreshProjects());
+            void bridge.projects?.move?.(id, beforeId).then(() => refreshProjects([]));
           },
         }
       : {}),
@@ -3696,7 +3701,7 @@ export function App(): React.JSX.Element {
       const name = projects.find((p) => p.id === id)?.name ?? '';
       void bridge.projects?.remove?.(id).then((ok) => {
         if (answered(ok)) announce(String(i18next.t('projects.removed', { name })));
-        return refreshProjects();
+        return refreshProjects([]);
       });
     },
   };
@@ -3711,7 +3716,7 @@ export function App(): React.JSX.Element {
     }
     if (!a) return { wrong: t('pm.role.noAnswer') };
     if (!a.ok) return { wrong: pmRefusalWords(t, a) };
-    await Promise.all([refreshSessions(), refreshProjects()]);
+    await Promise.all([refreshSessions(), refreshProjects([projectId])]);
     announce(t('pm.role.added', { name: ask.name }));
     return { cardId: a.cardId };
   };
@@ -3745,7 +3750,7 @@ export function App(): React.JSX.Element {
   }
   const confirmOpenProject = (folder: string, name: string): void => {
     setOpeningProject(false);
-    void bridge.projects?.open?.({ folder, name }).then(() => refreshProjects());
+    void bridge.projects?.open?.({ folder, name }).then(() => refreshProjects([]));
   };
   return (
     <div style={{ blockSize: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -4328,7 +4333,7 @@ export function App(): React.JSX.Element {
               pickFolder={async () => answered(await window.switchboard.sessions.pickFolder()) ?? null}
               onSave={async (patch) => {
                 const r = answered(await bridge.projects?.configure?.(p.id, patch));
-                await refreshProjects();
+                await refreshProjects([p.id]);
                 return r ? r.problems : null;
               }}
               onClose={() => setSettingsFor(null)}
@@ -4380,7 +4385,7 @@ export function App(): React.JSX.Element {
                     announce(tr('worktrees.finish.pr.opened', { number: r.pr.number }));
                     void bridge.files?.openExternal?.(r.pr.url)?.catch(() => false);
                     setFinishing(null);
-                    afterFinish();
+                    afterFinish(projectId);
                     return null;
                   }
                   return r ? refusalWords(tr, r.code, r.detail) : tr('worktrees.finish.refusal.gh-failed', { detail: '' });
@@ -4420,7 +4425,7 @@ export function App(): React.JSX.Element {
                           : tr('worktrees.finish.update.abortFailed')
                       )
                     )
-                    .finally(afterFinish);
+                    .finally(() => afterFinish(projectId));
                 }}
                 onClose={() => setFinishing(null)}
               />

@@ -15,7 +15,7 @@ import path from 'path';
 // Shared with the one-shot CLI runner (#758) rather than copied into it — see
 // that module's header for the second measured launcher case.
 import { endTree, killTree } from '../transport/kill-tree';
-import { trackChild } from '../diagnostics/live-children';
+import { noteGitStart, trackChild } from '../diagnostics/live-children';
 import { CHECK_ATTR_ARGS, checkAttrInput, parseCheckAttr } from './git-attributes';
 import {
   type GitCommit,
@@ -46,6 +46,20 @@ import {
   isCommittableMessage,
 } from './git-commit';
 import { type Hunk, applyArgs, hunkDiffArgs, isZeroContext, parseDiff } from './git-hunks';
+import {
+  type GitBudget,
+  type GitDeadline,
+  type GitLane,
+  type Leave,
+  asShown,
+  asUserStep,
+  gitBudget,
+  gitDeadline,
+  gitEach,
+  gitGate,
+  gitLane,
+  statusLine,
+} from './git-gate';
 import { watchDeletion } from './still-deleting';
 import { parseWorktreeList } from './worktree-list';
 import {
@@ -56,7 +70,7 @@ import {
   resolveBaseSetting,
   worktreeAddArgs,
 } from './worktree-git';
-import type { ProjectBranches, WorktreeInfo } from '../../shared/projects';
+import { pathKey, type ProjectBranches, type WorktreeInfo } from '../../shared/projects';
 import { clipCodeUnits } from '../../shared/clip-text';
 import {
   type DiffSkipReason,
@@ -336,7 +350,9 @@ export interface GitHunks {
  * sits INSIDE that deadline on purpose: git dies first, so the refusal that
  * reaches the model says what really happened ("git did not finish") rather
  * than the host's generic "gave up waiting", and the bus's in-flight slot is
- * given back when the answer is. `bus-tools.test.ts` pins the ordering.
+ * given back when the answer is. `bus-tools.test.ts` pins the ordering. For that
+ * to hold, time in line for a place counts too (issue 2376, `gitDeadline`): a
+ * `diff` that did not get one says that switchboard was busy.
  *
  * Killing is safe only because of the plumbing command below, which never
  * takes `.git/index.lock` — killed mid-write, porcelain `git diff` would have
@@ -488,6 +504,19 @@ async function wouldOpen(file: string): Promise<boolean> {
   }
 }
 
+/** A read with no time limit gives its place in the gate back after this long (issue 2376). It goes on running. */
+export const UNLIMITED_HOLD_MS = 30_000;
+
+/**
+ * ...and it is killed after this long. Not a judgement on a slow repository, which
+ * is done long before: a folder has two places for its `status` (`FolderLine`), and
+ * two that hang for good would leave it without any until the app is restarted.
+ */
+export const UNLIMITED_KILL_MS = 5 * 60_000;
+
+/** How long a git that was killed gets to be gone before it is given up on. */
+export const KILLED_WAIT_MS = 1_000;
+
 /** How much output one git invocation may produce before it is killed. */
 const MAX_GIT_OUTPUT = 32 * 1024 * 1024;
 
@@ -570,6 +599,18 @@ interface GitOpts {
    * certain).
    */
   moving?: (withinMs: number) => Promise<boolean>;
+  /** It stands in the line of its folder first (`FolderLine`): `status` and nothing else. */
+  folderLine?: boolean;
+  /** The process is gone, which can be long after the answer (issue 2376). Also called when it never started. */
+  gone?: Leave;
+}
+
+/** What `network` can be told. `index`: another index than the folder's own, with `PRESENT_FILES_COUNT`. */
+interface NetworkOpts {
+  network?: boolean;
+  background?: boolean;
+  moving?: GitOpts['moving'];
+  index?: string;
 }
 
 function git(
@@ -588,6 +629,7 @@ function git(
     let over = false;
     let ending: Promise<boolean> | null = null;
     let child: ChildProcess;
+    const starting = performance.now();
     try {
       child = execFile(
         command.file,
@@ -632,7 +674,12 @@ function git(
           resolve({ ok, out: stdout ?? '', err: typeof stderr === 'string' ? stderr : '', failure });
         }
       );
+      if (opts.gone) {
+        child.once('exit', opts.gone);
+        child.once('error', opts.gone);
+      }
       trackChild('git', child); // the #719 heartbeat's own-children count
+      noteGitStart(performance.now() - starting); // ...and what starting it cost (issue 2376)
       /**
        * ⚠️ **THE MESSAGE GOES IN ON STDIN, AND THE PIPE IS CLOSED EVEN IF THE
        * WRITE FAILS.** `commit --file=-` reads until EOF, so a stdin left open is
@@ -659,6 +706,7 @@ function git(
       // folders that have gone wrong. Pre-existing; #785's new case is what
       // reached it. Every synchronous failure is the same fact — git never ran
       // — so it is the same `no-exec` the callback would have reported.
+      opts.gone?.();
       resolve({ ok: false, out: '', err: '', failure: 'no-exec' });
       return;
     }
@@ -713,6 +761,10 @@ function git(
         }
         killTree(child);
         abandon();
+        // The callback comes once git has ended, and one that hangs on a dead
+        // drive may not end even now. Whoever asked, and the place it has in the
+        // gate (issue 2376), do not wait for that.
+        grace = setTimeout(() => resolve({ ok: false, out: '', err: '', failure: 'timeout' }), KILLED_WAIT_MS);
       }, timeoutMs);
     }
   });
@@ -865,14 +917,64 @@ async function asOnDisk(folder: string, rel: string): Promise<string> {
 export class GitService {
   constructor(private readonly command: GitCommand = SYSTEM_GIT) {}
 
+  /**
+   * Every git this service starts, when the app's gate has a place for it
+   * (`git-gate.ts`). `limit`: a function is asked when git starts, not when it is
+   * put in line, and one that has a clock (`gitBudget`) has it stopped until then.
+   */
   private run(
     folder: string,
     args: string[],
-    timeoutMs?: number,
+    limit: number | (() => number) | GitBudget | GitDeadline = 0,
     env?: NodeJS.ProcessEnv,
     opts?: GitOpts
   ): Promise<GitRun> {
-    return git(this.command, folder, args, timeoutMs, env, opts);
+    const lane = gitLane();
+    if (!opts?.folderLine || lane === 'step') return this.inGate(lane, folder, args, limit, env, opts);
+    // first the line of its folder and then the gate, never the other way round:
+    // who has a place in the gate waits for nothing
+    return new Promise((resolve) => {
+      statusLine.enter(pathKey(folder), (gone) => {
+        resolve(this.inGate(lane, folder, args, limit, env, { ...opts, gone }));
+      });
+    });
+  }
+
+  private inGate(
+    lane: GitLane,
+    folder: string,
+    args: string[],
+    limit: number | (() => number) | GitBudget | GitDeadline,
+    env?: NodeJS.ProcessEnv,
+    opts?: GitOpts
+  ): Promise<GitRun> {
+    const goOn = typeof limit === 'function' && 'pause' in limit ? limit.pause() : undefined;
+    return new Promise((resolve) => {
+      let started = false;
+      let tooLate: NodeJS.Timeout | undefined = undefined;
+      const outOfLine = gitGate.enter(lane, (leave) => {
+        goOn?.();
+        clearTimeout(tooLate);
+        started = true;
+        const timeoutMs = typeof limit === 'function' ? limit() : limit || UNLIMITED_KILL_MS;
+        // A read with no limit of its own may take as long as it takes (`status`
+        // says why), but not with a place that others are waiting for
+        const hung = limit === 0 ? setTimeout(leave, UNLIMITED_HOLD_MS) : undefined;
+        hung?.unref?.();
+        resolve(
+          git(this.command, folder, args, timeoutMs, env, opts).finally(() => {
+            clearTimeout(hung);
+            leave();
+          })
+        );
+      });
+      if (started || typeof limit !== 'function' || !('inLine' in limit)) return;
+      tooLate = setTimeout(() => {
+        outOfLine();
+        limit.inLine = true;
+        resolve({ ok: false, out: '', err: '', failure: 'timeout' });
+      }, limit());
+    });
   }
 
   /**
@@ -955,11 +1057,16 @@ export class GitService {
     if (this.envOverridesHonoured) return this.envOverridesHonoured;
     // Annotated, and assigned BEFORE the `then` can run, so concurrent callers
     // still share one probe the way the old `??=` did.
-    const probe: Promise<boolean | null> = this.run(
-      folder,
-      ['config', '--get', 'switchboard.guardprobe'],
-      left?.(),
-      overrideEnv(process.env, [['switchboard.guardprobe', 'yes']])
+    // As a step, so that it is in no line (issue 2376): it is one short git in the
+    // life of the app, and a diff somebody waits for would stand in the line of the
+    // figures that happened to ask first.
+    const probe: Promise<boolean | null> = asUserStep(() =>
+      this.run(
+        folder,
+        ['config', '--get', 'switchboard.guardprobe'],
+        left,
+        overrideEnv(process.env, [['switchboard.guardprobe', 'yes']])
+      )
     ).then((r) => {
       if (r.failure === 'timeout' || r.failure === 'no-exec') {
         // Guarded against clobbering a later probe's answer, not just set to
@@ -1022,17 +1129,17 @@ export class GitService {
     left?: () => number,
     at: readonly string[] = []
   ): Promise<ScopedConfigEntry[] | null> {
-    const scoped = await this.run(folder, [...at, ...CONFIG_LIST_SCOPED], left?.());
+    const scoped = await this.run(folder, [...at, ...CONFIG_LIST_SCOPED], left);
     if (scoped.ok) return parseScopedConfig(scoped.out);
 
-    const local = await this.run(folder, [...at, ...configListForScope('local')], left?.());
+    const local = await this.run(folder, [...at, ...configListForScope('local')], left);
     if (!local.ok) return null;
     // `--worktree` returns the local config verbatim when the extension is off
     // rather than failing, so this usually duplicates the entries above. Both
     // scopes are untrusted and `filterGuardOverrides` de-duplicates by key, so
     // the duplication is harmless; it is listed separately for the repository
     // that HAS `extensions.worktreeConfig` on, where the two really differ.
-    const worktree = await this.run(folder, [...at, ...configListForScope('worktree')], left?.());
+    const worktree = await this.run(folder, [...at, ...configListForScope('worktree')], left);
     return [
       ...parseUnscopedConfig(local.out, 'local'),
       ...(worktree.ok ? parseUnscopedConfig(worktree.out, 'worktree') : []),
@@ -1073,7 +1180,7 @@ export class GitService {
     budget = { left: MAX_SUBMODULES },
     at: readonly string[] = []
   ): Promise<ScopedConfigEntry[] | null> {
-    const staged = await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left?.());
+    const staged = await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left);
     if (!staged.ok) return null;
     const paths = gitlinkPaths(staged.out);
     if (paths.length === 0) return [];
@@ -1250,9 +1357,9 @@ export class GitService {
     budgetMs = DIFF_BUDGET_MS
   ): Promise<string[] | null> {
     if (paths.length === 0) return [];
-    const r = await this.run(folder, [...CHECK_ATTR_ARGS], budgetMs, undefined, {
-      input: checkAttrInput(paths),
-    });
+    const r = await asShown(() =>
+      this.run(folder, [...CHECK_ATTR_ARGS], budgetMs, undefined, { input: checkAttrInput(paths) })
+    );
     return r.ok ? parseCheckAttr(r.out) : null;
   }
 
@@ -1263,13 +1370,12 @@ export class GitService {
    * branch (a tag, a sha) is kept when git says it names a commit.
    */
   async branches(folder: string, budgetMs = WRITE_BUDGET_MS, setting?: unknown): Promise<ProjectBranches | null> {
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
-    const refs = await this.run(folder, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'], left());
+    const left = gitBudget(budgetMs);
+    const refs = await this.run(folder, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'], left);
     if (!refs.ok) return null;
     const parsed = parseBranchRefs(refs.out);
-    const originHead = await this.run(folder, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], left());
-    const head = await this.run(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], left());
+    const originHead = await this.run(folder, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], left);
+    const head = await this.run(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], left);
     const defaultBase = pickDefaultBase(
       parsed,
       originHead.ok ? originHead.out.trim() || null : null,
@@ -1292,12 +1398,11 @@ export class GitService {
   // own words. Every call is bounded.
 
   /** A read through the #776 guard, or null when the guard (or git) refused. */
-  private async guardedRead(folder: string, args: string[], budgetMs: number): Promise<GitRun | null> {
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
+  private async guardedRead(folder: string, args: string[], limit: number | GitBudget): Promise<GitRun | null> {
+    const left = typeof limit === 'number' ? gitBudget(limit) : limit;
     const guard = await this.guardEnv(folder, left);
     if (!guard.env) return null;
-    const r = await this.run(folder, args, left(), guard.env);
+    const r = await this.run(folder, args, left, guard.env);
     return r.ok ? r : null;
   }
 
@@ -1364,15 +1469,16 @@ export class GitService {
     budgetMs = STATS_BUDGET_MS
   ): Promise<{ added: number; removed: number } | null> {
     if (!isRev(base)) return null;
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
-    const mb = await this.run(folder, ['merge-base', base, 'HEAD'], left());
+    // Each its own (issue 2376): five of them, and where one takes two seconds a
+    // limit they share would never let the last one finish
+    const each = gitEach(budgetMs);
+    const mb = await this.run(folder, ['merge-base', base, 'HEAD'], each);
     const sha = mb.out.trim();
     if (!mb.ok || !/^[0-9a-f]{40,64}$/.test(sha)) return null;
     const r = await this.guardedRead(
       folder,
       ['diff', '--shortstat', '--no-color', '--no-textconv', '--no-ext-diff', sha],
-      left()
+      each
     );
     if (!r) return null;
     return parseShortstat(r.out);
@@ -1748,9 +1854,9 @@ export class GitService {
    * repository's, so they are left out too.
    */
   async repoMark(folder: string, budgetMs = 5_000): Promise<RepoMark | undefined> {
-    const deadline = Date.now() + budgetMs;
+    const left = gitBudget(budgetMs);
     const ask = async (args: string[]): Promise<string | undefined> => {
-      const r = await this.run(folder, args, Math.max(1, deadline - Date.now()));
+      const r = await this.run(folder, args, left);
       return r.ok ? r.out.trim() : undefined;
     };
     const url = await ask(['config', '--get', 'remote.origin.url']);
@@ -1772,7 +1878,7 @@ export class GitService {
    * is what this item added to the pane's hot path — a config read, a directory
    * listing and one read per submodule, all reachable from files a session can
    * write — so it is what needs bounding. `status` itself is deliberately left
-   * unbounded, as it always was: a genuinely enormous repository, or a cold
+   * without a limit (but the five minutes of `UNLIMITED_KILL_MS`, issue 2376): a genuinely enormous repository, or a cold
    * network drive, can legitimately take a long time, and killing it would
    * report a repository that is merely slow as one switchboard could not read.
    * Trading a hang for a lie is the wrong way round on this surface — the bus's
@@ -1796,9 +1902,17 @@ export class GitService {
      * standing warning about. The Changes tab asks; the badge does not. Same
      * discipline as `GitLogQuery.stats`, and for the same measured reason.
      */
-    withStats = false
+    withStats = false,
+    /**
+     * A limit for each git of it, for a caller to whom a slow repository's changes
+     * are not worth waiting for: the worktree figures (issue 2376).
+     */
+    limitMs?: number
   ): Promise<GitStatus> {
-    return this.readStatus(folder, guardBudgetMs, withStats);
+    const read = (): Promise<GitStatus> =>
+      this.readStatus(folder, guardBudgetMs, withStats, limitMs === undefined ? undefined : gitEach(limitMs));
+    // with the numbers it is for the Changes tab, which is on screen
+    return withStats ? asShown(read) : read();
   }
 
   /**
@@ -1816,9 +1930,11 @@ export class GitService {
     folder: string,
     guardBudgetMs: number,
     withStats: boolean,
-    bound?: () => number
+    bound?: GitBudget
   ): Promise<GitStatus> {
-    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], bound?.() ?? 0);
+    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], bound ?? 0, undefined, {
+      folderLine: !bound,
+    });
     if (!probe.ok) {
       // git never started: no stderr to read, and the error cannot say whether
       // it was git or the folder that was missing.
@@ -1840,11 +1956,10 @@ export class GitService {
     // inside of a `.git` directory. Not a working tree, and not a failure.
     if (!probe.out.trim().startsWith('true')) return { isRepo: false, files: [] };
 
-    const deadline = Date.now() + guardBudgetMs;
     // `isRepo: true` from here down, on every branch: `rev-parse` has ALREADY
     // said this is a work tree, so answering `false` would be a second wrong
     // answer bolted onto the first. What we no longer have is a reading of it.
-    const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
+    const guard = await this.guardEnv(folder, bound ?? gitBudget(guardBudgetMs));
     if (!guard.env) return { isRepo: true, unreadable: guard.reason, files: [] };
 
     // quotePath=off: non-ASCII paths arrive literal, so fileVersions can find
@@ -1867,8 +1982,9 @@ export class GitService {
         '--branch',
         '--untracked-files=all',
       ],
-      bound?.() ?? 0,
-      guard.env
+      bound ?? 0,
+      guard.env,
+      { folderLine: !bound }
     );
     if (!r.ok) {
       // `no-exec` is reachable here too: git, or the folder, can disappear
@@ -1886,7 +2002,7 @@ export class GitService {
     }
 
     const status: GitStatus = { isRepo: true, files: [] };
-    let statsReads: { unstaged: GitRun; staged: GitRun; deadline: number } | null = null;
+    let statsReads: { unstaged: GitRun; staged: GitRun; left: GitBudget } | null = null;
     if (withStats) {
       // ⚠️ **THE SAME `guard.env` THE STATUS READ USED.** `--numstat` diffs the
       // WORKING TREE, so unlike `log --shortstat` it really does run a
@@ -1901,21 +2017,20 @@ export class GitService {
       // successfully — the fail-open rule pointing the opposite way from where it
       // points on the status read itself.
       // ⚠️ **THEIR OWN BUDGET, BECAUSE THE GUARD'S WAS ALREADY SPENT (found in
-      // review).** `deadline` is set before the status read, and that read is
+      // review).** The guard's is set before the status read, and that read is
       // deliberately UNBOUNDED — see `status`'s own note about not reporting a
       // merely-slow repository as unreadable. So on exactly the repository that
-      // note exists for, `deadline - Date.now()` is negative by the time we get
+      // note exists for, nothing is left of it by the time we get
       // here and `Math.max(1, …)` turned "no budget left" into a 1 ms timeout: a
       // guaranteed failure dressed up as an attempt.
-      const statsDeadline = Date.now() + (bound ? bound() : STATS_BUDGET_MS);
-      const left = (): number => Math.max(1, statsDeadline - Date.now());
+      const left = bound ?? gitBudget(STATS_BUDGET_MS);
       const [unstaged, staged] = await Promise.all([
-        this.run(folder, numstatArgs('unstaged'), left(), guard.env),
-        this.run(folder, numstatArgs('staged'), left(), guard.env),
+        this.run(folder, numstatArgs('unstaged'), left, guard.env),
+        this.run(folder, numstatArgs('staged'), left, guard.env),
       ]);
       // Merged AFTER the file list is parsed: a failed unstaged read is retried
       // around the files that would not open, and those come from the list.
-      statsReads = { unstaged, staged, deadline: statsDeadline };
+      statsReads = { unstaged, staged, left };
     }
     // the shapes, and the unquoting a name with a quote, a backslash or a tab
     // needs (issue 1780), are in `git-status-parse.ts`
@@ -1925,7 +2040,7 @@ export class GitService {
     if (parsed.behind !== undefined) status.behind = parsed.behind;
     status.files = parsed.files;
     if (statsReads) {
-      const { unstaged, staged, deadline: statsDeadline } = statsReads;
+      const { unstaged, staged, left } = statsReads;
       // `EMPTY_NUMSTATS` rather than `new Map()` inline: a bare `new Map()` is
       // `Map<any, any>` to the linter, and silencing that with a cast would be a
       // cast on the exact value whose emptiness means "the read failed".
@@ -1938,7 +2053,7 @@ export class GitService {
       const unstagedStats = unstaged.ok
         ? parseNumstat(unstaged.out)
         : unstaged.failure === 'failed'
-          ? await this.unstagedStatsAroundUnreadable(folder, status.files, statsDeadline, guard.env)
+          ? await this.unstagedStatsAroundUnreadable(folder, status.files, left, guard.env)
           : EMPTY_NUMSTATS;
       status.stats = mergeNumstats(unstagedStats, staged.ok ? parseNumstat(staged.out) : EMPTY_NUMSTATS);
     }
@@ -1973,7 +2088,7 @@ export class GitService {
   private async unstagedStatsAroundUnreadable(
     folder: string,
     files: readonly GitFileStatus[],
-    deadline: number,
+    left: GitBudget,
     env: NodeJS.ProcessEnv
   ): Promise<ReadonlyMap<string, NumStat>> {
     // untracked files are not in `git diff`, and a `../` path is outside the
@@ -1984,7 +2099,7 @@ export class GitService {
     const keep: string[] = [];
     let leftOut = 0;
     for (let i = 0; i < candidates.length; i += UNREADABLE_PROBE_BATCH) {
-      if (Date.now() >= deadline) return EMPTY_NUMSTATS;
+      if (left.over()) return EMPTY_NUMSTATS;
       const batch = candidates.slice(i, i + UNREADABLE_PROBE_BATCH);
       const opens = await Promise.all(batch.map((p) => wouldOpen(path.join(folder, p))));
       batch.forEach((p, j) => {
@@ -1995,9 +2110,8 @@ export class GitService {
     if (leftOut === 0 || keep.length === 0) return EMPTY_NUMSTATS;
     const counted = new Map<string, NumStat>();
     for (const chunk of pathspecBatches(keep, NUMSTAT_PATHSPEC_CHARS)) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
-      const r = await this.run(folder, numstatArgs('unstaged', chunk), remaining, env);
+      if (left.over()) break;
+      const r = await this.run(folder, numstatArgs('unstaged', chunk), left, env);
       if (!r.ok) continue;
       for (const [p, n] of parseNumstat(r.out)) counted.set(p, n);
     }
@@ -2077,17 +2191,19 @@ export class GitService {
   async diff(folder: string, budgetMs = DIFF_BUDGET_MS): Promise<{ isRepo: boolean; text: string }> {
     // ONE budget, spent across the calls — three budgets would be three times
     // the bound this exists to set.
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
+    // The clock runs in line as well: the bus gives up on the answer by its own.
+    const left = gitDeadline(budgetMs);
     const timedOut = (): Error =>
       new Error(
-        `git did not finish reading the changes within ${Math.round(budgetMs / 1000)}s ` +
+        left.inLine
+          ? `switchboard was busy with other reads and could not start git within ${Math.round(budgetMs / 1000)}s (try again in a moment)`
+          : `git did not finish reading the changes within ${Math.round(budgetMs / 1000)}s ` +
           '(the repository may be very large, or its disk slow to respond)'
       );
 
     // One probe, and the same one `status()` uses — `--show-toplevel` was a
     // second answer to a question this file already asks.
-    const inside = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], left());
+    const inside = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], left);
     if (inside.failure === 'timeout') throw timedOut();
     // ⚠️ **THE SAME LIE #785 FIXED ON `status`, ON THE PATH A MODEL READS.**
     // This was `!inside.ok || … → { isRepo: false }`, which `renderDiff` turns
@@ -2105,7 +2221,7 @@ export class GitService {
     if (!inside.ok || inside.out.trim() !== 'true') return { isRepo: false, text: '' };
     // git's canonical empty tree: the base every file is an addition against.
     // Shared with the guard, which points `--attr-source` at the same object.
-    const head = await this.run(folder, ['rev-parse', '--verify', '-q', 'HEAD'], left());
+    const head = await this.run(folder, ['rev-parse', '--verify', '-q', 'HEAD'], left);
     if (head.failure === 'timeout') throw timedOut();
     const base = head.ok ? 'HEAD' : EMPTY_TREE;
     // `left` ITSELF, not `left()` — the guard makes several invocations, and a
@@ -2113,13 +2229,13 @@ export class GitService {
     // per call, which is the bound #772 exists to set, undone.
     const guard = await this.guardEnv(folder, left);
     if (!guard.env) {
-      if (Date.now() >= deadline) throw timedOut();
+      if (left.over()) throw timedOut();
       throw new Error(guard.reason);
     }
     const r = await this.run(
       folder,
       ['diff-index', '-p', '-M', '--no-color', '--no-textconv', '--no-ext-diff', base],
-      left(),
+      left,
       guard.env
     );
     if (r.failure === 'timeout') throw timedOut();
@@ -2183,7 +2299,7 @@ export class GitService {
         : 'refused' in applied
           ? { pathRefused: true }
           : { filteredBy: applied.path };
-    return { ...(await this.readLog(folder, query, budgetMs)), ...filter };
+    return { ...(await asShown(() => this.readLog(folder, query, budgetMs))), ...filter };
   }
 
   private async readLog(
@@ -2191,13 +2307,12 @@ export class GitService {
     query: GitLogQuery = {},
     budgetMs = LOG_BUDGET_MS
   ): Promise<GitLog> {
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
+    const left = gitBudget(budgetMs);
 
     // The same probe `status()` and `diff()` open with, and the same three-way
     // reading of it: a folder that is honestly not a repository says so plainly,
     // and everything else carries git's own reason.
-    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], left());
+    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], left);
     if (probe.failure === 'timeout') return { isRepo: false, unreadable: logTimedOut(budgetMs), commits: [] };
     if (probe.failure === 'no-exec') {
       return { isRepo: false, unreadable: await spawnReason(folder), commits: [] };
@@ -2215,7 +2330,7 @@ export class GitService {
     // not a failure. It has a history, but no working tree to show it beside.
     if (!probe.out.trim().startsWith('true')) return { isRepo: false, commits: [] };
 
-    const r = await this.run(folder, logArgs(query), left());
+    const r = await this.run(folder, logArgs(query), left);
     if (r.ok) {
       const commits = parseLog(r.out);
       // ⚠️ **OUTPUT WE COULD NOT READ IS NOT AN EMPTY HISTORY (found in review,
@@ -2272,9 +2387,9 @@ export class GitService {
     // is still a symbolic ref pointing somewhere. The `failure === 'failed'` guard
     // stays as well — a timeout or an unstartable git says nothing about whether
     // there are commits.
-    const head = await this.run(folder, ['rev-parse', '--verify', '-q', 'HEAD'], left());
+    const head = await this.run(folder, ['rev-parse', '--verify', '-q', 'HEAD'], left);
     if (!head.ok && head.failure === 'failed') {
-      const symbolic = await this.run(folder, ['symbolic-ref', '-q', 'HEAD'], left());
+      const symbolic = await this.run(folder, ['symbolic-ref', '-q', 'HEAD'], left);
       if (symbolic.ok) return { isRepo: true, unborn: true, commits: [] };
     }
     return {
@@ -2305,13 +2420,14 @@ export class GitService {
     commit: { id: string; parentIds: string[] },
     budgetMs = DIFF_BUDGET_MS
   ): Promise<{ files: CommitFile[]; unreadable?: string }> {
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
+    const left = gitBudget(budgetMs);
     const base = diffBaseFor(commit);
-    const [letters, numbers] = await Promise.all([
-      this.run(folder, nameStatusArgs(base, commit.id), left()),
-      this.run(folder, numstatArgs({ left: base, right: commit.id }), left()),
-    ]);
+    const [letters, numbers] = await asShown(() =>
+      Promise.all([
+        this.run(folder, nameStatusArgs(base, commit.id), left),
+        this.run(folder, numstatArgs({ left: base, right: commit.id }), left),
+      ])
+    );
     // ⚠️ THE LETTERS ARE THE ANSWER AND THE NUMBERS ARE A DECORATION. A failed
     // name-status means we do not know what the commit touched, which is the
     // question — so that one is reported. A failed numstat costs the `+/−` and
@@ -2354,10 +2470,9 @@ export class GitService {
     left: string,
     right: string
   ): Promise<FileVersions> {
-    const [before, after] = await Promise.all([
-      this.blobSide(folder, left, file),
-      this.blobSide(folder, right, file),
-    ]);
+    const [before, after] = await asShown(() =>
+      Promise.all([this.blobSide(folder, left, file), this.blobSide(folder, right, file)])
+    );
     return versionsOf(before, after);
   }
 
@@ -2372,7 +2487,11 @@ export class GitService {
    * `MAX_DIFF_FILE_BYTES` or not text. The read is async for the same reason
    * `fs:read` is: a slow disk must not hang the bridge.
    */
-  async fileVersions(folder: string, file: string): Promise<FileVersions> {
+  fileVersions(folder: string, file: string): Promise<FileVersions> {
+    return asShown(() => this.fileVersionsNow(folder, file));
+  }
+
+  private async fileVersionsNow(folder: string, file: string): Promise<FileVersions> {
     // A file INSIDE a submodule (issue 1615) has its committed version in the
     // submodule's own repository: asked of the superproject, `HEAD:sub/a.txt`
     // does not exist and every line would read as new.
@@ -2398,8 +2517,7 @@ export class GitService {
   private async submoduleOf(folder: string, file: string): Promise<{ dir: string; rest: string } | null> {
     const parts = file.split('/');
     const root = path.resolve(folder);
-    const deadline = Date.now() + DIFF_BUDGET_MS;
-    const left = (): number => Math.max(1, deadline - Date.now());
+    const left = gitBudget(DIFF_BUDGET_MS);
     for (let i = 1; i < parts.length && i <= MAX_SUBMODULE_ROUTE_DEPTH; i++) {
       const prefix = parts.slice(0, i).join('/');
       if (!plainRelative(prefix)) return null;
@@ -2445,7 +2563,7 @@ export class GitService {
     const root = path.resolve(folder);
     const dir = path.resolve(root, subPath);
     if (!plainRelative(subPath) || !isInside(dir, root)) return { kind: 'refused', reason: NOT_A_SUBMODULE };
-    const listed = await this.run(folder, ['ls-files', '--stage', '-z', '--', subPath], left());
+    const listed = await this.run(folder, ['ls-files', '--stage', '-z', '--', subPath], left);
     const gitlink = listed.ok ? gitlinkAt(listed.out, subPath) : null;
     if (gitlink === null) return { kind: 'refused', reason: NOT_A_SUBMODULE };
     if (!(await exists(path.join(dir, '.git')))) return { kind: 'uninitialised', gitlink };
@@ -2453,8 +2571,8 @@ export class GitService {
     if (!real) return { kind: 'refused', reason: NOT_A_SUBMODULE };
 
     const [own, sup] = await Promise.all([
-      this.run(real, ['rev-parse', '--show-toplevel', '--absolute-git-dir'], left()),
-      this.run(folder, ['rev-parse', '--absolute-git-dir', '--git-common-dir'], left()),
+      this.run(real, ['rev-parse', '--show-toplevel', '--absolute-git-dir'], left),
+      this.run(folder, ['rev-parse', '--absolute-git-dir', '--git-common-dir'], left),
     ]);
     if (!own.ok) return { kind: 'refused', reason: gitSaid(own.err) ?? SUBMODULE_NOT_ITS_OWN };
     if (!sup.ok) return { kind: 'refused', reason: SUBMODULE_NOT_ITS_OWN };
@@ -2510,20 +2628,23 @@ export class GitService {
    * Nested submodules come back as rows carrying their own `submodule` field and
    * are NOT read further — shown, not opened.
    */
-  async submoduleChanges(
+  submoduleChanges(
     folder: string,
     subPath: unknown,
     budgetMs = SUBMODULE_BUDGET_MS
   ): Promise<GitSubmoduleChanges> {
-    const deadline = Date.now() + budgetMs;
-    const left = (): number => Math.max(1, deadline - Date.now());
+    return asShown(() => this.submoduleChangesNow(folder, subPath, budgetMs));
+  }
+
+  private async submoduleChangesNow(folder: string, subPath: unknown, budgetMs: number): Promise<GitSubmoduleChanges> {
+    const left = gitBudget(budgetMs);
     // ONE sentence for a spent budget, whichever step it ran out in: a killed
     // git otherwise surfaces as whatever that step says about a failure ("not a
     // submodule", "could not tell whether this is a repository"), which would
     // be a confident wrong answer about a submodule that is merely slow.
     const refuse = (reason: string): GitSubmoduleChanges => ({
       state: 'unreadable',
-      reason: Date.now() >= deadline ? SUBMODULE_TIMED_OUT : reason,
+      reason: left.over() ? SUBMODULE_TIMED_OUT : reason,
     });
     if (!plainRelative(subPath)) return { state: 'unreadable', reason: NOT_A_SUBMODULE };
     const sub = await this.resolveSubmodule(folder, subPath, left);
@@ -2531,8 +2652,8 @@ export class GitService {
     // `./` makes the path relative to the folder git runs in, as `subPath` is,
     // rather than to the repository's top level. Unborn HEAD, or a submodule
     // added since the last commit: no `from`.
-    const recorded = commitOf(await this.run(folder, ['rev-parse', '--verify', '-q', `HEAD:./${subPath}`], left()));
-    if (Date.now() >= deadline) return refuse('');
+    const recorded = commitOf(await this.run(folder, ['rev-parse', '--verify', '-q', `HEAD:./${subPath}`], left));
+    if (left.over()) return refuse('');
     if (sub.kind === 'uninitialised') {
       // In a merge conflict the index records no ONE commit, so there is no
       // pointer to report (issue 2035); the status row already carries what
@@ -2544,8 +2665,8 @@ export class GitService {
     // BEFORE the status read: that one may spend the rest of the budget on its
     // `--numstat`s, and a pointer note silently missing because a later read
     // got 1 ms would say "the commit has not moved" when it has (found in review)
-    const checked = await this.run(real, ['rev-parse', '--verify', '-q', 'HEAD'], left());
-    if (Date.now() >= deadline) return refuse('');
+    const checked = await this.run(real, ['rev-parse', '--verify', '-q', 'HEAD'], left);
+    if (left.over()) return refuse('');
     const checkedOut = commitOf(checked);
 
     const s = await this.readStatus(real, left(), true, left);
@@ -2632,11 +2753,11 @@ export class GitService {
    * about which ones are untracked — and that word is a moment old, so a file
    * committed since the list was drawn would be `clean`ed while it is in git.
    */
-  async discard(
-    folder: string,
-    paths: readonly string[],
-    budgetMs = WRITE_BUDGET_MS
-  ): Promise<GitWriteResult> {
+  discard(folder: string, paths: readonly string[], budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
+    return asUserStep(() => this.discardNow(folder, paths, budgetMs));
+  }
+
+  private async discardNow(folder: string, paths: readonly string[], budgetMs: number): Promise<GitWriteResult> {
     const safe = writePaths(paths);
     if (!Array.isArray(safe)) return safe;
     const deadline = Date.now() + budgetMs;
@@ -2777,12 +2898,15 @@ export class GitService {
    * `network: false` for the two local verbs — they need no `GIT_TERMINAL_PROMPT`
    * and giving it to them would imply they reach out, which they do not.
    */
-  private async network(
+  private network(folder: string, args: string[], budgetMs: number, opts: NetworkOpts = {}): Promise<GitWriteResult> {
+    return asUserStep(() => this.networkNow(folder, args, budgetMs, opts));
+  }
+
+  private async networkNow(
     folder: string,
     args: string[],
     budgetMs: number,
-    /** `index`: another index than the folder's own, with `PRESENT_FILES_COUNT` */
-    opts: { network?: boolean; background?: boolean; moving?: GitOpts['moving']; index?: string } = {}
+    opts: NetworkOpts
   ): Promise<GitWriteResult> {
     const deadline = Date.now() + budgetMs;
     const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
@@ -2826,13 +2950,17 @@ export class GitService {
    * Worktree against index with FULL context, because the context is what a
    * re-synthesised patch is checked against.
    */
-  async hunks(folder: string, file: string, budgetMs = WRITE_BUDGET_MS): Promise<GitHunks> {
+  hunks(folder: string, file: string, budgetMs = WRITE_BUDGET_MS): Promise<GitHunks> {
+    return asShown(() => this.hunksNow(folder, file, budgetMs));
+  }
+
+  private async hunksNow(folder: string, file: string, budgetMs: number): Promise<GitHunks> {
     const args = hunkDiffArgs(file);
     if (!args) return { unreadable: 'switchboard will not act on that path', hunks: [] };
-    const deadline = Date.now() + budgetMs;
-    const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
+    const left = gitBudget(budgetMs);
+    const guard = await this.guardEnv(folder, left);
     if (!guard.env) return { unreadable: guard.reason ?? 'switchboard could not make git safe to run here', hunks: [] };
-    const r = await this.run(folder, args, Math.max(1, deadline - Date.now()), guard.env);
+    const r = await this.run(folder, args, left, guard.env);
     if (!r.ok) {
       const said = r.err.trim().split('\n')[0] ?? '';
       return { unreadable: said !== '' ? said : 'git could not produce that diff', hunks: [] };
@@ -2859,11 +2987,20 @@ export class GitService {
    * after. So what is left to do is quote git, which is what the design record
    * asks for.
    */
-  async applyPatch(
+  applyPatch(
     folder: string,
     patch: string,
     opts: { reverse?: boolean; zeroContext?: boolean } = {},
     budgetMs = WRITE_BUDGET_MS
+  ): Promise<GitWriteResult> {
+    return asUserStep(() => this.applyPatchNow(folder, patch, opts, budgetMs));
+  }
+
+  private async applyPatchNow(
+    folder: string,
+    patch: string,
+    opts: { reverse?: boolean; zeroContext?: boolean },
+    budgetMs: number
   ): Promise<GitWriteResult> {
     if (typeof patch !== 'string' || patch.trim() === '') return refused('there was nothing to apply');
     // ⚠️ **`--unidiff-zero` ONLY FOR A PATCH THAT REALLY HAS NO CONTEXT** (issue
@@ -2906,11 +3043,20 @@ export class GitService {
    * is safe to keep because it only disarms REPO-AUTHORED driver keys and leaves
    * a user's global git-lfs working.
    */
-  async commit(
+  commit(
     folder: string,
     message: unknown,
     opts: CommitOptions = {},
     budgetMs = COMMIT_BUDGET_MS
+  ): Promise<GitWriteResult> {
+    return asUserStep(() => this.commitNow(folder, message, opts, budgetMs));
+  }
+
+  private async commitNow(
+    folder: string,
+    message: unknown,
+    opts: CommitOptions,
+    budgetMs: number
   ): Promise<GitWriteResult> {
     if (!isCommittableMessage(message)) return emptyMessageRefusal();
     const deadline = Date.now() + budgetMs;
@@ -2940,7 +3086,16 @@ export class GitService {
    * The batching is here rather than in each verb so that "how many paths fit on
    * a command line" is answered once — and so a new verb cannot forget it.
    */
-  private async writeBatched(
+  private writeBatched(
+    folder: string,
+    paths: readonly string[],
+    toArgs: (batch: readonly string[]) => string[],
+    budgetMs: number
+  ): Promise<GitWriteResult> {
+    return asUserStep(() => this.batchesNow(folder, paths, toArgs, budgetMs));
+  }
+
+  private async batchesNow(
     folder: string,
     paths: readonly string[],
     toArgs: (batch: readonly string[]) => string[],

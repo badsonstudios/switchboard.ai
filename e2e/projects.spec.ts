@@ -15,7 +15,17 @@ import fs from 'fs';
 import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync, skipPopoutOnLinux, streamPrompter, uiValue } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
-import { closeWorktrees, openWorktrees, worksIn, worksOn, worktreeGone, worktreeOn } from './fixtures/two-projects';
+import {
+  addSession,
+  closeWorktrees,
+  makeRepo,
+  openProject,
+  openWorktrees,
+  worksIn,
+  worksOn,
+  worktreeGone,
+  worktreeOn,
+} from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -546,6 +556,62 @@ test.describe('projects (#1637)', () => {
     await prompt('turn-repo', 'after the add');
     await has(2);
     await expect(worktreeOn(await openWorktrees(w), 'turn/two')).toHaveCount(1);
+  });
+
+  // ── issue 2376: a turn that ends reads its own project again, and no other ──
+  // Every project's figures used to be read after each turn, about five git
+  // processes a worktree. Which reads are ASKED FOR is counted where main answers
+  // them; how many git run at once is `git-service-gate.test`'s.
+  test('a turn that ends in one project does not read the figures of the other', async () => {
+    test.setTimeout(150_000);
+    const near = makeRepo('near', ['one']);
+    const far = makeRepo('far', ['two']);
+    a = await launchApp({ seedFolder: near.dirs[0] });
+    const w = a.window;
+    await expect(row(w, 'one')).toBeVisible({ timeout: 25_000 });
+    await addSession(a, far.dirs[0]);
+    await openProject(a, near.repo);
+    await openProject(a, far.repo);
+    const named = await w.evaluate(async () => (await window.switchboard.projects.list()).map((p) => [p.id, p.name]));
+    const nameOf = new Map(named as [string, string][]);
+    expect([...nameOf.values()].sort()).toEqual(['far', 'near']);
+
+    await a.app.evaluate(({ ipcMain }) => {
+      type Handler = (event: unknown, ...args: unknown[]) => unknown;
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+      const real = handlers.get('projects:worktreeStats');
+      if (!real) throw new Error('nobody answers projects:worktreeStats');
+      const asked: unknown[] = [];
+      (globalThis as unknown as { statsAsked: unknown[] }).statsAsked = asked;
+      handlers.set('projects:worktreeStats', (event, id, ...rest) => {
+        asked.push(id);
+        return real(event, id, ...rest);
+      });
+    });
+    const asked = async (): Promise<string[]> =>
+      (await a!.app.evaluate(() => (globalThis as unknown as { statsAsked: string[] }).statsAsked)).map((id) => nameOf.get(id) ?? id);
+    const forget = (): Promise<unknown> =>
+      a!.app.evaluate(() => (globalThis as unknown as { statsAsked: string[] }).statsAsked.splice(0));
+
+    // what opening the projects still had to read is over: nothing for three seconds
+    await expect(async () => {
+      await forget();
+      await w.waitForTimeout(3_000);
+      expect(await asked()).toEqual([]);
+    }).toPass({ timeout: 45_000 });
+
+    const prompt = streamPrompter(a);
+    await prompt('one', 'work in near');
+    await expect.poll(asked, { timeout: 25_000 }).toContain('near');
+    await w.waitForTimeout(2_000);
+    expect(new Set(await asked())).toEqual(new Set(['near']));
+
+    // and the other way round: it is the session that says which
+    await forget();
+    await prompt('two', 'work in far');
+    await expect.poll(asked, { timeout: 25_000 }).toContain('far');
+    await w.waitForTimeout(2_000);
+    expect(new Set(await asked())).toEqual(new Set(['far']));
   });
 
   // ── issue 1725: a project folds, and so does the whole list ──

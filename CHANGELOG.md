@@ -162,6 +162,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   (Issue 2326)
 - **Closing a maximized session brings back the sessions it had folded away.** They stayed folded, and
   you had to open them one by one, in the project on screen and in one that was not. (Issue 2285)
+- **Switchboard no longer bogs down a computer with many worktrees.** It read the numbers of every
+  worktree of every project after each turn and each time you came back to the window, all at the same
+  time, and could have a hundred `git` programs running at once. Now at most 6 read at once. After a turn
+  only that session's project is read again, and coming back to the window doesn't read again what was
+  read in the last few seconds. What you ask for yourself, such as a commit or a merge, doesn't wait
+  for any of it. (Issue 2376)
+
+### Internal
+
+- The `cpu heartbeat` line in the log says how many `git` programs were started in that minute, how long
+  starting them held the app up, and the most that ran at once. (Issue 2376)
 
 ## 0.9.1 — 2026-12-28
 

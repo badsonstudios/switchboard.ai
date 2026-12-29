@@ -29,6 +29,7 @@ const live: Record<ChildKind, number> = { stream: 0, git: 0, oneshot: 0 };
  */
 export function trackChild(kind: ChildKind, child: ChildProcess): void {
   live[kind]++;
+  if (kind === 'git') gitMost = Math.max(gitMost, live.git);
   let released = false;
   const release = (): void => {
     if (released) return;
@@ -42,4 +43,49 @@ export function trackChild(kind: ChildKind, child: ChildProcess): void {
 /** A snapshot, so a caller cannot write through to the live counts. */
 export function liveChildren(): Record<ChildKind, number> {
   return { ...live };
+}
+
+/**
+ * What starting git cost since the heartbeat last asked (issue 2376). `children`
+ * is one look a minute, and says nothing about the hundred that came and went in
+ * between, nor how long starting them held the main thread, which is what a
+ * person feels. Numbers and nothing else: no path, no name, no argument.
+ */
+export interface GitStarts {
+  /** processes started */
+  started: number;
+  /** ms the main thread spent starting them, all together */
+  startMs: number;
+  /** ...and the longest one: what ONE start costs on this computer */
+  startMaxMs: number;
+  /** the most alive at one moment */
+  mostAlive: number;
+}
+
+let gitStarted = 0;
+let gitStartMs = 0;
+let gitStartMaxMs = 0;
+let gitMost = 0;
+
+/** One git was started, and starting it took `ms`. */
+export function noteGitStart(ms: number): void {
+  gitStarted++;
+  gitStartMs += ms;
+  gitStartMaxMs = Math.max(gitStartMaxMs, ms);
+}
+
+/** The figures since the last call, which begins them again: each heartbeat line is about its own minute. */
+export function takeGitStarts(): GitStarts {
+  const out = {
+    started: gitStarted,
+    startMs: Math.round(gitStartMs),
+    startMaxMs: Math.round(gitStartMaxMs),
+    mostAlive: gitMost,
+  };
+  gitStarted = 0;
+  gitStartMs = 0;
+  gitStartMaxMs = 0;
+  // the ones still running are in the next minute too
+  gitMost = live.git;
+  return out;
 }
