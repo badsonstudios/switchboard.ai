@@ -1699,7 +1699,7 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
 > has exited and that the state machine did not call `crashed`. So `idle` →
 > **calm**, and the process gone → **ended**: neutral ramp, no wash, the word
 > quietly on the tab, the row and the pill, never counted as **waiting** in a
-> group's roll-up. The Events list may still light it (a turn it finished and
+> group's roll-up. The feed may still light it (a turn it finished and
 > nobody has looked at) — the lit treatment stays the count's, drawn in the
 > neutral ramp. An exit after a finished turn is `ended` whatever its code (the
 > state machine calls it a wind-down; the panel still reports the code); an
@@ -1736,7 +1736,7 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
 > **Click "waiting" to dismiss it; one kind of "seen" *(amended 2026-10-22,
 > Dan, #1413)*.** Looking at a finished session (`lib/seen`: going to it,
 > touching its card, or it finishing in front of you) acknowledges its `done`
-> in the Events list, so it leaves **N finished**, but the record stays `done`
+> in the feed, so it leaves **N finished**, but the record stays `done`
 > and every surface read `done` as **waiting**: the word, the gold ring and the
 > group's "N waiting" stayed until the next prompt. Now the **waiting** word is
 > a click target on the tab, the card header's pill, the list row and the strip
@@ -2905,7 +2905,7 @@ The feed's semantics (owner, 2026-07-22):
 |---|---|
 | A dispatched session's findings, **Inject findings**, **Open it** | A notice on the card of the session that sent it (`CardNotices.tsx`) |
 | A session going in circles, **Peek**, **Stop** | A notice on that session's card |
-| "This card had lost track of its conversation" | A notice on that card; also a banner until the card has been on screen once, or while the card is closed (`lib/history-repairs.ts`) |
+| "This card had lost track of its conversation" | A notice on that card; also a banner until the card has been on screen once, and again when the card is closed before **Got it** (`lib/history-repairs.ts`) |
 | A dispatch lost before it started | A banner: its card is gone (`ShellNotices.tsx`) |
 | What quiet hours held | A banner when they are over, with **Clear** (`lib/missed-digest.ts`) |
 | "Restore the pop-out layout?" | A banner |
@@ -2918,6 +2918,13 @@ The feed's semantics (owner, 2026-07-22):
   with its session into a window of its own. A card that is not on screen cannot say
   anything: then its lit row, the counts, the taskbar number and `Ctrl+Space` do, for a
   review and a loop. The repair is in no count, which is why it has the banner too.
+- **The notices never take the card.** They are in one box: newest first, each with its place
+  ("2 of 5"), at most a third of the card's height, less while an approval or a question is open
+  there, and never less than a line. If even a line would push the message box off the card
+  (measured, `useNoRoom`), they are not drawn until the question is answered, the draft shorter or the card taller. The box scrolls and is a stop for the Tab key. Without a limit
+  five of them left the conversation 12 px in a 700 px window, and six put Allow out of reach.
+- **Going to a session from its line in Needs you is a visit** for `Ctrl+Space`, as a click in the
+  panel was. No other way of going to one is.
 - **"Dismissed" is gone; "seen" and "Got it" are two things.** An entry could be put away
   only in the panel, and then the strip's box went on saying "1 crashed" while no count did.
   Now **Mark as seen** (the menu of a row, a pill and a tab, clicking the word, a button on a crashed
@@ -3753,8 +3760,8 @@ transfer + role templates, all already in the design.
 >
 > **AND THE ROW CARRIES THE OUTCOME, NOT THE COMPONENT.** (The row is the notice on
 > the author's card since issue 2334; the reasoning is the same.) The first fix for a
-> second finding — a spent button still armed in a re-opened drawer or a popped-out
-> Events window — was to retire the row outright, which took the confirmation with
+> second finding — a spent button still armed on a card drawn anew, as in a popped-out
+> window — was to retire the row outright, which took the confirmation with
 > it: the user clicked Inject and watched the row vanish, with nothing anywhere
 > saying where the findings had gone, and the composer they went to is very often
 > on a card that is not the visible one. The answer is a fourth outcome,
@@ -5463,7 +5470,7 @@ a pointer where they left.)*
   > defect on every interactive surface: a `div` with an `onClick`, no role, no
   > accessible name, no way in from the keyboard. #174 fixed the Session feed
   > and #197 swept the Sessions rail, the urgency lamps, the card's view tabs
-  > and the Events rows. Four rules came out of it:
+  > and the rows of the Events panel (gone since issue 2334). Four rules came out of it:
   >
   > 1. **The control is a real `<button>`.** Enter, Space, focus and the
   >    announcement all come from the platform, and none of them can be
@@ -5812,7 +5819,7 @@ a pointer where they left.)*
   >    a time to escape this; they were left where they are.
   > 2. **`--faint` timestamps. STEPPED UP, and the ticket was out of date in both
   >    directions.** Only ONE timestamp was still written in `--faint` (the
-  >    Events row; the rest had moved since the ticket was filed). But 98 other
+  >    row of the Events panel, which is gone; the rest had moved since the ticket was filed). But 98 other
   >    pieces of text were: every Settings note, the MCP and Dispatch hints,
   >    token counts, section labels, expander carets. `--faint` was not retuned,
   >    because it is also the DISABLED ink and a disabled control that reads as
@@ -8365,7 +8372,7 @@ Ticket: "Does each project remember its own open windows and layout?" (2244).
 
 - **Going to a session on purpose always shows its project's workspace:** a
   project row, a work row, a plain session, a line opened from Needs you, the
-  Events list, the "Go to" command and the keyboard jump to the next waiting
+  "Go to" command and the keyboard jump to the next waiting
   session.
 - **Answering in place in Needs you does not switch.**
 - **The screen never switches project by itself.** A session in a project that

@@ -257,7 +257,7 @@ test.describe('pinned cards stay on screen (issue 2253)', () => {
     await expect.poll(() => tabsOn(w)).toEqual(['four*', 'three*']);
   });
 
-  test('no divider lies over a window, a menu or the drawer that is open', async () => {
+  test('no divider lies over a window, or a menu that is open', async () => {
     test.setTimeout(150_000);
     const home = await pinnedBeforeTheUpdate('four', 'one');
     a = await launchApp({ home });

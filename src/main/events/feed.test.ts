@@ -146,9 +146,8 @@ describe('EventFeed — dispatch results (P2-E13-05)', () => {
     f.dispatchResult('author', result('r2'));
     f.dismiss(f.list().find((e) => e.dispatch?.reviewer === 'r2')!.id);
     expect(f.resultIsUp('author', 'r2')).toBe(false);
-    // the mark issue 2334 puts on a row that has been looked at
     f.dispatchResult('author', result('r3'));
-    (f as unknown as { events: { seen?: boolean }[] }).events.forEach((e) => (e.seen = true));
+    f.markSeen(f.list().find((e) => e.dispatch?.reviewer === 'r3')!.id);
     expect(f.resultIsUp('author', 'r3')).toBe(false);
   });
 

@@ -442,6 +442,41 @@ describe('Open session', () => {
     expect(line(two).querySelector('[data-needs-request]')).toBeNull();
   });
 
+  it('counts as a visit for Ctrl+Space, of what is asked and of nothing else on that card', async () => {
+    const one = approval('one');
+    const two = question('two');
+    await ask(one, two);
+    const at = '2026-12-30T10:00:00.000Z';
+    await act(async () => {
+      sessionStore.mapLiveToCard('ev-one', 'one');
+      sessionStore.mapLiveToCard('ev-two', 'two');
+      sessionStore.setEvents([
+        { id: 1, sessionId: 'ev-one', kind: 'needs-permission', at },
+        { id: 2, sessionId: 'ev-two', kind: 'needs-input', at },
+        { id: 3, sessionId: 'ev-one', kind: 'looping', at },
+      ]);
+    });
+    await click(line(one).querySelector('[data-needs-open-session]')!);
+    expect([...sessionStore.getState().visited]).toEqual([1]);
+    // the walk goes on from there, and comes back round to it
+    expect([1, 2, 3].map(() => sessionStore.advanceQueue()?.id)).toEqual([2, 3, 1]);
+    await act(async () => sessionStore.setEvents([]));
+    sessionStore.advanceQueue();
+  });
+
+  it('is no visit when the session could not be opened', async () => {
+    const one = approval('one');
+    await ask(one);
+    await act(async () => {
+      sessionStore.mapLiveToCard('ev-one', 'one');
+      sessionStore.setEvents([{ id: 1, sessionId: 'ev-one', kind: 'needs-permission', at: '2026-12-30T10:00:00.000Z' }]);
+    });
+    resetSessionOpenerForTest();
+    await click(line(one).querySelector('[data-needs-open-session]')!);
+    expect(sessionStore.getState().visited.size).toBe(0);
+    await act(async () => sessionStore.setEvents([]));
+  });
+
   it('says so when the session cannot be opened', async () => {
     const one = approval('one');
     await ask(one);

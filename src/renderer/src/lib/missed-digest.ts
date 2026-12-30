@@ -25,8 +25,8 @@ export interface MissedDigest {
 /** `settings`: the quiet hours as the Settings page last had them; a new object asks again at once. */
 export function useMissedDigest(settings: QuietState | null): MissedDigest {
   const [held, setHeld] = React.useState<readonly SuppressedEvent[]>([]);
-  // null: not known yet, and then nothing is drawn, so that a start in the
-  // middle of the night does not flash the banner
+  // null: not known yet, and then nothing is drawn, so that neither a start in
+  // the middle of the night nor the first thing held in it flashes the banner
   const [quiet, setQuiet] = React.useState<boolean | null>(null);
 
   const reload = React.useCallback(() => {
@@ -47,7 +47,11 @@ export function useMissedDigest(settings: QuietState | null): MissedDigest {
 
   const waiting = held.length > 0;
   React.useEffect(() => {
-    if (!waiting) return;
+    if (!waiting) {
+      // the answer was about what was held then: the next one, tonight, asks again
+      setQuiet(null);
+      return;
+    }
     let alive = true;
     const ask = (): void => {
       void Promise.resolve(window.switchboard?.notifications?.quietState?.())

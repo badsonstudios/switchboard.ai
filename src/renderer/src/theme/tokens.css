@@ -1210,6 +1210,11 @@ mark[data-feed-match-current] {
   outline-offset: 1px;
   border-radius: 4px;
 }
+/* inside its edge: it is as wide as the card, which would cut the ring off */
+.card-notices:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
 /* the region is a scroll container, not a control: no ring unless the keyboard
  * put focus there */
 [data-feed-region] {

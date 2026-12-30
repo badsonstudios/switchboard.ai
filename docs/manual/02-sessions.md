@@ -595,7 +595,8 @@ not two.
 count when you answer it, and not before: it stays in **N need you** for as
 long as it is waiting, whatever else it writes in the meantime. The
 counts sit side by side, **need you** first, and none takes the place of
-another. **Mark as seen** isn't offered for it, because it is still waiting.
+another. **Mark as seen** never takes it away. If the session also has a review back or keeps failing,
+the menu has **Mark as seen** for that, and only that is marked.
 
 ### Three looks for the list
 

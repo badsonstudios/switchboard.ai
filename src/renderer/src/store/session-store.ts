@@ -51,6 +51,7 @@ import {
   type CallingCards,
   nextInQueue,
   withoutBackground,
+  withVisit,
 } from '../lib/queue';
 import {
   CardPresentation,
@@ -1270,6 +1271,19 @@ export class SessionStore {
     if (!next && visited.size === 0 && this.state.visited.size === 0) return null;
     this.set({ visited });
     return next;
+  }
+
+  /**
+   * The user went to this card for what it asks, from its line in Needs you: a
+   * visit, as a press of Ctrl+Space is, so the next press goes on from there.
+   * Only for the approval or question itself, not for a review or a loop that
+   * is on the card as well. No other way of going to a session is a visit.
+   */
+  visitAsking(cardId: string): void {
+    for (const e of this.derivedAttention) {
+      if (callOf(e) !== 'needs' || this.cardIdForLive(e.sessionId) !== cardId) continue;
+      this.set({ visited: withVisit(this.state.visited, this.derivedAttention, e.id) });
+    }
   }
 
   // ── presentation (P2-E15-08) ────────────────────────────────────────────

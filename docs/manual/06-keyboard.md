@@ -73,8 +73,10 @@ leaves as soon as you look at it. A crash, a session that keeps failing and a
 review leave when you [mark them as seen](09-notifications.md#seen-it-and-want-it-out-of-the-counts).
 
 The bar at the bottom of the window counts this same list (**"3 waiting"**).
-Going to a session yourself counts as visiting it, so the shortcut won't send you
-straight back to it.
+**Open session** on a line in **Needs you**, at the top of the Sessions list, counts as one
+press: the next `Ctrl+Space` goes on from there. Any other way of going to a session, such as
+clicking its row or its tab, doesn't count, so the shortcut can still take you to one you just
+opened yourself.
 
 It counts every project. When the next session that needs you is in another
 project, that [project's workspace](07-workspace.md#a-workspace-for-each-project)

@@ -90,6 +90,7 @@ export function NeedsYou(): React.JSX.Element {
 
   const open = (l: NeedsYouLine): void => {
     if (!openSessionLink(l.cardId, 'needs-you')) return say(t('needsYouBlock.closed', { session: l.session }));
+    sessionStore.visitAsking(l.cardId);
     // the request is on the conversation's tab, whichever tab the card was left on
     sessionStore.setPresentation(l.cardId, { view: DEFAULT_PANEL_ID });
   };

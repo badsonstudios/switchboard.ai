@@ -34,6 +34,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
+import { followHistoryRepairs, resetHistoryRepairsForTests } from '../lib/history-repairs';
 import en from '../../../shared/i18n/locales/en.json';
 import { sessionStore } from '../store/session-store';
 import { DEFAULT_LAYOUT } from '../lib/layout-mode';
@@ -205,6 +206,21 @@ afterEach(async () => {
 });
 
 describe('an ended card still has a header (#606)', () => {
+  it('...and says under it what it has to tell the user (issue 2334)', async () => {
+    const bridge = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard;
+    bridge.sessions.historyRepairs = () =>
+      Promise.resolve([{ id: 'adopted:c1:x', kind: 'adopted', cardId: 'c1', cardTitle: 'acme', nativeSessionId: 'x' }]);
+    bridge.sessions.onHistoryRepair = () => off;
+    await act(async () => void followHistoryRepairs());
+    try {
+      await mountCard();
+      expect(host.querySelector('[data-card-notice="history"]')?.textContent).toContain('“acme”');
+      expect(host.querySelector('[data-testid="card-overlay"]')).not.toBeNull();
+    } finally {
+      resetHistoryRepairsForTests();
+    }
+  });
+
   it('renders one, over the overlay that says the session never started', async () => {
     await mountCard();
     expect(host.querySelector('[data-testid="card-overlay"]')?.textContent).toContain(

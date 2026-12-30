@@ -10,7 +10,16 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { closeSettings, expectSaved, launchApp, LaunchedApp, openSettingsTab, pollAsync } from './fixtures/app';
+import {
+  closeSettings,
+  expectSaved,
+  launchApp,
+  LaunchedApp,
+  openSettingsTab,
+  pollAsync,
+  readWorkspaceFile,
+  writeWorkspaceFile,
+} from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
 import { answerClosePm, openProject, pmOpener, sessionRow } from './fixtures/two-projects';
@@ -271,6 +280,51 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     await open(w, 'W-1');
     await expect(w.getByText('FAKE-REPLY').filter({ hasText: 'Work that was stopped' }).last()).toBeVisible({ timeout: 25_000 });
     await expect(w.locator('[data-feed-block="user"]:visible').filter({ hasText: 'Work that was stopped' })).toHaveCount(1);
+  });
+
+  test('its card says what it has to tell the user, however much that is, and its box can still be used (issue 2334)', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    const { one } = await jobWithOneDone(repo, at);
+    await toPm(a!.window);
+    await asleep('W-1');
+    const home = a!.home;
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('"sleep":{"at"'), 'the sleep of W-1');
+    await a!.close();
+    const ws = readWorkspaceFile(home) as Record<string, unknown>;
+    ws.historyRepairs = Array.from({ length: 8 }, (_, i) => ({
+      id: `adopted:${one.cardId}:n${i}`,
+      kind: 'adopted',
+      cardId: one.cardId,
+      cardTitle: 'W-1',
+      nativeSessionId: `n${i}`,
+    }));
+    writeWorkspaceFile(home, ws);
+
+    a = await launchApp({ home, env: ENV });
+    const w = a.window;
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    await cardOf('job-repo');
+    await open(w, 'W-1');
+    await expect(sleepingCard(w)).toBeVisible();
+    const notices = w.getByTestId('card-notices');
+    await expect(notices.locator('[data-notice-place="1"]')).toContainText('1 of 8');
+    const [shown, all, card] = await notices.evaluate((el) => [el.clientHeight, el.scrollHeight, el.parentElement!.clientHeight]);
+    expect(all).toBeGreaterThan(shown);
+    expect(shown).toBeLessThanOrEqual(Math.ceil(card / 3));
+    // the box and its button are in the window as they are, with nothing scrolled
+    await expect(sleepingCard(w).locator('[data-sleeping-text]')).toBeInViewport({ ratio: 1 });
+    await expect(sleepingCard(w).locator('[data-sleeping-wake]')).toBeInViewport({ ratio: 1 });
+    expect(await sleepingCard(w).evaluate((el) => el.parentElement!.scrollTop)).toBe(0);
+    await sleepingCard(w).locator('[data-sleeping-text]').fill('Fix the blocker please');
+    await w.keyboard.press('Enter');
+    await expect(w.getByText('FAKE-REPLY').filter({ hasText: 'Fix the blocker please' }).last()).toBeVisible({ timeout: 25_000 });
+    // awake, and still told
+    await expect(notices.locator('[data-card-notice]')).toHaveCount(8);
   });
 
   test('a message that waits is not closed away: "Close finished" leaves it, the question names it, and its PM is told', async () => {

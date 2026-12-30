@@ -320,8 +320,7 @@ export class EventFeed {
         e.sessionId === authorSessionId &&
         e.dispatch?.reviewer === reviewer &&
         e.dispatch.outcome !== 'delivered' &&
-        // the mark issue 2334 adds
-        !('seen' in e && e.seen)
+        !e.seen
     );
   }
 

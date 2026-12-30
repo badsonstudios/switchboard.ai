@@ -3384,7 +3384,13 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // what this session has to tell its user beside its conversation, in every
   // state the card has a header in (issue 2334)
   const cardNotices = cardId ? (
-    <CardNotices cardId={cardId} title={headerTitle} visible={visible} showConversation={toSessionTab} />
+    <CardNotices
+      cardId={cardId}
+      title={headerTitle}
+      visible={visible}
+      asking={cardCall === 'needs'}
+      showConversation={toSessionTab}
+    />
   ) : null;
   const pmAway: PmAway | undefined =
     pmItems === undefined || !(ended || (!live && suspended))

@@ -5,7 +5,8 @@
 //   * an update is installed, or still on offer after its window was closed;
 //   * a monitor that had popped-out sessions on it is back;
 //   * a dispatch was lost before it started: its card is gone with it;
-//   * a card is in another conversation, until that card has been on screen;
+//   * a card is in another conversation, until that card has been on screen,
+//     and again when it is closed before the user has said "Got it";
 //   * what quiet hours held back, once they are over.
 //
 // One strip of rows. Each row has a live region of its own that is always
@@ -17,7 +18,7 @@ import type { TFunction } from 'i18next';
 import type { HistoryRepairNotice } from '../../../shared/history-repair';
 import type { QuietState } from '../../../shared/quiet-hours';
 import type { LostDispatch } from '../lib/layout';
-import { historyRepairRead, useUnmetHistoryRepairs } from '../lib/history-repairs';
+import { historyRepairRead, useHistoryRepairs, useUnmetHistoryRepairs } from '../lib/history-repairs';
 import { useMissedDigest } from '../lib/missed-digest';
 import { eventKindKey } from '../lib/rail-view';
 import { openSessionLink } from '../lib/session-link';
@@ -113,12 +114,13 @@ export interface ShellNoticesProps {
 export function ShellNotices(props: ShellNoticesProps): React.JSX.Element {
   const { t } = useTranslation();
   const { digest, clear } = useMissedDigest(props.quiet);
-  const repairs = useUnmetHistoryRepairs();
-  // a card that is closed cannot be opened: then the notice is only read
+  // a card that is closed can neither say it nor be opened
   const sessions = React.useSyncExternalStore(
     (l) => sessionStore.subscribe(l),
     () => sessionStore.getState().sessions
   );
+  const unmet = useUnmetHistoryRepairs();
+  const repairs = useHistoryRepairs().filter((n) => unmet.includes(n) || !sessions.some((s) => s.id === n.cardId));
   const update = props.updateNotice;
   return (
     <div data-testid="shell-notices" style={stripStyle}>

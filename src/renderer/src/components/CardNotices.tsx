@@ -13,6 +13,12 @@
 // not said "seen". A changed conversation is in no count, so the banner says it
 // until its card has been on screen (`lib/history-repairs.ts`).
 //
+// THEY NEVER TAKE THE CARD. However many there are, the box they are in has a
+// limit and scrolls: the message box and an open approval always have their
+// room, on a small card too. Newest first, and each says "2 of 5", so that the
+// first line alone says that there are more. On a card with no room even for
+// that line beside an approval, they wait until it is answered.
+//
 // "GOT IT" PUTS A NOTICE AWAY. "Mark as seen" only takes it out of the counts:
 // the notice stays, because the findings may still be wanted.
 import React from 'react';
@@ -21,10 +27,12 @@ import { errorText } from '../../../shared/error-text';
 import { offersInject, type DispatchResultDto } from '../../../shared/dispatch-result';
 import type { LoopingDto } from '../../../shared/repeated-failure';
 import { answered } from '../../../shared/ipc/refusal';
+import type { HistoryRepairNotice } from '../../../shared/history-repair';
 import type { EventDto } from '../model/types';
 import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { interruptSession } from '../lib/composer';
 import { historyRepairRead, historyRepairsMet, useHistoryRepairs } from '../lib/history-repairs';
+import { LOOK_MS } from '../lib/moved-under';
 import { peekFailureSoon } from '../lib/peek-failure';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
@@ -35,8 +43,6 @@ const lineStyle: React.CSSProperties = {
   flexWrap: 'wrap',
   alignItems: 'center',
   gap: '4px 6px',
-  // the conversation below is what gives when the card is short
-  flexShrink: 0,
   paddingInline: 10,
   paddingBlock: 4,
   borderBlockEnd: '1px solid var(--border)',
@@ -45,6 +51,27 @@ const lineStyle: React.CSSProperties = {
   fontFamily: 'var(--font-ui)',
   color: 'var(--text)',
 };
+/** one line of a notice: the least there is to see, whatever the card's size */
+const LINE_PX = 28;
+/**
+ * What else a card has to show: its title bar and tabs, which wrap on a narrow
+ * one, and its message box; or, asleep, the reason and the box that wakes it...
+ */
+const REST_PX = 300;
+/** ...and with them an approval or a question, and some of the conversation it is about */
+const REST_ASKING_PX = 440;
+/**
+ * The box around a card's notices. At most a third of the card, less when the
+ * rest of it needs the room, and never less than a line. The percentages are of
+ * the card's own column, so it is the same in a grid of small cards and in a
+ * window of its own.
+ */
+const boxStyle = (asking: boolean): React.CSSProperties => ({
+  flexShrink: 0,
+  maxBlockSize: `max(${LINE_PX}px, min(33%, 100% - ${asking ? REST_ASKING_PX : REST_PX}px))`,
+  overflowY: 'auto',
+});
+const placeStyle: React.CSSProperties = { color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' };
 /** what the notice says; the buttons go under it when the card is narrow */
 const wordsStyle: React.CSSProperties = { flex: '1 1 200px', minInlineSize: 0, overflowWrap: 'anywhere' };
 const buttonsStyle: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 };
@@ -69,13 +96,27 @@ const putAway = (eventId: number): void => {
 
 const subscribe = (l: () => void): (() => void) => sessionStore.subscribe(l);
 
-/** This card's rows that are a notice, oldest first. The same array while they are the same rows. */
+/** "2 of 5", when there is more than one. */
+type Place = { at: number; of: number };
+function PlaceOf({ place }: { place: Place }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  if (place.of < 2) return null;
+  return (
+    <span data-notice-place={place.at} title={t('events.placeHint', { count: place.of })} style={placeStyle}>
+      {t('events.place', { ...place })}{' '}
+    </span>
+  );
+}
+
+/** This card's rows that are a notice, newest first. The same array while they are the same rows. */
 function useNoticeRows(cardId: string): readonly EventDto[] {
   const last = React.useRef<readonly EventDto[]>([]);
   const read = (): readonly EventDto[] => {
     const next = sessionStore
       .getState()
-      .events.filter((e) => (e.dispatch || e.looping) && sessionStore.cardIdForLive(e.sessionId) === cardId);
+      .events.filter((e) => (e.dispatch || e.looping) && sessionStore.cardIdForLive(e.sessionId) === cardId)
+      // main mints an id for each new row
+      .sort((a, b) => b.id - a.id);
     if (next.length !== last.current.length || next.some((e, i) => e !== last.current[i])) last.current = next;
     return last.current;
   };
@@ -100,7 +141,8 @@ function dispatchLineKey(d: DispatchResultDto): string {
  * wrote; the report itself never reaches the window (`shared/dispatch-result.ts`
  * says why). To read it, open the session that wrote it.
  */
-function ReturnedReview({ eventId, result }: { eventId: number; result: DispatchResultDto }): React.JSX.Element {
+function ReturnedReview(props: { eventId: number; result: DispatchResultDto; place: Place }): React.JSX.Element {
+  const { eventId, result } = props;
   const { t } = useTranslation();
   // the report outlives the session that wrote it: "Open it" is offered only
   // while there is something to open
@@ -134,6 +176,7 @@ function ReturnedReview({ eventId, result }: { eventId: number; result: Dispatch
   return (
     <div data-card-notice="review" style={lineStyle}>
       <div style={wordsStyle}>
+        <PlaceOf place={props.place} />
         <span style={{ fontWeight: 600 }}>{line}</span>
         {result.headline && (
           <div
@@ -217,6 +260,7 @@ function GoingInCircles(props: {
   liveId: string;
   looping: LoopingDto;
   title: string;
+  place: Place;
   /** put the conversation in front, on whatever tab this card is */
   showConversation: () => void;
 }): React.JSX.Element {
@@ -234,6 +278,7 @@ function GoingInCircles(props: {
       style={{ ...lineStyle, background: 'color-mix(in srgb, var(--status-waiting) 10%, var(--panel2))' }}
     >
       <div style={wordsStyle}>
+        <PlaceOf place={props.place} />
         <span style={{ fontWeight: 600 }}>
           {t('events.looping.line', { count: looping.count, minutes: looping.windowMinutes })}
         </span>
@@ -300,34 +345,25 @@ function GoingInCircles(props: {
 }
 
 /** The app moved this card to another conversation (#539). */
-function ConversationChanged({ cardId, visible }: { cardId: string; visible: boolean }): React.JSX.Element | null {
+function ConversationChanged({ notice, place }: { notice: HistoryRepairNotice; place: Place }): React.JSX.Element {
   const { t } = useTranslation();
-  const mine = useHistoryRepairs().filter((n) => n.cardId === cardId);
-  const ids = mine.map((n) => n.id).join('\n');
-  // before the paint, so that a card which is in front from the start never
-  // has the banner flash over the workspace as well
-  React.useLayoutEffect(() => {
-    if (visible && ids) historyRepairsMet(cardId);
-  }, [visible, ids, cardId]);
-  if (mine.length === 0) return null;
   return (
-    <>
-      {mine.map((n) => (
-        <div key={n.id} data-card-notice="history" data-history-repair={n.kind} role="status" style={lineStyle}>
-          <span style={wordsStyle}>{historyRepairLine(t, n)}</span>
-          <button
-            type="button"
-            className="notice-btn"
-            data-notice-got-it="history"
-            aria-label={t('events.historyDismiss', { card: n.cardTitle })}
-            onClick={() => historyRepairRead(n.id)}
-            style={buttonStyle(false)}
-          >
-            {t('events.gotIt')}
-          </button>
-        </div>
-      ))}
-    </>
+    <div data-card-notice="history" data-history-repair={notice.kind} role="status" style={lineStyle}>
+      <span style={wordsStyle}>
+        <PlaceOf place={place} />
+        {historyRepairLine(t, notice)}
+      </span>
+      <button
+        type="button"
+        className="notice-btn"
+        data-notice-got-it="history"
+        aria-label={t('events.historyDismiss', { card: notice.cardTitle })}
+        onClick={() => historyRepairRead(notice.id)}
+        style={buttonStyle(false)}
+      >
+        {t('events.gotIt')}
+      </button>
+    </div>
   );
 }
 
@@ -336,17 +372,88 @@ export interface CardNoticesProps {
   title: string;
   /** this card is the one its pane shows */
   visible: boolean;
+  /** an approval or a question is open on this card: it needs the room */
+  asking: boolean;
   showConversation: () => void;
 }
 
-export function CardNotices({ cardId, title, visible, showConversation }: CardNoticesProps): React.JSX.Element {
+const MESSAGE_BOX = '[data-composer-folded] textarea';
+
+/**
+ * Is there no room for even a line of them: is the message box pushed off the
+ * card? Measured, because what the rest of a card takes depends on its width and
+ * the fonts. Looked at after every render and at intervals, as an approval's
+ * own room is (`lib/approval-room`): a pane that is dragged reports nothing here.
+ *
+ * With them gone the box is back on the card, which says nothing about the next
+ * time. So they stay away until the card is taller, what is typed is shorter, or
+ * the question is over.
+ */
+function useNoRoom(box: React.RefObject<HTMLElement | null>, asking: boolean, on: boolean): boolean {
+  const [goneAt, setGoneAt] = React.useState<{ height: number; typed: number; asking: boolean } | null>(null);
+  const look = (): void => {
+    const card = box.current?.parentElement;
+    if (!card) return;
+    const height = card.clientHeight;
+    const message = card.querySelector(MESSAGE_BOX);
+    const typed = message?.clientHeight ?? 0;
+    if (goneAt && goneAt.asking === asking && height <= goneAt.height && typed >= goneAt.typed) return;
+    const out = !!message && message.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 1;
+    if (out) setGoneAt({ height, typed, asking });
+    else if (goneAt) setGoneAt(null);
+  };
+  // before the paint, so that nothing is seen to jump
+  React.useLayoutEffect(look);
+  const latest = React.useRef(look);
+  latest.current = look;
+  React.useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => latest.current(), LOOK_MS);
+    return () => clearInterval(timer);
+  }, [on]);
+  return goneAt !== null;
+}
+
+export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
+  const { cardId, title, visible } = props;
+  const { t } = useTranslation();
   const rows = useNoticeRows(cardId);
+  // under the rows: the app moves a card when its session starts, and the rows
+  // are what that session has had since
+  const moved = useHistoryRepairs().filter((n) => n.cardId === cardId);
+  const ids = moved.map((n) => n.id).join('\n');
+  // before the paint, so that a card which is in front from the start never
+  // has the banner flash over the workspace as well
+  React.useLayoutEffect(() => {
+    if (visible && ids) historyRepairsMet(cardId);
+  }, [visible, ids, cardId]);
+
+  // A new one is at the top, so the top is where the box goes: not under a user
+  // who is in it, unless it is the answer to the button they pressed there.
+  const box = React.useRef<HTMLDivElement | null>(null);
+  const newest = rows[0];
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (el && (newest?.dispatch?.outcome === 'delivered' || !el.matches(':hover, :focus-within'))) el.scrollTop = 0;
+  }, [newest?.id]);
+
+  const of = rows.length + moved.length;
+  const noRoom = useNoRoom(box, props.asking, of > 0);
+  if (of === 0) return null;
   return (
-    <>
-      <ConversationChanged cardId={cardId} visible={visible} />
-      {rows.map((e) =>
+    <div
+      ref={box}
+      data-testid="card-notices"
+      className="card-notices"
+      role="group"
+      aria-label={t('events.onCard', { session: title })}
+      // it scrolls, so the keyboard has to get into it
+      tabIndex={0}
+      style={{ ...boxStyle(props.asking), ...(noRoom ? { display: 'none' } : {}) }}
+    >
+      {rows.map((e, i) =>
         e.dispatch ? (
-          <ReturnedReview key={e.id} eventId={e.id} result={e.dispatch} />
+          <ReturnedReview key={e.id} eventId={e.id} result={e.dispatch} place={{ at: i + 1, of }} />
         ) : e.looping ? (
           <GoingInCircles
             key={e.id}
@@ -354,10 +461,14 @@ export function CardNotices({ cardId, title, visible, showConversation }: CardNo
             liveId={e.sessionId}
             looping={e.looping}
             title={title}
-            showConversation={showConversation}
+            place={{ at: i + 1, of }}
+            showConversation={props.showConversation}
           />
         ) : null
       )}
-    </>
+      {moved.map((n, i) => (
+        <ConversationChanged key={n.id} notice={n} place={{ at: rows.length + i + 1, of }} />
+      ))}
+    </div>
   );
 }

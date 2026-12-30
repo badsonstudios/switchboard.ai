@@ -238,7 +238,7 @@ export function finalReport(blocks: readonly FeedBlock[]): {
  * The first line worth showing on a one-line row.
  *
  * Markdown decoration is taken off rather than rendered: the row is plain text
- * in a 300 px drawer, and `**Summary:** This change does not work.` reads worse
+ * on a card's notice, and `**Summary:** This change does not work.` reads worse
  * there than the sentence does. Leading `#` and list markers go for the same
  * reason. What is NOT done is any attempt to find "the important line" — the
  * first line is the first line, which is the only claim about it that is true by

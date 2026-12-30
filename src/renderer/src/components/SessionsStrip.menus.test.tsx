@@ -214,6 +214,30 @@ describe('right-click on a session', () => {
     expect(item(host, 'pin').textContent).toBe(i18next.t('rail.menuUnpin'));
   });
 
+  it('Mark as seen: there for a crash, which it takes out of the counts, and not for an approval', async () => {
+    const seen: number[] = [];
+    (window as unknown as { switchboard: unknown }).switchboard = { events: { seen: (id: number) => seen.push(id) } };
+    sessionStore.setSessions(SESSIONS);
+    sessionStore.mapLiveToCard('live-scratch', 'scratch');
+    sessionStore.mapLiveToCard('live-notes', 'notes');
+    sessionStore.setEvents([
+      { id: 5, sessionId: 'live-scratch', kind: 'crashed', at: '2026-12-30T10:00:00.000Z' },
+      { id: 6, sessionId: 'live-notes', kind: 'needs-permission', at: '2026-12-30T10:00:00.000Z' },
+    ]);
+    try {
+      const host = await mount();
+      await rightClick(pill(host, 'notes'));
+      expect(labels(host)).not.toContain(i18next.t('rail.menuSeen'));
+      await rightClick(pill(host, 'scratch'));
+      await click(items(host).find((el) => el.textContent === i18next.t('rail.menuSeen'))!);
+      expect(seen).toEqual([5]);
+    } finally {
+      sessionStore.setEvents([]);
+      sessionStore.setSessions([]);
+      delete (window as unknown as { switchboard?: unknown }).switchboard;
+    }
+  });
+
   it('dims Rename for a session that never started', async () => {
     // main has no record of such a card, and declines the write: an item that is
     // offered and then silently does nothing is the thing to avoid

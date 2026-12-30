@@ -42,8 +42,9 @@ asked but **in the order you should deal with them**:
 5. **waiting for you** — finished, and you haven't looked yet.
 
 Within each group, whoever has been waiting longest is first. Press it again for
-the one after that. Going to a session yourself counts the same way, so the
-shortcut won't bounce you back to something you just opened. See
+the one after that. **Open session** in **Needs you** counts as a press as well, so the next one goes
+on from there. Any other way of going to a session, such as clicking its row or its tab, doesn't
+count. See
 [Keyboard & commands](06-keyboard.md) for the full walk-through.
 
 **A session you've told to stay quiet** is skipped. If you've set its interrupt
@@ -79,12 +80,16 @@ every tab of the card, and also when the card is in a window of its own:
 - **[It keeps hitting the same failure](#when-a-session-keeps-hitting-the-same-failure)**, with **Peek** and **Stop**.
 - **[The app moved it to another conversation](12-direct-mode.md#when-switchboard-tells-you-it-moved-a-card)**.
 
-**Got it** puts a notice away.
+**Got it** puts a notice away. With more than one, the newest is on top and each says which it is, such
+as **1 of 3**. They never take more than a third of the card, and less while an approval or a question
+is open there; a card too small for both shows them again when you have answered. Scroll the strip for
+the rest, or press **Tab** until it is outlined and use the arrow keys.
 
 When the card isn't on screen, because it is behind another tab, folded away or in another project,
 its row in the Sessions list is lit for the first two and the counts include it, so
 `Ctrl+Space` or a click takes you there. The third is not something to act on, so it isn't counted: a banner says it
-instead, until you have had the card in front of you.
+instead, until you have had the card in front of you, and again if you close the card without
+pressing **Got it**.
 
 ### When a session keeps hitting the same failure
 

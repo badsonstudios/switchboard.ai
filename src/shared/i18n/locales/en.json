@@ -2373,6 +2373,9 @@
       "dismiss": "Got it — hide: {line}"
     },
     "gotIt": "Got it",
+    "onCard": "What {session} has to tell you",
+    "place": "{at} of {of}",
+    "placeHint": "{count, plural, one {# notice} other {# notices}} on this card, newest first",
     "digest": {
       "heading": "{count, plural, one {# notification was held} other {# notifications were held}} while it was quiet",
       "sessions": "{count, plural, one {across # session} other {across # sessions}}",

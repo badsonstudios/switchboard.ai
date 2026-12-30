@@ -68,7 +68,7 @@ const reviewer = card('card-reviewer', 'Review of Alpha', 'live-reviewer');
 
 async function render(
   events: readonly EventDto[],
-  opts: { sessions?: RailSession[]; visible?: boolean; cardId?: string } = {}
+  opts: { sessions?: RailSession[]; visible?: boolean; cardId?: string; asking?: boolean } = {}
 ): Promise<void> {
   await act(async () => {
     sessionStore.setSessions(opts.sessions ?? [author]);
@@ -78,6 +78,7 @@ async function render(
         cardId={opts.cardId ?? 'card-a'}
         title="Alpha"
         visible={opts.visible ?? true}
+        asking={opts.asking ?? false}
         showConversation={showConversation}
       />
     );
@@ -141,6 +142,102 @@ describe('whose notices a card shows', () => {
   it('stays when it is marked as seen: the findings may still be wanted', async () => {
     await render([{ ...review(), seen: true }]);
     expect(q('[data-inject-findings]')).not.toBeNull();
+  });
+});
+
+describe('several of them on one card', () => {
+  const box = (): HTMLElement => q('[data-testid="card-notices"]')!;
+  const kinds = (): Array<string | null> =>
+    [...host.querySelectorAll('[data-card-notice]')].map((n) => n.getAttribute('data-card-notice'));
+
+  it('newest first, what the app did to the card last, and each says which of how many it is', async () => {
+    repairs = [{ id: 'adopted:card-a:x', kind: 'adopted', cardId: 'card-a', cardTitle: 'Alpha', nativeSessionId: 'x' }];
+    await act(async () => void followHistoryRepairs());
+    // the loop has the higher id: it came after the review
+    await render([review({}, 7), { ...loop(), id: 9 }]);
+    expect(kinds()).toEqual(['looping', 'review', 'history']);
+    expect([...host.querySelectorAll('[data-notice-place]')].map((n) => n.textContent?.trim())).toEqual([
+      '1 of 3',
+      '2 of 3',
+      '3 of 3',
+    ]);
+  });
+
+  it('one by itself has no number, and a card with none has no box', async () => {
+    await render([review()]);
+    expect(q('[data-notice-place]')).toBeNull();
+    await render([]);
+    expect(host.innerHTML).toBe('');
+  });
+
+  it('they scroll in a box the keyboard can get into, with a name', async () => {
+    await render([review()]);
+    expect(box().tabIndex).toBe(0);
+    expect(box().getAttribute('role')).toBe('group');
+    expect(box().getAttribute('aria-label')).toBe('What Alpha has to tell you');
+  });
+
+  it('a new one brings the box back to its top, but not under a user who is in it', async () => {
+    await render([review({}, 7)]);
+    box().scrollTop = 40;
+    await render([review({}, 7), review({ reviewer: 'live-2' }, 8)]);
+    expect(box().scrollTop).toBe(0);
+    box().focus();
+    box().scrollTop = 40;
+    await render([review({}, 7), review({ reviewer: 'live-2' }, 8), review({ reviewer: 'live-3' }, 9)]);
+    expect(box().scrollTop).toBe(40);
+    // ...unless it says what became of the Inject they pressed
+    await render([review({}, 7), review({ reviewer: 'live-2' }, 8), review({ reviewer: 'live-3', outcome: 'delivered' }, 10)]);
+    expect(box().scrollTop).toBe(0);
+  });
+});
+
+describe('on a card with no room for them', () => {
+  // jsdom lays nothing out: the card is 250 high, and a line of notices takes 28
+  let card = 250;
+  let rest = 230;
+  let typed = 60;
+  const shown = (): boolean => q('[data-testid="card-notices"]')!.style.display !== 'none';
+  const rect = (bottom: number): DOMRect => ({ bottom }) as DOMRect;
+
+  it('they step aside for the message box, until the card is taller, the draft shorter or the question over', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const composer = document.createElement('div');
+      composer.dataset.composerFolded = 'true';
+      const message = composer.appendChild(document.createElement('textarea'));
+      message.getBoundingClientRect = () => rect(rest + (shown() ? 28 : 0));
+      Object.defineProperty(message, 'clientHeight', { get: () => typed });
+      Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => card });
+      host.getBoundingClientRect = () => rect(card);
+      await render([review()], { asking: true });
+      host.appendChild(composer);
+      const look = (): Promise<void> => act(async () => void vi.advanceTimersByTime(1_000));
+      await look();
+      expect(shown()).toBe(false);
+      // there is room again only because they are gone: no flicker
+      await look();
+      expect(shown()).toBe(false);
+      card = 300;
+      await look();
+      expect(shown()).toBe(true);
+      card = 250;
+      await look();
+      expect(shown()).toBe(false);
+      // a long draft was sent
+      [typed, rest] = [20, 190];
+      await look();
+      expect(shown()).toBe(true);
+      rest = 230;
+      await look();
+      expect(shown()).toBe(false);
+      // answered: the approval's own room is free
+      rest = 180;
+      await render([review()], { asking: false });
+      expect(shown()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -238,7 +335,8 @@ describe('a session it dispatched has finished', () => {
 
   it('"Got it" puts THIS notice away, by its own id', async () => {
     await render([review(), review({ reviewer: 'live-other', reviewerName: 'Second' }, 8)]);
-    await click(host.querySelectorAll('[data-notice-got-it="review"]')[1]);
+    // the newest is first
+    await click(host.querySelectorAll('[data-notice-got-it="review"]')[0]);
     expect(dismiss.mock.calls).toEqual([[8]]);
   });
 });

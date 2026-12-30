@@ -213,9 +213,10 @@ describe('a card that is in another conversation', () => {
 
   it('is only on the card once that card has been on screen, and stays there', async () => {
     repairs = [repair('card-a', 'Alpha'), repair('card-b', 'Beta')];
+    sessionStore.setSessions([{ id: 'card-a', title: 'Alpha' }, { id: 'card-b', title: 'Beta' }]);
     await act(async () => void followHistoryRepairs());
     const at = (visible: boolean): React.ReactNode => (
-      <CardNotices cardId="card-a" title="Alpha" visible={visible} showConversation={() => undefined} />
+      <CardNotices cardId="card-a" title="Alpha" visible={visible} asking={false} showConversation={() => undefined} />
     );
     // behind another tab: the banner says both
     await render({}, at(false));
@@ -229,6 +230,23 @@ describe('a card that is in another conversation', () => {
     // ...and it does not come back when the card goes behind again
     await render({}, at(false));
     expect(host.querySelectorAll('[data-shell-notice="history"]')).toHaveLength(1);
+  });
+
+  it('is said here again when its card is closed without "Got it"', async () => {
+    repairs = [repair('card-a', 'Alpha')];
+    sessionStore.setSessions([{ id: 'card-a', title: 'Alpha' }]);
+    await act(async () => void followHistoryRepairs());
+    await render(
+      {},
+      <CardNotices cardId="card-a" title="Alpha" visible asking={false} showConversation={() => undefined} />
+    );
+    expect(notice('history')).toBeNull();
+    await act(async () => sessionStore.setSessions([]));
+    await render();
+    expect(notice('history')?.textContent).toContain('“Alpha”');
+    expect(button('history-open')).toBeNull();
+    await click(button('history-read'));
+    expect(notice('history')).toBeNull();
   });
 
   it('is still said when its card is closed, without a way to go there', async () => {
@@ -272,6 +290,19 @@ describe('what quiet hours held back', () => {
     active = false;
     await act(async () => vi.advanceTimersByTimeAsync(QUIET_POLL_MS));
     expect(notice('digest')?.dataset.digestTotal).toBe('2');
+  });
+
+  it('the first thing held the next night does not show it before main has answered', async () => {
+    held = [heldEvent('e1', 'Alpha')];
+    await render();
+    await click(button('digest-clear'));
+    // night again, and main takes its time to say so
+    let answer: (v: unknown) => void = () => undefined;
+    quietState = () => new Promise((r) => (answer = r));
+    await act(async () => pushHeld(heldEvent('e2', 'Beta')));
+    expect(notice('digest')).toBeNull();
+    await act(async () => answer({ window: null, active: true, heldCount: 1 }));
+    expect(notice('digest')).toBeNull();
   });
 
   it('is shown when nobody can say whether it is quiet', async () => {

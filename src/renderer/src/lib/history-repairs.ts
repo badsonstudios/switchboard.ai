@@ -9,8 +9,8 @@
 //
 // TWO PLACES, ONE NOTICE. The card says it, for as long as the notice stands.
 // A card nobody has had on screen cannot say anything, so until it has been
-// there once the banner says it too (`met`), and that is also what covers a
-// card that has been closed since.
+// there once the banner says it too (`met`). And the banner says it for a card
+// that is closed, met or not: there is nowhere else then (`ShellNotices`).
 import React from 'react';
 import { answered } from '../../../shared/ipc/refusal';
 import type { HistoryRepairNotice } from '../../../shared/history-repair';
