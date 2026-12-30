@@ -13,7 +13,7 @@ import { effectivePolicy, openJobs, ranInOwnTree, type ItemLeft, type Job, type 
 import { jobControls, jobCounts, jobStands, type UserMove, type WaitingOf } from '../../../shared/pm-board';
 import { resetWhen } from '../lib/plan-limit-view';
 import { usePmSettings } from '../lib/pm-records';
-import { pmRefusalWords } from '../lib/pm-role';
+import { pmRefusalWords } from '../lib/pm-refusals';
 import { summaryWords } from '../lib/pm-view';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';

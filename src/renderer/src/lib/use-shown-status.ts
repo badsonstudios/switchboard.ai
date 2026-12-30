@@ -21,7 +21,7 @@ const subscribe = (cb: () => void): (() => void) => sessionStore.subscribe(cb);
 export function useShownStatus<S extends string | undefined>(
   cardId: string | undefined,
   status: S
-): S | 'needs-input' | 'idle' | 'background' | 'done' {
+): S | 'needs-input' | 'idle' | 'background' | 'done' | 'closed' {
   const question = React.useSyncExternalStore(subscribe, () =>
     cardId !== undefined && status === 'needs-permission' ? sessionStore.hasHeldQuestion(cardId) : false
   );
@@ -36,5 +36,6 @@ export function useShownStatus<S extends string | undefined>(
   const reviewBack = React.useSyncExternalStore(subscribe, () =>
     cardId !== undefined && (status === 'idle' || status === 'done') ? sessionStore.getCalls().get(cardId) === 'waiting' : false
   );
-  return shownStatus(status, question, dismissed, background, reviewBack);
+  const pmClosed = React.useSyncExternalStore(subscribe, () => sessionStore.isPmShownClosed(cardId));
+  return shownStatus(status, question, dismissed, background, reviewBack, pmClosed);
 }

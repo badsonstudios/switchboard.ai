@@ -205,6 +205,9 @@ export const CHANNEL_CAPABILITIES = {
   // nothing and raises nothing.
   'app:refocusAfterDialog': 'app.window',
   'app:movePopout': 'app.window',
+  // Did the popped-out window that closed last go because the app was asked to
+  // exit (issue 2316)? One yes or no about a window that is gone.
+  'app:popoutClosedByExit': 'app.window',
   'app:raisePopout': 'app.window',
   // The mirror of the line above (P2-E13-03) — `app.window` for the same reason,
   // because it is the same power pointed the other way: bring one of this app's own

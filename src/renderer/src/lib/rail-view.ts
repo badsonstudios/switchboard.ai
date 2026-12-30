@@ -47,7 +47,7 @@ import type { WritingDirection } from './writing-direction';
  * stops compiling here until the rail decides how to paint it, which is the
  * whole point of that record — and is how this change found every consumer.
  */
-export type RailStatusName = RailCardStatus | 'background';
+export type RailStatusName = RailCardStatus | 'background' | 'closed';
 
 /**
  * The six-way ramp the design paints. 'starting' and 'suspended' fold in.
@@ -189,6 +189,16 @@ const PRESENTATION: Record<RailStatusName, StatusPresentation> = {
     glyphKey: 'railStatus.glyphIdle',
     labelKey: 'railStatus.suspended',
     shortKey: 'status.suspended',
+  },
+  // A PM whose card says that it is closed (issue 2380). DERIVED, as `background`
+  // is (`shownStatus`): to main it is a card with no session, like any other.
+  closed: {
+    token: 'idle',
+    needsYou: false,
+    spinner: false,
+    glyphKey: 'railStatus.glyphIdle',
+    labelKey: 'railStatus.closed',
+    shortKey: 'status.closed',
   },
   // THE PROCESS HAS EXITED, AND NOT IN A CRASH (#1362). Main reports it off
   // `sessions:cards` (`cardStatusOf`) in place of the leftover `done`, which
@@ -454,8 +464,11 @@ export function shownStatus<S extends string | undefined>(
    * (issue 2341). It is the user's move, so a calm session is SHOWN as waiting
    * for them. One that is at work, or asks something, says that.
    */
-  reviewBack = false
-): S | 'needs-input' | 'idle' | 'background' | 'done' {
+  reviewBack = false,
+  /** It is a PM, and its card says that the PM is closed (issue 2380): the store's `isPmShownClosed(cardId)`. */
+  pmClosed = false
+): S | 'needs-input' | 'idle' | 'background' | 'done' | 'closed' {
+  if (pmClosed && (status === 'suspended' || status === 'ended')) return 'closed';
   if (status === 'done' && background) return 'background';
   if (reviewBack && status === 'idle') return 'done';
   if (status === 'done' && waitDismissed) return reviewBack ? 'done' : 'idle';

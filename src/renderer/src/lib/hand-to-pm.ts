@@ -85,12 +85,17 @@ export function keepPmClosed(cardId: string): void {
   if (!was && sessionStore.getPresentation(cardId).suspended) onlyShown.add(cardId);
 }
 
+/** This PM runs now. When it is closed after this, that is not because it was only shown (issue 2316). */
+export function pmHasStarted(cardId: string): void {
+  onlyShown.delete(cardId);
+}
+
 /**
  * A click on the project's row, its tab in the strip, a number key (issue 2256):
  * that opens the PM, and starts none that is closed.
  *
  *  - THE USER CLOSED IT: that is saved with its card (`keptClosed`), which says
- *    so and has Resume, now and after a restart;
+ *    so and has the button that opens it again, now and after a restart;
  *  - its session ended or crashed while the app ran: the same, until a restart;
  *  - it is not running and nobody closed it. That is a PM that ran when the app
  *    quit, wherever its card was: hidden, collapsed, behind a tab, in another

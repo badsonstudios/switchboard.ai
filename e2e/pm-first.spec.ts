@@ -16,7 +16,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openPm, openProject, pmMenu, pmRow, project, row, screen, tabsOn } from './fixtures/two-projects';
+import { answerClosePm, addSession, makeRepo, openPm, openProject, pmMenu, pmRow, project, row, screen, tabsOn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -151,6 +151,7 @@ test.describe('a project’s PM (issue 2254)', () => {
     const pm = await live(w, 'PM: mill');
     await expect(says(w, 'PM: mill')).toContainText('hello there', { timeout: 25_000 });
     await pmMenu(w, 'mill', 'close');
+    await answerClosePm(w, 'keep');
     await expect.poll(async () => (await named(w, 'PM: mill'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     expect((await named(w, 'PM: mill'))?.cardId).toBe(pm.cardId);
     // looking at it is not starting it (issue 2256)
@@ -158,7 +159,7 @@ test.describe('a project’s PM (issue 2254)', () => {
     const closed = w.getByTestId('card-overlay');
     await expect(closed).toBeVisible({ timeout: 15_000 });
     expect((await named(w, 'PM: mill'))?.liveId).toBeUndefined();
-    await closed.getByRole('button', { name: 'Resume' }).click();
+    await closed.getByRole('button', { name: 'Open this PM again' }).click();
     await live(w, 'PM: mill');
     await expect(says(w, 'PM: mill')).toContainText('hello there', { timeout: 25_000 });
 

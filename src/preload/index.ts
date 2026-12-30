@@ -341,6 +341,8 @@ const api = {
     from: { x: number; y: number },
     to: { left: number; top: number; width: number; height: number }
   ): Promise<boolean> => ipcRenderer.invoke('app:movePopout', from, to),
+  /** the popped-out window that closed last: did it go because the app was asked to exit, whether or not it did (issue 2316)? */
+  popoutClosedByExit: (): Promise<boolean> => ipcRenderer.invoke('app:popoutClosedByExit'),
   /**
    * Bring a popped-out window to the front (#571).
    *
@@ -1554,7 +1556,7 @@ const api = {
     /** Make this a PM, and Make this a plain session: the conversation and the board stay with the session */
     make: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:make', cardId),
     unmake: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:unmake', cardId),
-    /** Remove this PM: only one nobody has written to */
+    /** Remove this PM: its session ends, and its card and board go. Refused while it has a job open */
     remove: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:remove', cardId),
     /** worker sessions at once, for this PM */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),

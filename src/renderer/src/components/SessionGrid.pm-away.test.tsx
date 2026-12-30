@@ -201,7 +201,7 @@ describe('the board without a running PM', () => {
     expect(created).toBe(asked);
   });
 
-  it('a suspended one: the board, and Start the PM on it starts the PM and stays on the board', async () => {
+  it('a suspended one: the board, and Open this PM again on it starts the PM and stays on the board', async () => {
     sessionStore.setPresentation(card, { suspended: true, view: 'pm-board' });
     await mountCard();
     expect(tabs()).toEqual(ownTabs);

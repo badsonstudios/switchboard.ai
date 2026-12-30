@@ -299,7 +299,7 @@ it is a message to the PM like any other, and the PM starts a job for it.
   takes the place of the earlier one in the box. If you changed the earlier one, both stay.
 - **It does not start the PM.** A PM that never ran shows its briefing and starts when
   you send it. A PM you closed is shown closed, with a line saying that a message is
-  waiting in its box: press **Resume** to read and send it. It stays closed when you
+  waiting in its box: press **Open this PM again** to read and send it. It stays closed when you
   restart switchboard too.
 - **Your own session stays as it is.** It goes on running, and the PM does not write in
   it. If both of you are going to change the same files, stop working in one of the two.

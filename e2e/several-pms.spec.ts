@@ -17,7 +17,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync } from './fixtures/app';
 import { startJob, writeReport } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openPm, openProject, pmMenu, project, row, sessionRow } from './fixtures/two-projects';
+import { answerClosePm, addSession, makeRepo, openPm, openProject, pmMenu, project, row, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -288,6 +288,7 @@ test.describe('several PMs in a project (issue 2352)', () => {
     await addPm(w, 'forge', { name: 'Casting' });
     const casting = await begin(w, 'Casting', 'hello there');
     await (await menuOf(w, 'Casting', 'close')).click();
+    await answerClosePm(w, 'keep');
     await expect.poll(async () => (await named(w, 'Casting'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     // closed, it is still one of the project's PMs
     await expect(row(w, 'Casting')).toBeVisible();

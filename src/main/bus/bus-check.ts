@@ -627,8 +627,8 @@ async function main(): Promise<void> {
   }, 20_000);
   // #1634: an exited session's message WAITS on its card instead of being
   // refused — held, never submitted, and the sender is told it waits for a resume.
-  check('an exited session (status "done") holds the message, and says it waits for a resume',
-    !isError(toGone) && /will wait until the user resumes it/.test(resultText(toGone)) &&
+  check('an exited session (status "done") holds the message, and says it waits until it is opened again',
+    !isError(toGone) && /will wait until the user opens it again/.test(resultText(toGone)) &&
     /NOT been sent/.test(resultText(toGone)), resultText(toGone));
   check('…pushed to the window to hold, and never submitted',
     pushed.length === 2 && pushed[1].cardId === 'card-sb-gone' && submitted.length === 1,

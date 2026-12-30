@@ -152,6 +152,7 @@ The app, the manual and the code still use these until the simpler session model
 | PM role, Turn off the PM role | Nothing. A session is a **PM** or it is not: **Make this a PM**, **Make this a plain session** |
 | Make this a PM session… | **Make this a PM**. To pass a conversation on, a **plain session** has Hand to the PM… |
 | Past jobs | Finished jobs |
+| Resume, Start the PM (on a closed **PM**) | **Open this PM again**. Resume is only for paused work: **Resume the work** |
 | Choices for this job only | Nothing. A one-off is said to the **PM** in words; lasting choices are in **project rules** |
 | Ordinary session | **Plain session** |
 | Session group, project group | Nothing. The Sessions list has no groups. "These projects belong together" is a **product** |

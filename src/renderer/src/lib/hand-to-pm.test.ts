@@ -7,7 +7,7 @@ import { JOB_TEXT_MAX, type HandOver } from '../../../shared/pm';
 import { sessionStore } from '../store/session-store';
 import { MAX_DRAFT_CHARS, clearDraft, loadDraft, loadDraftPastes, saveDraft } from './composer-draft';
 import { registerDraftBox } from './draft-port';
-import { handToPm, handToPmMenuItems, isPmCard, keepPmClosed, openPmOnly, pmsToHandTo, setPmKeeper } from './hand-to-pm';
+import { handToPm, handToPmMenuItems, isPmCard, keepPmClosed, openPmOnly, pmHasStarted, pmsToHandTo, setPmKeeper } from './hand-to-pm';
 import { answerWhichPm, askWhichPm, getPmQuestion } from './pm-picker';
 import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
@@ -148,6 +148,17 @@ describe('a click on the project’s row (issue 2256)', () => {
       expect(shut()).toBe(false);
     }
     expect(steps).toEqual([]);
+  });
+
+  it('one that was only shown, then ran, and was closed since, stays closed (issue 2316)', () => {
+    lay({ status: 'suspended', liveId: undefined });
+    keepPmClosed('pm');
+    // its button was pressed, it ran, and its own window was closed
+    sessionStore.setPresentation('pm', { suspended: false });
+    pmHasStarted('pm');
+    sessionStore.setPresentation('pm', { suspended: true });
+    openPmOnly('pm');
+    expect(shut()).toBe(true);
   });
 
   it('one that only had its board shown comes back at the next click, and one the user closed since does not', () => {

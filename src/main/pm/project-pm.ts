@@ -14,14 +14,15 @@
 //  * FROM THEN ON the list is the user's. One that is empty stays empty: they
 //    closed or changed them all, and nothing makes a PM behind their back.
 //  * `add` (+ PM), `make` (Make this a PM), `unmake` (Make this a plain session)
-//    and `remove` (one nobody has written to) are the user's own asks.
+//    and `remove` are the user's own asks. Neither of the last two while a job
+//    is open.
 //
 // THE BOARD STAYS WITH THE SESSION: a job record is keyed by the card, and
 // nothing here touches it. So making a session a PM again brings its board back.
 import crypto from 'crypto';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { errorText } from '../../shared/error-text';
-import { allJobs, commandsRun, openJobs, type PmAnswer, type PmRecord, type PmRefusal } from '../../shared/pm';
+import { allJobs, commandsRun, openJobs, type Job, type PmAnswer, type PmRecord, type PmRefusal } from '../../shared/pm';
 import { PM_NAME_MAX, freePmTitle, pmTitle, pmTitleAfter, pmsBeside, pmsOf, projectOfPm } from '../../shared/project-pms';
 import { pathKey, type ProjectRecord } from '../../shared/projects';
 import { cleanSenderName } from '../../shared/sibling-message';
@@ -54,6 +55,10 @@ export interface ProjectPmsDeps {
   changed(): void;
   /** a session became a PM, or is none any more; its record and the project say so already */
   role(cardId: string, on: boolean): void;
+  /** write the readable copies of these jobs again: they outlive the PM and its board */
+  copyJobs(jobs: readonly Job[], pmName: string): void;
+  /** end the session if it runs, and forget the card with all that is kept for it. In one go: nothing in it waits */
+  closeForGood(cardId: string): void;
   log: Logger;
 }
 
@@ -284,11 +289,8 @@ export class ProjectPms {
     if (store.isReadOnly()) return NEWER;
     const card = store.listSessions().find((s) => s.id === cardId);
     if (card?.pm !== true) return card ? NO_PM : GONE;
-    const open = openJobs(this.recordOf(cardId)).length;
-    if (open > 0) return no('job-open', 'This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.');
-    // the project's own commands are run in its name, and what they say comes back to it
-    if (commandsRun(this.recordOf(cardId))) return no('commands-run', 'This PM is running the last commands of a job. Try again when they are done.');
-    if (this.deps.isStarting(cardId)) return no('starting', 'This PM is being started with a message.');
+    const busy = this.busy(cardId);
+    if (busy) return busy;
     // it is no session yet, so there is nothing to keep of it
     if (this.neverUsed(cardId)) return no('not-started', 'Nobody has written to this PM yet. Remove it instead.');
     const plain = { ...card };
@@ -301,17 +303,38 @@ export class ProjectPms {
     return { ok: true };
   }
 
-  /** Remove this PM: one nobody has written to, so nothing is lost with it. */
+  /** What the PM still has to do, or to answer for. A paused job is an open one. */
+  private busy(cardId: string): ReturnType<typeof no> | undefined {
+    const record = this.recordOf(cardId);
+    if (openJobs(record).length > 0) {
+      return no('job-open', 'This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.');
+    }
+    // the project's own commands are run in its name, and what they say comes back to it
+    if (commandsRun(record)) return no('commands-run', 'This PM is running the last commands of a job. Try again when they are done.');
+    if (this.deps.isStarting(cardId)) return no('starting', 'This PM is being started with a message.');
+    return undefined;
+  }
+
+  /**
+   * Remove this PM (issue 2380): its row, its card and its board go. Its
+   * conversation is the CLI's and stays in the history, and so do its files,
+   * branches and worktrees. The card goes before the list does: a crash between
+   * the two leaves a name in the list, which `kept` takes out at the next launch,
+   * and never a PM of no project.
+   */
   remove(cardId: unknown): PmAnswer {
     if (typeof cardId !== 'string') return UNREADABLE;
     if (this.deps.store.isReadOnly()) return NEWER;
     const card = this.deps.store.listSessions().find((s) => s.id === cardId);
     if (card?.pm !== true) return card ? NO_PM : GONE;
-    if (this.deps.isStarting(cardId)) return no('starting', 'This PM is being started with a message.');
-    if (!this.neverUsed(cardId)) return no('already-started', 'This PM has worked already. Make it a plain session first, and close that.');
+    const busy = this.busy(cardId);
+    if (busy) return busy;
+    const jobs = allJobs(this.recordOf(cardId));
+    if (jobs.length > 0) this.deps.copyJobs(jobs, card.identity.title);
+    this.deps.closeForGood(cardId);
     this.drop(cardId);
     this.forget(cardId);
-    this.deps.log.info('pm: the user removed a PM that had not started', { cardId });
+    this.deps.log.info('pm: the user removed a PM', { cardId, jobs: jobs.length });
     this.deps.changed();
     return { ok: true };
   }

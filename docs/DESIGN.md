@@ -7703,7 +7703,7 @@ is step 10. What this left open was settled so:
   changed playbook reaches a PM that has started when the user tells it to read its
   playbook again (`read_job`). After a clear it reads its board back.
 - **Closing the PM's session** ends the process and keeps the card, the conversation
-  and the jobs. A project taken off the list takes its PM along only while nobody
+  and the jobs. (Since issue 2380 closing asks: close for now, which is this, or remove.) A project taken off the list takes its PM along only while nobody
   has written to it.
 
 **As built (step 10, issue 2255).** The board above, on step 9's record: no new saved
@@ -7728,8 +7728,8 @@ field. What this left open was settled so:
 - **Without a running PM** its card has two tabs, Session and Board: not started,
   suspended, and could not start. One whose session ended has all its tabs, and what the card
   says about that no longer covers the board. Its menu has **Show the board**, which
-  starts no PM, as a hand-over does not (step 14). The board's own button is **Start the PM**, because
-  **Resume** beside it lets paused work go on.
+  starts no PM, as a hand-over does not (step 14). The board's own button is **Open this PM again**
+  (**Start the PM** until issue 2380), because **Resume** beside it lets paused work go on.
 - **The Jobs strip** takes at most about a third of the board and then scrolls by itself, so
   that items stay in view under many jobs.
 - **The PM's row in the Sessions list** speaks for the jobs on the board, and with none for
@@ -7752,8 +7752,35 @@ field. What this left open was settled so:
   more. Its record stays with a mark (`plain`), so its finished jobs are back when it is made a PM again. A
   PM with a job open is refused, because its worker sessions would report to nobody, and so is one while the
   project's finish or wrap-up command runs in its name. A report it still owes is asked for when it is a PM again.
-- **Removed** can be only a PM nobody ever wrote to. Closing one that has started keeps it, as before.
+- **Removed** can be any PM without an open job, since issue 2380 (below). Until then only one nobody
+  ever wrote to could be.
 - **The empty project** shows the first PM of the list, and with none it stays empty.
+
+**As built (issue 2380, with issue 2316, 2026-12-29): removing a PM, and a closed PM stays closed.**
+The owner closed a PM, its row stayed, and later they pressed **Resume** on its card for the paused work
+of another PM. So:
+
+- **Closing a PM asks what is meant**: Close for now, or Remove this PM. Remove is also in its menu and on
+  its closed card. One box (`ClosePmDialog`) says what goes and what stays, and shows an unsent message
+  before it is lost. The box asks main nothing to decide: main refuses by itself if things changed.
+- **A PM with an open job is not removed**, for the reason it is not made a plain session: its worker
+  sessions would report to nobody. A paused job is an open one. Worker sessions that are open while
+  no job is stay open, and so do their worktrees.
+- **Its finished jobs go with the board.** `jobCopies` writes them once more first; the copy in the
+  folder `jobs` and the conversation are where they are found.
+- **The card goes first, then the record** (`ProjectPms.remove`). A crash between the two leaves a name in
+  the project's list with no card, which `kept()` drops at the next start. So there is a PM, or nothing.
+- **The conversation is not deleted.** Opened from the history it is a plain session.
+- **"Open this PM again", never "Resume"**, wherever a PM that is not running can be started. Resume is only for
+  paused work. A card that is closed and paused says that opening it does not let the work go on.
+- **`keptClosed` is now set in all the ways a user closes a PM** (issue 2316): while it is still starting, by
+  closing the window of a popped-out one, and after a hand-over that only showed it. A start that is under
+  way when the PM is closed is ended when it lands. The windows close too when the app is asked to exit,
+  also when that exit is cancelled or waits for a file to be saved, and then nobody closed the PM. Only
+  main knows which it was (`PopoutCloses`), so the window asks main, and without an answer sets no mark.
+- **A finished job can have a stuck item, and then no report**: the report is held back until the item is
+  settled. That does not stop a removal. The question names the item and says that the report was never written.
+- **A closed PM is "closed" in its row too** (`shownStatus`), where any other card with no session is "suspended".
 
 **As built (step 2 of issue 2350, issue 2353).** A board, Pause, Stop and Resume for each PM.
 A PM's record was already keyed by its card, so nothing saved is converted. What this left
@@ -7841,8 +7868,8 @@ Operator's row comes with step 16.
   app's icon, the number keys and the status bar all count the sessions that have a row
   (`RailOrderResult.listed`), and Needs you never has a line for one that has none. A turn
   that is over and was not looked at keeps no session there: that is how every item ends.
-- **A click never starts a PM the user closed**: its card says so and has **Resume**, also after a
-  relaunch. Closing it saves that with the card (`keptClosed`), and nothing else does. One that
+- **A click never starts a PM the user closed**: its card says so and has **Open this PM again**, also
+  after a relaunch. Closing it saves that with the card (`keptClosed`), and nothing else does. One that
   was running when the app quit was closed by nobody, wherever its card was (hidden, collapsed,
   behind a tab, in another workspace), and comes back in its turn or at the click. One that
   ended or crashed by itself is shown closed as well, until the app is started again.
@@ -8120,9 +8147,9 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
   menu (list, strip and tab), not in the palette.
 - **It takes the user to the PM's card and never starts the PM.** Showing a card that is
   not running starts its session, so a closed PM is first marked as suspended: it comes up
-  closed, with Resume, and says that an unsent message is in its box. For one the user closed
+  closed, with Open this PM again, and says that an unsent message is in its box. For one the user closed
   that is saved with its card (`keptClosed`, set by closing it since step 11), or the next
-  launch would start it. Resume takes it off, and so does a start that was already under way.
+  launch would start it. Opening it again takes it off, and so does a start that was already under way.
 - **What is typed in the PM's box stays in front.** When both do not fit, nothing is
   put in and the user is told, because a draft over the limit is not saved at all.
 - **A second hand-over of the same session replaces its first**, as long as that still

@@ -7,7 +7,7 @@
 //   pm:control          IN   Pause, Resume or Stop one PM's work: (cardId, JobControl)
 //   pm:controlProject   IN   the same for every PM of a project: (projectId, JobControl)
 //   pm:add              IN   + PM (issue 2352): (projectId, NewPm)
-//   pm:make / pm:unmake / pm:remove   IN   a session's role, or a PM nobody has written to: (cardId)
+//   pm:make / pm:unmake / pm:remove   IN   a session's role, or the PM itself (issue 2380): (cardId)
 //   pm:changed          OUT  one card's role or record moved (`PmChange`)
 //
 //   pm:getSettings / pm:setSettings / pm:resetSettings   IN   Settings > PM sessions

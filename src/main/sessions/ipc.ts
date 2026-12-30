@@ -554,6 +554,8 @@ export interface SessionIpcHandle {
   /** the durable card a live session belongs to, or null if unbound (P2-E14-03) */
   cardIdFor: (liveSessionId: string) => string | null;
   liveIdFor: (cardId: string) => string | null;
+  /** End the card's session and forget the card with all that is kept for it. For a PM the user removes (issue 2380). */
+  closeForGood: (cardId: string) => void;
   /**
    * The oldest permission this live session is still holding (P2-E14-04) — what
    * an OS toast has to name before it offers to allow it, and the request its
@@ -4239,6 +4241,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         taskLabel: shown && visibleTaskLabel(shown, deps.autoLabels()),
       };
     };
+  /** starts that wait for an answer about their folder, by card; a close reaches them here */
+  const lookingForFolder = new Map<string, Set<{ closed: boolean }>>();
   /**
    * The folder is looked at first, and never by a question the whole app waits
    * for: a dead network share holds one for up to 21 seconds (issue 2190). On
@@ -4254,9 +4258,22 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     const go = (state: FolderState, there: boolean): ReturnType<typeof createCard> =>
       state === 'there' ? createCard(e, opts) : createCard(e, opts, { state, ...(there ? { else: other } : {}) });
     if (own && (other === undefined || onSystemDisk(other))) return go(own, other !== undefined && isDirectorySync(other));
+    const { cardId } = opts;
+    const start = { closed: false };
+    const held = lookingForFolder.get(cardId) ?? new Set();
+    lookingForFolder.set(cardId, held.add(start));
     return (async () => {
-      const state = own ?? (await folderState(folder));
-      return go(state, state !== 'there' && other !== undefined && (await isDirectory(other)));
+      try {
+        const state = own ?? (await folderState(folder));
+        const there = state !== 'there' && other !== undefined && (await isDirectory(other));
+        // closed or removed while the folder was looked at: going on would start a
+        // session on a card the user closed, or write a card that is gone again
+        if (start.closed) return refuse('sessions:create', 'the card was closed before its session began', { cardId });
+        return go(state, there);
+      } finally {
+        held.delete(start);
+        if (held.size === 0 && lookingForFolder.get(cardId) === held) lookingForFolder.delete(cardId);
+      }
     })();
   };
   broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
@@ -4984,16 +5001,27 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     };
   };
 
+  const endForClose = (cardId: string): void => {
+    for (const start of lookingForFolder.get(cardId) ?? []) start.closed = true;
+    dropLiveForCard(cardId, 'closed');
+  };
+
   // close a card: kill its live session AND forget it (won't come back)
   broker.handle('sessions:closeCard', (_e, cardId: string) => {
-    // A project always has its PM (issue 2254): closing the card ends the process
+    // A PM of a project stays in the list (issue 2254): closing it ends the process
     // and leaves the rest, and opening it again goes on in the same conversation.
+    // One that is to go is removed (`ProjectPms.remove`).
     if (deps.isProjectPm?.(cardId)) {
-      dropLiveForCard(cardId, 'closed');
+      endForClose(cardId);
       cardsChanged();
       return;
     }
-    dropLiveForCard(cardId, 'closed');
+    closeForGood(cardId);
+  });
+
+  // Nothing in here waits, so all of it lands in one save (issue 2380).
+  const closeForGood = (cardId: string): void => {
+    endForClose(cardId);
     // AFTER the teardown (a starter told live that its worker ended is not
     // owed it again) and BEFORE the record goes: a report or an "it stopped"
     // its starter never got moves to the starter's card (issue 1865)
@@ -5026,7 +5054,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // harmless (the `.then` already bails on a card that no longer exists) and
     // the next close clears it again.
     aiLabelState.delete(cardId);
-  });
+  };
 
   // drop only the live session (restart): keep the record so it can respawn.
   // `restarted`: the user pressed that; a closed pop-out window comes here too,
@@ -5523,6 +5551,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       for (const [liveId, c] of cardOfLive) if (c === cardId) return liveId;
       return null;
     },
+    closeForGood,
     // The other two consumers outside the renderer, both P2-E14-04's toast:
     // what is being asked, and the one function that answers it.
     pendingPermissionFor,

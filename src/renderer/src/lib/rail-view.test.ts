@@ -397,6 +397,20 @@ describe('a review that came back (issue 2341)', () => {
   });
 });
 
+describe('a PM that is closed is called that (issue 2380)', () => {
+  it('in place of the words for a card with no session, and of no others', () => {
+    for (const s of ['suspended', 'ended']) {
+      expect(shownStatus(s, false, false, false, false, true), s).toBe('closed');
+      expect(shownStatus(s, false), s).toBe(s);
+    }
+    for (const s of ['idle', 'working', 'crashed', 'not-started', undefined]) {
+      expect(shownStatus(s, false, false, false, false, true), String(s)).toBe(s);
+    }
+    expect(presentStatus('closed')).toMatchObject({ token: 'idle', needsYou: false, labelKey: 'railStatus.closed', shortKey: 'status.closed' });
+    expect(waitState('closed')).toBeUndefined();
+  });
+});
+
 describe('a dismissed "waiting" is shown as calm (#1413)', () => {
   it('reads a dismissed done as idle, and nothing else moves', () => {
     expect(shownStatus('done', false, true)).toBe('idle');

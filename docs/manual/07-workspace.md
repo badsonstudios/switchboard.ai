@@ -469,7 +469,9 @@ for a second monitor. The session keeps running throughout; nothing restarts.
 - **Closing the pop-out window** instead *suspends* the session: the card
   returns to the main window with a **Resume** button, and the conversation is
   kept. It still comes back to its own spot — closing the window changes whether
-  the session keeps running, not where its card ends up.
+  the session keeps running, not where its card ends up. A
+  [PM](26-projects.md#closing-or-removing-a-pm) is closed for now in the same way, and its
+  button is **Open this PM again**.
 - **Changes and file viewers always open in the main window**, even when the
   session they belong to is off in a pop-out. They're things you read next to
   your work, so they go where you asked from rather than stacking up as extra

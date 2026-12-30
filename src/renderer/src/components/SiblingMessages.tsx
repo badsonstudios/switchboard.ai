@@ -29,8 +29,11 @@ const NAMES_SHOWN = 2;
  * Observer-subscribed (`useWaitingMessages`), so it never tells a sender the
  * card's composer is on screen. Sender names are rendered as React text, never
  * markup: they came from another session.
+ *
+ * `button`: on a PM's card, the words of the button that starts it. A PM is never
+ * "resumed" here: that is the word for paused work (issue 2380).
  */
-export function WaitingOnClosedCard({ cardId }: { cardId: string | undefined }): React.JSX.Element | null {
+export function WaitingOnClosedCard({ cardId, button }: { cardId: string | undefined; button?: string }): React.JSX.Element | null {
   const { t } = useTranslation();
   const waiting = useWaitingMessages(cardId);
   if (!cardId || waiting.length === 0) return null;
@@ -62,7 +65,7 @@ export function WaitingOnClosedCard({ cardId }: { cardId: string | undefined }):
         {t('feedView.sibling.waitingOnCard', { count, names: who })}
       </div>
       <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-        {t('feedView.sibling.waitingOnCardHint', { count })}
+        {button ? t('pm.closed.waiting', { count, button }) : t('feedView.sibling.waitingOnCardHint', { count })}
       </div>
       <button
         data-testid="card-waiting-discard"

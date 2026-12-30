@@ -40,6 +40,13 @@ export async function pmMenu(w: Page, name: string, item?: string): Promise<void
   if (item) await w.locator(`[data-rail-menu-item="${item}"]`).click();
 }
 
+/** Closing a PM asks what is meant (issue 2380): `keep` = Close for now, `remove` = Remove this PM. */
+export async function answerClosePm(w: Page, what: 'keep' | 'remove' | 'cancel'): Promise<void> {
+  const asked = w.getByTestId('close-pm');
+  await asked.locator(`[data-close-pm="${what}"]`).click();
+  await expect(asked).toHaveCount(0);
+}
+
 /**
  * A session's row by the session's OWN name. A line of a PM's work has its
  * item's title (issue 2256), and says the session's name in its label.

@@ -530,7 +530,7 @@ export class SessionQueries {
         ok: false,
         // NEUTRAL on purpose: start, close and dispatch read this too, and
         // a sentence about messages would not apply to them.
-        reason: `"${needle}" is not running — it has ended, and the user would have to resume it first.`,
+        reason: `"${needle}" is not running — it has ended, and the user would have to open it again first.`,
       };
     }
     return found;

@@ -173,7 +173,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'another session, asks what else is running, or when you need to know which sibling to ' +
       'ask about work happening outside this project folder. Sessions that have exited are ' +
       'listed as exited, including ones that ended before switchboard was restarted: a message ' +
-      'to one waits until the user resumes it.',
+      'to one waits until the user opens it again.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -185,7 +185,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'asking the user to copy it across. Name the session with the name or id that ' +
       'list_sessions reported. Returns the most recent activity only, and says so when it had ' +
       'to leave earlier work out. A session that ended before switchboard was restarted cannot ' +
-      'be read until the user resumes it.',
+      'be read until the user opens it again.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -237,7 +237,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
       "or pass it a piece of work. The message is placed in that session's message box for the " +
       'user to review, and is only sent when the user presses Enter, unless the user has set ' +
       'that session to accept messages from other sessions automatically. A message to a session ' +
-      'that has exited waits until the user resumes it, then for their Enter. Nothing comes back to ' +
+      'that has exited waits until the user opens it again, then for their Enter. Nothing comes back to ' +
       'you automatically: do not wait for a reply or send the same message again. Name the ' +
       'session with the name or id that list_sessions reported.',
     inputSchema: {
@@ -821,7 +821,7 @@ export function renderSessions(sessions: unknown, callerId: unknown): string {
     // described a session whose CLI had gone away as merely done, and an agent
     // reading it would reasonably try to send it work.
     // …and says what a message to it does (#1634): it waits on the card.
-    const status = s.exited === true ? 'exited (your message will wait until the user resumes it)' : s.status;
+    const status = s.exited === true ? 'exited (your message will wait until the user opens it again)' : s.status;
     const bits = [status, s.folder, s.providerId].filter((b) => typeof b === 'string' && b !== '');
     const tail = bits.length > 0 ? ` — ${bits.join(' — ')}` : '';
     return `- ${asText(s.name, '(unnamed)')} [id ${asText(s.id, '?')}]${mine}${tail}`;
@@ -1037,9 +1037,9 @@ export function renderSend(payload: unknown): string {
         // `shown` sentence is left out: an exited card's composer, if mounted,
         // sits under the card's "session ended" panel.
         return (
-          `${plain} has exited: your message will wait until the user resumes it. It is held on ` +
-          `${name}'s card and has NOT been sent. switchboard does not resume a session by itself, and ` +
-          'after the user resumes it the message is only sent when the user reads it and presses Enter, ' +
+          `${plain} has exited: your message will wait until the user opens it again. It is held on ` +
+          `${name}'s card and has NOT been sent. switchboard does not open a session again by itself, and ` +
+          'after the user opens it again the message is only sent when the user reads it and presses Enter, ' +
           'which may be much later or not at all. Do not wait for a reply.'
         );
       }

@@ -2348,6 +2348,8 @@ describe('content cannot NAME one of the app’s own controls (#654)', () => {
       // Issues 2203 and 2216: the same boundary prop around the window with all
       // of a request. A throw in it must not take the card that opened it along.
       'components/ApprovalReader.tsx: id="approval-reader"',
+      // Issue 2380: the boundary around "close or remove this PM?", the same way.
+      'components/ClosePmDialog.tsx: id="close-pm"',
       // Issue 2352: the boundary around "which PM?", at the renderer root too.
       'components/PmPicker.tsx: id="pm-picker"',
       // #1022: the boundary around what is drawn into popped-out windows. It

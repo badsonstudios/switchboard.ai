@@ -224,7 +224,8 @@ keeps its conversation. Its board is put away, and is there again if you make it
 While it has a job open you can't choose this: let the job finish, or tell the PM to cancel what is
 left of it.
 
-**To take away a PM you never wrote to**, choose **Remove this PM**. **A project can have no PM at
+**To take a PM out of the list**, right-click it and choose **Remove this PM**. See
+[Closing or removing a PM](#closing-or-removing-a-pm). **A project can have no PM at
 all.** It then says so under its heading, and **+ PM** adds one again. Switchboard never makes one
 by itself where you took them away.
 
@@ -289,13 +290,41 @@ open the pull request yourself into the right branch.
 A branch name can have letters, digits and `. _ / + @ -`. With another one, such as `fix/#12`, the PM
 starts nothing and tells you. Rename the branch, or tell the PM what to start from.
 
-### Closing the PM
+### Closing or removing a PM
 
-You can close its card like any other. That stops its session and puts the card away. The
-PM, its conversation and its board stay in the project. Click its row to see it, closed,
-and press **Resume** to go on. While it is
-closed it starts nothing new, and its worker sessions go on by themselves. To look at the
-board without starting the PM, see [The board](#the-board).
+When you close a PM, with the **✕** on its row, on its card or in its menu, Switchboard asks what you
+mean:
+
+- **Close for now**: it stops working, and stays in the Sessions list with its conversation and its
+  jobs. While it is closed it starts nothing new, and its worker sessions go on by themselves.
+- **Remove this PM**: its row goes too, for good.
+
+![The question when you close a PM](img/pm-close.png)
+
+**To open a closed PM again**, click its row. The card says **This PM is closed**. Press **Open this
+PM again**. The click on the row alone doesn't start it, and neither does a restart of Switchboard. To
+look at its board and leave it closed, see [The board](#the-board).
+
+This is not the same as **Resume the work**, which lets work go on that you
+[paused](#pause-resume-and-stop). If a PM is closed *and* its work is paused, its card says so. **Open this
+PM again** then leaves the work paused, and **Resume the work** in its menu does both.
+
+**To remove a PM**, choose **Remove this PM** in that question, in its menu, or on its card
+when it is closed. The question says what you lose and what stays:
+
+| | |
+|---|---|
+| **Goes** | Its row, its card and its board, and a message in its box that you have not sent. The question shows you that message first |
+| **Stays** | Its conversation, every file, branch and worktree, and the worker sessions that are still open |
+| **An item that is stuck, and a report that was never written** | The question names both. Nobody goes on with the item, and the report is not written any more |
+| **Its finished jobs** | They leave the board. The reports that were written are in the conversation, and a copy of each job stays in the folder **jobs**, next to the playbook (**Settings ▸ PM sessions ▸ Show in folder**) |
+
+- **A PM with a job open can't be removed**, also when the job is paused. The question says so. Let
+  the job finish, or open the PM and tell it to cancel what is left.
+- **To read its conversation again**, open it from the
+  [session history](02-sessions.md#opening-a-conversation-you-had-before). It is a plain session then.
+- **You can remove the last PM of a project.** **+ PM** adds a new one.
+- **A PM you never wrote to** goes from its menu without a question, unless a message waits in its box.
 
 **When a project has no card open**, the PM's card is shown there, alone; with several PMs it is
 the first one. So a project you
@@ -338,7 +367,7 @@ own PM and nothing of the others.
   the row of the PM.
 - **It stopped or could not start:** click it, then click **Board**.
 
-While the PM is not running, a line at the top of the board says so. **Start the PM** on it
+While the PM is not running, a line at the top of the board says so. **Open this PM again** on it
 starts the PM again. If it has not started yet, the button takes you to its message box.
 
 ![The board of a PM that is not running](img/pm-board-not-running.png)
@@ -786,7 +815,8 @@ open Switchboard again, or tell the PM what to do with the item.
 - **The PM says that another PM has the ticket.** Then two PMs of the project were given the same
   work. Decide which of them goes on with it, and tell the other one to cancel its item.
 - **The Board tab is missing.** Either this is not a PM, or it is not running.
-  Click the PM's row under the project in the Sessions list, and press **Resume** if it is closed.
+  Click the PM's row under the project in the Sessions list, and press **Open this PM again** if it
+  is closed.
 - **The PM did not do as it was told.** What it should do is in two texts that you
   can read and change. See
   [The playbook and the worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief).
