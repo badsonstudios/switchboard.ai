@@ -18,7 +18,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, openPm, openProject, palette, pmMenu, row } from './fixtures/two-projects';
+import { answerClosePm, addSession, makeRepo, openPm, openProject, palette, pmMenu, row } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -137,6 +137,7 @@ test.describe('one board per project (issue 2255)', () => {
 
     // ── the PM closed: its board from the menu, and it stays closed ──────────
     await pmMenu(w, 'yard', 'close');
+    await answerClosePm(w, 'keep');
     await expect.poll(async () => (await card(w, 'PM: yard'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     await expect(board).toHaveCount(0);
     await pmMenu(w, 'yard', 'board');
@@ -244,14 +245,14 @@ test.describe('one board per project (issue 2255)', () => {
     await showBoard(w, 'PM: mill');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
     expect(await liveOf('PM: mill')).toBeUndefined();
-    await expect(board.locator('[data-pm-away-go]')).toHaveText('Start the PM');
+    await expect(board.locator('[data-pm-away-go]')).toHaveText('Open this PM again');
     await board.locator('[data-pm-away-go]').click();
     await expect.poll(() => liveOf('PM: mill'), { timeout: 25_000 }).toBeTruthy();
 
     // ── closed by the user, shown for its board, and the app closed on that ──
     const { cardId } = (await card(w, 'PM: mill'))!;
-    w.on('dialog', (d) => void d.accept());
     await pmMenu(w, 'mill', 'close');
+    await answerClosePm(w, 'keep');
     await expect.poll(() => liveOf('PM: mill'), { timeout: 15_000 }).toBeUndefined();
     await showBoard(w, 'PM: mill');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
@@ -295,13 +296,13 @@ test.describe('one board per project (issue 2255)', () => {
     expect((await card(w, 'PM: mill'))?.cardId).toBe(pm.cardId);
 
     // closed by the user, the same click leaves it closed
-    w.on('dialog', (d) => void d.accept());
     await pmMenu(w, 'mill', 'close');
+    await answerClosePm(w, 'keep');
     await expect.poll(async () => (await card(w, 'PM: mill'))?.liveId, { timeout: 15_000 }).toBeUndefined();
     await row(w, 'wheel').locator('[data-rail-title]').click();
     await openPm(w, 'mill');
-    const resume = (p: Page): Locator => p.getByRole('button', { name: 'Resume' }).first();
-    await expect(resume(w)).toBeVisible({ timeout: 15_000 });
+    const openAgain = (p: Page): Locator => p.getByRole('button', { name: 'Open this PM again' }).first();
+    await expect(openAgain(w)).toBeVisible({ timeout: 15_000 });
     expect((await card(w, 'PM: mill'))?.liveId).toBeUndefined();
 
     // ...and after one more restart too: that the user closed it is saved
@@ -310,9 +311,9 @@ test.describe('one board per project (issue 2255)', () => {
     a = await launchApp({ home: first.home, env: ENV });
     await expect(row(a.window, 'wheel')).toBeVisible({ timeout: 25_000 });
     await openPm(a.window, 'mill');
-    await expect(resume(a.window)).toBeVisible({ timeout: 15_000 });
+    await expect(openAgain(a.window)).toBeVisible({ timeout: 15_000 });
     expect((await card(a.window, 'PM: mill'))?.liveId).toBeUndefined();
-    await resume(a.window).click();
+    await openAgain(a.window).click();
     await expect.poll(async () => (await card(a!.window, 'PM: mill'))?.liveId, { timeout: 25_000 }).toBeTruthy();
   });
 
@@ -379,7 +380,7 @@ test.describe('one board per project (issue 2255)', () => {
       await showBoard(w, 'PM: forge');
       const board = w.locator('[data-pm-board]:visible');
       await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });
-      await expect(board.locator('[data-pm-away-go]')).toHaveText('Start the PM');
+      await expect(board.locator('[data-pm-away-go]')).toHaveText('Open this PM again');
       expect(await running()).toBe(false);
       await board.locator('[data-pm-away-go]').click();
       await expect(board.locator('[data-pm-away]')).toHaveCount(0, { timeout: 25_000 });

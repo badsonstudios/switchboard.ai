@@ -16,7 +16,7 @@ import path from 'path';
 import { expectSaved, launchApp, type LaunchedApp, pollAsync, uiValue, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 import { startJob } from './fixtures/pm-job';
 import { teardown } from './fixtures/stream-session';
-import { addSession, makeRepo, MOD, openPm, openProject, pmMenu, row, sessionRow, tabsOn } from './fixtures/two-projects';
+import { answerClosePm, addSession, makeRepo, MOD, openPm, openProject, pmMenu, row, sessionRow, tabsOn } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -171,6 +171,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await live(w, 'PM: mill');
     await expect(says(w, 'PM: mill')).toContainText('hello there', { timeout: 25_000 });
     await pmMenu(w, 'mill', 'close');
+    await answerClosePm(w, 'keep');
     await expect.poll(() => liveOf(w, 'PM: mill'), { timeout: 15_000 }).toBeUndefined();
     await openProject(a!, barn.repo);
     await addSession(a!, barn.dirs[0]);
@@ -187,7 +188,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await open(w, 'PM: mill');
     await expect(closed).toBeVisible();
     expect(await liveOf(w, 'PM: mill')).toBeUndefined();
-    await closed.getByRole('button', { name: 'Resume' }).click();
+    await closed.getByRole('button', { name: 'Open this PM again' }).click();
     await expect(boxOf(w, 'PM: mill')).toHaveValue(new RegExp(`^${OPENS}`), { timeout: 25_000 });
     await expect(says(w, 'PM: mill')).not.toContainText('Oil the wheel');
 
@@ -214,6 +215,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await live(w, 'PM: forge');
     await expect(says(w, 'PM: forge')).toContainText('hello there', { timeout: 25_000 });
     await pmMenu(w, 'forge', 'close');
+    await answerClosePm(w, 'keep');
     await expect.poll(() => liveOf(w, 'PM: forge'), { timeout: 15_000 }).toBeUndefined();
 
     // ── more was said after the first time: that is what counts now ──────────
@@ -238,7 +240,7 @@ test.describe('Hand to the PM… (issue 2259)', () => {
     await open(w, 'PM: forge');
     await expect(closed).toBeVisible();
     expect(await liveOf(w, 'PM: forge')).toBeUndefined();
-    await closed.getByRole('button', { name: 'Resume' }).click();
+    await closed.getByRole('button', { name: 'Open this PM again' }).click();
     const box = boxOf(w, 'PM: forge');
     await expect(box).toHaveValue(/## What I asked for last\n[^]*Now hang the bell[^]*## How it began\n[^]*Cast the bell/, { timeout: 25_000 });
     expect((await box.inputValue()).split(OPENS)).toHaveLength(2);

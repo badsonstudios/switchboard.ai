@@ -888,6 +888,7 @@ function harness(
   return {
     /** what the bootstrap gets back — the toast's route to a card's label */
     labelFor: ipc.labelFor,
+    closeForGood: ipc.closeForGood,
     /** …and the two halves an ACTIONABLE toast needs (P2-E14-04) */
     pendingPermissionFor: ipc.pendingPermissionFor,
     decidePermission: ipc.decidePermission,
@@ -6153,6 +6154,42 @@ describe('a refused sessions call answers null and says why — it never throws 
       }
     });
 
+    // the folder is asked about first, which can take seconds; a close must not
+    // lose against the start behind it (issues 2316 and 2380)
+    it.each(['closed', 'removed', 'left alone'] as const)('a card that is %s while its folder is looked at', async (what) => {
+      const h = harness(undefined, dir, {
+        prior: priorCard({ folder: dir, pm: true }),
+        isProjectPm: (cardId) => what === 'closed' && cardId === 'card-1',
+      });
+      let answered = (): void => {};
+      const real = fs.promises.stat.bind(fs.promises);
+      const stat = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: string) => {
+        if (!String(p).includes('slow-2380')) return real(p);
+        await new Promise<void>((go) => (answered = go));
+        throw Object.assign(new Error('no'), { code: 'ENOENT' });
+      }) as never);
+      try {
+        // the record has it in `dir`, the saved layout on a share that is gone
+        const start = h.call('sessions:create', { cardId: 'card-1', folder: '\\\\slow-2380\\share\\app', title: 'x' });
+        expect(start).toBeInstanceOf(Promise);
+        if (what === 'closed') h.call('sessions:closeCard', 'card-1');
+        if (what === 'removed') h.closeForGood('card-1');
+        const over = setInterval(() => answered(), 1);
+        const got = await (start as Promise<unknown>).finally(() => clearInterval(over));
+        if (what === 'left alone') {
+          expect(got).toMatchObject({ identity: { folder: dir } });
+          expect(h.created).toHaveLength(1);
+        } else {
+          expect(got).toBeNull();
+          expect(h.created).toEqual([]);
+          expect(h.upserted).toEqual([]);
+        }
+        expect(h.removedCards).toEqual(what === 'removed' ? ['card-1'] : []);
+      } finally {
+        stat.mockRestore();
+      }
+    });
+
     it('starts where the card was moved to when the saved layout still names the old folder (issue 2190)', () => {
       const h = harness(undefined, dir, { prior: priorCard({ folder: dir }) });
       const gone = path.join(dir, 'its-old-place');
@@ -9287,6 +9324,15 @@ describe("a project's PM (issue 2254)", () => {
     expect(w.h.removed).toContain(rec.id);
     expect(w.h.removedCards).toEqual([]);
     expect((await listed(w.h)).map((c) => c.cardId)).toEqual(['card-1']);
+  });
+
+  it('one that is removed ends, and nothing of it stays', () => {
+    const w = world();
+    w.held = {};
+    const rec = w.start('st-1') as { id: string };
+    w.h.closeForGood('card-1');
+    expect(w.h.removed).toContain(rec.id);
+    expect(w.h.removedCards).toEqual(['card-1']);
   });
 
   it('any other session with the role is closed as every session is', () => {

@@ -875,6 +875,11 @@ describe('overlaySaid', () => {
     });
   });
 
+  it('says of a closed PM that the PM is closed (issue 2380)', () => {
+    const said = overlaySaid({ live: false, suspended: true, ended: null, pm: true });
+    expect(`${copyText(said!.heading)}. ${copyText(said!.detail)}`).toMatch(/^This PM is closed\. /);
+  });
+
   it('never contradicts the branch that is actually drawn', () => {
     // suspended is ignored while the card is live: that branch renders the
     // views, not the suspended panel

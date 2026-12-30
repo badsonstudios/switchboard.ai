@@ -41,10 +41,11 @@ import { LABEL_LINES } from '../../../shared/task-label-size';
 import { DEFAULT_PANEL_ID, PanelContext, PanelId, type PmAway } from '../extensibility/contributions';
 import { panelBadge, panelEnabled, panelsFor } from '../extensibility/panels';
 import { usePmItemCount } from '../lib/pm-records';
-import { firstStartOver } from '../lib/pm-first';
-import { handToPm, isPmCard, pmsToHandTo, setPmKeeper } from '../lib/hand-to-pm';
+import { closeOrRemovePm, removePm, setPmRetirer } from '../lib/close-pm';
+import { firstStartOver, firstStartUnderWay } from '../lib/pm-first';
+import { handToPm, isPmCard, pmHasStarted, pmsToHandTo, setPmKeeper } from '../lib/hand-to-pm';
 import { BOARD_PANEL_ID, PmAwayTabs } from './PmAwayTabs';
-import { PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
+import { PmNotStarted, PausedInClosedPm, UnsentToClosedPm } from './PmNotStarted';
 import { sessionExited } from '../lib/session-link';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
@@ -812,6 +813,8 @@ export function overlaySaid(card: {
   live: boolean;
   suspended: boolean;
   ended: CardEnded | null;
+  /** a project's PM: its card says that the PM is closed (issue 2380) */
+  pm?: boolean;
 }): { heading: string; detail: string; detailVars?: Record<string, unknown> } | null {
   // an ended session's panel wins while the card is live (it is drawn OVER the
   // views); once it is not, `suspended` is the branch that renders
@@ -820,7 +823,7 @@ export function overlaySaid(card: {
     return { heading, detail, detailVars };
   }
   if (!card.live && card.suspended) {
-    return { heading: 'grid.suspended', detail: 'grid.suspendedHint' };
+    return card.pm ? { heading: 'pm.closed.title', detail: 'pm.closed.body' } : { heading: 'grid.suspended', detail: 'grid.suspendedHint' };
   }
   return null;
 }
@@ -1797,6 +1800,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const view = presentation.view;
   const poppedOut = presentation.poppedOut;
   const suspended = presentation.suspended;
+  const isPm = React.useSyncExternalStore(
+    (l) => sessionStore.subscribe(l),
+    () => sessionStore.isProjectPm(cardId)
+  );
   // A panel with no cardId (the dev seed panels) has no durable identity, so
   // its writes are dropped by the store — it also never reaches the tab strip,
   // which only renders for a live session.
@@ -2297,6 +2304,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     // rename that landed before the start failed is the one that shows.
     const startFailed = (why: unknown, named?: SessionNotStarted['notStarted']): void => {
       firstStartOver(cardId, false);
+      // closed or removed while it was starting: there is nothing to say it on
+      if (closedMeanwhile(cardId)) return;
       // showing it is not a try to start it, so there is nothing to report
       if (named?.reason === 'pm-idle') return setEnded({ kind: 'never-started', pmIdle: true });
       const aiMissing = named?.reason === 'ai-missing' ? named.aiName : undefined;
@@ -2385,7 +2394,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         // it started, so main owns this card's row from here — drop ours (#687).
         // Unconditional: a retry that succeeds comes through this branch, and
         // `clearCardNotStarted` is a no-op for a card that was never marked.
-        if (cardId) sessionStore.clearCardNotStarted(cardId);
+        // Unless the user closed the PM meanwhile, and then it is over again
+        // (issue 2316).
+        if (!startLanded(cardId, record.id)) return firstStartOver(cardId, false);
         firstStartOver(cardId, true);
         // main knew where this card had moved to and the saved layout did not
         // (issue 2190)
@@ -2398,10 +2409,6 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         if (props.params?.startMode) props.api.updateParameters({ startMode: undefined });
         // ...and so are this card's own options: main keeps them now (issue 1651)
         if (props.params?.claudeExtraArgs) props.api.updateParameters({ claudeExtraArgs: undefined });
-        if (cardId) {
-          sessionStore.mapLiveToCard(record.id, cardId);
-          keptClosedOver(cardId);
-        }
         setLive({
           id: record.id,
           accent: record.identity.accentColor,
@@ -2956,7 +2963,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         void window.switchboard.sessions.dropLive(cardId);
         sessionStore.forgetCardLiveIds(cardId);
         setLive(null);
-        sessionStore.setPresentation(cardId, { suspended: true });
+        closedWithItsWindow(cardId);
       }
     });
     return () => d.dispose();
@@ -2972,6 +2979,12 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // command path now call one implementation.
   const popOutToggle = (): void => {
     if (cardId) popOutCardPanel(props.containerApi, cardId);
+  };
+
+  /** A PM's: closing it is a question, as from its tab and its row (issue 2380). */
+  const askToCloseSelf = (e: React.MouseEvent<HTMLElement>): void => {
+    if (!cardId || !sessionStore.isProjectPm(cardId)) return closeSelf();
+    void closeOrRemovePm(cardId, e.currentTarget.ownerDocument.defaultView ?? undefined, closeSelf);
   };
 
   const resumeSelf = (): void => {
@@ -3205,7 +3218,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             {t('aiSwitch.switchBack', { ai: cardSwitchBack.name })}
           </button>
         )}
-        <button onClick={closeSelf} style={overlayBtn(false)}>
+        <button onClick={askToCloseSelf} style={overlayBtn(false)}>
           {t('grid.close')}
         </button>
       </div>
@@ -3223,36 +3236,45 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       )}
       {/* messages another session sent after it ended (#1634): they wait here
           until a Restart, then in the composer for the user's Enter */}
-      <WaitingOnClosedCard cardId={cardId} />
+      <WaitingOnClosedCard cardId={cardId} button={isPm ? t(overlayCopy.action ?? 'pm.closed.open') : undefined} />
       <UnsentToClosedPm cardId={cardId} />
       <NotSentByEndedSession sessionId={ended?.kind === 'exited' ? live?.id : undefined} />
     </div>
   ) : null;
+  // A closed PM says that it is the PM that is closed, and never "Resume": that
+  // is the word for paused work (issue 2380).
   const suspendedOverlay = suspended ? (
     <div data-testid="card-overlay">
       <div style={{ color: 'var(--text)', fontSize: 13, marginBlockEnd: 4 }}>
-        {t('grid.suspended')}
+        {t(isPm ? 'pm.closed.title' : 'grid.suspended')}
       </div>
-      <div style={{ color: 'var(--muted)', fontSize: 11, marginBlockEnd: 12, maxInlineSize: 260 }}>
-        {t('grid.suspendedHint')}
+      <div style={{ color: 'var(--muted)', fontSize: 11, marginBlockEnd: 12, maxInlineSize: 260, marginInline: 'auto' }}>
+        {t(isPm ? 'pm.closed.body' : 'grid.suspendedHint')}
+        {isPm && <PausedInClosedPm cardId={cardId} />}
       </div>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         <button onClick={resumeSelf} style={overlayBtn(true)}>
-          {t('grid.resume')}
+          {t(isPm ? 'pm.closed.open' : 'grid.resume')}
         </button>
-        <button onClick={closeSelf} style={overlayBtn(false)}>
-          {t('grid.close')}
-        </button>
+        {isPm ? (
+          <button onClick={(e) => void removePm(cardId, e.currentTarget.ownerDocument.defaultView ?? undefined)} style={overlayBtn(false)}>
+            {t('pm.close.remove')}
+          </button>
+        ) : (
+          <button onClick={closeSelf} style={overlayBtn(false)}>
+            {t('grid.close')}
+          </button>
+        )}
       </div>
       {/* messages other sessions sent while it was closed (#1634) */}
-      <WaitingOnClosedCard cardId={cardId} />
+      <WaitingOnClosedCard cardId={cardId} button={isPm ? t('pm.closed.open') : undefined} />
       <UnsentToClosedPm cardId={cardId} />
     </div>
   ) : null;
   // ...and what the card's live region says about whichever of them is up
   // (#358). Computed from the same three values the branch below switches on,
   // through the one function that knows their order.
-  const said = overlaySaid({ live: !!live, suspended, ended });
+  const said = overlaySaid({ live: !!live, suspended, ended, pm: isPm });
   /**
    * §5.8's maximize, verbatim: "double-click a session header (or one command)
    * toggles maximize and restores the prior layout on repeat". The command is
@@ -4581,10 +4603,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             onDoubleClick={maximizeOnDoubleClick}
             style={cheadStyle(headerAccent)}
           >
-            <AiBadge providerId={headerProvider} status="suspended" call={cardCall} spin={false} />
+            <AiBadge providerId={headerProvider} status={isPm ? 'closed' : 'suspended'} call={cardCall} spin={false} />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
-            <StatusPill status="suspended" label={t('status.suspended')} />
+            <StatusPill status="suspended" label={t(isPm ? 'status.closed' : 'status.suspended')} />
           </div>
           {besideBoard(<div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{suspendedOverlay}</div>)}
         </div>
@@ -4675,7 +4697,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         </div>
       ) : (
         <span style={{ margin: 'auto' }}>
-          {t('grid.resuming', { title: headerTitle })}
+          {t(isPm ? 'pm.closed.opening' : 'grid.resuming', { title: headerTitle })}
         </span>
       )}
     </div>
@@ -5697,14 +5719,13 @@ async function startWithoutCard(request: StartRequest): Promise<boolean> {
     const answer = await window.switchboard.sessions.create(request);
     const record = answered(answer);
     if (record && !isSessionNotStarted(record)) {
-      sessionStore.clearCardNotStarted(cardId);
-      sessionStore.mapLiveToCard(record.id, cardId);
-      keptClosedOver(cardId);
-      return true;
+      return startLanded(cardId, record.id);
     }
+    if (closedMeanwhile(cardId)) return false;
     console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`);
   } catch (err) {
     console.warn(`[sessions] a started session did not start for ${cardId} — see the app log`, err);
+    if (closedMeanwhile(cardId)) return false;
   }
   // Not started. Main has told the starter (its start was never claimed, or
   // failed); the row is what tells the user, as it does for any card that never
@@ -6951,8 +6972,8 @@ function rescueStrandedCard(api: DockviewApi, cardId: string): void {
   // closes (E8-04) — because that is what happened. The card cannot do it for
   // itself here: it is being unmounted, and it never saw a location change,
   // since the panel went straight from the dead window to nowhere.
+  closedWithItsWindow(cardId);
   sessionStore.forgetCardLiveIds(cardId);
-  sessionStore.setPresentation(cardId, { suspended: true });
   console.log(`[popout] window gone — rebuilding session-${cardId} in the grid`);
   // And build it again. NOT a move: when the OS destroys a window, Chromium
   // strips every event listener from the document it is destroying — including
@@ -7038,7 +7059,7 @@ export function landsFor(opts: { raiseWindow?: boolean; via?: string } | undefin
 /**
  * "Hand to the PM…" and "Show the board" (issue 2255) go to the PM's card, and
  * showing a card starts its session (issue 2259). One that is not running is
- * shown closed instead, with Resume, until the app is started again (one the USER
+ * shown closed instead, with the button that opens it again, until the app is started again (one the USER
  * closed stays closed after that too: `putPmAway`). One that says why it is not
  * running goes on saying it. A PM that has had no message starts nothing by being
  * shown, and one that is waiting in line since the relaunch is starting already.
@@ -7051,9 +7072,67 @@ export function keepClosed(cardId: string): void {
   sessionStore.setPresentation(cardId, { suspended: true });
 }
 
-/** It runs after all: its start was under way when `keepClosed` marked it. */
-function keptClosedOver(cardId: string): void {
+/** PMs whose own window has just closed, until main has said who closed it: see `closedWithItsWindow` */
+const windowClosed = new Set<string>();
+
+/** Is there a PM's session to close? Not while nobody has written to it. */
+function hasSessionToClose(cardId: string): boolean {
+  const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
+  return !!row && (!(row.status === 'not-started' && !row.conversation) || firstStartUnderWay(cardId));
+}
+
+/**
+ * A popped-out card's window was closed: its session ends and the card stays,
+ * suspended (E8-04). For a PM that is the user closing it, so it stays closed
+ * after a restart too (issue 2316). Unless the app was asked to exit: its windows
+ * go then, also when the exit is cancelled, and nobody closed the PM. Main knows
+ * which of the two it was; without its answer nothing is marked.
+ */
+export function closedWithItsWindow(cardId: string): void {
+  if (!sessionStore.isProjectPm(cardId)) return sessionStore.setPresentation(cardId, { suspended: true });
+  // nobody has written to it: its card goes on waiting for the first message
+  if (!hasSessionToClose(cardId)) return;
+  sessionStore.setPresentation(cardId, { suspended: true });
+  windowClosed.add(cardId);
+  void windowClosedByUser().then((byUser) => {
+    windowClosed.delete(cardId);
+    if (!byUser || sessionStore.isTearingDown() || !sessionStore.isProjectPm(cardId)) return;
+    if (sessionStore.getPresentation(cardId).suspended) sessionStore.setPresentation(cardId, { keptClosed: true });
+  });
+}
+
+async function windowClosedByUser(): Promise<boolean> {
+  try {
+    return answered(await window.switchboard.popoutClosedByExit()) === false;
+  } catch (err) {
+    console.warn(`[popout] who closed the window was not answered: ${errorText(err)}`);
+    return false;
+  }
+}
+
+/** Did the user close this PM, or remove it, while its session was starting? */
+function closedMeanwhile(cardId: string): boolean {
+  if (sessionStore.wasDropped(cardId)) return true;
+  const { keptClosed, suspended } = sessionStore.getPresentation(cardId);
+  return keptClosed || (suspended && windowClosed.has(cardId));
+}
+
+/**
+ * A card's session has come up. False when the user closed the PM meanwhile
+ * (issue 2316): then the session ends, and the card stays closed. One that was
+ * only shown closed (`keepClosed`) while its start was under way runs after all.
+ */
+function startLanded(cardId: string, liveId: string): boolean {
+  if (closedMeanwhile(cardId)) {
+    console.log(`[dock] session-${cardId} was closed while it started, so it ends again`);
+    void window.switchboard.sessions.closeCard(cardId);
+    return false;
+  }
+  sessionStore.clearCardNotStarted(cardId);
+  sessionStore.mapLiveToCard(liveId, cardId);
+  pmHasStarted(cardId);
   if (sessionStore.getPresentation(cardId).suspended) sessionStore.setPresentation(cardId, { suspended: false });
+  return true;
 }
 
 /** How `focusCardIn` was asked. */
@@ -7273,18 +7352,17 @@ export function forgetClosedCard(cardId: string, api: DockviewApi | null = null)
 }
 
 /**
- * A project always has its PM (issue 2254): closing its card ends the session,
- * and the card stays, folded away. That the user closed it is saved with it, and
+ * A PM of a project stays in the list (issue 2254) until it is removed (issue
+ * 2380): closing its card ends the session, and the card stays, folded away. That the user closed it is saved with it, and
  * this is the only place that says so (issue 2256): however its card comes on
- * screen after that, it has Resume and starts nothing. One nobody has written to
+ * screen after that, it says so and starts nothing. One nobody has written to
  * has no session to close: its card waits for the first message.
  */
 export function putPmAway(cardId: string): void {
   console.log(`[dock] session-${cardId} is a project's PM: its session ends and its card is folded away`);
   sessionStore.forgetCardLiveIds(cardId);
   endedCards.delete(cardId);
-  const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
-  const closed = !!row && !(row.status === 'not-started' && !row.conversation);
+  const closed = hasSessionToClose(cardId);
   sessionStore.setPresentation(cardId, { ladder: 'hidden', poppedOut: false, suspended: closed, keptClosed: closed });
   forgetInWorkspaces(cardId);
   sessionStore.forgetLayoutCard(cardId);
@@ -8704,9 +8782,8 @@ export function SessionGrid(props: {
   const askToClose = useCallback(
     (cardId: string, title: string, inWindow: Window | undefined, close: () => void): void => {
       if (sessionStore.isProjectPm(cardId)) {
-        // nothing of a PM goes when its card is closed, and one that has not started has nothing to stop
-        const row = sessionStore.getState().sessions.find((s) => s.id === cardId);
-        if (!row?.liveId || nativeConfirm(t('grid.closePmConfirm', { title }), inWindow)) close();
+        // close it for now, or remove it (issue 2380)
+        void closeOrRemovePm(cardId, inWindow, close);
         return;
       }
       const st = sessionStore.getState();
@@ -9086,6 +9163,9 @@ export function SessionGrid(props: {
    * closing has to work on a card that isn't in the workspace) and is done by
    * hand here.
    */
+  React.useEffect(() => {
+    return setPmRetirer((cardId) => retireCard(cardId));
+  }, []);
   const retireCard = useCallback((cardId: string) => {
     const api = apiRef.current;
     const panel = api?.getPanel(`session-${cardId}`);

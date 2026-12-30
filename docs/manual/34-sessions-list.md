@@ -78,10 +78,13 @@ words, and the icon of its AI, with a ring that turns while the PM is busy.
 - **Fold a PM's work** with the small arrow in front. Its row then says what is under it, such as
   **1 needs you · 1 waiting for you · 3 working**. You can point at those counts and click them, as on the heading.
 - **Right-click the row** for the PM's own menu: **Show the board**, **Pause the work**, **Close
-  session** and more.
+  session**, **Remove this PM** and more.
+- **The ✕** at the end of the row, there while you point at it, asks what you mean: **Close for now**,
+  or **Remove this PM**. Only the second one takes the row out of the list. See
+  [Closing or removing a PM](26-projects.md#closing-or-removing-a-pm).
 
-A click never starts a PM that you closed: it is shown closed, with a **Resume** button, also
-after a restart. A PM that was running when you closed Switchboard comes back like your other
+A click never starts a PM that you closed: its card says that it is closed, with the button **Open
+this PM again**, also after a restart. A PM that was running when you closed Switchboard comes back like your other
 sessions: by itself, or when you click it. That goes for one whose card you had hidden or
 collapsed too.
 

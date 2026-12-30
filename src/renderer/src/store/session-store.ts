@@ -1000,6 +1000,20 @@ export class SessionStore {
     this.rawSessions = sessions;
     this.publishSessions();
   }
+  /** Cards that were dropped here. Their ids are not used again. */
+  private readonly dropped = new Set<string>();
+  /** Was it removed? A start that was asked for before that has nowhere to go any more. */
+  wasDropped(cardId: string): boolean {
+    return this.dropped.has(cardId);
+  }
+  /** This card is gone in main, and its row goes now: the next list says the same (issue 2380). */
+  dropSession(cardId: string): void {
+    this.dropped.add(cardId);
+    this.rawSessions = this.rawSessions.filter((s) => s.id !== cardId);
+    if (this.notStarted.has(cardId)) this.notStarted = new Map([...this.notStarted].filter(([id]) => id !== cardId));
+    this.publishSessions();
+    this.prunePlainOrder(this.state.plainOrder.filter((id) => id !== cardId));
+  }
   /** Projects and their worktrees (E42, #1637). */
   setProjects(projects: RailProject[]): void {
     this.set({ projects, projectsRead: true });
@@ -1015,6 +1029,10 @@ export class SessionStore {
   /** Is this card a PM of a project in the list (issues 2254 and 2352)? */
   isProjectPm(cardId: string | undefined): boolean {
     return projectOfPm(this.state.projects, cardId) !== undefined;
+  }
+  /** A PM that is not running, with a card that says so instead of starting it (issue 2380). */
+  isPmShownClosed(cardId: string | undefined): boolean {
+    return cardId !== undefined && this.isProjectPm(cardId) && this.getPresentation(cardId).suspended;
   }
   /** Undefined for a card no list has named yet: one that was made a moment ago. */
   workspaceOf(cardId: string): WorkspaceId | undefined {

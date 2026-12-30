@@ -53,12 +53,16 @@ function world(projects: ProjectRecord[], sessions: PersistedSession[] = [], rec
     readOnly: false,
     changes: 0,
     roles: [] as Array<[string, boolean]>,
+    /** what happened to the store, in order */
+    steps: [] as string[],
+    copied: [] as Array<[number, string]>,
     pms: undefined as unknown as ProjectPms,
   };
   w.pms = new ProjectPms({
     store: {
       listProjects: () => structuredClone(w.projects),
       upsertProject: (p) => {
+        w.steps.push(`project ${(p.pms ?? []).join(' ')}`);
         w.projects = w.projects.map((x) => (x.id === p.id ? structuredClone(p) : x));
         return true;
       },
@@ -80,6 +84,12 @@ function world(projects: ProjectRecord[], sessions: PersistedSession[] = [], rec
     dispatched: (id) => w.dispatched.has(id),
     changed: () => void w.changes++,
     role: (id, on) => void w.roles.push([id, on]),
+    copyJobs: (jobs, name) => void w.copied.push([jobs.length, name]),
+    closeForGood: (id) => {
+      w.steps.push(`gone ${id}`);
+      w.sessions = w.sessions.filter((s) => s.id !== id);
+      w.records.delete(id);
+    },
     log,
   });
   return w;
@@ -387,7 +397,7 @@ describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
     expect(pmsOf(w)).toEqual(['one', 'two']);
   });
 
-  it('one with a job behind it and no conversation is unmade, and not removed: each has one way out', () => {
+  it('one with a job behind it and no conversation can be made a plain session, which keeps it', () => {
     const w = world(
       [project('a', { pms: ['old', 'done'] })],
       [session('old', '/a'), session('done', '/a')],
@@ -395,7 +405,6 @@ describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
     );
     w.idle.add('old').add('done');
     for (const id of ['old', 'done']) {
-      expect(why(w.pms.remove(id))).toBe('already-started');
       expect(w.pms.unmake(id)).toEqual({ ok: true });
     }
     expect(w.sessions.map((s) => s.id).sort()).toEqual(['done', 'old']);
@@ -411,24 +420,61 @@ describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
   });
 });
 
-describe('Remove this PM (issue 2352)', () => {
-  it('takes away one nobody has written to, and no other', () => {
+describe('Remove this PM (issues 2352 and 2380)', () => {
+  it('takes away one with no job open: new, worked in, and with finished jobs behind it', () => {
     const w = world(
-      [project('a', { pms: ['new', 'busy', 'old', 'worked'] })],
-      ['new', 'busy', 'old', 'worked'].map((id) => session(id, '/a')),
-      [{ cardId: 'old', past: [job('2026-12-20')] }]
+      [project('a', { pms: ['new', 'worked', 'old', 'last'] })],
+      ['new', 'worked', 'old', 'last'].map((id) => session(id, '/a')),
+      [{ cardId: 'old', job: job('2026-12-21'), past: [job('2026-12-20')] }]
     );
-    for (const id of ['new', 'busy', 'old']) w.idle.add(id);
-    w.starting.add('busy');
-    expect(['busy', 'old', 'worked', 'gone', 7].map((id) => why(w.pms.remove(id)))).toEqual([
-      'starting', 'already-started', 'already-started', 'no-session', 'bad-request',
+    w.idle.add('new');
+    for (const id of ['new', 'worked', 'old']) expect(w.pms.remove(id), id).toEqual({ ok: true });
+    expect(pmsOf(w)).toEqual(['last']);
+    expect(w.sessions.map((s) => s.id)).toEqual(['last']);
+    expect(w.roles).toEqual([['new', false], ['worked', false], ['old', false]]);
+    // the board goes with the card; the copies to read are written once more first
+    expect(w.copied).toEqual([[2, 'old']]);
+    expect(why(w.pms.remove('old'))).toBe('no-session');
+  });
+
+  it('the project may be without one, and none is made in its place at the next launch', async () => {
+    const w = world([project('a', { pms: ['one'] })], [session('one', '/a')]);
+    expect(w.pms.remove('one')).toEqual({ ok: true });
+    await w.pms.ensureAll();
+    expect(pmsOf(w)).toEqual([]);
+    expect(w.sessions).toEqual([]);
+  });
+
+  it('the card goes before the list, so a crash between them leaves nobody half there', async () => {
+    const w = world([project('a', { pms: ['one', 'two'] })], [session('one', '/a'), session('two', '/a')]);
+    w.pms.remove('one');
+    expect(w.steps).toEqual(['gone one', 'project two']);
+    // the file as it is after the first step alone
+    const half = world([project('a', { pms: ['one', 'two'] })], [session('two', '/a')]);
+    await half.pms.ensureAll();
+    expect(pmsOf(half)).toEqual(['two']);
+  });
+
+  it('not one that still has work, or is on its way up, and then nothing changes', () => {
+    const over = job('2026-12-20');
+    const w = world(
+      [project('a', { pms: ['busy', 'paused', 'last', 'starting'] })],
+      [...['busy', 'paused', 'last', 'starting'].map((id) => session(id, '/a')), session('plain', '/a', { pm: undefined })],
+      [
+        { cardId: 'busy', job: job('2026-12-20', 'running'), past: [] },
+        { cardId: 'paused', job: job('2026-12-20', 'paused'), past: [] },
+        { cardId: 'last', job: { ...over, report: 'wrap-up' }, past: [] },
+      ]
+    );
+    w.starting.add('starting');
+    expect(['busy', 'paused', 'last', 'starting', 'plain', 'gone', 7].map((id) => why(w.pms.remove(id)))).toEqual([
+      'job-open', 'job-open', 'commands-run', 'starting', 'not-a-pm', 'no-session', 'bad-request',
     ]);
-    expect(w.pms.remove('new')).toEqual({ ok: true });
-    expect(pmsOf(w)).toEqual(['busy', 'old', 'worked']);
-    expect(w.sessions.map((s) => s.id)).toEqual(['busy', 'old', 'worked']);
-    expect(w.roles).toEqual([['new', false]]);
+    w.records.set('last', { cardId: 'last', job: over, past: [] });
     w.readOnly = true;
-    expect(why(w.pms.remove('old'))).toBe('read-only');
+    expect(why(w.pms.remove('last'))).toBe('read-only');
+    expect(w.steps).toEqual([]);
+    expect(w.sessions).toHaveLength(5);
   });
 });
 

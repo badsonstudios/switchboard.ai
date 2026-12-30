@@ -243,6 +243,7 @@ import { installContextMenu, makeContextMenuDeps, sanitizeContextMenuLabels } fr
 import { CLAUDE_PROVIDER_ID } from '../shared/claude-extra-args';
 import type { ContextMenuLabels } from '../shared/context-menu';
 import { DEFAULT_CONTEXT_MENU_LABELS } from '../shared/context-menu';
+import { PopoutCloses } from './popout-closes';
 import {
   Box,
   groupIdFromFrameName,
@@ -611,8 +612,11 @@ const unsavedFiles = new UnsavedFiles({
 });
 /** the close now being answered came from a quit, so the quit goes on after it */
 let quitAsked = false;
+/** who closed a popped-out window: the user, or an exit (issue 2316) */
+const popoutCloses = new PopoutCloses(() => quitConfirmed);
 app.on('before-quit', () => {
   quitAsked = true;
+  popoutCloses.exitAsked();
 });
 
 /**
@@ -857,6 +861,7 @@ function createWindow(): BrowserWindow {
   // the session, the busy-sessions prompt skipped, and a boot snapshot that no
   // longer describes what's on disk.
   quitConfirmed = false;
+  popoutCloses.started();
   mainWindowShown = false;
   snapshotPopoutBoxes();
   const state: WindowState = workspace.restoreWindow(workAreas());
@@ -955,6 +960,7 @@ function createWindow(): BrowserWindow {
     quitAsked = false;
     if (!confirmCloseWithBusySessions(win)) {
       e.preventDefault();
+      popoutCloses.exitRefused();
       return;
     }
     // Unsaved files are asked about second, and saving takes a moment: this
@@ -967,6 +973,7 @@ function createWindow(): BrowserWindow {
     };
     if (!quitConfirmed && !scriptedQuit() && holdClose(unsavedFiles, closeAgain)) {
       e.preventDefault();
+      popoutCloses.exitRefused();
       return;
     }
     quitConfirmed = true;
@@ -1145,6 +1152,7 @@ function createWindow(): BrowserWindow {
     });
     const entry = { win: child, groupId: groupIdFromFrameName(details.frameName) };
     popoutWindows.push(entry);
+    popoutCloses.watch(child);
     foreground.track(child); // #1379: seeded, it was activated before we got it
     revealChildWindow(child); // no-op unless `childWindowOptions` hid it (#1332)
     // A popped-out session is still a session: the palette and the attention
@@ -1716,6 +1724,7 @@ app
     // #1379: the OS's answer, not `getFocusedWindow()`, which a refused focus()
     // leaves pointing at a window that is not in front
     const ourWindowHasFocus = (): boolean => foreground.appHasForeground();
+    broker.handle('app:popoutClosedByExit', () => popoutCloses.byExit());
     broker.handle('app:raisePopout', async (_e, groupId: unknown, trace?: unknown) => {
       const t = traceOf(trace);
       if (typeof groupId !== 'string' || !groupId) return false;
@@ -3604,6 +3613,9 @@ app
       dispatched: (cardId) => dispatchedIn(workspace.getUi(), cardId),
       changed: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
       role: (cardId, on) => pmSessions.roleMoved(cardId, on),
+      // both made below, and nothing here asks for them before then
+      copyJobs: (jobs, pmName) => jobs.forEach((job) => jobCopies.write(job, pmName)),
+      closeForGood: (cardId) => sessionIpc.closeForGood(cardId),
       log: projectLog,
     });
     registerProjectIpc(workspace, gitService, broker, projectLog, {

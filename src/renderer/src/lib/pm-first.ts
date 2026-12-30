@@ -17,6 +17,11 @@ export type FirstSent = { ok: true; startId: string } | { ok: false; refusal: { 
 /** card -> the words main took and the PM has not started with yet */
 const onTheWay = new Map<string, string>();
 
+/** Main has taken a first message for this PM, and it has not come up yet. */
+export function firstStartUnderWay(cardId: string): boolean {
+  return onTheWay.has(cardId);
+}
+
 /** Hand the words to main; the card starts with the `startId` it answers. */
 export async function sendFirstMessage(cardId: string, text: string): Promise<FirstSent> {
   try {

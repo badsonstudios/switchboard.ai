@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WakeCardRequest } from '../../../shared/started-sessions';
 import { sessionStore } from '../store/session-store';
 import { createStartQueue } from './start-queue';
+import { keepPmClosed, openPmOnly, setPmKeeper } from './hand-to-pm';
 import { onCardWoken, startWaking, wakeCard } from './wake-cards';
 
 const req = (cardId: string, onlyResume = true): WakeCardRequest => ({ cardId, folder: `/f/${cardId}`, title: cardId, onlyResume });
@@ -72,6 +73,65 @@ describe('wakeCard', () => {
     wakeCard(req('b'), createStartQueue());
     await settle();
     expect(done).toHaveBeenCalledWith('b');
+  });
+
+  it('one the user closed while it came up ends again, and stays closed (issue 2316)', async () => {
+    const closeCard = vi.fn(() => Promise.resolve());
+    (window as unknown as { switchboard: { sessions: object } }).switchboard.sessions = { create, wakeCardDone: done, closeCard };
+    const closed = { suspended: true, keptClosed: true };
+    let answer = (): void => {};
+    create.mockImplementationOnce(async () => {
+      await new Promise<void>((go) => (answer = go));
+      return { id: 'live-a', identity: {}, status: 'idle' };
+    });
+    wakeCard(req('a'), createStartQueue());
+    await settle();
+    sessionStore.setPresentation('a', closed);
+    answer();
+    await settle();
+    expect(sessionStore.getPresentation('a')).toMatchObject(closed);
+    expect(closeCard).toHaveBeenCalledWith('a');
+    expect(done).toHaveBeenCalledWith('a');
+    // closed before: that is what it is opened from
+    sessionStore.setPresentation('b', closed);
+    wakeCard(req('b'), createStartQueue());
+    await settle();
+    expect(sessionStore.getPresentation('b')).toMatchObject({ suspended: false, keptClosed: false });
+    expect(closeCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('one that was only shown closed, and has run since, stays closed when it is closed after that (issue 2316)', async () => {
+    const off = setPmKeeper((id) => sessionStore.setPresentation(id, { suspended: true }));
+    keepPmClosed('a');
+    wakeCard(req('a'), createStartQueue());
+    await settle();
+    expect(sessionStore.getPresentation('a').suspended).toBe(false);
+    sessionStore.setPresentation('a', { suspended: true });
+    openPmOnly('a');
+    off();
+    expect(sessionStore.getPresentation('a').suspended).toBe(true);
+  });
+
+  it('a PM that was removed is not opened, and one removed while it came up ends again (issue 2380)', async () => {
+    const closeCard = vi.fn(() => Promise.resolve());
+    (window as unknown as { switchboard: { sessions: object } }).switchboard.sessions = { create, wakeCardDone: done, closeCard };
+    const queue = createStartQueue({ batch: 1, gapMs: 100 });
+    let answer = (): void => {};
+    create.mockImplementationOnce(async () => {
+      await new Promise<void>((go) => (answer = go));
+      return { id: 'live-gone-1', identity: {}, status: 'idle' };
+    });
+    wakeCard(req('gone-1'), queue);
+    wakeCard(req('gone-2'), queue);
+    await settle();
+    sessionStore.dropSession('gone-1');
+    sessionStore.dropSession('gone-2');
+    answer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(create.mock.calls.map((c) => (c[0] as { cardId: string }).cardId)).toEqual(['gone-1']);
+    expect(closeCard.mock.calls).toEqual([['gone-1']]);
+    expect(sessionStore.cardIdForLive('live-gone-1')).not.toBe('gone-1');
+    expect(done).toHaveBeenCalledWith('gone-1');
   });
 
   it('they start a few at a time, however many there are', async () => {

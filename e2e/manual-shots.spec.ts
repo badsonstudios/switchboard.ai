@@ -33,7 +33,7 @@ import {
   streamPrompter,
 } from './fixtures/app';
 import { startJob, writeReport } from './fixtures/pm-job';
-import { openPm, openWorktrees, pmMenu } from './fixtures/two-projects';
+import { answerClosePm, openPm, openWorktrees, pmMenu } from './fixtures/two-projects';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -1701,6 +1701,11 @@ test.describe('manual screenshots (#1082)', () => {
     await take('pm-job-finished');
 
     await writeReport(a, pm);
+    await pmMenu(w, path.basename(shop), 'close');
+    await expect(w.locator('[data-close-pm="remove"]')).toBeEnabled();
+    await still();
+    await shot(w, 'pm-close', [], await around(w, [w.getByTestId('close-pm')], 0));
+    await answerClosePm(w, 'cancel');
     await startJob(a, pm, { words: 'Close the autumn tickets', typed: true });
     await work([
       ['#212', 'Gift cards in the cart', 'gift-cards'],
@@ -1728,8 +1733,8 @@ test.describe('manual screenshots (#1082)', () => {
     await w.locator('[data-pm-control="resume"]').click();
     await expect(w.locator('[data-pm-paused]')).toHaveCount(0);
 
-    w.once('dialog', (d) => void d.accept());
     await pmMenu(w, path.basename(shop), 'close');
+    await answerClosePm(w, 'keep');
     await expect(board).toHaveCount(0);
     await pmMenu(w, path.basename(shop), 'board');
     await expect(board.locator('[data-pm-away="not-running"]')).toBeVisible({ timeout: 15_000 });

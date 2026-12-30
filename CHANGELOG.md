@@ -168,6 +168,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A slow line no longer stops your first Codex session.** Codex is downloaded the first time, about
   175 MB, also once after this update. The session used to give up after a minute. It now waits up to
   20 minutes, and the card tells you what it is waiting for. (Issue 2155)
+- **A closed PM says that it is closed, and its button is "Open this PM again"**, not "Resume". **Resume the
+  work** is now only for work that is paused. (Issue 2380)
 - **The bottom bar shows the Codex your sessions run**, not the one you installed. Hover it to see
   the installed one too, when it is a different version. (Issue 2155)
 
@@ -180,6 +182,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **Point at a count in the Sessions list to read what it counts, and click it to go there.** It names
   each item with the reason, and opens the PM's board with the first one in view. With the keyboard, press
   Tab from the project's heading. (Issue 2298)
+- **You can remove a PM, also one that has worked.** Closing a PM now asks what you mean: **Close for now**,
+  which keeps its row in the Sessions list, or **Remove this PM**, which takes the row away. Remove is in the
+  PM's menu and on its closed card too. It says first what you lose, such as a message you have not
+  sent or an item that is stuck, and what stays: the conversation, which you can open from the history as a plain session, and every
+  file, branch and worktree. A PM with a job open can't be removed, and the question says what to do
+  about it. (Issue 2380)
 
 ### Fixed
 
@@ -195,6 +203,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A PM you never opened stays off the screen when you change the layout.** Focus and then Grid, picked
   soon after the start or after you added a project, could put its card on the screen. It did not start.
   (Issue 2326)
+- **The ✕ on a PM's row in the Sessions list works.** Something you could not see lay over it, so a
+  click on it opened the PM. (Issue 2380)
+- **A PM you closed stays closed.** One closed while it was still starting, one closed by its own window's ✕,
+  and one you closed after handing work to it could start by themselves at a click on the row or after a
+  restart. (Issue 2316)
 - **Closing a maximized session brings back the sessions it had folded away.** They stayed folded, and
   you had to open them one by one, in the project on screen and in one that was not. (Issue 2285)
 - **Switchboard no longer bogs down a computer with many worktrees.** It read the numbers of every

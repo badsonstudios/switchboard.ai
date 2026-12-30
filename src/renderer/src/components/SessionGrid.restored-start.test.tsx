@@ -16,8 +16,12 @@ import { sessionStore } from '../store/session-store';
 import { registerBuiltinContributions } from '../bootstrap';
 import { rendererRegistry } from '../extensibility/registry-instance';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { SessionGrid, keepClosed, putPmAway, startOffScreen, type CardParams } from './SessionGrid';
+import { SessionGrid, keepClosed, putPmAway, startFirstUnseen, startOffScreen, type CardParams } from './SessionGrid';
+import { keepPmClosed, openPmOnly, setPmKeeper } from '../lib/hand-to-pm';
+import { loadDraft, clearDraft } from '../lib/composer-draft';
+import { sendFirstMessage } from '../lib/pm-first';
 import { loadPresentation, persistablePresentation } from '../lib/presentation';
+import { receiveSiblingMessage } from '../lib/sibling-inbox';
 import { restoredStarts, START_BATCH } from '../lib/start-queue';
 import { wakeCard } from '../lib/wake-cards';
 
@@ -55,16 +59,23 @@ let created: string[];
 /** the live session a card gets, when it is not its first one */
 let liveIds: Record<string, string>;
 let dropped: string[];
+let closed: string[];
 /** the conversation of a live session, as main holds it */
 let blocksOf: Record<string, unknown[]>;
 let exited: Set<(e: { sessionId: string; code: number }) => void>;
+/** what main says of the popped-out window that closed last; it can fail, or take its time */
+let byExit: () => Promise<unknown>;
 
 function installBridge(): void {
   created = [];
   liveIds = {};
   dropped = [];
+  closed = [];
+  moved = null;
+  location = 'grid';
   blocksOf = {};
   exited = new Set();
+  byExit = () => Promise.resolve(false);
   (window as unknown as { switchboard: unknown }).switchboard = {
     sessions: {
       create: (opts: { cardId: string }) => {
@@ -83,7 +94,10 @@ function installBridge(): void {
       setTaskLabel: () => Promise.resolve(),
       decidePermission: () => Promise.resolve(),
       allowAllSession: () => Promise.resolve(),
-      closeCard: () => Promise.resolve(),
+      closeCard: (cardId: string) => {
+        closed.push(cardId);
+        return Promise.resolve();
+      },
       dropLive: (cardId: string) => {
         dropped.push(cardId);
         return Promise.resolve();
@@ -104,11 +118,15 @@ function installBridge(): void {
     },
     transcripts: { binding: () => Promise.resolve(null), blocks: (id: string) => Promise.resolve(blocksOf[id] ?? []) },
     git: { status: () => Promise.resolve(null) },
+    popoutClosedByExit: () => byExit(),
   };
 }
 
 /** the card's "it became the active panel" listener, to fire by hand */
 let fireActive: ((e: { isActive: boolean }) => void) | null;
+/** which kind of window its card is in, and the card's own "it moved" listener */
+let location: 'grid' | 'popout' = 'grid';
+let moved: (() => void) | null = null;
 
 function panelProps(cardId: string, isActive: boolean): IDockviewPanelProps<CardParams> {
   return {
@@ -117,9 +135,14 @@ function panelProps(cardId: string, isActive: boolean): IDockviewPanelProps<Card
       title: 'acme',
       isVisible: true,
       isActive,
-      location: { type: 'grid' },
+      get location() {
+        return { type: location };
+      },
       onDidVisibilityChange: () => disposable,
-      onDidLocationChange: () => disposable,
+      onDidLocationChange: (cb: () => void) => {
+        moved = cb;
+        return disposable;
+      },
       onDidGroupChange: () => disposable,
       onDidActiveChange: (cb: (e: { isActive: boolean }) => void) => {
         fireActive = cb;
@@ -183,6 +206,7 @@ beforeEach(() => {
   installBridge();
   fireActive = null;
   sessionStore.setSessions([]);
+  sessionStore.setProjects([]);
   sessionStore.initPresentation(new Map());
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -300,7 +324,15 @@ describe('the card work is handed to is not started by being shown', () => {
     expect(keptClosed).toBe(false);
     return suspended;
   };
-  const lay = (id: string, row: object): void => sessionStore.setSessions([{ id, title: 'acme', ...row }] as never);
+  const lay = (id: string, row: object): void => {
+    sessionStore.setSessions([{ id, title: 'acme', ...row }] as never);
+    sessionStore.setProjects([
+      { id: 'p', name: 'Acme', color: 'red', commonDir: '/a/.git', primaryPath: '/a', hiddenWorktrees: [], pms: [id], worktrees: null },
+    ] as never);
+  };
+  const OPEN = 'Open this PM again';
+  const press = (words: string): Promise<void> =>
+    act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === words)!.click());
 
   it('closed, or ended before its card was looked at: shown closed, and it stays that until it is opened', async () => {
     for (const status of ['suspended', 'ended', 'crashed']) {
@@ -308,9 +340,11 @@ describe('the card work is handed to is not started by being shown', () => {
       lay(id, { status, conversation: true });
       expect(kept(id), status).toBe(true);
       await mountCard(id, true);
-      expect(host.textContent, status).toContain('Resume');
+      expect(host.textContent, status).toContain('This PM is closed');
+      // that word is for paused work (issue 2380)
+      expect(host.textContent, status).not.toContain('Resume');
       expect(created, status).toEqual([]);
-      await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Resume')!.click());
+      await press(OPEN);
       await flush();
       expect(created, status).toEqual([id]);
       expect(sessionStore.getPresentation(id), status).toMatchObject({ suspended: false, keptClosed: false });
@@ -320,7 +354,7 @@ describe('the card work is handed to is not started by being shown', () => {
     }
   });
 
-  it('closed by the user: saved with its card, so nothing starts it by showing it, until Resume (issue 2256)', async () => {
+  it('closed by the user: saved with its card, so nothing starts it by showing it, until it is opened again (issue 2256)', async () => {
     for (const status of ['idle', 'working', 'crashed', 'ended', 'suspended']) {
       const id = `card-${++seq}`;
       lay(id, { status, conversation: true });
@@ -332,7 +366,7 @@ describe('the card work is handed to is not started by being shown', () => {
       expect(map.get(id), status).toMatchObject(closed);
       await mountCard(id, true);
       expect(created, status).toEqual([]);
-      await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Resume')!.click());
+      await press(OPEN);
       await flush();
       expect(created, status).toEqual([id]);
       expect(sessionStore.getPresentation(id), status).toMatchObject({ suspended: false, keptClosed: false });
@@ -392,6 +426,170 @@ describe('the card work is handed to is not started by being shown', () => {
     await act(async () => answer());
     await start;
     expect(sessionStore.getPresentation(off)).toMatchObject({ suspended: false, keptClosed: false });
+  });
+
+  // ── issue 2316: three ways in which a PM the user closed came back ─────────
+  /** its start hangs until this is called */
+  const slowStart = (): (() => void) => {
+    let go = (): void => {};
+    const { sessions } = (window as unknown as { switchboard: { sessions: { create: (o: { cardId: string }) => Promise<unknown> } } }).switchboard;
+    const create = sessions.create;
+    sessions.create = async (o) => {
+      await new Promise<void>((yes) => (go = yes));
+      return create(o);
+    };
+    return () => go();
+  };
+  /** closed, now and in the next window, and a click on its row starts nothing */
+  const staysClosed = async (id: string): Promise<void> => {
+    lay(id, { status: 'suspended', conversation: true });
+    const { map } = loadPresentation({ presentation: persistablePresentation(sessionStore.getState().presentation) });
+    expect(map.get(id)).toMatchObject({ suspended: true, keptClosed: true });
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    created = [];
+    for (const presentation of [sessionStore.getState().presentation, map]) {
+      sessionStore.initPresentation(presentation);
+      openPmOnly(id);
+      await mountCard(id, true);
+      expect(host.textContent).toContain('This PM is closed');
+      expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining([OPEN, 'Remove this PM']));
+      expect(created).toEqual([]);
+      await act(async () => root!.unmount());
+      root = createRoot(host);
+    }
+  };
+
+  it.each(['on screen', 'in a project that is not on screen'])('closed by the user while it was starting, %s', async (where) => {
+    const id = `card-${++seq}`;
+    const answer = slowStart();
+    lay(id, { status: 'suspended', conversation: true });
+    const start = where === 'on screen' ? await mountCard(id, true) : startOffScreen(id, 'acme', { folder: 'C:/acme' });
+    act(() => putPmAway(id));
+    closed = [];
+    await act(async () => answer());
+    await start;
+    await flush();
+    expect(created).toEqual([id]);
+    // what came up ends again, and nothing counts as its session
+    expect(closed).toEqual([id]);
+    expect(sessionStore.cardIdForLive(`live-${id}`)).not.toBe(id);
+    await staysClosed(id);
+  });
+
+  it('closed by the user while its first message was on its way: the words are in its box again', async () => {
+    const id = `card-${++seq}`;
+    (window as unknown as { switchboard: { pm?: object } }).switchboard.pm = { firstMessage: () => Promise.resolve({ ok: true, startId: 's' }) };
+    const answer = slowStart();
+    lay(id, { status: 'not-started' });
+    expect(await sendFirstMessage(id, 'Do the tickets')).toEqual({ ok: true, startId: 's' });
+    expect(loadDraft(id)).toBe('');
+    const start = startFirstUnseen({ cardId: id, folder: 'C:/acme', title: 'acme', startId: 's' });
+    act(() => putPmAway(id));
+    closed = [];
+    await act(async () => answer());
+    await act(async () => start);
+    expect(closed).toEqual([id]);
+    expect(loadDraft(id)).toBe('Do the tickets');
+    clearDraft(id);
+    await staysClosed(id);
+  });
+
+  it.each([false, true])('its own window closed by the user, with its start under way: %s', async (starting) => {
+    const id = `card-${++seq}`;
+    const answer = starting ? slowStart() : undefined;
+    lay(id, { status: 'idle', conversation: true });
+    location = 'popout';
+    await mountCard(id, true);
+    let say = (): void => {};
+    byExit = () => new Promise((yes) => (say = () => yes(false)));
+    location = 'grid';
+    act(() => moved!());
+    expect(sessionStore.getPresentation(id).suspended).toBe(true);
+    // the start lands before main has said who closed the window
+    if (answer) await act(async () => answer());
+    await act(async () => say());
+    expect(dropped).toEqual([id]);
+    await staysClosed(id);
+  });
+
+  it.each([
+    ['the app was asked to exit, also when it stayed', () => Promise.resolve(true)],
+    ['main has no answer', () => Promise.reject(new Error('gone'))],
+    ['main refused the question', () => Promise.resolve(undefined)],
+  ])('its window closed and %s: it is not marked as closed by the user', async (_why, answer) => {
+    const id = `card-${++seq}`;
+    lay(id, { status: 'idle', conversation: true });
+    location = 'popout';
+    await mountCard(id, true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    byExit = answer;
+    location = 'grid';
+    await act(async () => moved!());
+    await flush();
+    expect(sessionStore.getPresentation(id)).toMatchObject({ suspended: true, keptClosed: false });
+  });
+
+  // `pmHasStarted` where a start lands (`startLanded`); the function itself is `hand-to-pm.test`'s
+  it('only shown closed, then opened: closed after that, a click on its row does not start it', async () => {
+    const id = `card-${++seq}`;
+    lay(id, { status: 'suspended', conversation: true });
+    const off = setPmKeeper(keepClosed);
+    keepPmClosed(id);
+    await mountCard(id, true);
+    await press(OPEN);
+    await flush();
+    expect(created).toEqual([id]);
+    act(() => sessionStore.setPresentation(id, { suspended: true }));
+    act(() => openPmOnly(id));
+    off();
+    expect(sessionStore.getPresentation(id).suspended).toBe(true);
+  });
+
+  it('removed while it was starting: what comes up ends again, and is nobody’s (issue 2380)', async () => {
+    const id = `card-${++seq}`;
+    const answer = slowStart();
+    lay(id, { status: 'suspended', conversation: true });
+    const start = startOffScreen(id, 'acme', { folder: 'C:/acme' });
+    act(() => sessionStore.dropSession(id));
+    closed = [];
+    await act(async () => answer());
+    await start;
+    expect(created).toEqual([id]);
+    expect(closed).toEqual([id]);
+    expect(sessionStore.cardIdForLive(`live-${id}`)).not.toBe(id);
+  });
+
+  it('closed, with a message of another session waiting: every word on its card is of opening, also while it opens', async () => {
+    const id = `card-${++seq}`;
+    lay(id, { status: 'suspended', conversation: true });
+    keepClosed(id);
+    act(() => void receiveSiblingMessage({ cardId: id, deliveryId: 'm', from: { id: 'w', name: 'Worker' }, text: 'done', at: '2026-12-29T10:00:00Z' }));
+    const answer = slowStart();
+    await mountCard(id, true);
+    const card = host.querySelector('[data-testid="card-waiting-messages"]')!;
+    expect(card.textContent).toContain('Not sent. Choose “Open this PM again”, and it waits in its prompt box until you press Enter.');
+    expect(host.textContent).not.toMatch(/resum|suspend/i);
+    await press(OPEN);
+    expect(host.textContent).toContain('Opening acme…');
+    expect(host.textContent).not.toMatch(/resum|suspend/i);
+    await act(async () => answer());
+    await flush();
+    // ended on screen: that card has another button, and the line names that one
+    await act(async () => exited.forEach((cb) => cb({ sessionId: `live-${id}`, code: 3 })));
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toContain('Restart');
+    expect(host.querySelector('[data-testid="card-waiting-messages"]')!.textContent).toContain('Choose “Restart”, and it waits');
+    expect(host.textContent).not.toMatch(/resum|suspend/i);
+  });
+
+  it('its window closed before anybody wrote to it: it still waits for its first message', async () => {
+    const id = `card-${++seq}`;
+    lay(id, { status: 'not-started' });
+    location = 'popout';
+    await mountCard(id, true);
+    location = 'grid';
+    act(() => moved!());
+    expect(sessionStore.getPresentation(id).suspended).toBe(false);
   });
 
   it('at work, never asked anything, or gone: nothing to keep closed', () => {

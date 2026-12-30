@@ -18,8 +18,9 @@ import { rememberEffortSet } from './components/EffortChip';
 import { NewWorktreeDialog } from './components/NewWorktreeDialog';
 import type { PmAnswer } from '../../shared/pm';
 import { pmsOf, type NewPm } from '../../shared/project-pms';
-import { pmRefusalWords } from './lib/pm-role';
+import { pmRefusalWords } from './lib/pm-refusals';
 import { NewPmDialog, type NewPmStart } from './components/NewPmDialog';
+import { ClosePmHost } from './components/ClosePmDialog';
 import { PmPickerHost } from './components/PmPicker';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog';
 import { BusyFolderDialog } from './components/BusyFolderDialog';
@@ -3774,6 +3775,7 @@ export function App(): React.JSX.Element {
           the link was clicked in */}
       <AppLinkPromptHost />
       <PmPickerHost />
+      <ClosePmHost />
       <TitleBar
         version={bridge.appVersion}
         identity={BUILD_IDENTITY}

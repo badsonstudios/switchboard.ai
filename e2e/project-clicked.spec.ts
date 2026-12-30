@@ -14,7 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { launchApp, LaunchedApp, setTheme, skipPopoutOnLinux } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
-import { palette, row } from './fixtures/two-projects';
+import { answerClosePm, palette, row } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -159,6 +159,7 @@ test.describe('which project a new worktree is for (issue 2237)', () => {
     // the project's PM comes up in its place, and is put away too: nothing is in front
     await expect(w.locator('.dv-tab').filter({ hasText: `PM: ${FIRST}` })).toBeVisible({ timeout: 15_000 });
     await w.locator('.dv-tab .identity-tab').first().click({ button: 'middle' });
+    await answerClosePm(w, 'keep');
     await expect(w.locator('.dv-tab')).toHaveCount(0);
     await press();
     await expect(ask.locator('option:checked')).toHaveText('Pick a project', { timeout: 15_000 });

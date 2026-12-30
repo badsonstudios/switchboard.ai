@@ -11,6 +11,7 @@ import { answered } from '../../../shared/ipc/refusal';
 import { isSessionNotStarted } from '../../../shared/sessions';
 import type { WakeCardRequest } from '../../../shared/started-sessions';
 import { newSessionModeOf } from './new-session-mode';
+import { pmHasStarted } from './hand-to-pm';
 import { sessionStore } from '../store/session-store';
 import { restoredStarts, type StartQueue } from './start-queue';
 
@@ -48,6 +49,9 @@ export function wakeCard(r: WakeCardRequest, queue: Queue = restoredStarts): voi
   const { cardId, folder, title } = r;
   const sessions = window.switchboard.sessions;
   inTurn(queue, cardId, async () => {
+    // removed while it waited in line (issue 2380): there is nothing to open, and nobody waits for it
+    if (sessionStore.wasDropped(cardId)) return;
+    const wasClosed = sessionStore.getPresentation(cardId).keptClosed;
     try {
       const record = answered(
         await sessions.create({
@@ -60,6 +64,10 @@ export function wakeCard(r: WakeCardRequest, queue: Queue = restoredStarts): voi
         })
       );
       if (record && !isSessionNotStarted(record)) {
+        // the user closed or removed it while it came up: it ends again (issue 2316)
+        const closed = !wasClosed && sessionStore.getPresentation(cardId).keptClosed;
+        if (closed || sessionStore.wasDropped(cardId)) return void sessions.closeCard(cardId);
+        pmHasStarted(cardId);
         sessionStore.setPresentation(cardId, { suspended: false });
         sessionStore.clearCardNotStarted(cardId);
         sessionStore.mapLiveToCard(record.id, cardId);

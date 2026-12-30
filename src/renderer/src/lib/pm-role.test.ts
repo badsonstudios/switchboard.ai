@@ -11,7 +11,8 @@ import { resetPmRecordsForTest, setPmRecord } from './pm-records';
 import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { setPmKeeper } from './hand-to-pm';
 import { subscribeAnnouncements } from './live-region';
-import { PM_REFUSALS, controlProject, pmMenuItems, pmRefusalWords, pmRoleMenuItems, projectWorkItems } from './pm-role';
+import { PM_REFUSALS, pmRefusalWords } from './pm-refusals';
+import { controlProject, pmMenuItems, pmRoleMenuItems, projectWorkItems } from './pm-role';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { resetStartedForTest, setStartedBy } from './started-sessions';
 
@@ -83,21 +84,22 @@ describe('Make this a PM, Make this a plain session, Remove this PM (issue 2352)
     expect(names()).toEqual([]);
   });
 
-  it('a PM can be made a plain session, dimmed with the reason while it has a job open; one nobody wrote to is removed instead', () => {
+  it('a PM can be made a plain session, dimmed with the reason while it has a job open; removing is offered for every one, and says there what is in its way (issue 2380)', () => {
     hold({ past: [job('finished')] });
-    expect(role()).toMatchObject([{ id: 'pm-unmake', can: true }]);
+    const remove = { id: 'pm-remove', can: true };
+    expect(role()).toMatchObject([{ id: 'pm-unmake', can: true }, remove]);
     for (const state of ['running', 'paused'] as const) {
       hold({ job: job(state) });
-      expect(role()).toMatchObject([{ id: 'pm-unmake', can: false, title: t('pm.menu.unmakeJobOpen') }]);
+      expect(role()).toMatchObject([{ id: 'pm-unmake', can: false, title: t('pm.menu.unmakeJobOpen') }, remove]);
     }
     hold({});
     expect(names({ status: 'not-started' })).toEqual(['pm-remove']);
     // one with a past has worked, whatever became of its conversation
     hold({ past: [job('finished')] });
-    expect(names({ status: 'not-started' })).toEqual(['pm-unmake']);
+    expect(names({ status: 'not-started' })).toEqual(['pm-unmake', 'pm-remove']);
     // the project's own command is under way in its name
     hold({ job: { ...job('finished'), report: 'wrap-up' } });
-    expect(role()).toMatchObject([{ id: 'pm-unmake', can: false, title: t('pm.menu.unmakeCommandsRun') }]);
+    expect(role()).toMatchObject([{ id: 'pm-unmake', can: false, title: t('pm.menu.unmakeCommandsRun') }, remove]);
   });
 
   it('asks main, and says main’s refusal in the window’s words', async () => {

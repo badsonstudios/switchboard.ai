@@ -199,7 +199,8 @@ export function shownStatusOf(cardId: string): ReturnType<typeof shownStatus> {
     sessionStore.hasHeldQuestion(cardId),
     sessionStore.isWaitDismissed(cardId),
     sessionStore.backgroundTasksFor(cardId).length > 0,
-    sessionStore.getCalls().get(cardId) === 'waiting'
+    sessionStore.getCalls().get(cardId) === 'waiting',
+    sessionStore.isPmShownClosed(cardId)
   );
 }
 

@@ -278,6 +278,8 @@
   [data-list-look='boxed'] .rail-row[data-pm]:hover > [data-row-actions] > .rail-x ~ *,
   [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x:focus-visible ~ * {
     opacity: 0;
+    /* it lies over the ✕, and an unseen badge took the click (issue 2380) */
+    pointer-events: none;
   }
   @container rail-list (max-width: 240px) {
     [data-list-look='boxed'] .rail-row[data-pm] > [data-row-actions] > .rail-x {

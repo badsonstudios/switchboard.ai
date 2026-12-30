@@ -256,7 +256,7 @@ describe('send_to_session to a card with no session running (issue 2002)', () =>
 describe('list_sessions renders the card row like an exited session', () => {
   it('by card id, as exited, with what a message to it does', () => {
     const text = renderSessions([ALPHA, BETA_ROW], 'live-a');
-    expect(text).toContain('- Beta [id card-b] — exited (your message will wait until the user resumes it) — /p/beta');
+    expect(text).toContain('- Beta [id card-b] — exited (your message will wait until the user opens it again) — /p/beta');
     expect(text).toContain('- Alpha [id live-a] (this session) — idle');
   });
 });

@@ -1,5 +1,4 @@
-// The PM's own item in the session menu, and main's refusals in the window's
-// words (issue 2143, part B).
+// The PM's own item in the session menu (issue 2143, part B).
 //
 // The board, which is the PM's own and is there whether or not it runs (issues
 // 2255 and 2353): opened here, a PM that is closed stays closed. And the board's
@@ -7,19 +6,22 @@
 // and Stop, or Resume while it is paused. A job is given in the chat.
 //
 // And the role itself (issue 2352): Make this a PM, Make this a plain session, and
-// Remove this PM for one nobody has written to. Main decides each; what is offered
-// here is only what it could do.
+// Remove this PM (`close-pm`, issue 2380). Main decides each; what is offered here
+// is only what it could do. Remove is there while a job is open too: it says how
+// to finish the work or give it up.
 import i18next from 'i18next';
-import { allJobs, commandsRun, openJobs, type JobControl, type PmAnswer, type PmRefusal, type ProjectControlled } from '../../../shared/pm';
+import { allJobs, commandsRun, openJobs, type JobControl, type PmAnswer, type ProjectControlled } from '../../../shared/pm';
 import { jobControls } from '../../../shared/pm-board';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
+import { removePm } from './close-pm';
 import { announce } from './live-region';
 import { isPmCard, keepPmClosed } from './hand-to-pm';
 import { nativeAlert } from './native-dialog';
 import { sessionStore } from '../store/session-store';
 import { pmRecordFor, projectControlsNow } from './pm-records';
+import { pmRefusalWords } from './pm-refusals';
 import { pmsBeside } from '../../../shared/project-pms';
 import { openSessionLink } from './session-link';
 import { startedByFor } from './started-sessions';
@@ -135,8 +137,8 @@ export function pmMenuItems(s: { id: string; providerId?: string }, t: Translate
   ];
 }
 
-type RoleAsk = 'make' | 'unmake' | 'remove';
-const ROLE_DONE: Record<RoleAsk, string> = { make: 'pm.role.made', unmake: 'pm.role.unmade', remove: 'pm.role.removed' };
+type RoleAsk = 'make' | 'unmake';
+const ROLE_DONE: Record<RoleAsk, string> = { make: 'pm.role.made', unmake: 'pm.role.unmade' };
 
 async function askRole(what: RoleAsk, cardId: string, view?: Window): Promise<void> {
   const t: Translate = (key, vars) => String(i18next.t(key, vars));
@@ -167,46 +169,11 @@ export function pmRoleMenuItems(s: { id: string; providerId?: string; status?: s
   ];
   const record = pmRecordFor(s.id);
   if (!record) return canBePm(s) ? item('make') : [];
+  const remove: RailGroupMenuItem[] = [
+    { id: 'pm-remove', label: t('pm.menu.remove'), can: true, title: t('pm.menu.removeHint'), run: () => void removePm(s.id, view) },
+  ];
   // one with a job behind it has worked, whatever became of its conversation
-  if (s.status === 'not-started' && allJobs(record).length === 0) return item('remove');
+  if (s.status === 'not-started' && allJobs(record).length === 0) return remove;
   const busy = openJobs(record).length > 0 ? 'pm.menu.unmakeJobOpen' : commandsRun(record) ? 'pm.menu.unmakeCommandsRun' : undefined;
-  return item('unmake', !busy, busy);
-}
-
-/**
- * Main's refusal, in the window's words. A `Record` over every code, so a new
- * one does not compile until it has a sentence. `bad-request` stands for
- * several things (too long, control characters), and main's own sentence says
- * which.
- */
-const REFUSED: Record<PmRefusal, string> = {
-  'bad-request': 'pm.refused.badRequest',
-  'not-a-pm': 'pm.refused.notAPm',
-  'no-job': 'pm.refused.noJob',
-  'not-running': 'pm.refused.notRunning',
-  'no-text': 'pm.refused.noText',
-  'already-started': 'pm.refused.alreadyStarted',
-  starting: 'pm.refused.starting',
-  'folder-gone': 'pm.refused.folderGone',
-  'not-opened': 'pm.refused.notOpened',
-  'paused-again': 'pm.refused.pausedAgain',
-  'job-finished': 'pm.refused.jobFinished',
-  'read-only': 'pm.refused.readOnly',
-  'no-session': 'pm.refused.noSession',
-  'no-project': 'pm.refused.noProject',
-  'no-worktree': 'pm.refused.noWorktree',
-  'already-a-pm': 'pm.refused.alreadyAPm',
-  'other-ai': 'pm.refused.otherAi',
-  'not-yours': 'pm.refused.notYours',
-  'job-open': 'pm.refused.jobOpen',
-  'commands-run': 'pm.refused.commandsRun',
-  'not-started': 'pm.refused.notStarted',
-};
-export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];
-
-/** `null`: no answer came back at all. */
-export function pmRefusalWords(t: Translate, refusal: { reason: PmRefusal; message?: string } | null): string {
-  if (!refusal) return t('pm.refused.noAnswer');
-  if (refusal.reason === 'bad-request' && refusal.message) return refusal.message;
-  return t(REFUSED[refusal.reason] ?? 'pm.refused.noAnswer');
+  return [...item('unmake', !busy, busy), ...remove];
 }

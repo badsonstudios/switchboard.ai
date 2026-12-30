@@ -447,7 +447,16 @@ test.describe('several PMs in the Sessions list (issue 2354)', () => {
     await expect(rowOf(w, saved.id(OWN[0]))).toHaveCount(0, { timeout: 15_000 });
     await staysOn(OWN[1], 'a session closed');
     await close(PMS.release);
+    await expect(w.locator('[data-close-pm="keep"]')).toBeFocused();
+    await w.keyboard.press('Enter');
     await staysOn(PMS.release, 'a PM closed');
+    // ...until it is removed (issue 2380): then its place is the next row's. The new one, which has no job open
+    const docs = rail(w).locator('.rail-row[data-pm]').filter({ hasText: 'Docs' });
+    await docs.locator('[data-row-actions] .rail-x').focus();
+    await w.keyboard.press('Enter');
+    await w.locator('[data-close-pm="remove"]').press('Enter');
+    await expect(docs).toHaveCount(0, { timeout: 15_000 });
+    await staysOn(OWN[1], 'a PM removed');
   });
 
   test('a click on the heading folds, a click on a PM opens that PM and starts none, and the strip has the same order', async () => {

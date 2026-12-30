@@ -15,6 +15,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { SessionRow } from './SessionRow';
 import { RailSession } from '../model/types';
+import { sessionStore } from '../store/session-store';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -89,6 +90,22 @@ describe('the session row on its own (issue 1143)', () => {
     expect(host.querySelector('[data-rail-label="c1"]')!.textContent).toBe('—');
     expect(row(host).dataset.needsYou).toBe('false');
     expect(row(host).dataset.pinned).toBe('false');
+  });
+
+  it('a PM whose card says that it is closed is "closed" here too, and a session stays "suspended" (issue 2380)', async () => {
+    sessionStore.setProjects([
+      { id: 'p', name: 'Mill', color: 'red', commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], pms: ['c1'], worktrees: null },
+    ] as never);
+    for (const id of ['c1', 'c2']) sessionStore.setPresentation(id, { suspended: true });
+    try {
+      for (const [id, word] of [['c1', 'closed'], ['c2', 'suspended']] as const) {
+        const host = await mountRow({ session: { ...SESSION, id, status: 'suspended' } });
+        expect(host.querySelector(`[data-rail-state="${id}"]`)!.textContent).toBe(word);
+      }
+    } finally {
+      sessionStore.setProjects([]);
+      sessionStore.initPresentation(new Map());
+    }
   });
 
   it('is lit by being COUNTED, whatever its status says', async () => {
