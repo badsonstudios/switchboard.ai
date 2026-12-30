@@ -46,9 +46,16 @@ describe('schedules', () => {
   });
 
   it('the list of a Stop hook: none is an empty list, and a CLI that sends none is not', () => {
-    expect(sessionCronsOf({ session_crons: [{ id: 'a' }, { id: 5 }, null] })).toEqual(['a']);
+    expect(sessionCronsOf({ session_crons: [{ id: 'a' }, { id: 'b' }] })).toEqual(['a', 'b']);
     expect(sessionCronsOf({ session_crons: [] })).toEqual([]);
     expect(sessionCronsOf({})).toBeUndefined();
+  });
+
+  it('...and one with an entry we cannot read is not known, so it takes no schedule away (issue 2432)', () => {
+    for (const odd of [{ id: 5 }, { id: '' }, { taskId: 'job1' }, null]) {
+      expect(sessionCronsOf({ session_crons: [odd] })).toBeUndefined();
+      expect(sessionCronsOf({ session_crons: [{ id: 'a' }, odd] })).toBeUndefined();
+    }
   });
 });
 
@@ -87,6 +94,45 @@ describe('StreamSchedules', () => {
     w.s.listed('l', ['new']);
     w.now = 999_999;
     expect(w.s.isSet('l')).toBe(true);
+  });
+
+  it('one that only the list names is over after a day: nothing else may ever take it off (issue 2432)', () => {
+    const w = world();
+    w.s.listed('l1', ['wakeup']);
+    expect(w.card).toEqual([{ id: 'wakeup', until: 1000 + DAY, listed: true }]);
+    // the app was closed at its time, and the CLI dropped it without a turn
+    w.s.forgetSession('l1');
+    w.now = 1000 + HOUR;
+    w.s.opened('l2', true);
+    expect(w.s.isSet('l2')).toBe(true);
+    w.now = 1000 + DAY;
+    expect(w.s.isSet('l2')).toBe(false);
+    // still on the list by then: it is set after all
+    w.s.listed('l2', ['wakeup']);
+    expect(w.s.isSet('l2')).toBe(true);
+    // one whose end we know keeps it
+    w.s.ingest('l2', set('month', 30 * DAY));
+    w.s.listed('l2', ['month']);
+    expect(w.card).toEqual([{ id: 'month', until: 30 * DAY }]);
+  });
+
+  it('...a day after the LAST list that names it, also over a restart (issue 2432)', () => {
+    const w = world();
+    for (let day = 0; day < 3; day++) {
+      w.s.listed(`l${day}`, ['daily']);
+      w.now += 20 * HOUR;
+      expect(w.s.isSet(`l${day}`)).toBe(true);
+      // it ran, and that turn's list names it again
+      w.s.listed(`l${day}`, ['daily']);
+      w.now += 23 * HOUR;
+      expect(w.s.isSet(`l${day}`)).toBe(true);
+      w.s.forgetSession(`l${day}`);
+      w.card = sessionSchedulesOf(JSON.parse(JSON.stringify(w.card)))!;
+      w.s.opened(`l${day + 1}`, true);
+      expect(w.s.isSet(`l${day + 1}`)).toBe(true);
+    }
+    w.now += HOUR;
+    expect(w.s.isSet('l3')).toBe(false);
   });
 
   it('is on the card, and set again with the conversation; a new conversation has none', () => {

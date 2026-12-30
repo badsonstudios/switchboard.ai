@@ -51,8 +51,13 @@ export function schedules(m: Record<string, unknown>, now: number = Date.now()):
   });
 }
 
-/** The jobs in a `Stop` hook's `session_crons`; undefined when this CLI does not send them. */
+/**
+ * The jobs in a `Stop` hook's `session_crons`; undefined when this CLI does not send
+ * them, or names one in a way we cannot read. A list with a hole in it is not known: it
+ * would take the schedules we do know away, and the session would sleep (issue 2432).
+ */
 export function sessionCronsOf(hook: Record<string, unknown>): string[] | undefined {
   if (!Array.isArray(hook.session_crons)) return undefined;
-  return (hook.session_crons as unknown[]).map((c) => record(c).id).filter((id): id is string => typeof id === 'string' && id !== '');
+  const ids = (hook.session_crons as unknown[]).map((c) => record(c).id);
+  return ids.every((id): id is string => typeof id === 'string' && id !== '') ? ids : undefined;
 }

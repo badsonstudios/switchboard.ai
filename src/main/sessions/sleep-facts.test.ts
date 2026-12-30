@@ -2,7 +2,7 @@
 // awake, and a message is on the disk before anything goes on.
 import { describe, expect, it } from 'vitest';
 import type { CardSleep } from '../../shared/worker-sleep';
-import { isAtWork, keepSleep, windowSaysOf, type WorkFacts } from './sleep-facts';
+import { isAtWork, keepSleep, onlyScheduled, windowSaysOf, type WorkFacts } from './sleep-facts';
 
 const none: WorkFacts = {
   background: () => [],
@@ -33,6 +33,20 @@ describe('isAtWork', () => {
   it('asks about this session', () => {
     expect(isAtWork('l', { ...none, scheduled: (id) => id === 'l' })).toBe(true);
     expect(isAtWork('other', { ...none, scheduled: (id) => id === 'l' })).toBe(false);
+  });
+});
+
+describe('onlyScheduled (issue 2432)', () => {
+  it.each<[string, Partial<WorkFacts>]>([
+    ['a wake-up', { wakeupDue: () => 5 }],
+    ['a schedule', { scheduled: () => true }],
+  ])('%s and nothing else', (_what, set) => {
+    expect(onlyScheduled('l', none)).toBe(false);
+    expect(onlyScheduled('l', { ...none, ...set })).toBe(true);
+    expect(onlyScheduled('l', { ...none, wakeupDue: () => 5, scheduled: () => true })).toBe(true);
+    for (const more of [{ background: () => [{}] }, { workers: () => [{ state: 'running' }] }, { continues: () => ({}) }, { owedReview: () => true }]) {
+      expect(onlyScheduled('l', { ...none, ...set, ...more })).toBe(false);
+    }
   });
 });
 

@@ -9298,6 +9298,7 @@ describe("a project's PM (issue 2254)", () => {
   const world = (over: Partial<PersistedSession> = {}) => {
     const w = {
       idle: true,
+      owed: 0,
       held: undefined as { standing?: string; prompt?: string } | undefined,
       told: undefined as string | undefined,
     };
@@ -9311,6 +9312,7 @@ describe("a project's PM (issue 2254)", () => {
         statusChanged: () => undefined,
         ended: () => undefined,
         isIdlePm: () => w.idle,
+        waitsFor: () => w.owed,
         pmStanding: () => w.told,
       },
     });
@@ -9324,6 +9326,13 @@ describe("a project's PM (issue 2254)", () => {
     expect(w.h.created).toHaveLength(0);
     expect(w.h.upserted).toEqual([]);
     expect((await listed(w.h))[0]).toMatchObject({ cardId: 'card-1', notStarted: true });
+  });
+
+  it('the list says how much waits for one the user closed (issue 2432)', async () => {
+    const w = world();
+    expect((await listed(w.h))[0]).not.toHaveProperty('owed');
+    w.owed = 2;
+    expect((await listed(w.h))[0]).toMatchObject({ cardId: 'card-1', owed: 2 });
   });
 
   it('its first message starts it, and from then on it is a session like any other', async () => {
@@ -9377,7 +9386,7 @@ describe('a worker session that sleeps (issue 2377)', () => {
   let folder: string;
   tempDirEach('sb-2377-ipc-', (d) => (folder = d));
   const world = (over: Partial<PersistedSession> = {}) => {
-    const w = { stays: false, let: [] as string[], ended: [] as unknown[], answered: [] as string[], hold: undefined as SleepHold | undefined };
+    const w = { stays: false, scheduled: false, let: [] as string[], ended: [] as unknown[], answered: [] as string[], hold: undefined as SleepHold | undefined };
     const h = harness({ resume: { canResume: () => true } }, folder, {
       prior: priorCard({ folder, nativeSessionId: 'conv-1', ...over }),
       startedSessions: {
@@ -9390,6 +9399,7 @@ describe('a worker session that sleeps (issue 2377)', () => {
         letStart: (cardId: string) => void w.let.push(cardId),
         cardAnswered: (cardId: string) => void w.answered.push(cardId),
         sleepHold: () => w.hold,
+        awakeForSchedule: () => w.scheduled,
       },
     });
     return Object.assign(w, { h, start: () => h.call('sessions:create', { cardId: 'card-1', folder, title: 't' }) });
@@ -9431,6 +9441,13 @@ describe('a worker session that sleeps (issue 2377)', () => {
     expect(r).toMatchObject({ unread: { count: 1 } });
     expect(r).not.toHaveProperty('asleep');
     expect(await row(world().h)).not.toHaveProperty('unread');
+  });
+
+  it('says of one that a schedule keeps awake that it does (issue 2432)', async () => {
+    const w = world();
+    expect(await row(w.h)).not.toHaveProperty('scheduled');
+    w.scheduled = true;
+    expect(await row(w.h)).toMatchObject({ scheduled: true });
   });
 
   it('`@` offers it with the running ones', async () => {

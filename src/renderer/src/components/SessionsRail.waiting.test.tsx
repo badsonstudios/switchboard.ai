@@ -141,6 +141,18 @@ describe('the waiting mark', () => {
     expect(mark('card-b')?.textContent).toBe('1');
   });
 
+  it('counts what is kept for a PM the user closed, with what other sessions left it (issue 2432)', async () => {
+    const pm = { ...session('card-a'), status: 'suspended' as const };
+    await mount([{ ...pm, owed: 2 }]);
+    expect(mark('card-a')?.textContent).toBe('2');
+    expect(rowName('card-a')).toContain('2 messages wait until you open it again');
+    await act(async () => receiveSiblingMessage(msg('card-a')));
+    expect(mark('card-a')?.textContent).toBe('3');
+    // opened: it has them
+    await mount([pm]);
+    expect(mark('card-a')?.textContent).toBe('1');
+  });
+
   it('goes away when the messages do', async () => {
     const m = msg('card-b');
     await act(async () => {

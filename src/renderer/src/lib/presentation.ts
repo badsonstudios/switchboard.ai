@@ -27,6 +27,7 @@
 //                            authorities waiting to disagree. `suspended` is a
 //                            lifecycle fact about a live session, and a fresh
 //                            launch has none.
+import { PRESENTATION_KEY } from '../../../shared/kept-closed';
 import type { PanelId } from '../extensibility/contributions';
 import { DEFAULT_PANEL_ID } from '../extensibility/contributions';
 import type { SlotRef } from './dock-slot';
@@ -123,7 +124,7 @@ export interface PersistedPresentation {
   keptClosed?: boolean;
 }
 
-export const PRESENTATION_KEY = 'presentation';
+export { PRESENTATION_KEY };
 /** P2-E12-08 stored one ui-blob key per card. Migrated on load, then deleted. */
 export const LEGACY_VIEW_PREFIX = 'viewTab.';
 

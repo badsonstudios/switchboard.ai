@@ -1352,6 +1352,11 @@ export class SessionStore {
     return this.state.sessions.find((s) => s.id === cardId)?.asleep;
   }
 
+  /** How much waits for one card: a PM the user closed (issue 2432). 0 for any other. */
+  getCardOwed(cardId: string | undefined): number {
+    return (cardId && this.state.sessions.find((s) => s.id === cardId)?.owed) || 0;
+  }
+
   /**
    * The way back after an AI switch (#1294). The STORED object, never a fresh
    * one, so `useSyncExternalStore` settles: it only changes identity when

@@ -7819,6 +7819,20 @@ of another PM. So:
   way when the PM is closed is ended when it lands. The windows close too when the app is asked to exit,
   also when that exit is cancelled or waits for a file to be saved, and then nobody closed the PM. Only
   main knows which it was (`PopoutCloses`), so the window asks main, and without an answer sets no mark.
+- **A PM the user closed stays closed over a restart too** (issue 2432, 2026-12-30). Until then the pick-up after
+  a relaunch opened it when a worker session of its had not reported, and what was held for its worker sessions went
+  in. Main now reads `keptClosed` from the saved file before it takes anything up (`shared/kept-closed.ts`), and one
+  rule in `JobResume` covers every way in: the restart, the second try after a usage limit, the end of a weekly pause.
+  **Its worker sessions are treated as with the app open all along**: one whose turn was cut off is opened and ends
+  that turn, quiet ones open beside it and are sent nothing, and with none at work nothing starts. What they report
+  and what the restart did is kept, and goes in once, as one message, when the user opens the PM. A weekly pause ends
+  then too. The mark is the user's only: one that went with a quit, a crash or an update, in a window of its own too, has none, and
+  comes back as before.
+- **What waits for it is counted on its row**, in the number the list has for messages from other sessions
+  (`JobResume.waitsFor`): its reports, or 1 for anything else it is to be told, also when its work is paused. No
+  mark of its own, but words of its own (`owedToPm`): there is nothing to read or send, the PM gets it by itself.
+  They are on the row as well as on the number, which the ✕ covers in the Boxed look, and on the closed PM's page.
+  The list is told when that number has changed, and only then (`waitsMoved`).
 - **A finished job can have a stuck item, and then no report**: the report is held back until the item is
   settled. That does not stop a removal. The question names the item and says that the report was never written.
 - **A closed PM is "closed" in its row too** (`shownStatus`), where any other card with no session is "suspended".
@@ -8060,6 +8074,13 @@ settled so:
 - **A message is on the card and the disk before anything starts**, and leaves it when the session has
   echoed it. It goes in under one id for good, and Claude Code runs a prompt with a known id once: that is
   what makes "exactly once" hold over a crash in between. Its report is opened again only then.
+- **2026-12-30, issue 2432: what keeps it awake has an end, and shows.** A schedule that only the `Stop` list
+  names gets the 24 hours a wake-up can take, from the last list that names it: with the app closed at its time the
+  CLI drops one without a turn, and nothing else would ever take it off. A list with an entry we cannot read is not known, and takes nothing away.
+  The row's hint says when a timer or a schedule is all that keeps one awake.
+- **...and only what did not wake is called so.** A session whose process ends while all that waits for it is held
+  back had been awake: no `cannot wake`, no word to its PM, and the message goes in when the hold is over. The limit
+  of 20 messages counts those of other sessions; the user's own always go in.
 - **Its row has a word of its own**, `sleeping`, in the calm colour. To its PM it is the session it was: found by
   the id it had, not ended, its report valid.
 - **Only its starter and the user wake it.** A message from any other session waits on the card, as for one that

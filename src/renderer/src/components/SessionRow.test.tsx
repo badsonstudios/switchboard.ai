@@ -123,6 +123,17 @@ describe('the session row on its own (issue 1143)', () => {
     expect(row(host).dataset.pinned).toBe('true');
   });
 
+  it('says on hover that a schedule of its own keeps it awake (issue 2432)', async () => {
+    const line = i18next.t('rail.scheduled');
+    expect(line).toContain('schedule');
+    const hints = (host: HTMLElement): string => [...host.querySelectorAll('[title]')].map((e) => e.getAttribute('title')).join('|');
+    expect(hints(await mountRow({ session: { ...SESSION, scheduled: true } }))).toContain(line);
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = '';
+    expect(hints(await mountRow())).not.toContain(line);
+  });
+
   it('draws the insertion line only on the side it is given', async () => {
     const plain = await mountRow();
     expect(plain.querySelector('[data-drop-line]')).toBeNull();

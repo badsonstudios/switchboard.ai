@@ -8,6 +8,7 @@
 // says so only at the end of its next turn.
 import type { SessionSchedule } from '../../shared/session-schedules';
 import type { EngineEvent } from './engine-events';
+import { WAKEUP_MAX_AHEAD_MS } from './stream-wakeups';
 
 export interface StreamSchedulesDeps {
   /** what the card a session is on keeps; undefined: no card, or one that never sleeps */
@@ -53,8 +54,12 @@ export class StreamSchedules {
     const next = new Map([...had].filter(([, s]) => s.durable));
     for (const id of ids) {
       const s = had.get(id);
-      // it is set, whatever we made of its time
-      next.set(id, s && (s.until === undefined || s.until > this.now()) ? s : { id });
+      // It is set, whatever we made of its time. One we know only from here may be a wake-up:
+      // the CLI drops that without a turn when its time comes with the app closed, so nothing
+      // would ever take it off (issue 2432). Every turn that it starts lists it again, and
+      // it has another day from then.
+      const known = s && !s.listed && (s.until === undefined || s.until > this.now());
+      next.set(id, known ? s : { id, until: this.now() + WAKEUP_MAX_AHEAD_MS, listed: true });
     }
     if (next.size === 0 && had.size === 0) return;
     this.bySession.set(sessionId, next);

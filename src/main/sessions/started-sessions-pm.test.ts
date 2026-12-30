@@ -484,6 +484,7 @@ it('a PM feature that breaks leaves a start behind, once it is known that this i
       catchUp: bad,
       isPickingUp: bad,
       owes: bad,
+      waitsMoved: bad,
     },
   });
   const r = await w.starts.start('s-pm', { folder: '/wt', prompt: 'Do it' });

@@ -36,6 +36,10 @@ export interface JobPausesDeps {
    * opened again (issue 2148).
    */
   isAsleep?(cardId: string): boolean;
+  /** The user closed this PM session: its pause for the week lasts until they open it again (issue 2432). */
+  isShut?(cardId: string): boolean;
+  /** ...and that is over: only the user is missing. It may be said more than once. */
+  weekOverWhileShut?(cardId: string): void;
   /** Open the PM session, and nothing else. Never rejects. */
   open?(cardId: string): Promise<PmOpened>;
   /**
@@ -262,16 +266,22 @@ export class JobPauses {
       if (job.state === 'paused' && (job.paused?.why !== 'week' || !this.weekGone(job.paused))) continue;
       if (over && !(job.weekOk && over.resetsAt <= Date.parse(job.weekOk) + SAME_RESET_MS)) {
         this.pause(cardId, job, { why: 'week', at: this.stamp(), percent: over.percent, resetsAt: iso(over.resetsAt) });
-      } else if (job.state === 'paused' && this.deps.isAsleep?.(cardId)) {
+      } else if (job.state === 'paused' && this.deps.isAsleep?.(cardId) && !this.deps.isShut?.(cardId)) {
         this.set(cardId, job);
         this.deps.pickUp?.(cardId, 'the weekly usage limit no longer holds the work up, so it goes on.');
       } else if (job.state === 'paused' && this.deps.isRunning(cardId)) {
         // one that is not running goes on when it is: a job without its PM session is not running
         this.set(cardId, job);
         this.deps.tell(cardId, `[switchboard: the weekly usage limit no longer holds the work up, so it goes on. ${GO_ON}`);
-      }
+      } else if (job.state === 'paused' && this.deps.isShut?.(cardId)) this.deps.weekOverWhileShut?.(cardId);
     }
     this.arm();
+  }
+
+  /** It paused for the week, and goes on as soon as its PM session is open. */
+  goesOnWhenOpen(cardId: string): boolean {
+    const p = this.board(cardId)?.paused;
+    return p?.why === 'week' && this.weekGone(p);
   }
 
   /** Nothing holds a job that paused for the week any more. A limit nobody has reported since says nothing. */

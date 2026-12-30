@@ -233,6 +233,7 @@ export type PmGate = Pick<
   | 'catchUp'
   | 'isPickingUp'
   | 'owes'
+  | 'waitsMoved'
 >;
 
 /** What the bus host calls. */
@@ -262,6 +263,10 @@ export interface PmSessionsDeps {
   cardIdFor(liveId: string): string | null;
   /** the card's session, when its process is running */
   runningFor(cardId: string): string | null;
+  /** was this PM closed by the user when the app closed (issue 2432)? Absent = none was */
+  keptClosed?(cardId: string): boolean;
+  /** what waits for a PM the user closed has changed (`waitsFor`) */
+  waitsChanged?(): void;
   /** the user was the last to write to this worker session, or is not any more */
   yours?(cardId: string, on: boolean): void;
   /** a prompt from switchboard: now, or once the session is ready; false when it is not running */
@@ -418,6 +423,8 @@ export class PmSessions {
       stateOf: (cardId) => this.deps.stateOf(cardId),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
       isAsleep: (cardId) => this.resume?.isAsleep(cardId) === true,
+      isShut: (cardId) => this.resume?.isShut(cardId) === true,
+      weekOverWhileShut: (cardId) => this.waitsMoved(cardId),
       ...(deps.resume
         ? {
             open: (cardId: string) => this.resume?.openPm(cardId) ?? Promise.resolve('failed' as const),
@@ -443,6 +450,9 @@ export class PmSessions {
           note: (cardId, jobId, f) => this.note(cardId, jobId, f),
           sessions: deps.resume,
           isPm: (cardId) => this.isPm(cardId),
+          keptClosed: (cardId) => this.deps.keptClosed?.(cardId) === true,
+          waitsChanged: () => this.deps.waitsChanged?.(),
+          weekIsOver: (cardId) => this.pauses.goesOnWhenOpen(cardId),
           card: (cardId) => this.deps.store.card(cardId),
           jobOfSession: (cardId) => this.jobOfSession(cardId),
           runningFor: (cardId) => this.deps.runningFor(cardId),
@@ -874,11 +884,13 @@ export class PmSessions {
       if (to === 'crashed') return this.ended(liveId);
       if (to === 'working') this.resume?.turnBegan(cardId);
       else if (to === 'idle' || to === 'done') this.resume?.turnOver(cardId, liveId);
+      const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
+      if (starter !== undefined) this.waitsMoved(starter);
       if (allJobs(this.deps.store.record(cardId)).length > 0) {
         this.ends.moved(cardId, to);
         this.makeRoom(cardId);
         this.edits.moved(cardId, to);
-        // a job that waited for the week goes on when its PM session is back
+        // a job that waited for the week goes on when its PM session is back: also one the user had closed
         if (to === 'idle' || to === 'done') this.pauses.week(cardId);
         return;
       }
@@ -911,6 +923,7 @@ export class PmSessions {
       this.resume?.ended(cardId, tornDown);
       const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
       if (!starter) return;
+      this.waitsMoved(starter);
       if (!tornDown && this.now() >= this.quietUntil && !isWorkerOutcome(this.deps.stateOf(cardId)) && !this.resume?.early(cardId)) {
         this.mark(cardId, 'died');
         this.resume?.news(starter);
@@ -951,6 +964,22 @@ export class PmSessions {
   cardOpened(cardId: string, resumed = true): void {
     this.quietly('what a PM was told at its start', () => this.hasStanding(cardId, resumed));
     this.quietly('a session opening', () => this.resume?.cardOpened(cardId));
+  }
+
+  /** How much waits for this PM, which the user closed (issue 2432); 0 for any other card. */
+  waitsFor(cardId: string): number {
+    try {
+      const n = this.resume?.waitsFor(cardId) ?? 0;
+      return n > 0 && this.isPm(cardId) ? n : 0;
+    } catch (err) {
+      this.deps.log.warn('pm: reading what waits for a PM threw', { cardId, error: errorText(err) });
+      return 0;
+    }
+  }
+
+  /** What waits for this PM, when the user closed it, may be more or less by now: its row is drawn again if so. */
+  waitsMoved(cardId: string): void {
+    this.quietly('what waits for a closed PM', () => this.resume?.waitsMoved(cardId));
   }
 
   /** The PM session is ready and may be owed news. True when its job's own message takes care of that. */
@@ -1861,6 +1890,7 @@ export class PmSessions {
   private save(record: PmRecord, changed?: Job): void {
     this.deps.store.setRecord(record);
     this.push(record.cardId);
+    this.waitsMoved(record.cardId);
     if (!changed) return;
     try {
       this.deps.copy(changed, this.deps.store.card(record.cardId)?.name ?? '');

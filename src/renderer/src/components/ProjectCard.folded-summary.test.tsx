@@ -278,6 +278,14 @@ describe('the row is a heading', () => {
     draw({ collapsed: true, hides: hides({ need: 'crashed', waiting: 3, flash: true }) }, 'tree');
     expect($('[data-need-mark]')!.dataset.needMark).toBe('crashed');
     expect($('[data-rail-waiting]')!.textContent).toBe('3');
+    expect($('[data-rail-waiting]')!.title).toContain('3 messages from other sessions');
+    // two of them are kept for a closed PM (issue 2432)
+    draw({ collapsed: true, hides: hides({ waiting: 3, owed: 2 }) }, 'tree');
+    expect($('[data-rail-waiting]')!.title.split('\n')).toEqual([
+      expect.stringContaining('1 message from another session'),
+      expect.stringContaining('2 messages wait for PMs you closed'),
+    ]);
+    draw({ collapsed: true, hides: hides({ need: 'crashed', waiting: 3, flash: true }) }, 'tree');
     expect($('[data-project-header]')!.dataset.flash).toBe('true');
     draw({}, 'tree');
     expect($('[data-need-mark], [data-rail-waiting]')).toBeNull();

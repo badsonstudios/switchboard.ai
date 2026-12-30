@@ -297,12 +297,16 @@ mean:
 
 - **Close for now**: it stops working, and stays in the Sessions list with its conversation and its
   jobs. While it is closed it starts nothing new, and its worker sessions go on by themselves.
+  What they report is kept, and the PM gets it by itself when you open it again. The number on its
+  row says how many messages wait for it. Point at the row and it says so in words, and the PM's page
+  does too. While its work is paused, the PM gets them when that goes on.
 - **Remove this PM**: its row goes too, for good.
 
 ![The question when you close a PM](img/pm-close.png)
 
 **To open a closed PM again**, click its row. The card says **This PM is closed**. Press **Open this
-PM again**. The click on the row alone doesn't start it, and neither does a restart of Switchboard. To
+PM again**. The click on the row alone doesn't start it, and neither does a restart of Switchboard,
+also not when its worker sessions still had work to do ([After a restart](#after-a-restart)). To
 look at its board and leave it closed, see [The board](#the-board).
 
 This is not the same as **Resume the work**, which lets work go on that you
@@ -546,15 +550,18 @@ its programs are ended, and its card, its conversation and its worktree stay.
 - **When:** 15 minutes after the last thing that happened in it. It has to have reported, with
   its turn over, nothing running in the background, no question or approval open and nothing
   unsent in its message box. One that is on your screen, or in a window of its own, stays awake.
-  So does one with a schedule of its own that is still set, and one that waits for a review it
-  asked for, or whose review you have not dealt with yet.
+  So does one that waits for a review it asked for, or whose review you have not dealt with yet.
+- **One with a timer or a schedule of its own** stays awake too, until that is over, which can take
+  weeks. Point at its row: when nothing else keeps it awake, the hint says **Stays awake: it has set a
+  timer or a schedule of its own**.
 - **What you see:** its row says **sleeping**. It asks nothing of you, and it isn't counted
   anywhere. Its report stands, and the board is as it was.
 - **It wakes by itself** when its PM has more for it. The message goes in as soon as it is open
   again, once, and it goes on in the same conversation, model, effort and mode.
 - **Work you stopped stays stopped.** While you have paused or stopped the work, or have closed
   the PM, a message that waits wakes nothing, not after a restart either. It stays on the card and
-  goes in when you resume the work, or open the PM again. When its item has ended, or its PM is
+  goes in when you resume the work, or open the PM again. At most 20 messages from other sessions
+  wait for one session; your own always go in. When its item has ended, or its PM is
   gone, only you can wake it. Its page says which it is.
 - **You can wake it too.** Click its row: a page says that it sleeps. Write in the box there and
   press **Enter**, or press **Wake it** to read the conversation first. Only looking at the page
@@ -834,10 +841,15 @@ If there is news, the PM gets one message with all of it, and then carries on.
 
 Some jobs wait:
 
+- **The jobs of a PM you closed** wait until you open it again. A restart never opens it, and
+  neither does the end of a weekly pause or of a usage limit. A worker session of its that was in
+  the middle of something opens again and finishes that, as it would have if Switchboard had stayed
+  open, and the quiet ones open beside it. If none was at work, nothing opens. When you open the PM,
+  it gets everything in one message.
 - **Paused work** stays paused, of the PMs you paused and no others. Right-click the PM's row
   in the Sessions list and choose
   **Resume the work**. You don't have to open the PM first. Work that paused for the
-  weekly limit goes on by itself after the reset.
+  weekly limit goes on by itself after the reset, or, when you closed its PM, once you open that.
 - **A job with no worker session open** waits until you open the PM. So does a final
   report that was cut off.
 

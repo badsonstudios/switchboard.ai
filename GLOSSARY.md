@@ -21,7 +21,7 @@ A session a **PM** started to work on one **item**. Always say "worker session" 
 _Avoid_: worker (alone), started session, child session
 
 **Sleeping session**:
-A finished **worker session** whose programs Switchboard has ended to free memory. Its card and conversation stay, its report stands, and it wakes when its **PM** or the user writes to it. While the work is paused or stopped, only the user wakes it.
+A finished **worker session** whose programs Switchboard has ended to free memory. Its card and conversation stay, its report stands, and it wakes when its **PM** or the user writes to it. While the work is paused or stopped, only the user or a command of the project's own wakes it.
 _Avoid_: suspended session, ended session, paused session, idle session
 
 **Plain session**:

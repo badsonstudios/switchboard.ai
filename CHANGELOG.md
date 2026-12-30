@@ -225,6 +225,16 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A PM you closed stays closed.** One closed while it was still starting, one closed by its own window's ✕,
   and one you closed after handing work to it could start by themselves at a click on the row or after a
   restart. (Issue 2316)
+- **...also when its worker sessions still had something to do.** A restart opened it again then, and so did the
+  end of a usage limit. Now only you open it. A worker session that was in the middle of something
+  finishes that, its report is kept, and the number on the PM's row says how much waits. The PM gets it
+  all in one message when you open it. (Issue 2432)
+- **A finished worker session no longer stays awake, or goes to sleep, for a schedule that Switchboard misread.** A
+  timer that had run out while the app was closed kept it awake for good, and an unreadable list of
+  schedules put it to sleep with one still set. Point at the row of one that stays awake for a schedule, and
+  it says so. (Issue 2432)
+- **What you write to a sleeping session always goes in**, also when 20 messages from other sessions wait for
+  it already. One whose AI stopped while you were in it is no longer called **cannot wake**. (Issue 2432)
 - **Closing a maximized session brings back the sessions it had folded away.** They stayed folded, and
   you had to open them one by one, in the project on screen and in one that was not. (Issue 2285)
 - **Switchboard no longer bogs down a computer with many worktrees.** It read the numbers of every

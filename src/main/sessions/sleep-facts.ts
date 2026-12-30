@@ -32,6 +32,12 @@ export function isAtWork(liveId: string, f: WorkFacts): boolean {
   );
 }
 
+/** Is a timer or a schedule of its own all that is still to come? The row says so then (issue 2432). */
+export function onlyScheduled(liveId: string, f: WorkFacts): boolean {
+  if (!f.scheduled(liveId) && f.wakeupDue(liveId) === undefined) return false;
+  return !isAtWork(liveId, { ...f, scheduled: () => false, wakeupDue: () => undefined });
+}
+
 /** The window's answer about a card. On screen comes first; no answer is not a clear one. */
 export function windowSaysOf(said: { shown: boolean; unsent: boolean } | null): WindowSays {
   if (!said) return null;

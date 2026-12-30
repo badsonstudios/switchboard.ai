@@ -78,6 +78,7 @@ function anyPm(pms: Set<string>): PmGate {
     catchUp: () => false,
     isPickingUp: () => false,
     owes: () => {},
+    waitsMoved: () => {},
   };
 }
 
@@ -2515,6 +2516,25 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     it('one that waits for nothing is closed without a word, as before', async () => {
       const w = await reported({ unreadFrom: () => [] });
       closeCard(w, 'card-w1');
+      await quiet();
+      expect(w.submitted).toEqual([]);
+      expect(w.kept.size).toBe(0);
+    });
+
+    it('its starter closed it itself: it knows what it sent, and hears nothing (issue 2432)', async () => {
+      const w: World = await reported({
+        closeWaitMs: 200,
+        pushClose: (req) => {
+          queueMicrotask(() => {
+            closeCard(w, req.cardId);
+            w.starts.closeDone({ requestId: req.requestId, closed: true });
+          });
+          return true;
+        },
+      });
+      w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'idle', '/wt/orch-1'));
+      expect((await w.starts.close('sb-orch', 'sb-w1')).ok).toBe(true);
+      expect(w.gone.has('card-w1')).toBe(true);
       await quiet();
       expect(w.submitted).toEqual([]);
       expect(w.kept.size).toBe(0);

@@ -599,6 +599,8 @@
       "title": "This PM is closed",
       "body": "It does nothing until you open it again. Its conversation and its jobs are kept.",
       "paused": "Its work is paused, and opening the PM does not change that. To let it go on, choose “Resume the work” in the PM’s menu.",
+      "owed": "{count, plural, one {# message waits for this PM. The PM gets it by itself when you open it again.} other {# messages wait for this PM. The PM gets them by itself when you open it again.}}",
+      "owedPaused": "{count, plural, one {# message waits for this PM. The PM gets it by itself when it is open and its work goes on.} other {# messages wait for this PM. The PM gets them by itself when it is open and its work goes on.}}",
       "open": "Open this PM again",
       "opening": "Opening {title}…",
       "waiting": "Not sent. Choose “{button}”, and {count, plural, one {it waits} other {they wait}} in its prompt box until you press Enter."
@@ -889,6 +891,7 @@
     "plainHeading": "Plain sessions · {count}",
     "lineOf": "{id} {title}, in {session}",
     "lineSession": "Session: {session}",
+    "scheduled": "Stays awake: it has set a timer or a schedule of its own",
     "itemSpoken": "{id} {title}, {state}. {why}",
     "itemNotStarted": "It has no session yet. Click for the board.",
     "itemClosed": "Its session is closed. Click for the board.",
@@ -970,7 +973,9 @@
     "rowNoteAi": "{label}, note from the AI: {note}",
     "rowWaitingNote": "{label}, waiting on you: {note}",
     "waitingHint": "{count, plural, one {# message from another session is waiting here — open it to read and send} other {# messages from other sessions are waiting here — open it to read and send}}",
-    "rowWaiting": "{count, plural, one {# message waiting from another session} other {# messages waiting from other sessions}}, {state}"
+    "rowWaiting": "{count, plural, one {# message waiting from another session} other {# messages waiting from other sessions}}, {state}",
+    "rowOwed": "{count, plural, one {# message waits until you open it again} other {# messages wait until you open it again}}, {state}",
+    "owedInside": "{count, plural, one {# message waits for a PM you closed. The PM gets it by itself when you open it again.} other {# messages wait for PMs you closed. A PM gets its messages by itself when you open it again.}}"
   },
   "railStatus": {
     "starting": "starting…",
@@ -3605,7 +3610,7 @@
     "label": "Sessions",
     "range": "{from}–{to}",
     "projectLabel": "{name}, {count, plural, =0 {no sessions} one {# session} other {# sessions}}, {summary}",
-    "projectLabelWaiting": "{name}, {count, plural, =0 {no sessions} one {# session} other {# sessions}}, {summary}, {waiting, plural, one {# message waiting from another session} other {# messages waiting from other sessions}}",
+    "projectLabelWaiting": "{name}, {count, plural, =0 {no sessions} one {# session} other {# sessions}}, {summary}, {waiting, plural, one {# message waiting} other {# messages waiting}}",
     "projectWaiting": "· {count, plural, one {# message} other {# messages}}",
     "projectFolded": "· {count} folded away",
     "projectEmpty": "nothing running",

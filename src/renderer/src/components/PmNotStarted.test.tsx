@@ -8,7 +8,7 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { clearDraft, loadDraft, saveDraft } from '../lib/composer-draft';
 import { firstStartOver, takeBackFirst } from '../lib/pm-first';
 import { sessionStore } from '../store/session-store';
-import { PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
+import { OwedToClosedPm, PmNotStarted, UnsentToClosedPm } from './PmNotStarted';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -64,6 +64,20 @@ describe('a closed PM with an unsent message', () => {
     await act(async () => sessionStore.setProjects([project] as never));
     expect(host.textContent).toContain('There is an unsent message');
     await act(async () => sessionStore.setProjects([]));
+  });
+});
+
+describe('a closed PM with something waiting for it (issue 2432)', () => {
+  it('says how much, and that the PM gets it by itself; goes when it has it', async () => {
+    const card = (owed?: number) => sessionStore.setSessions([{ id: 'pm', title: 'PM', status: 'suspended', ...(owed ? { owed } : {}) }]);
+    card();
+    await act(async () => root.render(<OwedToClosedPm cardId="pm" />));
+    expect(host.textContent).toBe('');
+    await act(async () => card(1));
+    expect(host.textContent).toBe('1 message waits for this PM. The PM gets it by itself when you open it again.');
+    await act(async () => card());
+    expect(host.textContent).toBe('');
+    sessionStore.setSessions([]);
   });
 });
 
