@@ -87,6 +87,8 @@ import { SessionManager } from './sessions/session-manager';
 import { HookListener } from './hooks/hook-listener';
 import { TranscriptWatcher } from './transcripts/watcher';
 import { HistoryRepairLog } from './sessions/history-repair-log';
+import { FolderSettingsNotices } from './sessions/folder-settings-notices';
+import { folderDecisions } from './providers/codex/folder-decisions';
 import { registerSessionIpc, SessionIpcHandle } from './sessions/ipc';
 import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
@@ -1338,6 +1340,22 @@ app
     broker.handle('sessions:historyRepairs', () => historyRepairs.list());
     broker.on('sessions:dismissHistoryRepair', (_e, id: unknown) => {
       if (typeof id === 'string' && id) historyRepairs.dismiss(id);
+    });
+    // A folder's own Codex settings: used after the user said so, asked about on the
+    // card until then. Read before any session can start; the answers come from the
+    // window and from nowhere else.
+    folderDecisions.open(app.getPath('userData'), log.app);
+    const folderSettings = new FolderSettingsNotices(folderDecisions, (list) =>
+      pushToRenderer?.(currentWindow, 'sessions:folderSettingsChanged', list)
+    );
+    broker.handle('sessions:folderSettings', () => folderSettings.list());
+    broker.handle('sessions:decideFolderSettings', (_e, id: unknown, use: unknown) =>
+      typeof id === 'string' && typeof use === 'boolean' ? folderSettings.decide(id, use) : false
+    );
+    broker.handle('sessions:folderDecisions', () => folderDecisions.list());
+    broker.handle('sessions:forgetFolderDecision', (_e, key: unknown) => {
+      if (typeof key === 'string') folderDecisions.forget(key);
+      return folderDecisions.list();
     });
     // renderer <-> workspace layout persistence (E3-01)
     broker.handle('workspace:getLayout', () => workspace.getLayout());
@@ -5297,6 +5315,8 @@ app
       // parser are gone rather than silently ignored.
       // the sweep reattached a card to a conversation nobody asked it to (#539)
       onHistoryRepair: (repair) => historyRepairs.add(repair),
+      // what this start left out of its folder's own settings, or that it left out nothing
+      onFolderSettings: (cardId, providerId, ask) => folderSettings.started(cardId, aiNameFor(providerId) ?? providerId, ask),
       // The composer's `@Name` at send (P2-E11-08) — the SAME `sessionQueries`
       // the bus tools answer from, and `renderOutput`'s wording, so a mention
       // and `get_session_output` cannot disagree about a session.

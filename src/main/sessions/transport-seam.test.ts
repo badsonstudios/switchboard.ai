@@ -378,7 +378,7 @@ type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
  * Named here so the key-set assertion below reads as a claim rather than a
  * literal soup: everything on the record is either published or on this list.
  */
-type MainOnlyRecordKeys = 'autonomy' | 'killRequested';
+type MainOnlyRecordKeys = 'autonomy' | 'killRequested' | 'folderSettings';
 
 describe('the live record and its DTO cannot drift (#445, #590)', () => {
   it('is required on the record — a spawned session is always ON something', () => {

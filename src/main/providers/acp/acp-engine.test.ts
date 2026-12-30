@@ -211,6 +211,41 @@ describe('the handshake', () => {
     expect(ofType(r, 'commands')[0].commands.map((c) => c.name)).toEqual(['review', 'status']);
   });
 
+  it('gives the conversation a name before the first message, where the folder look has one', async () => {
+    const provider = createAcpProvider({
+      id: 'test-acp',
+      displayName: 'Test ACP',
+      command: 'agent',
+      modeMap: FAKE_ACP_MODE_MAP,
+      folder: { before: () => undefined, without: () => ({ settings: undefined, name: 'Repo' }) },
+    });
+    const r = rig({ provider });
+    await turn(r, r.m.create(identity).id, 'typed while it opens');
+    const order = r.t.sent.map((f) => f.method).filter((m) => m === 'session/set_title' || m === 'session/prompt');
+    expect(order).toEqual(['session/set_title', 'session/prompt']);
+    expect(sentMethod(r, 'session/set_title')[0].params).toMatchObject({ title: 'Repo' });
+    // and nothing is named elsewhere
+    const plain = rig();
+    await open(plain);
+    expect(sentMethod(plain, 'session/set_title')).toEqual([]);
+  });
+
+  it('...and leaves one that was opened again the name it has', async () => {
+    const provider = createAcpProvider({
+      id: 'test-acp',
+      displayName: 'Test ACP',
+      command: 'agent',
+      folder: { before: () => undefined, without: () => ({ settings: undefined, name: 'Repo' }) },
+    });
+    const r = rig({ provider });
+    const id = await open(r);
+    await turn(r, id, 'hello');
+    const resumeSessionId = ofType(r, 'conversation')[0].id;
+    const again = rig({ provider, agent: { title: 'the name it has' } });
+    await open(again, { resumeSessionId });
+    expect(sentMethod(again, 'session/set_title')[0].params).toEqual({ sessionId: resumeSessionId, title: 'the name it has' });
+  });
+
   it('carries the Session Bus as a stdio server in mcpServers', async () => {
     const r = rig();
     const host: McpAttachmentHost = {
@@ -1706,12 +1741,14 @@ describe('the modes of a session a PM started (issue 2430)', () => {
 
 describe('codexConfig and our tools (issue 2430)', () => {
   const approved = Object.fromEntries(NO_ASK_TOOLS.map((t) => [t, { approval_mode: 'approve' }]));
+  /** what every start has */
+  const always = { approvals_reviewer: 'user', features: { skill_mcp_dependency_install: false } };
 
   it('approves exactly the tools that never ask, beside the servers that were inherited', () => {
     const inherited = JSON.stringify({ model: 'm', mcp_servers: { tracker: { command: 'x' } }, 'mcp_servers.other.command': 'y' });
     expect(JSON.parse(codexConfig(inherited, PRIVATE))).toEqual({
       model: 'm',
-      approvals_reviewer: 'user',
+      ...always,
       'mcp_servers.other.command': 'y',
       mcp_servers: { tracker: { command: 'x' }, [PRIVATE]: { tools: approved } },
     });
@@ -1721,14 +1758,14 @@ describe('codexConfig and our tools (issue 2430)', () => {
 
   it('without our server it adds nothing, and drops what another switchboard left', () => {
     expect(JSON.parse(codexConfig('{"mcp_servers":{"a":{"command":"x"}}}'))).toEqual({
-      approvals_reviewer: 'user',
+      ...always,
       mcp_servers: { a: { command: 'x' } },
     });
     const outer = JSON.stringify({ mcp_servers: { switchboard_aaaaaaaaaaaaaaaa: { tools: approved } } });
-    expect(JSON.parse(codexConfig(outer))).toEqual({ approvals_reviewer: 'user', mcp_servers: {} });
+    expect(JSON.parse(codexConfig(outer))).toEqual({ ...always, mcp_servers: {} });
   });
 
   it('leaves servers it cannot read alone', () => {
-    expect(JSON.parse(codexConfig('{"mcp_servers":"odd"}', PRIVATE))).toEqual({ approvals_reviewer: 'user', mcp_servers: 'odd' });
+    expect(JSON.parse(codexConfig('{"mcp_servers":"odd"}', PRIVATE))).toEqual({ ...always, mcp_servers: 'odd' });
   });
 });

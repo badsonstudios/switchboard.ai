@@ -716,6 +716,13 @@ export const CHANNEL_CAPABILITIES = {
   // "I have read that" — the only way a history notice leaves. `sessions.write`
   // and not `.read`: it edits persisted workspace state.
   'sessions:dismissHistoryRepair': 'sessions.write',
+  // a folder's own Codex settings that were left out of a session: what the cards
+  // say, and the user's answer. The answer decides what a session starts with, so
+  // it is the capability that starts one.
+  'sessions:folderSettings': 'sessions.read',
+  'sessions:decideFolderSettings': 'sessions.spawn',
+  'sessions:folderDecisions': 'sessions.read',
+  'sessions:forgetFolderDecision': 'sessions.spawn',
   'sessions:knownCards': 'sessions.read',
   'sessions:list': 'sessions.read',
   'sessions:pendingPermissions': 'sessions.read',
@@ -953,6 +960,8 @@ export const CHANNEL_CAPABILITIES = {
   // the same fact as `sessions:historyRepairs`, for the ones that happen after a
   // window has already asked
   'sessions:historyRepair': 'sessions.read',
+  // the same list as `sessions:folderSettings`, whenever it changes
+  'sessions:folderSettingsChanged': 'sessions.read',
   'sessions:feedBlock': 'transcripts.read',
   'sessions:feedReset': 'transcripts.read',
   'sessions:permissionRequest': 'sessions.read',

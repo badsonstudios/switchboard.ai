@@ -3062,6 +3062,19 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     setLive(null);
     spawning.current = false;
   };
+  /**
+   * The same conversation in a new session: what the folder's own settings need
+   * (`CardNotices`). Asked first when something is going on that would stop.
+   */
+  const reopenSelf = (go: () => Promise<boolean>): void => {
+    const lost = unreadLost(t, [cardId ?? '']);
+    const status = sessionStore.getState().sessions.find((s) => s.id === cardId)?.status;
+    const busy = status === 'working' || status === 'needs-input' || status === 'needs-permission';
+    const loc = props.api.location;
+    const inWindow = loc.type === 'popout' ? loc.getWindow() : undefined;
+    if ((busy || lost) && !nativeConfirm(t('folderSettings.reopenConfirm', { title: headerTitle }) + lost, inWindow)) return;
+    void go().then((ok) => ok && restartNow.current());
+  };
   // "Choose its new folder…" (issue 2190). Main moves the cards; the panels
   // here still carry the folder they start in, so each is told.
   const movedFolder = useMovedFolder({
@@ -3396,6 +3409,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       asking={cardCall === 'needs'}
       mark={noticeMark}
       showConversation={toSessionTab}
+      reopen={reopenSelf}
     />
   ) : null;
   const pmAway: PmAway | undefined =

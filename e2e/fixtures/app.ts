@@ -814,6 +814,9 @@ export function applyIsolatedPaths(env: Record<string, string>, home: string): v
   env.XDG_CONFIG_HOME = path.join(home, '.config');
   env.XDG_CACHE_HOME = path.join(home, '.cache');
   env.XDG_DATA_HOME = path.join(home, '.local', 'share');
+  // Codex's settings are under HOME, unless the developer's shell says otherwise
+  delete env.CODEX_HOME;
+  delete env.CODEX_CONFIG;
 }
 
 export interface SecondInstanceResult {

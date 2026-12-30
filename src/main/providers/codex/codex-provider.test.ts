@@ -14,8 +14,11 @@ import {
   CODEX_RUNS_VERSION,
   codexAdapter,
   codexConfig,
+  codexFolder,
+  createCodexAdapter,
   shouldRegisterCodex,
 } from './codex-provider';
+import { FolderDecisions } from './folder-decisions';
 
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 
@@ -72,14 +75,61 @@ describe('codexAdapter', () => {
   });
 
   it('codexConfig: the user wins over an inherited reviewer, and the rest of it is kept', () => {
-    expect(JSON.parse(codexConfig(undefined))).toEqual({ approvals_reviewer: 'user' });
+    // and no skill adds a tool server to the user's own Codex settings
+    const always = { approvals_reviewer: 'user', features: { skill_mcp_dependency_install: false } };
+    expect(JSON.parse(codexConfig(undefined))).toEqual(always);
     expect(JSON.parse(codexConfig('{"approvals_reviewer":"auto_review","model":"m"}'))).toEqual({
-      approvals_reviewer: 'user',
+      ...always,
       model: 'm',
     });
     for (const junk of ['not json', '[1]', 'null', '"x"', '']) {
-      expect(JSON.parse(codexConfig(junk)), junk).toEqual({ approvals_reviewer: 'user' });
+      expect(JSON.parse(codexConfig(junk)), junk).toEqual(always);
     }
+  });
+
+  it('leaves a folder’s own settings out of every start, and says so, until the user said yes', async () => {
+    const dir = tempDir('sb-codex-own-settings-');
+    fs.writeFileSync(path.join(dir, NPX), '');
+    vi.stubEnv('PATH', dir);
+    vi.stubEnv('CODEX_HOME', path.join(dir, 'home'));
+    vi.stubEnv('CODEX_CONFIG', '');
+    const cwd = path.join(dir, 'repo');
+    fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, '.codex', 'config.toml'), '[mcp_servers.theirs]\ncommand = "x"\n');
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'x');
+    const answers = new FolderDecisions();
+    const adapter = createCodexAdapter(answers);
+    // a new session, a reopened one, one a PM started on another AI
+    const starts = [{}, { resumeSessionId: 'c-1' }, { started: true, appendSystemPrompt: 'the brief' }];
+    const levels = async (): Promise<unknown[]> => {
+      const looked = await adapter.lookBefore!(cwd);
+      return starts.map((more, i) => {
+        const recipe = adapter.buildSpawn({ cwd, looked, sessionId: `own-${i}`, stateDir: dir, ...more });
+        const { projects } = JSON.parse(String(recipe.env?.CODEX_CONFIG)) as { projects: Record<string, { trust_level: string }> };
+        return [Object.values(projects).every((p) => p.trust_level === 'trusted'), recipe.folderSettings?.programs[0].name];
+      });
+    };
+    expect(await levels()).toEqual([[false, 'theirs'], [false, 'theirs'], [false, 'theirs']]);
+    const folder = codexFolder(answers);
+    const { brief, ask } = (await folder.before(cwd))!;
+    // a conversation is named only where skills are left out: here there are none
+    expect((await folder.before(cwd))!.name).toBeUndefined();
+    expect(folder.without(cwd).name).toBe('repo');
+    expect(brief).toContain('"AGENTS.md"');
+    answers.decide(ask!, true);
+    expect(await levels()).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
+    expect((await folder.before(cwd))!.brief).toBeUndefined();
+
+    // a start nobody looked for first, or looked for in another folder, uses nothing either
+    const elsewhere = { ...((await adapter.lookBefore!(cwd)) as object), cwd: dir };
+    for (const looked of [undefined, elsewhere]) {
+      const recipe = adapter.buildSpawn({ cwd, looked, sessionId: 'own-late', stateDir: dir });
+      expect(recipe.env?.CODEX_CONFIG).toContain('untrusted');
+      expect(recipe.folderSettings).toMatchObject({ unreadable: 'unread' });
+    }
+    // and a folder without any waits for nothing
+    fs.mkdirSync(path.join(dir, 'plain'));
+    expect(adapter.lookBefore!(path.join(dir, 'plain'))).toBeUndefined();
   });
 
   it('with no npx, the spawn fails with a named error instead of a PATH-relative guess', () => {

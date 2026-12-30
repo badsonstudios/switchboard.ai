@@ -1,12 +1,14 @@
 // What a session has to tell its user beside its conversation, on its own card,
-// under the title bar (issue 2334). Three things, each with what can be done
+// under the title bar (issue 2334). Four things, each with what can be done
 // about it:
 //
 //   * a session it dispatched has finished: "Inject findings", "Open it";
 //   * it keeps hitting the same failure: "Peek", "Stop";
-//   * the app changed which conversation it is in: nothing to do but read it.
+//   * the app changed which conversation it is in: nothing to do but read it;
+//   * its folder brings settings of its own, which are not used: "Use them",
+//     "Leave them out".
 //
-// They were rows of the Events panel. Here they are where they are about, so a
+// The first three were rows of the Events panel. Here they are where they are about, so a
 // popped-out card has them in its own window. A card that is not on screen
 // cannot show them: its row is lit, the counts and the app icon's number have
 // it, and Ctrl+Space goes to it (`lib/queue.ts`), for as long as the user has
@@ -30,8 +32,10 @@ import type { LoopingDto } from '../../../shared/repeated-failure';
 import { answered } from '../../../shared/ipc/refusal';
 import type { HistoryRepairNotice } from '../../../shared/history-repair';
 import type { EventDto } from '../model/types';
+import type { FolderSettingsNotice } from '../../../shared/folder-ai-settings';
 import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { interruptSession } from '../lib/composer';
+import { decideFolderSettings, useFolderSettings } from '../lib/folder-settings';
 import { historyRepairRead, historyRepairsMet, historyRepairsOutOfSight, useHistoryRepairs } from '../lib/history-repairs';
 import { LOOK_MS } from '../lib/moved-under';
 import { peekFailureSoon } from '../lib/peek-failure';
@@ -382,6 +386,142 @@ function ConversationChanged({ notice, place }: { notice: HistoryRepairNotice; p
   );
 }
 
+/** how much of a folder's settings a card shows before the user asks for the rest */
+const SHOWN = 5;
+const SHOWN_TEXT = 300;
+const mono: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 10, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
+const plainList: React.CSSProperties = { margin: 0, paddingInlineStart: 16 };
+
+const WHY_NOT = { unread: 'folderSettings.unreadable', large: 'folderSettings.tooLarge', many: 'folderSettings.tooMany' } as const;
+
+/** between a program's name and its command: both are the folder's words, not ours to translate */
+const COLON = ': ';
+
+/**
+ * The folder brings its own settings for this session's AI, and they were left out.
+ *
+ * EVERYTHING IT QUOTES CAME OUT OF THE FOLDER: plain text, so text children here,
+ * never markup. Nothing of it is ever run from here. What does not fit is not left
+ * away without a word: the notice says that there is more, and shows it all.
+ */
+function FolderSettings(props: {
+  notice: FolderSettingsNotice;
+  place: Place;
+  reopen: CardNoticesProps['reopen'];
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const { notice } = props;
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const [all, setAll] = React.useState(false);
+  const texts = [...notice.programs.flatMap((p) => [p.name, p.command, ...p.sets]), ...notice.settings, ...notice.files];
+  const more =
+    texts.some((x) => x.length > SHOWN_TEXT) ||
+    [notice.programs, notice.settings, notice.files, ...notice.programs.map((p) => p.sets)].some((l) => l.length > SHOWN);
+  const some = <T,>(list: readonly T[]): readonly T[] => (all ? list : list.slice(0, SHOWN));
+  const cut = (text: string): string => (all || text.length <= SHOWN_TEXT ? text : `${text.slice(0, SHOWN_TEXT)}…`);
+  const rows = (list: readonly string[]): React.JSX.Element => (
+    <ul style={plainList}>
+      {some(list).map((x, i) => (
+        <li key={i}>
+          <bdi style={mono}>{cut(x)}</bdi>
+        </li>
+      ))}
+    </ul>
+  );
+  const decide = async (use: boolean): Promise<boolean> => {
+    setBusy(true);
+    setFailed(false);
+    const used = await decideFolderSettings(notice.id, use);
+    // answered: main's next list is without this notice
+    setBusy(false);
+    setFailed(use && !used);
+    return used;
+  };
+  return (
+    <div data-card-notice="folder-settings" role="status" style={lineStyle}>
+      <div style={wordsStyle}>
+        <PlaceOf place={props.place} />
+        <span style={{ fontWeight: 600 }}>
+          {t(notice.unreadable ? WHY_NOT[notice.unreadable] : 'folderSettings.line', { ai: notice.ai })}
+        </span>
+        {notice.programs.length > 0 && (
+          <div>
+            {t('folderSettings.wouldStart')}
+            <ul style={plainList}>
+              {some(notice.programs).map((p, i) => (
+                <li key={i} data-folder-program={p.name}>
+                  <bdi>{cut(p.name)}</bdi>
+                  {COLON}
+                  {p.command ? <bdi style={mono}>{cut(p.command)}</bdi> : t('folderSettings.noCommand')}
+                  {p.sets.length > 0 && rows(p.sets)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {notice.settings.length > 0 && (
+          <div data-folder-also>
+            {t(notice.programs.length > 0 ? 'folderSettings.also' : 'folderSettings.holds')}
+            {rows(notice.settings)}
+          </div>
+        )}
+        {notice.files.length > 0 && (
+          <div data-folder-files>
+            {t('folderSettings.files')}
+            {rows(notice.files)}
+          </div>
+        )}
+        {notice.unreadable && <div>{t('folderSettings.decideThere', { ai: notice.ai })}</div>}
+        {!notice.unreadable && texts.length === 0 && <div>{t('folderSettings.nothing')}</div>}
+        {more && !all && (
+          <div>
+            {t('folderSettings.notAll')}{' '}
+            <button type="button" className="notice-btn" data-folder-settings="all" onClick={() => setAll(true)} style={buttonStyle(false)}>
+              {t('folderSettings.showAll')}
+            </button>
+          </div>
+        )}
+        <div style={smallStyle}>
+          {!notice.unreadable && `${t('folderSettings.holdsFor')} `}
+          <bdi>{notice.folder}</bdi>
+        </div>
+        {failed && (
+          <div style={{ color: 'var(--status-crashed-ink)' }}>
+            {t('folderSettings.failed')}
+          </div>
+        )}
+      </div>
+      <div style={buttonsStyle}>
+        {!notice.unreadable && (
+          <button
+            type="button"
+            className="notice-btn"
+            data-folder-settings="use"
+            title={t('folderSettings.useHint')}
+            disabled={busy}
+            onClick={() => props.reopen(() => decide(true))}
+            style={buttonStyle(false)}
+          >
+            {t('folderSettings.use')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="notice-btn"
+          data-folder-settings="leave"
+          title={t(notice.unreadable ? 'folderSettings.gotItHint' : 'folderSettings.leaveHint')}
+          disabled={busy}
+          onClick={() => void decide(false)}
+          style={buttonStyle(false)}
+        >
+          {t(notice.unreadable ? 'events.gotIt' : 'folderSettings.leave')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export interface CardNoticesProps {
   cardId: string;
   title: string;
@@ -392,6 +532,8 @@ export interface CardNoticesProps {
   /** where in the card's header the mark goes, for as long as there is no room for the notices */
   mark: HTMLElement | null;
   showConversation: () => void;
+  /** Open this session again, once `go` has said yes. Asks the user first when something would stop. */
+  reopen: (go: () => Promise<boolean>) => void;
 }
 
 const MESSAGE_BOX = '[data-composer-folded] textarea';
@@ -441,7 +583,8 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
   // are what that session has had since
   const moved = useHistoryRepairs().filter((n) => n.cardId === cardId);
   const ids = moved.map((n) => n.id).join('\n');
-  const of = rows.length + moved.length;
+  const folder = useFolderSettings().filter((n) => n.cardId === cardId);
+  const of = rows.length + moved.length + folder.length;
   const box = React.useRef<HTMLDivElement | null>(null);
   const { noRoom, look } = useNoRoom(box, of > 0);
   // the mark the user pressed goes when the notices are back: they are where it leads
@@ -497,6 +640,9 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
       )}
       {moved.map((n, i) => (
         <ConversationChanged key={n.id} notice={n} place={{ at: rows.length + i + 1, of }} />
+      ))}
+      {folder.map((n) => (
+        <FolderSettings key={n.id} notice={n} place={{ at: of, of }} reopen={props.reopen} />
       ))}
     </div>
   );

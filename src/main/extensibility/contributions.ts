@@ -5,6 +5,7 @@
 import { MisplacedSkills, SlashCommand } from '../../shared/slash-commands';
 import { CapabilityManifest } from '../../shared/extensibility/registry';
 import type { AutonomyMode } from '../../shared/sessions';
+import type { FolderSettingsAsk } from '../../shared/folder-ai-settings';
 import type { BusLaunch } from '../bus/launch';
 import { TransportKind } from '../transport/transport';
 import type { EngineTranslator, TranslatorHooks } from '../sessions/engine-events';
@@ -30,6 +31,12 @@ export interface ProviderAdapter {
   manifest: CapabilityManifest;
   /** Build the spawn recipe for a session in `cwd`. */
   buildSpawn(options: SpawnOptions): SpawnRecipe;
+  /**
+   * What has to be read before a session starts in `cwd`, for an AI that takes settings
+   * from its folder. The answer is handed to `buildSpawn` as `looked`. `undefined`:
+   * nothing, and the start need not wait. Must not reject.
+   */
+  lookBefore?(cwd: string): Promise<unknown> | undefined;
   /**
    * What this provider can do BEYOND being a process in a terminal (§5.3).
    * Every member optional; a generic adapter declares none and degrades to
@@ -598,6 +605,8 @@ export interface ResumeQuery {
 
 export interface SpawnOptions {
   cwd: string;
+  /** this adapter's own `lookBefore` answer for this start, if it was asked */
+  looked?: unknown;
   /** switchboard's own session id — used to key per-session state on disk */
   sessionId: string;
   /** directory for per-session generated state (settings files etc.) */
@@ -708,6 +717,12 @@ export interface SpawnRecipe {
    * `UnknownTransportError`.
    */
   transport?: TransportKind;
+  /**
+   * The folder has settings of its own for this AI, they are left out of this
+   * session, and nobody has decided about them: the card asks the user. Absent:
+   * there are none, or somebody has.
+   */
+  folderSettings?: FolderSettingsAsk;
 }
 
 /**

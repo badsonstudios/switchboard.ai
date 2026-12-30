@@ -33,7 +33,7 @@ export function stubSettingsBridges(without: string[] = []): void {
     files: { appLinkKinds: says(['vscode']), forgetAppLinkKind: says([]) },
     notifications: { getPrefs: says({}), setPrefs: (p: unknown) => Promise.resolve(p) },
     projects: { defaults: says({ worktreeRoot: 'D:/trees', defaultRoot: 'C:/trees' }), setDefaults: says(null) },
-    sessions: { cards: says([]) },
+    sessions: { cards: says([]), folderDecisions: says([{ key: 'c:/a', folder: 'C:/a', use: true }]) },
     pm: {
       getSettings: says(pmDefaults()),
       getTexts: says([text('playbook'), text('workerBrief')]),

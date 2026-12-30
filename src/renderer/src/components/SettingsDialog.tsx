@@ -82,6 +82,7 @@ import type { DispatchRetirePolicy } from '../lib/dispatch-ephemeral';
 import { DiagnosticsSection } from './settings/DiagnosticsSection';
 import { AisSection } from './settings/AisSection';
 import { ClaudeExtraArgsSection } from './settings/ClaudeExtraArgsSection';
+import { FolderSettingsSection } from './settings/FolderSettingsSection';
 import { TestDisplaySection } from './settings/TestDisplaySection';
 import { QuickPhrasesSection } from './settings/QuickPhrasesSection';
 import { EditNoteSection } from './settings/EditNoteSection';
@@ -600,6 +601,7 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element | 
             <AisSection open={props.open} />
             {/* issue 1651: Claude's own extra command-line options */}
             <ClaudeExtraArgsSection />
+            <FolderSettingsSection open={props.open} />
           </>
         )}
 

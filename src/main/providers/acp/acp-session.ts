@@ -111,6 +111,11 @@ export interface AcpStart {
   ourServer?: string;
   /** `SpawnOptions.appendSystemPrompt` */
   brief?: string;
+  /**
+   * A name for a conversation that has none. It is given before the first message, so the
+   * agent does not ask a model for one (Codex's adapter does, beside the first turn).
+   */
+  name?: string;
   /** a PM started it: its modes are `startedModeMap`'s */
   started?: boolean;
   /** the provider never saw this session's start: refuse to open (no folder) */
@@ -159,7 +164,7 @@ export interface Remembered {
   brief?: string;
 }
 
-type Purpose = 'init' | 'auth' | 'new' | 'load' | 'prompt' | 'set-config' | 'set-mode' | 'set-model';
+type Purpose = 'init' | 'auth' | 'new' | 'load' | 'prompt' | 'set-config' | 'set-mode' | 'set-model' | 'set-title';
 
 interface Outstanding {
   purpose: Purpose;
@@ -197,6 +202,8 @@ export class AcpSession {
   private config: ConfigOption[] | null = null;
   private modes: ModeState | null = null;
   private models: ModelState | null = null;
+  /** the conversation's name, as the agent last said it */
+  private title: string | undefined;
   private usage: { used: number; size: number } | undefined;
   private authTried = false;
   /** the prompt in flight, by its request id */
@@ -751,6 +758,7 @@ export class AcpSession {
       return [];
     }
     const variant = typeof u.sessionUpdate === 'string' ? u.sessionUpdate : '(none)';
+    if (variant === 'session_info_update' && typeof u.title === 'string' && u.title.trim()) this.title = u.title;
     // The parts the SESSION reads, before the content translation.
     const extra: EngineEvent[] = [];
     if (variant === 'usage_update' && typeof u.used === 'number' && typeof u.size === 'number') {
@@ -852,6 +860,8 @@ export class AcpSession {
       case 'set-model':
         if (o.value && this.models) this.models = { ...this.models, currentModelId: o.value };
         return o.value ? [{ type: 'model', id: o.value }] : [];
+      case 'set-title':
+        return [];
     }
   }
 
@@ -981,6 +991,9 @@ export class AcpSession {
     };
     // which instructions it had: the next thing kept for it must not lose that
     if (id && !inMemory && kept?.brief) this.memory.set(id, { brief: kept.brief });
+    // one that was opened again keeps the name the agent said it has
+    const title = this.start.name && (this.title ?? this.start.name);
+    if (title) pending.push(this.askFor('set-title', 'session/set_title', { sessionId: this.acpSessionId, title }, 'title', title, 'reapply'));
     let modeRefused: string | undefined;
     const wantMode = this.startMode();
     const wants: Array<[string, string | undefined]> = [
