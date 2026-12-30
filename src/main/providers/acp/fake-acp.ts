@@ -11,7 +11,9 @@ import { createAcpProvider } from './acp-provider';
 import type { DetectCapability } from '../../extensibility/contributions';
 import { defaultAcpDetect } from './acp-provider';
 import { FAKE_ACP_MODE_MAP, FAKE_ACP_STARTED_MODE_MAP, FAKE_ACP_VERSION } from './fake-acp-agent';
-import { codexConfig } from '../codex/codex-provider';
+import { codexConfig, codexFolder } from '../codex/codex-provider';
+import { folderDecisions } from '../codex/folder-decisions';
+import type { CodexFolder } from '../codex/folder-settings';
 
 export const FAKE_ACP_PROVIDER_ID = 'fake-acp';
 
@@ -59,7 +61,9 @@ export function fakeAcpAdapterAs(id: string, displayName: string): ReturnType<ty
     ...fakeLaunch,
     // it stands in for Codex, so it is started with Codex's config (issue 2430):
     // our tools approved in advance, under this start's private name
-    env: (ourServer) => ({ ...fakeLaunch.env, CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer) }),
+    // and what the folder's own settings mean for it
+    env: (ourServer, folder) => ({ ...fakeLaunch.env, CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer, folder as CodexFolder | undefined) }),
+    folder: codexFolder(folderDecisions),
     privateServerName: true,
     modeMap: FAKE_ACP_MODE_MAP,
     startedModeMap: FAKE_ACP_STARTED_MODE_MAP,

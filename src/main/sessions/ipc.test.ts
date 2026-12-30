@@ -215,6 +215,11 @@ function harness(
      *  `spawn` that fails. `sessions:create` must answer `null` rather than
      *  rejecting the renderer's promise (#347). */
     throwOnSpawn?: boolean;
+    /** what the start left out of its folder's own settings */
+    folderSettings?: unknown;
+    folderSettingsThrow?: boolean;
+    /** what the AIs read in a folder before a start (`SessionManager.lookBefore`) */
+    lookBefore?: (folder: string) => Promise<ReadonlyMap<string, unknown>> | undefined;
     /** the composer's `@Name` resolver (P2-E11-08); absent = a wiring without one */
     resolveMentions?: SessionIpcDeps['resolveMentions'];
     /** the composer's Cancel while it waits on a handoff (#1126) */
@@ -304,6 +309,8 @@ function harness(
   let saveNowResult: () => boolean = () => true;
   /** what the module asked the app to SAY about a card's history (#539) */
   const historyRepairs: unknown[] = [];
+  /** what it said each start left out of its folder's own settings */
+  const folderSettings: unknown[] = [];
   /** every transcript-snapshot listener the module registered (P2-E7-06) */
   const snapshots: Array<(snap: Record<string, unknown>) => void> = [];
   /** the persisted store as it stands NOW, as opposed to every write ever made */
@@ -586,6 +593,7 @@ function harness(
       // either. What the IPC layer then answers comes from `get`, so a dumb
       // recorder here is enough to read the channel's contract off.
       rename: (id: string, title: string) => renamed.push({ id, title }),
+      lookBefore: (at: string) => opts.lookBefore?.(at),
       create: (
         identity: SessionIdentity,
         o: {
@@ -600,6 +608,7 @@ function harness(
           extraArgs?: readonly string[];
           appendSystemPrompt?: string;
           started?: boolean;
+          looked?: ReadonlyMap<string, unknown>;
         }
       ) => {
         if (opts.throwOnSpawn) throw new Error('spawn exploded');
@@ -619,10 +628,11 @@ function harness(
           ...(o?.extraArgs ? { extraArgs: [...o.extraArgs] } : {}),
           ...(o?.appendSystemPrompt ? { appendSystemPrompt: o.appendSystemPrompt } : {}),
           ...(o?.started !== undefined ? { started: o.started } : {}),
+          ...(o?.looked ? { looked: o.looked } : {}),
         });
         const id = spawnIds.shift() ?? record.id;
         knownIds.add(id);
-        return { ...asRecord(id), identity };
+        return { ...asRecord(id), identity, ...(opts.folderSettings ? { folderSettings: opts.folderSettings } : {}) };
       },
     },
     // THE FAKE HOOK LISTENER IS A SETTINGS HOST AND NOTHING ELSE (#952).
@@ -868,6 +878,10 @@ function harness(
     },
     /** #539 — the repairs the app announces on screen rather than only logging */
     onHistoryRepair: (r: unknown) => historyRepairs.push(r),
+    onFolderSettings: (cardId: string, ai: string, ask: unknown) => {
+      folderSettings.push({ cardId, ai, ask });
+      if (opts.folderSettingsThrow) throw new Error('no window');
+    },
     resolveMentions: opts.resolveMentions,
     cancelHandoff: opts.cancelHandoff,
     contextOffer: opts.contextOffer,
@@ -929,6 +943,7 @@ function harness(
     submitted,
     holds,
     historyRepairs,
+    folderSettings,
     nativeIdsSet,
     fireNativeId: (liveId: string, nativeId: string, cause?: 'clear') => {
       for (const l of nativeIdListeners) l(liveId, nativeId, cause);
@@ -7782,6 +7797,47 @@ describe('sessions:create carrying a dispatch (P2-E13-03, §5.15)', () => {
     expect(h.submitted[0].text).toContain('# Clean-room handoff from @App');
     expect(h.submitted[0].text).toContain('## Your instructions');
     expect(h.submitted[0].text).toContain('Look for injection.');
+  });
+
+  it('every start says what it left out of its folder’s own settings, or that it left out nothing', async () => {
+    const ask = { folder: dir, key: 'k', digest: 'd', programs: [], settings: [], files: [] };
+    const h = harness(undefined, dir, { folderSettings: ask });
+    await h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+    expect(h.folderSettings).toEqual([{ cardId: 'card-1', ai: expect.any(String) as string, ask }]);
+    // a start that has nothing to say still says so: the card's old notice goes
+    const none = harness(undefined, dir);
+    await none.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+    expect(none.folderSettings).toEqual([{ cardId: 'card-1', ai: expect.any(String) as string, ask: undefined }]);
+    // and a notice that fails costs no start
+    const bad = harness(undefined, dir, { folderSettings: ask, folderSettingsThrow: true });
+    expect(await bad.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' })).toMatchObject({ id: 'live-1' });
+  });
+
+  it('a start waits for what an AI reads in the folder first, and is handed it', async () => {
+    const seen = new Map([['generic', { cwd: dir }]]);
+    let answer: (got: typeof seen) => void = () => {};
+    const lookBefore = vi.fn(() => new Promise<typeof seen>((r) => (answer = r)));
+    const h = harness(undefined, dir, { lookBefore });
+    const start = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+    // on another disk than the system's, the folder itself is looked for first
+    await vi.waitFor(() => expect(lookBefore).toHaveBeenCalled());
+    expect(h.created).toEqual([]);
+    answer(seen);
+    expect(await start).toMatchObject({ id: 'live-1' });
+    expect(lookBefore.mock.calls).toEqual([[dir]]);
+    expect(h.created).toMatchObject([{ looked: seen }]);
+  });
+
+  it('...and a card closed in the meantime is not started', async () => {
+    let answer: (got: Map<string, unknown>) => void = () => {};
+    const lookBefore = vi.fn(() => new Promise<Map<string, unknown>>((r) => (answer = r)));
+    const h = harness(undefined, dir, { lookBefore });
+    const start = h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't' });
+    await vi.waitFor(() => expect(lookBefore).toHaveBeenCalled());
+    h.call('sessions:closeCard', 'card-1');
+    answer(new Map());
+    expect(await start).toBeNull();
+    expect(h.created).toEqual([]);
   });
 
   it('an ordinary create submits nothing — the byte-identical pre-#948 start', async () => {

@@ -15,6 +15,7 @@
 // teardown and the exit path) lets it go.
 import type { AutonomyMode } from '../../../shared/sessions';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
+import type { FolderSettingsAsk } from '../../../shared/folder-ai-settings';
 import { BUS_SERVER_NAME } from '../../bus/bus-paths';
 import { newPrivateServerName } from '../../bus/private-server-name';
 import { errorText } from '../../../shared/error-text';
@@ -28,6 +29,26 @@ import { readMcpServers, stdioMcpServer } from './acp-protocol';
 import { probeAcpAgent } from './acp-probe';
 import { AcpSession, type AcpFirstRun, type Remembered } from './acp-session';
 
+/** What the folder a session starts in means for that start. */
+export interface AcpFolder {
+  /** handed to `env`, for an agent that takes this in its environment */
+  settings: unknown;
+  /** words for the session, after the ones it is given anyway */
+  brief?: string;
+  /** `AcpStart.name` */
+  name?: string;
+  /** `SpawnRecipe.folderSettings` */
+  ask?: FolderSettingsAsk;
+}
+
+/** Looks at the folder a session starts in, at each start of it. Neither may throw. */
+export interface AcpFolderLook {
+  /** what has to be read first, without holding up the app; `undefined`: nothing */
+  before: (cwd: string) => Promise<AcpFolder> | undefined;
+  /** what holds for a start that nobody looked for first */
+  without: (cwd: string) => AcpFolder;
+}
+
 export interface AcpProviderOptions {
   /** the provider id cards persist (`identity.providerId`) */
   id: string;
@@ -39,9 +60,14 @@ export interface AcpProviderOptions {
   /**
    * env deltas over the scrubbed process env (`transport/env.ts`). A function is
    * asked at each start; `ourServer` is the name our tool server is attached
-   * under, and absent when none is.
+   * under, and absent when none is; `folder` is `AcpFolder.settings`, and absent
+   * where no session is opened.
    */
-  env?: Record<string, string | undefined> | ((ourServer?: string) => Record<string, string | undefined>);
+  env?:
+    | Record<string, string | undefined>
+    | ((ourServer?: string, folder?: unknown) => Record<string, string | undefined>);
+  /** For an agent that takes settings from the folder it works in. */
+  folder?: AcpFolderLook;
   /**
    * Our tool server gets a private name, new at each start (issue 2430). For an AI
    * whose `env` approves our tools in advance: it knows a server by its name only.
@@ -155,6 +181,12 @@ export function defaultAcpDetect(opts: {
   };
 }
 
+/** what `lookBefore` answers, and `buildSpawn` is handed */
+interface Looked {
+  cwd: string;
+  folder: AcpFolder;
+}
+
 /** Sessions built but never adopted (a spawn that failed after `buildSpawn`)
  *  are dropped past this many, oldest first, so a run of failed starts cannot
  *  grow the map without bound. */
@@ -170,8 +202,8 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
   const memory = new Map<string, Remembered>();
   const resolve = <T>(v: T | (() => T)): T => (typeof v === 'function' ? (v as () => T)() : v);
 
-  const envFor = (ourServer?: string): Record<string, string | undefined> => ({
-    ...(typeof opts.env === 'function' ? opts.env(ourServer) : opts.env),
+  const envFor = (ourServer?: string, folder?: unknown): Record<string, string | undefined> => ({
+    ...(typeof opts.env === 'function' ? opts.env(ourServer, folder) : opts.env),
   });
 
   const sessionConfig = {
@@ -266,19 +298,33 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
         }),
     },
 
+    ...(opts.folder
+      ? {
+          lookBefore: (cwd: string) => {
+            const { before, without } = opts.folder!;
+            return before(cwd)?.catch(() => without(cwd)).then((folder): Looked => ({ cwd, folder }));
+          },
+        }
+      : {}),
+
     buildSpawn(options: SpawnOptions): SpawnRecipe {
       const command = resolve(opts.command);
       const args = [...(opts.args ? resolve(opts.args) : [])];
       const mcpServers = readMcpServers(options.mcpConfig);
       // the one server we ever attach is our own (`configFor`, above)
       const ourServer = mcpServers[0]?.name;
+      const looked = options.looked as Looked | undefined;
+      // only what was seen in THIS folder is about this start
+      const folder = looked?.cwd === options.cwd ? looked.folder : opts.folder?.without(options.cwd);
+      const brief = [options.appendSystemPrompt, folder?.brief].filter((b) => b?.trim()).join('\n\n');
       const s = new AcpSession(
         options.sessionId,
         {
           cwd: options.cwd,
           mcpServers,
           ...(ourServer !== undefined ? { ourServer } : {}),
-          ...(options.appendSystemPrompt?.trim() ? { brief: options.appendSystemPrompt } : {}),
+          ...(brief ? { brief } : {}),
+          ...(folder?.name ? { name: folder.name } : {}),
           ...(options.started ? { started: true } : {}),
           ...(options.resumeSessionId ? { resumeSessionId: options.resumeSessionId } : {}),
           ...(options.resumeSessionId && options.resumeSettings ? { resumeSettings: options.resumeSettings } : {}),
@@ -290,7 +336,13 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       sessions.set(options.sessionId, s);
       unadopted.push(options.sessionId);
       while (unadopted.length > MAX_UNADOPTED) sessions.delete(unadopted.shift()!);
-      return { command, args, env: envFor(ourServer), transport: 'stream' };
+      return {
+        command,
+        args,
+        env: envFor(ourServer, folder?.settings),
+        transport: 'stream',
+        ...(folder?.ask ? { folderSettings: folder.ask } : {}),
+      };
     },
 
     sessionFor: (id) => sessions.get(id),

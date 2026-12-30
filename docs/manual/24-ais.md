@@ -212,6 +212,18 @@ Code refused the option …** and names it.
 If a session with extra options stops for some other reason, the card lists
 the options it was started with, in case one of them is the cause.
 
+## Folders with Codex settings of their own
+
+A project can bring its own settings for Codex. The card of a session there shows
+them, and you choose whether to use them. The last part of the **AIs** tab lists your
+answers: each project, and whether its settings are **used** or **left out**.
+
+**Ask again** takes an answer back. Sessions already running are not changed; the
+next Codex session that starts in that project asks. When a yes could not be taken
+back for good, because the file with your answers could not be written, the line says
+so: it counts again when switchboard.ai next starts. Press **Ask again** once more. See
+[A folder with Codex settings of its own](23-using-codex.md#a-folder-with-codex-settings-of-its-own).
+
 ## Good to know
 
 - Switchboard never asks for a password or an API key. Each AI keeps its own

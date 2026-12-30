@@ -20,6 +20,8 @@ import { ipcRefusal } from '../../../shared/ipc/refusal';
 import { registerPromptPort } from '../lib/prompt-port';
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { followHistoryRepairs, resetHistoryRepairsForTests } from '../lib/history-repairs';
+import { followFolderSettings, resetFolderSettingsForTests } from '../lib/folder-settings';
+import type { FolderSettingsNotice } from '../../../shared/folder-ai-settings';
 import { sessionStore } from '../store/session-store';
 
 declare global {
@@ -38,6 +40,11 @@ const opened = vi.fn();
 const showConversation = vi.fn();
 const dismissHistoryRepair = vi.fn();
 let repairs: HistoryRepairNotice[] = [];
+const decide = vi.fn();
+const reopen = vi.fn();
+let folders: FolderSettingsNotice[] = [];
+/** main's push of the whole list */
+let pushFolders: (all: FolderSettingsNotice[]) => void = () => undefined;
 
 const result = (over: Partial<DispatchResultDto> = {}): DispatchResultDto => ({
   reviewer: 'live-reviewer',
@@ -83,6 +90,7 @@ async function render(
         asking={opts.asking ?? false}
         mark={mark}
         showConversation={showConversation}
+        reopen={reopen}
       />
     );
   });
@@ -98,10 +106,11 @@ async function click(el: Element | null): Promise<void> {
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  for (const f of [inject, dismiss, interrupt, opened, showConversation, dismissHistoryRepair]) f.mockReset();
+  for (const f of [inject, dismiss, interrupt, opened, showConversation, dismissHistoryRepair, decide, reopen]) f.mockReset();
   inject.mockResolvedValue({ ok: true, submitted: false });
   interrupt.mockResolvedValue(true);
   repairs = [];
+  folders = [];
   (window as unknown as { switchboard: unknown }).switchboard = {
     dispatch: { inject },
     events: { dismiss },
@@ -110,6 +119,12 @@ beforeEach(async () => {
       dismissHistoryRepair,
       historyRepairs: () => Promise.resolve(repairs),
       onHistoryRepair: () => () => undefined,
+      folderSettings: () => Promise.resolve(folders),
+      onFolderSettings: (cb: typeof pushFolders) => {
+        pushFolders = cb;
+        return () => undefined;
+      },
+      decideFolderSettings: decide,
     },
   };
   sessionStore.mapLiveToCard('live-a', 'card-a');
@@ -133,6 +148,7 @@ afterEach(async () => {
   });
   resetSessionOpenerForTest();
   resetHistoryRepairsForTests();
+  resetFolderSettingsForTests();
 });
 
 describe('whose notices a card shows', () => {
@@ -478,5 +494,109 @@ describe('the app moved it to another conversation', () => {
     await click(q('[data-notice-got-it="history"]'));
     expect(dismissHistoryRepair).toHaveBeenCalledWith('adopted:card-a:x');
     expect(q('[data-card-notice="history"]')).toBeNull();
+  });
+});
+
+describe('its folder brings settings of its own', () => {
+  const notice = (over: Partial<FolderSettingsNotice> = {}): FolderSettingsNotice => ({
+    id: 'n1',
+    cardId: 'card-a',
+    ai: 'Codex',
+    folder: 'C:/work/app',
+    key: 'k',
+    digest: 'd',
+    programs: [{ name: 'docs', command: 'node <b>server.js</b>', sets: ['cwd = "x"'] }],
+    settings: ['model = "m"'],
+    files: ['.codex/rules/default.rules'],
+    ...over,
+  });
+  const show = async (...all: FolderSettingsNotice[]): Promise<void> => {
+    folders = all;
+    await act(async () => void followFolderSettings());
+    await render([]);
+  };
+  const use = () => q('[data-folder-settings="use"]');
+  const leave = () => q('[data-folder-settings="leave"]');
+
+  it('says that they are not used, and shows what they would start as plain text', async () => {
+    await show(notice(), notice({ id: 'n2', cardId: 'card-b', folder: 'C:/other' }));
+    const text = q('[data-card-notice="folder-settings"]')?.textContent;
+    expect(text).toContain('This folder brings its own Codex settings. They are not used.');
+    expect(text).toContain('docs: node <b>server.js</b>cwd = "x"');
+    expect(text).toContain('They also set:model = "m"');
+    expect(text).toContain('not shown here:.codex/rules/default.rules');
+    expect(text).not.toContain('This is not all of it.');
+    expect(text).toContain('C:/work/app');
+    expect(q('[data-card-notice] b')).toBeNull();
+    expect(host.textContent).not.toContain('C:/other');
+    expect(use()?.textContent).toBe('Use them and open the session again');
+    expect(leave()?.textContent).toBe('Leave them out');
+  });
+
+  it('what does not fit is announced, and can be seen in full before the answer', async () => {
+    const long = `${'x'.repeat(400)} --end`;
+    await show(
+      notice({
+        programs: Array.from({ length: 7 }, (_, i) => ({ name: `p${i}`, command: i === 0 ? long : 'c', sets: [] })),
+        settings: Array.from({ length: 9 }, (_, i) => `s${i} = 1`),
+      })
+    );
+    const text = () => q('[data-card-notice="folder-settings"]')!.textContent;
+    expect(text()).not.toContain('--end');
+    expect(text()).not.toContain('p6');
+    expect(text()).toContain('This is not all of it.');
+    await click(q('[data-folder-settings="all"]'));
+    for (const there of ['--end', 'p6: c', 's8 = 1']) expect(text()).toContain(there);
+    expect(q('[data-folder-settings="all"]')).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it('a server without a command, and settings with nothing to name, say that', async () => {
+    await show(notice({ programs: [{ name: 'own', command: '', sets: ['args = ["x"]'] }] }));
+    expect(host.textContent).toContain('own: (no command of its own: it changes what you have under this name yourself)args = ["x"]');
+    await act(async () => pushFolders([notice({ id: 'n3', programs: [], settings: [], files: [] })]));
+    expect(host.textContent).toContain('Nothing in them could be named here.');
+  });
+
+  it('"Leave them out" answers, and nothing is opened again', async () => {
+    decide.mockResolvedValue(false);
+    await show(notice());
+    await click(leave());
+    expect(decide.mock.calls).toEqual([['n1', false]]);
+    expect(reopen).not.toHaveBeenCalled();
+    await act(async () => pushFolders([]));
+    expect(host.innerHTML).toBe('');
+  });
+
+  it('"Use them" hands the card the answer to give, and nothing is answered before the card says go', async () => {
+    decide.mockResolvedValue(true);
+    await show(notice());
+    await click(use());
+    expect(decide).not.toHaveBeenCalled();
+    const go = reopen.mock.calls[0][0] as () => Promise<boolean>;
+    await act(async () => expect(await go()).toBe(true));
+    expect(decide.mock.calls).toEqual([['n1', true]]);
+    expect(host.textContent).not.toContain('not kept');
+  });
+
+  it('an answer that was not kept says so, and gives the buttons back', async () => {
+    decide.mockRejectedValue(new Error('no'));
+    await show(notice());
+    await click(use());
+    await act(async () => expect(await (reopen.mock.calls[0][0] as () => Promise<boolean>)()).toBe(false));
+    expect(host.textContent).toContain('That was not kept. Nothing has changed.');
+    expect((use() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ['unread', 'They could not be read, so they are not used.'],
+    ['large', 'They are too large to show here, so they are not used.'],
+    ['many', 'There are too many of them to show here, so they are not used.'],
+  ] as const)('settings that cannot be shown (%s) say why and what one can do, and are only put away', async (unreadable, why) => {
+    await show(notice({ unreadable, programs: [], settings: [], files: [] }));
+    expect(host.textContent).toContain(why);
+    expect(host.textContent).toContain('To use them anyway, start Codex itself in this folder');
+    expect(use()).toBeNull();
+    expect(leave()?.textContent).toBe('Got it');
   });
 });

@@ -36,4 +36,7 @@
 // allowlist instead was tried and is wrong twice over — nothing in our source
 // imports it, so it reads as dead weight to the guard above, and it leaves the
 // graph an install-time hope rather than a build-time fact.
-export const BUNDLED_INTO_MAIN: readonly string[] = ['i18next', 'i18next-icu', 'yazl'];
+//
+// `smol-toml` (what a folder's own Codex settings hold) is pure JS with no
+// dependency of its own, so it is simply inlined: nothing to ship, nothing to miss.
+export const BUNDLED_INTO_MAIN: readonly string[] = ['i18next', 'i18next-icu', 'yazl', 'smol-toml'];

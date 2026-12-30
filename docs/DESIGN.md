@@ -547,6 +547,36 @@ contract differs in three ways, each deliberate:
   - **Plan limits:** read beside the engine, not by it. One zero-token
     `codex app-server` `account/rateLimits/read` answers the 5-hour and weekly
     windows, which ACP carries only as `/status` text.
+  - **Codex sessions ask about a project's own Codex settings** *(2026-12-30)*.
+    `providers/codex/folder-settings.ts` looks at the session's folder at every start
+    and says in `CODEX_CONFIG.projects` whether its `.codex` settings count: those
+    entries are for that process alone, and nothing is written to the user's.
+    - *Who decides:* the user's own entry in their Codex settings stands, and is the one
+      fact read there. Else the answer they gave in the app
+      (`folder-decisions.ts`, `codex-folders.json`), for one repository, its worktrees,
+      and exactly that text. Else they are left out.
+    - *The text* is everything in the `.codex` folders from the session's folder up to
+      the repository's root, every file those settings take by its path, and the ones
+      those name, and what a worktree takes from the main checkout. A script a command
+      starts is not part of it.
+    - *The question* is a notice on the card (`SpawnRecipe.folderSettings`,
+      `sessions/folder-settings-notices.ts`), and holds up nothing. It shows every value
+      (`folder-contents.ts`), with signs for characters one would not see, and says
+      when a list goes on. Only the window can answer it: no bus tool, no notification.
+    - *Skills* in `.codex/skills` go with the rest, each by its path (`skills.config`).
+      Those in `.agents/skills` are instructions like `AGENTS.md`, and stay. While some
+      are left out the app gives the conversation its folder's name (`AcpStart.name`): the
+      adapter has a model write one otherwise, in a thread without those rules. No skill
+      adds a tool server to the user's Codex settings from a session of ours.
+    - *Left out* is said as `untrusted`, and Codex does not load `AGENTS.md` then, so
+      the session's standing words tell it to read the file.
+    - *No start waits long:* the files are read before the start, beside the app's other
+      work (`ProviderAdapter.lookBefore`), with a limit to their number, their size and
+      the time. What cannot be read or understood, is too large or too many to show, is
+      left out, and the session opens. The card says which it was. Files that are no text
+      count by their hash, and not as something to show.
+    - `check:codex-folder` asks the real adapter and Codex in CI, with no login and no
+      turn.
   - **Registration:** after Claude, so Claude stays the first and default
     provider, and only when `npx` is on PATH (a PATH scan, no child process).
     That is nearly every machine with Node, Codex installed or not; with no
