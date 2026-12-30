@@ -11,6 +11,7 @@
 // Main re-checks everything; these only ask. Same frame as the other project
 // dialogs, so Escape and the scrim cancel and focus goes back where it was.
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type {
   FinishRefusal,
@@ -20,6 +21,7 @@ import type {
   UpdateOutcome,
 } from '../../../shared/projects';
 import { PR_BODY_MAX, PR_TITLE_MAX } from '../../../shared/projects';
+import type { WriteOutcome } from '../lib/git-write';
 import { ProjectDialogFrame, dialogButton, dialogField, dialogLabel, primaryButton } from './ProjectDialogFrame';
 
 const warnBox: React.CSSProperties = {
@@ -368,8 +370,12 @@ export function PullRequestDialog(props: PullRequestDialogProps): React.JSX.Elem
 
 export interface UpdateStoppedDialogProps {
   branch: string;
+  /** what could not be done, when it is neither of the two in `action` */
+  title?: string;
   /** what stopped: an update from main, or a local merge into main (which can also be done, with files to look at) */
   action?: 'update' | 'merge';
+  /** the folder the names start at, when that is not the one the user is in */
+  from?: string;
   outcome: Extract<UpdateOutcome, { kind: 'conflicts' | 'refused' }> | Extract<LocalMergeOutcome, { kind: 'merged' }>;
   /** the worktree's open session, when there is one to hand the conflicts to */
   sessionName: string | null;
@@ -383,8 +389,9 @@ export function UpdateStoppedDialog(props: UpdateStoppedDialogProps): React.JSX.
   const o = props.outcome;
   const conflicted = o.kind === 'conflicts' || (o.kind === 'refused' && o.code === 'merge-in-progress');
   const files = o.files ?? [];
-  const title =
-    o.kind === 'conflicts'
+  const title = props.title
+    ? props.title
+    : o.kind === 'conflicts'
       ? t('worktrees.finish.update.conflictsTitle')
       : o.kind === 'merged'
         ? t('worktrees.finish.merge.merged', { branch: props.branch, base: o.base })
@@ -444,7 +451,40 @@ export function UpdateStoppedDialog(props: UpdateStoppedDialogProps): React.JSX.
         {o.kind !== 'conflicts' && !!o.more && (
           <span data-update-more>{t('worktrees.finish.update.moreFiles', { n: o.more })}</span>
         )}
+        {props.from !== undefined && <span data-update-from>{t('worktrees.finish.update.namesFrom', { folder: props.from })}</span>}
       </div>
     </ProjectDialogFrame>
+  );
+}
+
+/**
+ * The same box for a pull and a new branch (issue 2399). They are asked for in a session's card, and that
+ * can be in a window of its own: the box opens in the window this is in.
+ */
+export function StepRefusedDialog(props: {
+  title: string;
+  inTheWay: NonNullable<WriteOutcome['inTheWay']>;
+  onClose: () => void;
+}): React.JSX.Element {
+  const [body, setBody] = React.useState<HTMLElement | null>(null);
+  const { hidden, files, more, from } = props.inTheWay;
+  const nothing = (): void => undefined;
+  return (
+    <span hidden ref={(el) => void (el && setBody(el.ownerDocument.body))}>
+      {body &&
+        createPortal(
+          <UpdateStoppedDialog
+            branch=""
+            title={props.title}
+            from={from}
+            outcome={{ kind: 'refused', code: hidden ? 'here-hidden' : 'here-overwrites', files, more }}
+            sessionName={null}
+            onAskSession={nothing}
+            onAbort={nothing}
+            onClose={props.onClose}
+          />,
+          body
+        )}
+    </span>
   );
 }

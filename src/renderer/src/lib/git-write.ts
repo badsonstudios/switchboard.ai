@@ -25,6 +25,8 @@ export interface WriteOutcome {
   /** git's own words where we have them — see main on why they are not ours */
   reason?: string;
   applied: number;
+  /** not started: these files of the user's, which git does not have, would be written over (issue 2399) */
+  inTheWay?: { hidden: boolean; files: string[]; more?: number; from?: string };
 }
 
 type WriteFn = (folder: string, paths: readonly string[]) => Promise<unknown>;

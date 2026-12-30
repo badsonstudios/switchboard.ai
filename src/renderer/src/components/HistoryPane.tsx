@@ -50,6 +50,8 @@ import { ScmFolderRow, ScmModeToggle, indentPx, toggleKey } from './ScmViewParts
 import { openDiff } from '../lib/diff-open';
 import { clearFileHistory, fileHistoryRequest, subscribeFileHistory } from '../lib/file-history';
 import { canSync, createBranch } from '../lib/git-sync';
+import type { WriteOutcome } from '../lib/git-write';
+import { StepRefusedDialog } from './FinishWorktreeDialogs';
 /**
  * git's canonical empty tree.
  *
@@ -172,6 +174,8 @@ export function HistoryPane(props: {
    * action the user took. Two facts, two sentences.
    */
   const [branchError, setBranchError] = React.useState<string | null>(null);
+  /** the files a new branch stopped for (issue 2399): in a box, with their names */
+  const [inTheWay, setInTheWay] = React.useState<{ branch: string; of: NonNullable<WriteOutcome['inTheWay']> } | null>(null);
   /**
    * Which commit is expanded, and what it changed (E24 Git v2 item 4) — screen 7.
    *
@@ -335,7 +339,8 @@ export function HistoryPane(props: {
             const name = ask(t('scm.newBranchPrompt', { commit: displayId }));
             if (name === null || name.trim() === '') return;
             void createBranch(props.folder, name.trim(), sha).then((outcome) => {
-              setBranchError(outcome.ok ? null : (outcome.reason ?? null));
+              setInTheWay(outcome.inTheWay ? { branch: name.trim(), of: outcome.inTheWay } : null);
+              setBranchError(outcome.ok || outcome.inTheWay ? null : (outcome.reason ?? null));
               // A new branch changes HEAD, so the whole page is a different
               // question now — and `ahead`/`behind` are gone until it is pushed.
               if (outcome.ok) fetchPage(HISTORY_PAGE);
@@ -697,6 +702,13 @@ export function HistoryPane(props: {
             and a name git will not take, and both are things the user has to read
             to fix. `role="status"` so it is announced: the ⑂ that caused it has
             already lost focus by the time this renders. */}
+        {inTheWay && (
+          <StepRefusedDialog
+            title={t('scm.branchRefused', { branch: inTheWay.branch })}
+            inTheWay={inTheWay.of}
+            onClose={() => setInTheWay(null)}
+          />
+        )}
         {branchError !== null && (
           <div
             className="history-branch-error"

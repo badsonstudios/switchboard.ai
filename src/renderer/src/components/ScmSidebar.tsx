@@ -78,6 +78,7 @@ import {
   pullRemote,
   pushRemote,
 } from '../lib/git-sync';
+import { StepRefusedDialog } from './FinishWorktreeDialogs';
 import { canOpenAllChanges, openAllChanges } from '../lib/allchanges-open';
 import { canOpenDiffs, openDiff } from '../lib/diff-open';
 import { WORKING_TREE_LEFT, WORKING_TREE_RIGHT } from '../lib/diff-panels';
@@ -339,6 +340,8 @@ export function ScmSidebar(props: {
    * A second `push` while the first is in flight is two pushes.
    */
   const [syncing, setSyncing] = React.useState(false);
+  /** the files a pull stopped for (issue 2399): in a box, with their names, not in the line for git's own words */
+  const [inTheWay, setInTheWay] = React.useState<WriteOutcome['inTheWay']>(undefined);
   /**
    * git said this branch has no upstream, so there is a branch to PUBLISH.
    *
@@ -361,7 +364,8 @@ export function ScmSidebar(props: {
                   : pushRemote(props.folder, { setUpstream: verb === 'publish' });
             void call.then((outcome) => {
               setSyncing(false);
-              setWriteError(outcome.ok ? null : (outcome.reason ?? null));
+              setInTheWay(outcome.inTheWay);
+              setWriteError(outcome.ok || outcome.inTheWay ? null : (outcome.reason ?? null));
               // Offer the publish press only once git has said that is the gap —
               // and withdraw it the moment it is no longer true.
               setNeedsPublish(!outcome.ok && needsUpstream(outcome.reason));
@@ -749,6 +753,13 @@ export function ScmSidebar(props: {
 
             `role="status"` so it is announced rather than only seen: the button
             that caused it has already lost focus by the time this renders. */}
+        {inTheWay && (
+          <StepRefusedDialog
+            title={t('scm.pullRefused', { branch: props.status?.branch ?? '' })}
+            inTheWay={inTheWay}
+            onClose={() => setInTheWay(undefined)}
+          />
+        )}
         {writeError !== null && (
           <div
             className="scm-write-error"

@@ -62,8 +62,9 @@ import {
 } from '../../shared/projects';
 import type { GitWriteResult } from '../git/git-write';
 import { asFigures, asUserStep } from '../git/git-gate';
+import type { Ready } from '../git/git-service';
 import { isRev } from '../git/git-log';
-import { dropCopies, keepCopies, putBack, type MergeLosses } from '../git/merge-keep';
+import { dropCopies, FILES_MAX, keepCopies, listed, putBack, type Kept, type MergeHow, type MergeLosses } from '../git/merge-keep';
 import { isAbsoluteLocal, remoteBranchOf } from '../git/worktree-git';
 import { refOfBranch, spelledAs } from '../../shared/pm-branch';
 import type { Logger } from '../log/logger';
@@ -99,8 +100,6 @@ export const STATS_BUDGET_MS = 8_000;
 const BASE_TTL_MS = 60_000;
 /** How many worktrees the clean-up list checks at once (#1666). */
 const CLEANUP_PARALLEL = 4;
-/** How many dirty files a refusal lists. */
-const FILES_MAX = 50;
 /** The card's PR labels (issue 1667) get this long, all `gh` calls together; past it, no labels. */
 export const PR_LABEL_BUDGET_MS = 10_000;
 /** A project's PR labels are reused this long: coming back to the window often asks `gh` once a minute at most. */
@@ -127,8 +126,14 @@ export interface FinishGit {
   ): Promise<Map<string, { upstream: 'none' | 'gone' | 'set'; ahead: number }> | null>;
   mergeInProgress(folder: string): Promise<boolean | null>;
   unmergedFiles(folder: string): Promise<string[] | null>;
-  mergeRef(folder: string, ref: unknown, opts?: { noFf?: boolean; asNamed?: boolean; called?: string }): Promise<GitWriteResult>;
-  mergeOverwrites(folder: string, ref: unknown): Promise<MergeLosses | null>;
+  mergeRef(
+    folder: string,
+    ref: unknown,
+    opts?: { noFf?: boolean; asNamed?: boolean; checked?: boolean; called?: string; ready?: Ready; branch?: string | null }
+  ): Promise<GitWriteResult>;
+  /** of a checkout's top folder, which a worktree's is */
+  ready(top: string): Ready;
+  mergeOverwrites(folder: string, ref: unknown, how?: MergeHow, opts?: { ready?: Ready }): Promise<MergeLosses | null>;
   holdCommitted(folder: string, names: readonly string[]): Promise<Map<string, boolean> | null>;
   mergeAbort(folder: string): Promise<GitWriteResult>;
   remoteNames(folder: string): Promise<string[] | null>;
@@ -157,6 +162,7 @@ export interface FinishGit {
   deleteBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   deleteMergedBranch(repo: string, branch: unknown): Promise<GitWriteResult>;
   revParse(folder: string, rev: unknown): Promise<string | null>;
+  namedCommit(folder: string, rev: unknown): Promise<{ sha: string; called?: string; on: string | null } | null>;
 }
 
 export interface FinishStore {
@@ -193,6 +199,7 @@ type Target = {
 };
 
 const NO_LIST = 'git could not list the branches';
+const NO_LOSSES = 'git could not say which files the merge brings';
 
 /** The branch in words: what a menu, a box or a pull request calls it. */
 const labelOf = (to: Target): string | null => to.own ?? (to.ref ? baseBranchName(to.ref) : null);
@@ -269,12 +276,6 @@ export function unpushedOf(
 function ghCode(f: GhFailure): 'gh-missing' | 'gh-auth' | 'gh-failed' {
   return f === 'missing' ? 'gh-missing' : f === 'auth' ? 'gh-auth' : 'gh-failed';
 }
-
-/** The first of these files, and how many more there are. */
-const listed = (files: string[]): { files: string[]; more?: number } => ({
-  files: files.slice(0, FILES_MAX),
-  ...(files.length > FILES_MAX ? { more: files.length - FILES_MAX } : {}),
-});
 
 const refused = <C extends FinishRefusal>(code: C, detail?: string, files?: string[]) => ({
   kind: 'refused' as const,
@@ -466,21 +467,60 @@ export class WorktreeFinisher {
         const f = await git.fetchBranch(wt.path, onRemote.remote, onRemote.branch, undefined, { background: false });
         if (!f.ok) return refused('fetch-failed', f.reason);
       }
-      const ab = await git.aheadBehind(wt.path, base);
+      // the commit that is checked is the one that is merged, whatever is fetched meanwhile
+      const tip = await git.namedCommit(wt.path, base);
+      if (!tip) return refused('git-failed', 'git could not say which commit that branch is at');
+      const ab = await git.aheadBehind(wt.path, tip.sha);
       if (ab && ab.behind === 0) return { kind: 'up-to-date', base };
-      const m = await git.mergeRef(wt.path, base);
+      const ready = git.ready(wt.path);
+      const losses = await git.mergeOverwrites(wt.path, tip.sha, 'usual', { ready });
+      if (!losses) return refused('git-failed', NO_LOSSES);
+      if (losses.files.length > 0) return refused('here-overwrites', undefined, losses.files);
+      if (losses.hidden.length > 0) return refused('here-hidden', undefined, losses.hidden);
+      // A merge that stops stays here, and git's abort deletes what it brought: the user's own file
+      // with the same text too, whoever aborts, and whenever. So such a merge is not left behind
+      if (losses.stops && losses.same.length > 0) return refused('here-same', undefined, losses.same);
+      const kept = await keepCopies(project.commonDir, wt.path, [...losses.same, ...losses.reset]);
+      if ('failed' in kept) return refused('not-kept', undefined, kept.failed);
+      const m = await git.mergeRef(wt.path, tip.sha, {
+        checked: true,
+        asNamed: losses.stops === undefined,
+        called: tip.called,
+        ready,
+        branch: tip.on,
+      });
       if (m.ok) {
+        await dropCopies(kept.dir);
         log.info('worktree updated from its base', { projectId: project.id, commits: ab?.behind ?? null });
         return { kind: 'merged', base, commits: ab?.behind ?? 0 };
       }
-      // stopped mid-merge: LEFT that way, on purpose, and said so
       if (await git.mergeInProgress(wt.path)) {
+        // git had not said that it would stop
+        if (losses.same.length > 0) return (await this.takeBack(wt.path, kept)).refusal ?? refused('here-same', undefined, losses.same);
+        // stopped mid-merge: LEFT that way, on purpose, and said so
+        await dropCopies(kept.dir);
         const files = (await git.unmergedFiles(wt.path)) ?? [];
         log.info('worktree update stopped on conflicts', { projectId: project.id, files: files.length });
         return { kind: 'conflicts', base, files: files.slice(0, FILES_MAX) };
       }
-      return refused('git-failed', m.reason);
+      return (await this.lost(wt.path, kept)) ?? refused('git-failed', m.reason);
     });
+  }
+
+  /** After a merge that did not go through: the user's files as they were, or the refusal that says where the copies are. */
+  private async lost(folder: string, kept: Kept): Promise<ReturnType<typeof refused> | null> {
+    const files = await putBack(folder, kept, (rels) => this.deps.git.holdCommitted(folder, rels));
+    return files.length > 0 ? refused('kept-copy', kept.dir, files) : null;
+  }
+
+  /** Undo a merge that stopped on conflicts. `files`: the ones in conflict; `refusal`: what went wrong on the way back. */
+  private async takeBack(folder: string, kept: Kept): Promise<{ files: string[]; refusal: ReturnType<typeof refused> | null }> {
+    const { git } = this.deps;
+    const files = (await git.unmergedFiles(folder)) ?? [];
+    const a = await git.mergeAbort(folder);
+    const gone = await this.lost(folder, kept);
+    if (gone || a.ok) return { files, refusal: gone };
+    return { files, refusal: refused('git-failed', `the merge stopped on conflicts and could not be aborted: ${a.reason ?? ''}`, files) };
   }
 
   /** "Abort the update": `merge --abort`, only when a merge is stopped there. */
@@ -637,35 +677,28 @@ export class WorktreeFinisher {
       if (dirtyThere === null || dirtyThere.length > 0) return refused('primary-dirty', undefined, dirtyThere ?? []);
     }
     // the commit that is checked is the one that is merged, whatever the branch gets meanwhile
-    const sha = await git.revParse(host.path, `refs/heads/${wt.branch}`);
-    if (!sha) return refused('git-failed', 'git could not say which commit the branch is at');
-    const losses = await git.mergeOverwrites(host.path, sha);
-    if (!losses) return refused('git-failed', 'git could not say which files the merge brings');
+    const tip = await git.namedCommit(host.path, `refs/heads/${wt.branch}`);
+    if (!tip) return refused('git-failed', 'git could not say which commit the branch is at');
+    const { sha } = tip;
+    const ready = git.ready(host.path);
+    const losses = await git.mergeOverwrites(host.path, sha, 'named', { ready });
+    if (!losses) return refused('git-failed', NO_LOSSES);
     if (losses.files.length > 0) return refused(own ? 'target-overwrites' : 'primary-overwrites', target, losses.files);
     if (losses.hidden.length > 0) return refused(own ? 'target-dirty' : 'primary-hidden', target, losses.hidden);
-    const kept = await keepCopies(project.commonDir, host.path, losses.keep);
+    const kept = await keepCopies(project.commonDir, host.path, [...losses.same, ...losses.reset]);
     if ('failed' in kept) return refused('not-kept', undefined, kept.failed);
-    const m = await git.mergeRef(host.path, sha, { noFf: true, asNamed: true, called: wt.branch });
+    const m = await git.mergeRef(host.path, sha, { noFf: true, asNamed: true, called: `branch '${wt.branch}'`, ready, branch: tip.on });
     if (m.ok) {
       await dropCopies(kept.dir);
       log.info('worktree merged into its base locally', { projectId: project.id, strays: losses.strays.length });
       return { kind: 'merged', base: target, ...(losses.strays.length > 0 ? listed(losses.strays) : {}) };
     }
-    const lost = async (): Promise<ReturnType<typeof refused> | null> => {
-      const files = await putBack(host.path, kept, (rels) => git.holdCommitted(host.path, rels));
-      return files.length > 0 ? refused('kept-copy', kept.dir, files) : null;
-    };
     // that checkout is never left mid-merge: abort, and say which files
     if (await git.mergeInProgress(host.path)) {
-      const files = (await git.unmergedFiles(host.path)) ?? [];
-      const a = await git.mergeAbort(host.path);
-      const gone = await lost();
-      if (gone) return gone;
-      if (!a.ok)
-        return refused('git-failed', `the merge stopped on conflicts and could not be aborted: ${a.reason ?? ''}`, files);
-      return refused('conflicts', undefined, files);
+      const back = await this.takeBack(host.path, kept);
+      return back.refusal ?? refused('conflicts', undefined, back.files);
     }
-    return (await lost()) ?? refused('git-failed', m.reason);
+    return (await this.lost(host.path, kept)) ?? refused('git-failed', m.reason);
   }
 
   // ── remove ─────────────────────────────────────────────────────────────────

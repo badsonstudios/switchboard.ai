@@ -287,6 +287,11 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A local merge no longer stops because main renamed a folder.** A file the branch added under the
   folder's old name stays there, and a box lists such files so that you can move them. Until now the
   merge stopped as a conflict, or moved the file if Git was set to do that. (Issue 2364)
+- **Pull and Update from main no longer write over your files that Git ignores.** If one of
+  them brings a file where you have an ignored one, such as a local settings file,
+  nothing is changed and a box lists the files. The same goes for a file you changed and told Git not to
+  look at. An update that would stop on a conflict is also not started while giving up on it later would
+  delete such a file. (Issue 2399)
 
 ### Internal
 

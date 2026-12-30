@@ -493,6 +493,24 @@ test.describe('projects (#1637)', () => {
     expect(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('mine\n');
     await stopped.getByRole('button', { name: 'Close' }).click();
     await expect(stopped).toBeHidden();
+
+    // the other way round, "Update from main": the same box, and nothing changed (issue 2399)
+    const at = (): string => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: linked, encoding: 'utf8' }).trim();
+    const tip = at();
+    fs.writeFileSync(path.join(repo, 'local.cfg'), 'from main\n');
+    git(repo, 'add', 'local.cfg');
+    git(repo, 'commit', '-q', '-m', 'main has a local.cfg');
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'local.cfg\n');
+    fs.writeFileSync(path.join(linked, 'local.cfg'), 'mine\n');
+    await wt.locator('[data-worktree-menu]').click();
+    await menu.locator('[data-group-menu-item="update"]').click();
+    await expect(stopped.locator('[data-update-words]')).toContainText('already in this folder', { timeout: 30_000 });
+    await expect(stopped.locator('[data-update-files]')).toHaveText('local.cfg');
+    expect(fs.readFileSync(path.join(linked, 'local.cfg'), 'utf8')).toBe('mine\n');
+    expect(at()).toBe(tip);
+    await stopped.getByRole('button', { name: 'Close' }).click();
+    await expect(stopped).toBeHidden();
+
     await wt.locator('[data-worktree-menu]').click();
     await menu.locator('[data-group-menu-item="remove-worktree"]').click();
 

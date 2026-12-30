@@ -1561,7 +1561,7 @@ describe('staging part of a file (E24 Git v2 item 14)', () => {
 // ABSENT when it would do nothing rather than greyed.
 describe('the sync verbs (E24 Git v2 item 15)', () => {
   let calls: string[];
-  let answer: { ok: boolean; reason?: string; applied: number };
+  let answer: { ok: boolean; reason?: string; applied: number; inTheWay?: { hidden: boolean; files: string[]; more?: number } };
   let refreshes: number;
 
   function syncBridge(): void {
@@ -1667,6 +1667,21 @@ describe('the sync verbs (E24 Git v2 item 15)', () => {
     await mountSync(withCounts(1, 1));
     await click(one('[data-testid="scm-pull"]'));
     expect(one('.scm-write-error')?.textContent).toContain('fast-forward');
+    expect(one('[data-testid="update-stopped-dialog"]')).toBeNull();
+  });
+
+  it('a pull that would write over files says which, in a box, and not in the line as well (issue 2399)', async () => {
+    answer = { ok: false, reason: 'in the way: local.cfg', applied: 0, inTheWay: { hidden: false, files: ['local.cfg'] } };
+    await mountSync(withCounts(0, 2));
+    await click(one('[data-testid="scm-pull"]'));
+    const box = one('[data-testid="update-stopped-dialog"]');
+    expect(box?.textContent).toContain("Couldn't pull into main");
+    expect(one('[data-update-files]')?.textContent).toBe('local.cfg');
+    expect(one('.scm-write-error')).toBeNull();
+    // the next one that goes through takes the box away
+    answer = { ok: true, applied: 1 };
+    await click(one('[data-testid="scm-pull"]'));
+    expect(one('[data-testid="update-stopped-dialog"]')).toBeNull();
   });
 
   it('⚠️⚠️ "PUBLISH THIS BRANCH" APPEARS ONLY ONCE GIT HAS SAID THAT IS THE GAP', async () => {
