@@ -18,6 +18,7 @@
 import { BlockIntent, DerivationCaps, FeedBlock } from '../feed/blocks';
 import { deriveIntents } from '../providers/claude-transcript';
 import { agentOriginFor } from '../feed/agent-attribution';
+import { clipToEnd } from '../../shared/clip-text';
 
 /**
  * Keep the NEWEST `limit` characters, without splitting an astral character.
@@ -39,12 +40,7 @@ import { agentOriginFor } from '../feed/agent-attribution';
  * Deterministic either way, so byte-stability is untouched; this is about not
  * opening the handoff with a replacement character.
  */
-export function sliceTail(text: string, limit: number): string {
-  if (limit <= 0) return '';
-  const kept = text.slice(-limit);
-  const first = kept.charCodeAt(0);
-  return first >= 0xdc00 && first <= 0xdfff ? kept.slice(1) : kept;
-}
+export const sliceTail = clipToEnd;
 
 /** Prose blocks read as themselves; a tool row reads as one labelled line. */
 export function renderBlock(block: FeedBlock): string {

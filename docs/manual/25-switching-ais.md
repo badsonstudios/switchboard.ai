@@ -155,6 +155,9 @@ card says so and offers **Switch back to …**.
   AI's own history, and the card goes back to it when you switch back.
 - **The summary covers the recent part of a long conversation.** A very long
   conversation is summarised from its recent end, and the summary says so.
+- **Each conversation is handed over by itself.** When you hand a card that has been
+  on two AIs to another session or to the PM, they get the conversation with the AI it
+  is on now, and are told that the other part is not in it.
 
 ## If something goes wrong
 

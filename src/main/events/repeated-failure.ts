@@ -39,6 +39,7 @@
 // that session and says so in the log; it never touches the session.
 import type { FeedBlock } from '../feed/blocks';
 import { errorText } from '../../shared/error-text';
+import { OUTPUT_CUT_LINE } from '../../shared/clip-text';
 import {
   REPEATED_FAILURE_QUOTE_CAP,
   REPEATED_FAILURE_WINDOW_MINUTES,
@@ -114,7 +115,7 @@ export function errorLine(out: string): string {
     if (++scanned > MAX_LINES_SCANNED) break;
     // cut before cleaning: one line of minified output can be megabytes
     const line = printable(raw.slice(0, REPEATED_FAILURE_QUOTE_CAP * 4).replace(ANSI, '')).trim();
-    if (!line) continue;
+    if (!line || line === OUTPUT_CUT_LINE) continue;
     if (EXIT_LINE.test(line)) {
       exit ||= line;
       continue;

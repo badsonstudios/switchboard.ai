@@ -1376,11 +1376,14 @@ leaves both sessions exactly as they were.
 - **How much it actually read.** Long conversations are read from the recent end
   only. When that happens it says so — in the dialog, and again in the text the
   other session receives — instead of handing over a partial account that reads
-  like the whole story.
+  like the whole story. It also says so when the AI could not reopen its
+  conversation after a restart, and when the session has run on another AI too.
 - **When there's nothing there.** An option with nothing behind it is marked
   *nothing recorded* rather than being hidden or shown as though it were full. A
   session you've just opened has nothing to hand over yet, and that's what it
   will say.
+- **It works from any AI to any AI.** A Codex session hands over the same way a
+  Claude session does, and its replies are given under its own name.
 - **That nobody wrote it.** The handoff is assembled from the transcript
   mechanically — it reports what the conversation *contains*, not what it meant.
   The text says so, so the session reading it treats it as notes rather than as

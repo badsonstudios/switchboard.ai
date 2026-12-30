@@ -612,6 +612,41 @@ describe('the conversation being replaced', () => {
   });
 });
 
+// issue 2347: another session that reads this Feed must not take a part for the whole
+describe('what is missing in front of the blocks', () => {
+  const init = (id: string) => ({ type: 'system', subtype: 'init', session_id: id });
+
+  it('nothing, for a session that was not started to go on with a conversation', () => {
+    expect(feed.read(SID)).toEqual({ blocks: [] });
+    feed.offer(SID, init(CONV));
+    feed.offer(SID, assistant([{ type: 'text', text: 'hello' }]));
+    expect(feed.read(SID)).toEqual({ blocks: feed.blocks(SID) });
+  });
+
+  it('all of it is still on its way until the AI names the conversation it opened', () => {
+    feed.reopening(SID, CONV);
+    feed.offer(SID, assistant([{ type: 'text', text: 'the first of it' }]));
+    expect(feed.read(SID)).toEqual({ blocks: feed.blocks(SID), earlier: 'opening' });
+    feed.offer(SID, init(CONV));
+    expect(feed.read(SID).earlier).toBeUndefined();
+  });
+
+  it('it is lost when the AI opened another conversation, until that one is cleared', () => {
+    feed.reopening(SID, CONV);
+    feed.offer(SID, init('a-new-one'));
+    feed.offer(SID, assistant([{ type: 'text', text: 'after the restart' }]));
+    expect(feed.read(SID).earlier).toBe('lost');
+    // a cleared conversation begins here: nothing of it is missing
+    feed.offer(SID, init('a-cleared-one'));
+    expect(feed.read(SID).earlier).toBeUndefined();
+  });
+
+  it('it was cut when the replay did not reach the beginning', () => {
+    feed.hydrate(SID, [], { cut: true });
+    expect(feed.read(SID).earlier).toBe('cut');
+  });
+});
+
 // ── `conversation_reset`: the FIRST /clear wipes (#748) ─────────────────────
 //
 // The bug: the wipe used to be inferred from a `system:init` whose id differs

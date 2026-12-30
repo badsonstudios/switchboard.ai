@@ -128,6 +128,15 @@ export function withTurnId<B extends { kind: string; turnId?: string }>(block: B
   return id !== undefined && block.kind === 'user' ? { ...block, turnId: id } : block;
 }
 
+/**
+ * What a line of the app's own is about, for whoever takes the session over:
+ *  - `note`: the app or the AI's program ("cannot reopen a previous
+ *    conversation"). It is for the user at the card, and stays there;
+ *  - `turn-failed`: what the session was asked was not done, and why ("reported
+ *    an error: ...", a usage limit). Another session is told, as the app's words.
+ */
+export type AppLine = 'note' | 'turn-failed';
+
 export interface FeedBlock {
   seq: number;
   /** `ai-switch`: the divider an AI switch draws (#1294) — see `aiSwitch`.
@@ -222,6 +231,12 @@ export interface FeedBlock {
      */
     editPath?: string;
     /**
+     * Every file the call names, when `filePath` does not say it all (issue
+     * 2347): Codex changes many files in one call, and names the file it reads
+     * without a diff. Read it with `toolFiles` (`shared/tool-files.ts`).
+     */
+    files?: string[];
+    /**
      * An MCP call: which server and which of its tools (#1271). What lets a
      * run of calls to ONE server fold into a row that still names every tool
      * called. Read from the name in `shared/tool-fold`; absent for every
@@ -300,6 +315,12 @@ export interface FeedBlock {
   attachments?: FeedAttachments;
   /** user: this prompt waited and was never sent (issue 2155); the text is kept WHOLE. Not kept across a restart. */
   notSent?: true;
+  /**
+   * assistant: a line the APP wrote, drawn like a reply because it stands in the
+   * place of one. The AI did not say it, so it is never handed to another
+   * session as if it had (issue 2347, `spokenIn`). See `AppLine`.
+   */
+  fromApp?: AppLine;
   /**
    * user: the stretches of `text` that are context THIS APP injected (#830).
    *
@@ -393,6 +414,27 @@ export interface FeedBlock {
    * block open for ever" is a checkable claim rather than a hope.
    */
   streaming?: boolean;
+}
+
+/**
+ * A session's Feed, read as its conversation: for a reader of a session that
+ * has no conversation file (issue 2347).
+ */
+export interface FeedRead {
+  blocks: readonly FeedBlock[];
+  /**
+   * What came before these blocks is not among them. Absent: nothing is known
+   * to be missing.
+   *  - `opening`: the engine is still sending an earlier conversation again, so
+   *    the blocks are a part of it that says nothing about the rest;
+   *  - `unopened`: it was to do that and did not open at all (`notOpened`), so
+   *    nothing of that conversation will come;
+   *  - `lost`: it could not reopen that conversation and began a new one;
+   *  - `cut`: only its recent part was read back.
+   */
+  earlier?: 'opening' | 'unopened' | 'lost' | 'cut';
+  /** the engine did not open and will not: why, in the words its card shows */
+  notOpened?: string;
 }
 
 /** Blocks kept per session (view buffer, not an archive). */
@@ -551,6 +593,8 @@ export interface HydrateOptions {
    * `StreamFeed.absorbSidechain`.
    */
   sidechainBacklogBefore?: number;
+  /** the entries are only the recent part of the conversation (`FeedRead.earlier`) */
+  cut?: boolean;
   /**
    * Blocks that are not in the transcript but belong in its timeline — today
    * the AI-switch divider (#1294). Each lands before the first replayed entry
@@ -699,6 +743,8 @@ export interface ToolResultIntent {
   /** the paths the CLI wrote beside the result (issue 2358). They mean
    *  something only for a call that `sends`. */
   attached?: string[];
+  /** every file the call names, when more came after it was drawn (`FeedBlock.tool.files`) */
+  files?: string[];
 }
 
 export type BlockIntent = EmitIntent | ToolResultIntent;

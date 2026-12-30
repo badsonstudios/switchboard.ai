@@ -19,7 +19,9 @@
 //   agent_thought_chunk   spec            -> thinking segment
 //   user_message_chunk    measured (6, only in a `session/load` replay) -> user block
 //   tool_call             measured        -> a tool block (a `message`)
-//   tool_call_update      measured        -> the tool's result, at completed/failed
+//   tool_call_update      measured        -> the tool's result, at completed/failed;
+//                                            before that, what it printed and
+//                                            the files it names are kept for it
 //   plan                  spec            -> a todos block
 //   available_commands_update  measured   -> `commands`
 //   current_mode_update   spec            -> `mode` (via the session's map)
@@ -27,14 +29,14 @@
 //   usage_update          measured        -> no event; the context meter's source
 //   session_info_update   measured        -> understood, silent
 //   anything else                         -> logged once per type, skipped (P6)
-import type { BlockIntent, DerivedBlock, EmitIntent } from '../../feed/blocks';
+import type { AppLine, BlockIntent, DerivedBlock, EmitIntent } from '../../feed/blocks';
 import { notSentIntent, userPromptIntent } from '../../feed/blocks';
 import type { PromptAttachment } from '../../../shared/prompt-attachments';
 import type { ToolCategory } from '../../../shared/tool-taxonomy';
 import type { CliCommand } from '../../../shared/slash-commands';
 import type { EngineEvent } from '../../sessions/engine-events';
 import { asObject } from './acp-protocol';
-import { clipCodeUnits } from '../../../shared/clip-text';
+import { clipCodeUnits, clipOutput, clipToEnd } from '../../../shared/clip-text';
 
 type Obj = Record<string, unknown>;
 
@@ -70,6 +72,69 @@ function str(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined;
 }
 
+/**
+ * The longest name a tool call gets. An ACP title can be the whole command
+ * (Codex's is), and a script of 20,000 characters is no name: it would fill
+ * everything the call is shown or handed over in (issue 2347).
+ */
+const TITLE_MAX = 80;
+
+/** On one line, so that no part of a command can read as a line of the talk. */
+function oneLine(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length <= max ? flat : max > 0 ? `${clipCodeUnits(flat, max - 1)}…` : '';
+}
+
+/** What one tool call has said so far, for its result (issue 2347). */
+export interface CallSoFar {
+  /** every file it names, in the order it named them */
+  files: string[];
+  /** what it printed, its end when that is more than `OUTPUT_KEPT` */
+  printed: string;
+  /** the beginning of `printed` was dropped */
+  cut: boolean;
+  /** ACP's `kind`: an update need not repeat it */
+  kind: unknown;
+  /** an update named a file that was not there when the call was drawn */
+  grew?: true;
+}
+
+/** How much of what a call prints is kept while it runs. More than any reader takes. */
+const OUTPUT_KEPT = 16_000;
+
+/**
+ * The files an update names: every path in its `locations`, and every diff's.
+ * Both, because neither has to have them all: Codex's adapter leaves the diff out
+ * for a file that is too large for one (or that it cannot read as one patch), and
+ * an agent may send a diff with no location. A SEARCH'S locations are its hits, which nobody has opened.
+ */
+function namedFiles(u: Obj, kind: unknown): string[] {
+  const paths = (list: unknown, pick: (o: Obj) => unknown): string[] =>
+    (Array.isArray(list) ? list : []).flatMap((x) => {
+      const o = asObject(x);
+      const p = o ? str(pick(o)) : undefined;
+      return p === undefined ? [] : [p];
+    });
+  const located = kind === 'search' ? [] : paths(u.locations, (o) => o.path);
+  return [...new Set([...located, ...paths(u.content, (o) => (o.type === 'diff' ? o.path : undefined))])];
+}
+
+/**
+ * What a command printed, as Codex's adapter sends it (READ IN ITS SOURCE,
+ * 2.18.0: `AcpToolCallRenderer`, `CommandReporter`): `_meta.terminal_output_delta
+ * .data` on updates of the call that ran it, each piece to be ADDED to the ones
+ * before (its `terminal_id` is the call's own id). The finishing update then has
+ *   - nothing, when all of it was streamed;
+ *   - all of it as one such piece, when none was;
+ *   - all of it as text in `content`, when only a part was: that REPLACES the
+ *     pieces (`toolResult`).
+ * It does this for a client that offers no terminal, which is us.
+ */
+function printedIn(u: Obj): string {
+  const data = asObject(asObject(u._meta)?.terminal_output_delta)?.data;
+  return typeof data === 'string' ? data : '';
+}
+
 /** The text of a content block, when it has one (`{type:"text", text}`). */
 function contentText(c: unknown): string | undefined {
   const o = asObject(c);
@@ -82,16 +147,20 @@ function contentText(c: unknown): string | undefined {
  * `tool_use.id` is.
  *
  * ⚠️ A SHELL CALL CARRIES `{type:"terminal", terminalId}` CONTENT EVEN THOUGH WE
- * DECLARED `terminal:false` (measured), and no output ever follows it. That
- * content is ignored: we never offered to carry a terminal, so we never wait
- * for one. The command comes from `rawInput.command`, the exit code from the
- * update's `_meta.terminal_exit` (see `toolResult`).
+ * DECLARED `terminal:false` (measured). That content is ignored: we never
+ * offered to carry a terminal, so we never wait for one. The command comes from
+ * `rawInput.command`; what it printed and its exit code from the updates'
+ * `_meta` (`printedIn`, `toolResult`).
+ *
+ * ONE CALL CAN CHANGE MANY FILES (Codex sends a whole patch as one). The card
+ * shows the first diff, `files` names them all, and so does `summary`.
  */
 export function toolBlock(u: Obj, caps: { detail: number; summary: number; edit: number }): EmitIntent | null {
   const id = str(u.toolCallId);
   if (!id) return null;
   const input = asObject(u.rawInput) ?? {};
-  const name = str(u.title) ?? str(u.kind) ?? 'tool';
+  const name = oneLine(str(u.title) ?? str(u.kind) ?? 'tool', TITLE_MAX) || 'tool';
+  const files = namedFiles(u, u.kind);
   const location = asObject(Array.isArray(u.locations) ? u.locations[0] : undefined);
   const command = Array.isArray(input.command)
     ? input.command.filter((p) => typeof p === 'string').join(' ')
@@ -100,8 +169,12 @@ export function toolBlock(u: Obj, caps: { detail: number; summary: number; edit:
   const tool: NonNullable<DerivedBlock['tool']> = {
     name,
     category: categoryOfKind(u.kind),
-    summary: typeof primary === 'string' ? clipCodeUnits(primary, caps.summary) : '',
+    summary: typeof primary === 'string' ? oneLine(primary, caps.summary) : '',
   };
+  if (files.length > 1 && command === undefined) {
+    const more = ` and ${files.length - 1} more file${files.length === 2 ? '' : 's'}`;
+    tool.summary = `${oneLine(files[0], caps.summary - more.length)}${more}`;
+  }
   if (caps.detail !== 0 && Object.keys(input).length > 0) {
     try {
       const json = JSON.stringify(input, null, 2);
@@ -120,6 +193,7 @@ export function toolBlock(u: Obj, caps: { detail: number; summary: number; edit:
     if (typeof d.newText === 'string') tool.newString = clipCodeUnits(d.newText, caps.edit);
     break;
   }
+  if (files.length > 1 || (files.length === 1 && files[0] !== tool.filePath)) tool.files = files;
   return {
     t: 'block',
     block: { kind: 'tool', tool, srcId: `tool:${id}` },
@@ -131,27 +205,38 @@ export function toolBlock(u: Obj, caps: { detail: number; summary: number; edit:
 /**
  * A finished tool call's output, or `null` while it is still running.
  *
- * What it says, in order: the text the content carried; a line per diff; the
- * exit code from `_meta.terminal_exit` (measured — the only shell result Codex
- * sends); failing all of those, `rawOutput` (an MCP call's result). `failed`
- * is the status's word, not a reading of the text.
+ * What it says, in order: the text the content carried, or else what the call
+ * printed (`printedIn`); a line per file it changed; the exit code, from
+ * `_meta.terminal_exit` (measured) or, for a command with no terminal, from
+ * `rawOutput.exit_code`; failing all of those, `rawOutput` (an MCP call's
+ * result). `failed` is the status's word, not a reading of the text, and a
+ * change that failed is not said to have been made.
  */
-export function toolResult(u: Obj, detailCap: number): BlockIntent | null {
+export function toolResult(u: Obj, detailCap: number, call?: CallSoFar): BlockIntent | null {
   const id = str(u.toolCallId);
   if (!id || (u.status !== 'completed' && u.status !== 'failed')) return null;
   const parts: string[] = [];
+  const edited = new Set<string>();
   for (const c of Array.isArray(u.content) ? u.content : []) {
     const o = asObject(c);
     if (o?.type === 'content') {
-      const t = contentText(o.content);
+      // no blank line between an output and what is said after it
+      const t = contentText(o.content)?.trimEnd();
       if (t) parts.push(t);
     } else if (o?.type === 'diff' && typeof o.path === 'string') {
-      parts.push(`Edited ${o.path}`);
+      edited.add(o.path);
     }
   }
-  const exit = asObject(asObject(u._meta)?.terminal_exit)?.exit_code;
+  const printed = parts.length === 0 && call ? call.printed.trimEnd() : '';
+  if (printed) parts.push(printed);
+  // one file is what the call is about already, and its card says it
+  if (call && categoryOfKind(call.kind) === 'edit' && call.files.length > 1) call.files.forEach((f) => edited.add(f));
+  if (u.status === 'completed') parts.push(...[...edited].map((f) => `Edited ${f}`));
+  const raw = asObject(u.rawOutput);
+  const exit = asObject(asObject(u._meta)?.terminal_exit)?.exit_code ?? raw?.exit_code;
   if (typeof exit === 'number') parts.push(`Exit code ${exit}`);
-  if (parts.length === 0 && u.rawOutput !== undefined && u.rawOutput !== null) {
+  const onlyExit = raw !== undefined && 'exit_code' in raw && Object.keys(raw).length === 1;
+  if (parts.length === 0 && !onlyExit && u.rawOutput !== undefined && u.rawOutput !== null) {
     const raw = u.rawOutput;
     const result = asObject(asObject(raw)?.result);
     const fromMcp = Array.isArray(result?.content)
@@ -173,8 +258,9 @@ export function toolResult(u: Obj, detailCap: number): BlockIntent | null {
   return {
     t: 'tool-result',
     toolUseId: id,
-    out: clipCodeUnits(parts.join('\n'), detailCap),
+    out: clipOutput(parts.join('\n'), detailCap, printed !== '' && call?.cut === true),
     ...(u.status === 'failed' ? { failed: true as const } : {}),
+    ...(call?.grew ? { files: call.files } : {}),
   };
 }
 
@@ -212,8 +298,8 @@ interface Segment {
  */
 export class AcpContent {
   private segment: Segment | undefined;
-  /** tool calls already drawn, so a re-sent `tool_call` does not draw twice */
-  private readonly tools = new Set<string>();
+  /** tool calls already drawn, so a re-sent `tool_call` does not draw twice; a finished one keeps nothing */
+  private readonly tools = new Map<string, CallSoFar | undefined>();
   /** results already attached, so a second terminal update does not re-attach */
   private readonly finished = new Set<string>();
 
@@ -280,9 +366,11 @@ export class AcpContent {
   /**
    * A visible line for something that went wrong — a failed prompt, a session
    * that could not be opened. Drawn as the AI's reply, because it IS what came
-   * back; the words are the agent's own message.
+   * back, and marked `fromApp`, because the AI did not say it: whoever takes
+   * this session's work over must not read it as the AI's words (issue 2347).
+   * `turn-failed` when it says why a turn was not done: that is passed on.
    */
-  notice(text: string): EngineEvent[] {
+  notice(text: string, about: AppLine = 'note'): EngineEvent[] {
     const ts = new Date().toISOString();
     return [
       ...this.flush(),
@@ -294,7 +382,7 @@ export class AcpContent {
         derive: (caps) => [
           {
             t: 'block',
-            block: { kind: 'assistant', text: clipCodeUnits(text, caps.text), ts },
+            block: { kind: 'assistant', text: clipCodeUnits(text, caps.text), ts, fromApp: about },
           },
         ],
       },
@@ -376,7 +464,8 @@ export class AcpContent {
     if (!id) return [];
     // A tool_call for an id already drawn is an update in all but name.
     if (this.tools.has(id)) return this.toolCallUpdate(u);
-    this.tools.add(id);
+    this.tools.set(id, { files: namedFiles(u, u.kind), printed: '', cut: false, kind: u.kind });
+    this.keep(id, u);
     const out = [...this.flush(), { type: 'message-start' } as EngineEvent];
     out.push({
       type: 'message',
@@ -400,20 +489,44 @@ export class AcpContent {
   }
 
   private toolCallUpdate(u: Obj): EngineEvent[] {
+    const id = str(u.toolCallId);
+    if (id !== undefined) this.keep(id, u);
     const done = this.result(u);
     return done ? [...this.flush(), done] : [];
+  }
+
+  /** Keep what this update adds to its call. */
+  private keep(id: string, u: Obj): void {
+    const call = this.tools.get(id);
+    if (!call) return;
+    call.kind = u.kind ?? call.kind;
+    const printed = printedIn(u);
+    if (printed) {
+      call.printed += printed;
+      // not at every piece: a long build sends thousands
+      if (call.printed.length > 2 * OUTPUT_KEPT) {
+        call.printed = clipToEnd(call.printed, OUTPUT_KEPT);
+        call.cut = true;
+      }
+    }
+    const fresh = namedFiles(u, call.kind).filter((f) => !call.files.includes(f));
+    if (fresh.length === 0) return;
+    call.files.push(...fresh);
+    call.grew = true;
   }
 
   private result(u: Obj): EngineEvent | null {
     const id = str(u.toolCallId);
     if (!id || this.finished.has(id) || (u.status !== 'completed' && u.status !== 'failed')) return null;
     this.finished.add(id);
+    const call = this.tools.get(id);
+    if (call) this.tools.set(id, undefined);
     return {
       type: 'message',
       role: 'user',
       unstreamed: false,
       derive: (caps) => {
-        const r = toolResult(u, caps.detail);
+        const r = toolResult(u, caps.detail, call);
         return r ? [r] : [];
       },
     };

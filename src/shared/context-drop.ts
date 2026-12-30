@@ -113,9 +113,17 @@ export interface ContextOffer {
    * person choosing a fidelity is owed the same caveat the receiving model is.
    * "The most recent part of it" changes which option is the honest one.
    */
-  coverage: 'whole' | 'recent' | 'unreadable';
+  coverage: ContextCoverage;
   options: ContextOfferOption[];
 }
+
+/**
+ * How much of a conversation a read of it saw. `ContextPackage.coverage` in
+ * main says what each one means; the dialog has a sentence for each.
+ */
+export const CONTEXT_COVERAGES = ['whole', 'recent', 'since-start', 'one-ai', 'unreadable'] as const;
+
+export type ContextCoverage = (typeof CONTEXT_COVERAGES)[number];
 
 /**
  * Guard for a fidelity that arrived from outside.
@@ -147,7 +155,7 @@ export function isContextOffer(v: unknown): v is ContextOffer {
   if (!from || typeof from !== 'object') return false;
   if (typeof from.id !== 'string' || from.id === '') return false;
   if (typeof from.name !== 'string') return false;
-  if (o.coverage !== 'whole' && o.coverage !== 'recent' && o.coverage !== 'unreadable') return false;
+  if (!(CONTEXT_COVERAGES as readonly unknown[]).includes(o.coverage)) return false;
   if (!Array.isArray(o.options) || o.options.length === 0) return false;
   return o.options.every((raw) => {
     if (!raw || typeof raw !== 'object') return false;

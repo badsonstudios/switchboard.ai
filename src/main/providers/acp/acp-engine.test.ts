@@ -297,7 +297,7 @@ describe('a full turn', () => {
     expect(texts(r, 'thinking')).toEqual(['Thinking about it.']);
   });
 
-  it('a shell tool call is a tool block whose result is the exit code', async () => {
+  it('a shell tool call is a tool block whose result is what it printed and the exit code', async () => {
     const r = rig();
     const id = await open(r);
     await turn(r, id, '!tool');
@@ -313,7 +313,7 @@ describe('a full turn', () => {
     const result = blocks.find((b): b is Extract<BlockIntent, { t: 'tool-result' }> => b.t === 'tool-result');
     expect(result).toMatchObject({
       toolUseId: tool?.toolUseId,
-      out: 'Exit code 0',
+      out: 'fake-tool\nExit code 0',
     });
     expect(result?.failed).toBeUndefined();
     expect(texts(r, 'assistant').at(-1)).toBe('TOOL DONE');

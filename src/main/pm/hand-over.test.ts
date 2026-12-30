@@ -28,8 +28,6 @@ const deps = (made: ContextPackage, over: Partial<HandOverDeps> = {}): HandOverD
     resolve: () => ({ ok: true, value: made.session }),
     sessionContext: () => ({ ok: true, value: made }),
   },
-  readable: (id) => id === 'claude-code',
-  aiName: () => 'Codex',
   ...over,
 });
 
@@ -275,11 +273,9 @@ describe('when there is no briefing', () => {
     expect(handOver(deps(talk(['x'])), 'live-1')).toMatchObject({ ok: true });
   });
 
-  it('an empty session, an unreadable one, another AI and a session that is gone each say which', () => {
+  it('an empty session, an unreadable one and a session that is gone each say which', () => {
     expect(handOver(deps(pkg({})), 'live-1')).toEqual({ ok: false, reason: 'empty' });
     expect(handOver(deps(pkg({ goal: 'x' }, { coverage: 'unreadable' })), 'live-1')).toEqual({ ok: false, reason: 'unreadable' });
-    const other = pkg({ goal: 'x' }, { session: { ...session, providerId: 'codex-acp' } });
-    expect(handOver(deps(other), 'live-1')).toEqual({ ok: false, reason: 'other-ai', ai: 'Codex' });
     const queries = { resolve: () => ({ ok: false as const, reason: 'no such session' }), sessionContext: () => ({ ok: false as const, reason: '' }) };
     expect(handOver(deps(pkg({ goal: 'x' }), { queries }), 'live-1')).toEqual({ ok: false, reason: 'gone' });
   });

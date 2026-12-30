@@ -128,7 +128,7 @@ export async function handToPm(cardId: string, view?: Window): Promise<void> {
     console.error('[pm] no briefing of a session', err);
   }
   if (!made) return no('noAnswer');
-  if (!made.ok) return made.reason === 'other-ai' ? no('otherAi', { ai: made.ai }) : no(made.reason);
+  if (!made.ok) return no(made.reason);
   // read again: main took a moment, and the project or that PM can have gone meanwhile
   if (!pmsToHandTo(cardId).includes(pm)) return no('noPm');
   if (!putInBox(pm, cardId, made.text)) return no('full');

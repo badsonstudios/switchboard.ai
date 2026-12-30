@@ -46,6 +46,7 @@
 // replies are worked out again on every render. One pass.
 import type { FeedBlockDto } from './feed';
 import { foldFamily } from './feed-folds';
+import { toolFiles } from '../../../shared/tool-files';
 
 /** One reply: what came after one prompt, up to the next. */
 export interface Reply {
@@ -144,8 +145,7 @@ export function findReplies(blocks: readonly FeedBlockDto[], opts: ReplyOptions 
       continue;
     }
     if (b.tool.category === 'edit') {
-      const p = b.tool.editPath ?? b.tool.filePath ?? '';
-      if (p !== '') files.add(pathKey(p, opts));
+      for (const p of toolFiles(b.tool)) files.add(pathKey(p, opts));
     }
   }
   close();

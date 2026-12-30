@@ -105,6 +105,7 @@
 // first thing on the row and not the part that is cut off on a narrow card.
 import type { FeedBlockDto } from './feed';
 import { FOLD_LOOKUP_TOOLS, mcpServerLabel } from '../../../shared/tool-fold';
+import { toolFiles } from '../../../shared/tool-files';
 
 /**
  * The fewest consecutive calls worth folding.
@@ -191,7 +192,9 @@ export function foldFamily(b: FeedBlockDto): FoldKind | null {
   if (b.tool.category === 'shell') return 'shell';
   if (b.tool.mcp) return 'mcp';
   if (b.tool.web) return 'web';
-  if (b.tool.category === 'edit' && editedPath(b) !== '') return 'edit';
+  // One call that changed several files (issue 2347) is no "same file again":
+  // folded under the first one's name, the others would be out of sight.
+  if (b.tool.category === 'edit' && editedPath(b) !== '' && toolFiles(b.tool).length === 1) return 'edit';
   return null;
 }
 

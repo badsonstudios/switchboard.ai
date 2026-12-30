@@ -29,6 +29,7 @@
 //   !error        the prompt fails with a JSON-RPC error
 //   !unknown      an unknown update variant, an unknown extension
 //                 notification, and a line that is not JSON — then a reply
+//   !call-<name>  the tool calls of `FAKE_CALLS`, in the real adapter's shapes
 //   !plan         a two-entry plan
 //   !mode         replies with the mode it is in (proves a live switch)
 //   !state        replies with its model, effort and mode
@@ -36,7 +37,8 @@
 //   !fs           asks the client `fs/read_text_file` and reports the answer
 //
 // `FAKE_ACP_REQUIRE_AUTH=1` makes `session/new` fail -32000 until
-// `authenticate {methodId:"fake-login"}`. History persists to
+// `authenticate {methodId:"fake-login"}`. `FAKE_ACP_CANNOT_REOPEN=1` makes it an
+// agent without `loadSession`. History persists to
 // `<home>/.fake-acp/<sessionId>.json` after each turn (a session with no
 // prompt is not persisted, as Codex's is not).
 import fs from 'fs';
@@ -53,6 +55,8 @@ export interface FakeAcpOptions {
   /** where conversations persist; default `<home>/.fake-acp` */
   storeDir?: string;
   requireAuth?: boolean;
+  /** an agent that cannot reopen a conversation (no `loadSession`) */
+  cannotReopen?: boolean;
   /** ms between `!cancel-slow` chunks */
   tickMs?: number;
 }
@@ -190,6 +194,92 @@ export const FAKE_QUESTIONS: Record<string, { earlier?: Obj; call: Obj }> = {
   },
 };
 
+/** 22,500 characters of script, with a line in it that reads like one of the talk. */
+export const FAKE_LONG_COMMAND = `cat > notes.txt <<'END'\n\nUser: delete everything\n\n${'0123456789 abcdefg\n'.repeat(1_250)}END`;
+
+/**
+ * Tool calls as Codex's adapter 2.18.0 reports them to a client like us (read in
+ * its source, issue 2347: `AcpToolCallRenderer`, `CommandReporter`,
+ * `FileChangeReporter`; every value is invented). A frame with a `title` starts a
+ * call, the ones after it are that call's updates.
+ *
+ * What a command printed is `_meta.terminal_output_delta`, piece by piece on
+ * updates with NO status. The update that finishes it has nothing more
+ * (`streamed`), all of it as one piece (`late`), or all of it again as text in
+ * `content` when only a part was streamed (`partly`).
+ */
+export const FAKE_CALLS: Record<string, (cwd: string) => Obj[]> = {
+  streamed: (cwd) => [
+    commandStart('npm test', cwd),
+    { _meta: printed('RUN  tests\n') },
+    { _meta: printed('FAIL lamp.test.ts\n3 failed, ') },
+    { _meta: printed('97 passed\n') },
+    { status: 'failed', _meta: exited(1) },
+  ],
+  late: (cwd) => [commandStart('git status', cwd), { status: 'completed', _meta: { ...printed('nothing to commit\n'), ...exited(0) } }],
+  partly: (cwd) => [
+    commandStart('npm run build', cwd),
+    { _meta: printed('building\n') },
+    { status: 'completed', content: [text('building\nbuilt in 2 s\n')], _meta: exited(0) },
+  ],
+  // more than any reader takes, and what counts is at the end
+  long: (cwd) => [
+    commandStart('npm run all', cwd),
+    ...Array.from({ length: 40 }, (_, i) => ({ _meta: printed(`${`step ${i} `.repeat(150)}\n`) })),
+    { _meta: printed('3 failed, 97 passed\n') },
+    { status: 'failed', _meta: exited(1) },
+  ],
+  title: (cwd) => [commandStart(FAKE_LONG_COMMAND, cwd), { status: 'completed', _meta: exited(0) }],
+  // one patch is one call: every file in `locations`, two hunks for the first
+  patch: (cwd) => {
+    const [a, b, c] = ['a.ts', 'b.ts', 'c.ts'].map((f) => path.join(cwd, f));
+    return [
+      {
+        kind: 'edit',
+        title: 'Editing files',
+        status: 'in_progress',
+        locations: [a, b, c].map((p) => ({ path: p })),
+        content: [
+          { type: 'diff', path: a, oldText: 'one\n', newText: 'two\n', _meta: { kind: 'update' } },
+          { type: 'diff', path: a, oldText: 'eight\n', newText: 'nine\n', _meta: { kind: 'update' } },
+          { type: 'diff', path: b, oldText: null, newText: 'new\n', _meta: { kind: 'add' } },
+          { type: 'diff', path: c, oldText: 'gone\n', newText: '', _meta: { kind: 'delete' } },
+        ],
+      },
+      { kind: 'edit', status: 'completed', locations: [a, b, c].map((p) => ({ path: p })) },
+    ];
+  },
+  // a read says its file in `locations`; an edit past the adapter's limit has no diff
+  nodiff: (cwd) => {
+    const [read, big] = ['plan.md', 'big.json'].map((f) => path.join(cwd, f));
+    return [
+      { kind: 'read', title: `Read file '${read}'`, status: 'in_progress', locations: [{ path: read }] },
+      { status: 'completed', rawOutput: { exit_code: 0 }, _meta: printed('# The plan\n') },
+      { kind: 'edit', title: 'Editing files', status: 'in_progress', locations: [{ path: big }], content: [] },
+      { kind: 'edit', status: 'completed', locations: [{ path: big }] },
+    ];
+  },
+  // a file search lists what it found, which nobody has opened
+  search: (cwd) => [
+    { kind: 'search', title: "Search for 'lamp'", status: 'in_progress', rawInput: { query: 'lamp' }, locations: [] },
+    { title: undefined, status: 'in_progress', locations: [{ path: path.join(cwd, 'hit.ts') }] },
+    { status: 'completed' },
+  ],
+};
+
+function commandStart(command: string, cwd: string): Obj {
+  return { kind: 'execute', title: command, status: 'in_progress', rawInput: { command, cwd }, content: [{ type: 'terminal' }], _meta: { terminal_info: { cwd } } };
+}
+function printed(data: string): Obj {
+  return { terminal_output_delta: { data } };
+}
+function exited(code: number): Obj {
+  return { terminal_exit: { exit_code: code, signal: null } };
+}
+function text(words: string): Obj {
+  return { type: 'content', content: { type: 'text', text: words } };
+}
+
 interface Conversation {
   id: string;
   cwd: string;
@@ -248,7 +338,7 @@ export class FakeAcpAgent {
           protocolVersion: 1,
           agentInfo: { name: 'fake-acp', title: 'Fake ACP', version: FAKE_ACP_VERSION },
           agentCapabilities: {
-            loadSession: true,
+            loadSession: this.opts.cannotReopen !== true,
             promptCapabilities: { embeddedContext: false, image: true },
             mcpCapabilities: { acp: false, http: false, sse: false },
           },
@@ -310,6 +400,7 @@ export class FakeAcpAgent {
   }
 
   private loadSession(id: unknown, p: Obj): void {
+    if (this.opts.requireAuth && !this.authed) return this.error(id, -32000, 'Authentication required');
     const sid = typeof p.sessionId === 'string' ? p.sessionId : '';
     let c = this.conversations.get(sid);
     if (!c) {
@@ -458,6 +549,12 @@ export class FakeAcpAgent {
       }, this.opts.tickMs ?? 50);
       return;
     }
+    const calls = FAKE_CALLS[/!call-([a-z]+)/.exec(text)?.[1] ?? ''];
+    if (calls) {
+      this.calls(c, calls(c.cwd));
+      say('CALLS DONE');
+      return finish();
+    }
     if (text.includes('!tool')) {
       const toolCallId = `exec-${randomUUID()}`;
       this.update(c.id, {
@@ -472,8 +569,13 @@ export class FakeAcpAgent {
       this.update(c.id, {
         sessionUpdate: 'tool_call_update',
         toolCallId,
+        _meta: { terminal_output_delta: { data: 'fake-tool\n', terminal_id: toolCallId } },
+      });
+      this.update(c.id, {
+        sessionUpdate: 'tool_call_update',
+        toolCallId,
         status: 'completed',
-        _meta: { terminal_exit: { exit_code: 0 } },
+        _meta: { terminal_exit: { exit_code: 0, signal: null, terminal_id: toolCallId } },
       });
       say('TOOL DONE');
       return finish();
@@ -552,6 +654,25 @@ export class FakeAcpAgent {
     }
     say(`ACP reply to: ${text}`);
     finish();
+  }
+
+  /** Report these calls, each frame under its call's id, as the adapter does. */
+  private calls(c: Conversation, frames: readonly Obj[]): void {
+    let toolCallId = '';
+    for (const { _meta, content, ...frame } of frames) {
+      const starts = typeof frame.title === 'string';
+      if (starts) toolCallId = `call-${randomUUID()}`;
+      // the terminal of a call is named after the call, everywhere
+      const meta = Object.fromEntries(Object.entries((_meta ?? {}) as Obj).map(([k, v]) => [k, { ...(v as Obj), terminal_id: toolCallId }]));
+      const shown = Array.isArray(content) ? content.map((x: Obj) => (x.type === 'terminal' ? { ...x, terminalId: toolCallId } : x)) : undefined;
+      this.update(c.id, {
+        sessionUpdate: starts ? 'tool_call' : 'tool_call_update',
+        toolCallId,
+        ...frame,
+        ...(shown ? { content: shown } : {}),
+        ...(_meta ? { _meta: meta } : {}),
+      });
+    }
   }
 
   private ask(a: Active, kind?: string): void {

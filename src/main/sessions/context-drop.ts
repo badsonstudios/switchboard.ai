@@ -34,9 +34,10 @@
 // number shown and the block delivered are the same read of the same file, by
 // construction rather than by timing.
 import {
-  COVERAGE_LINE,
   emptySection,
+  notOpenedLines,
   renderPackage,
+  shortCoverageLine,
   type ContextPackage,
   type SectionId,
 } from './context-package';
@@ -110,7 +111,8 @@ function renderExcerpt(pkg: ContextPackage, id: SectionId): string {
   lines.push('');
   lines.push(`- **Session:** ${pkg.session.name} (${pkg.session.providerId})`);
   lines.push(`- **Folder:** ${pkg.session.folder}`);
-  lines.push(`- **Covers:** ${COVERAGE_LINE[pkg.coverage]}`);
+  lines.push(`- **Covers:** ${shortCoverageLine(pkg)}`);
+  lines.push(...notOpenedLines(pkg));
   lines.push('');
   // The package's OWN empty sentence, not one of ours. It is already
   // coverage-aware — "not in the part of the conversation this covers" versus

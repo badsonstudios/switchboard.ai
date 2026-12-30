@@ -41,6 +41,30 @@ export function clipCodeUnits(text: string, max: number): string {
   return text.slice(0, end);
 }
 
+/** At most the LAST `max` code units of `text`, never starting on the second half of a pair. */
+export function clipToEnd(text: string, max: number): string {
+  if (!(max > 0)) return '';
+  if (text.length <= max) return text;
+  const kept = text.slice(-max);
+  const first = kept.charCodeAt(0);
+  return first >= 0xdc00 && first <= 0xdfff ? kept.slice(1) : kept;
+}
+
+/** The first line of an output whose beginning is gone (`clipOutput`). */
+export const OUTPUT_CUT_LINE = '[the start of this output is cut]';
+
+/**
+ * What a tool printed, in at most `max` code units (issue 2347). THE END IS
+ * KEPT, because that is where a command says how it went ("3 failed, 97
+ * passed"), and a first line says that something is gone. `cut`: its beginning
+ * was dropped before. Cutting an output twice says it once.
+ */
+export function clipOutput(text: string, max: number, cut = false): string {
+  if (text.length <= max && !cut) return text;
+  const room = max - OUTPUT_CUT_LINE.length - 1;
+  return room > 0 ? `${OUTPUT_CUT_LINE}\n${clipToEnd(text, room)}` : clipToEnd(text, max);
+}
+
 /**
  * At most `max` code units of a path, with the cut at its FRONT: what a person
  * decides on is the file's name, at the end. It starts at a folder where it can,

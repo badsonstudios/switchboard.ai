@@ -197,6 +197,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **The plain sessions in the Sessions list fold away.** Click the **Plain sessions** heading to fold them to
   that one line, and again to open them. The line says how many there are, and when one of them calls you, such as
   **1 needs you**. It stays as you left it, also after a restart. (Issue 2374)
+- **A Codex session can be handed over like a Claude one.** **Hand to the PM…**, **Dispatch…**, the
+  **context** chip, naming a session with `@` and a PM looking at its worker read what was said on any AI.
+  Before, only Claude's conversations could be read: the PM turned a Codex session down, and other sessions
+  were told that it held nothing. (Issue 2347)
+- **A hand-over says when it is not the whole story in two more cases**: when the AI could not reopen the
+  conversation after a restart, and when the session has run on another AI too. (Issue 2347)
+- **A Codex step shows what its command printed, and names every file it changed.** Before, the box had
+  only the exit code, and a change to several files showed only the first. (Issue 2347)
 
 ### Fixed
 

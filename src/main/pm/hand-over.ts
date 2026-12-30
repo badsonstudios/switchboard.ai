@@ -22,9 +22,11 @@ import {
   INSTRUCTION_CHAR_CAP,
   MAX_INSTRUCTIONS,
   TRUNCATION_MARKER_LEN,
+  WITH_ANOTHER_AI,
   capText,
   earlierInstructions,
   estimateTokens,
+  longMessageEnds,
   renderPackage,
   type ContextPackage,
   type PackageSection,
@@ -96,6 +98,8 @@ function written(pkg: ContextPackage, keep: Kept): string {
   const between = bullets(asked.slice(0, -LAST_ASKED), INSTRUCTION_CHAR_CAP);
   const dropped = between.length - keep.between;
   const leftOut = [...(dropped > 0 ? [earlierInstructions(dropped)] : [])];
+  if (pkg.leftOut?.includes(WITH_ANOTHER_AI)) leftOut.push(WITH_ANOTHER_AI);
+  if (pkg.own?.clipped) leftOut.push(longMessageEnds(pkg.own.clipped));
   const unsaid = messages.length - keep.messages;
   if (unsaid > 0) leftOut.push(`${unsaid} message${unsaid === 1 ? '' : 's'} of other sessions`);
   if (pkg.own?.fromStart) leftOut.push('anything I asked for between the beginning, where my words here are from, and that recent part');
@@ -171,24 +175,21 @@ export interface HandOverDeps {
     resolve(ref: string): QueryResult<SessionSummary>;
     sessionContext(ref: string): QueryResult<ContextPackage>;
   };
-  /** the one AI whose conversations can be read */
-  readable(providerId: string): boolean;
-  aiName(providerId: string): string | undefined;
 }
 
 /** `pm:handOver`: the message for the PM, or why there is none. */
 export function handOver(deps: HandOverDeps, ref: string): HandOver {
   const session = deps.queries.resolve(ref);
   if (!session.ok) return { ok: false, reason: 'gone' };
-  const { id, providerId } = session.value;
-  if (!deps.readable(providerId)) return { ok: false, reason: 'other-ai', ai: deps.aiName(providerId) ?? providerId };
-  const built = deps.queries.sessionContext(id);
+  const built = deps.queries.sessionContext(session.value.id);
   if (!built.ok) return { ok: false, reason: 'gone' };
+  // whatever AI it runs on: the question is whether there is anything to read
   if (built.value.coverage === 'unreadable') return { ok: false, reason: 'unreadable' };
+  const all = built.value.coverage === 'whole' && !built.value.own?.clipped;
   // the user has asked for nothing there, so there is nothing to take over
-  if (built.value.sections.every((s) => s.text.trim() === '')) return { ok: false, reason: 'empty' };
+  if (all && built.value.sections.every((s) => s.text.trim() === '')) return { ok: false, reason: 'empty' };
   // ...or something was sent there, and none of it is the user's to pass on as their own
   // (of a talk that was not read whole, only that none of it was found)
-  if (!built.value.own?.typed) return { ok: false, reason: built.value.coverage === 'whole' ? 'notTyped' : 'notFound' };
+  if (!built.value.own?.typed) return { ok: false, reason: all ? 'notTyped' : 'notFound' };
   return { ok: true, text: handOverText(built.value) };
 }

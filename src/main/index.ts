@@ -2,6 +2,7 @@ import { parseClaudeVersion } from './providers/claude-detect';
 import { resolveCliPath } from './providers/claude-cli-path';
 import { runCapture } from './transport/run-capture';
 import { errorText } from '../shared/error-text';
+import { saidWithOtherAi } from '../shared/ai-switch';
 import { dispatchedIn } from '../shared/dispatch-lineage';
 import { savedEffortIn } from '../shared/effort';
 import { applyBadge, parseBadgeRequest } from './app-badge';
@@ -198,7 +199,7 @@ import { attrPathList } from './git/git-attributes';
 import { isCommitRef, isLogQuery, isRev } from './git/git-log';
 import { type GitWriteResult, asPathList } from './git/git-write';
 import { BusHost, type BusNotes, type BusQueries } from './bus/host-channel';
-import { SessionQueries, assistantLabelFor, summariesFrom } from './sessions/queries';
+import { SessionQueries, assistantLabelFor, feedOf, summariesFrom } from './sessions/queries';
 import { resolveMentionsWithHandoffs } from './sessions/mention-handoff';
 import { HandoffRequests } from './sessions/handoff-request';
 import { createMentionGitLookup, createMentionTreeLookup, MENTION_GIT_BUDGET_MS } from './sessions/mention-git';
@@ -3689,12 +3690,13 @@ app
     // references through the SAME instance the read tools use — so `@Beta`
     // means one session whether you are reading it or writing to it.
     /** every card, with what runs on it, and whether it is a finished worker session that sleeps (issue 2377) */
-    const cardRows = (): SleepRow[] =>
+    const cardRows = (): (SleepRow & { oneAi: boolean })[] =>
       workspace.listSessions().map((c) => ({
         cardId: c.id,
         liveId: liveIdForCard(c.id),
         identity: c.identity,
         asleep: workerSleep.isAsleep(c.id),
+        oneAi: saidWithOtherAi(c.aiSwitches),
       }));
     const sleepingTranscript = (cardId: string): string | null => {
       const s = workspace.listSessions().find((x) => x.id === cardId);
@@ -3708,6 +3710,18 @@ app
       // same rule #432 established for `resume`. The watcher already resolved
       // this path from the provider's own declared root.
       transcriptFor: (sessionId) => transcripts.transcriptFile(sessionId) ?? sleepingTranscript(sessionId),
+      // ...and the Feed for a session that has no file: an AI that keeps its
+      // conversations to itself (issue 2347)
+      feedOf: (sessionId) =>
+        feedOf(sessionId, {
+          transportOf: (id) => manager.get(id)?.transport,
+          stream: streamFeed,
+          terminal: transcripts,
+          keepsFiles: (id) => {
+            const session = manager.get(id);
+            return !!session && !!registry.resolve('provider-adapter', session.identity.providerId)?.capabilities?.transcripts;
+          },
+        }),
       // `GitService.diff` was written for exactly this (#761), including the
       // `--no-ext-diff` hardening — which matters most here, because #764
       // points it at a folder another agent controls.
@@ -4135,8 +4149,6 @@ app
       rules: pmRules,
       handOver: {
         queries: sessionQueries,
-        readable: (providerId) => providerId === CLAUDE_PROVIDER_ID,
-        aiName: aiNameFor,
       },
       store: workspace,
       pushSettings: (settings) => {

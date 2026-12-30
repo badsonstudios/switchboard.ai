@@ -505,6 +505,15 @@ describe('the pages a conversation wrote (#1278)', () => {
     ]);
   });
 
+  it('a step that wrote several files wrote every page among them (issue 2347)', () => {
+    seq = 0;
+    expect(
+      writtenPages([tool({ filePath: '/p/a.html', files: ['/p/a.html', '/p/b.css', '/p/c.html'] }), tool({ files: ['/p/d.html'] })]).map(
+        (p) => p.path,
+      ),
+    ).toEqual(['/p/a.html', '/p/c.html', '/p/d.html']);
+  });
+
   it('on POSIX, two spellings in two cases are two files', () => {
     seq = 0;
     expect(writtenPages([tool({ filePath: '/p/a.html' }), tool({ filePath: '/p/A.html' })]).map((p) => p.path)).toEqual([

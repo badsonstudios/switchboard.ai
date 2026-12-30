@@ -29,6 +29,14 @@
 // files. A subagent's own transcript is therefore not visible here — only the
 // sidechain lines the CLI writes into the main file.
 //
+// THAT HOLDS FOR AN AI THAT WRITES SUCH A FILE. One that keeps its conversations
+// to itself (Codex, and every AI spoken to over ACP) has none, and until issue
+// 2347 these answers read that as "it did nothing". For those, and only where
+// `transcriptFor` has no file, the Feed's blocks are read (`feedOf`): the same
+// blocks the user has on the card, filled again by the engine when it reopens a
+// conversation. They are normalised by what the AI switch uses
+// (`materialFromBlocks`), so there is still one builder and one rendering.
+//
 // ── FAIL-OPEN, EVERYWHERE (P6) ──────────────────────────────────────────────
 //
 // A sibling with no transcript, or one sitting in a folder that is not a repo,
@@ -43,8 +51,8 @@
 // on believing it.
 import { errorText } from '../../shared/error-text';
 import { clipCodeUnits } from '../../shared/clip-text';
-import { DISPLAY_CAPS } from '../feed/blocks';
-import { blocksFrom, renderBlockAs, sliceTail } from './transcript-blocks';
+import { DISPLAY_CAPS, type FeedBlock, type FeedRead } from '../feed/blocks';
+import { blocksFrom, sliceTail } from './transcript-blocks';
 import { CLAUDE_AI_ID } from '../../shared/ais';
 import { cleanSenderName } from '../../shared/sibling-message';
 import {
@@ -55,11 +63,15 @@ import {
   type TranscriptWindow,
 } from '../feed/history';
 import {
-  buildContextPackage,
+  buildPackageFrom,
   isCompactSummaryEntry,
+  materialFromEntries,
+  materialFromFeed,
   PACKAGE_CAPS,
   ownWordsIn,
   promptText,
+  renderForReader,
+  spokenIn,
   type ContextPackage,
 } from './context-package';
 // #800's one new dependency, and it adds no transport: `context-drop.ts` is the
@@ -181,6 +193,21 @@ export interface SessionOutput {
    * not promise a model more than this says.
    */
   truncated: boolean;
+  /**
+   * Nothing could be read, so an empty `text` says nothing about what the
+   * session did (issue 2347): its AI is still reopening the conversation, or
+   * there is no record of it the app can read, or the read of it failed.
+   */
+  unreadable?: true;
+  /** ...and it can be read in a moment: its AI is still reopening the conversation */
+  opening?: true;
+  /** the session's AI did not open, and will not by itself: why, in the words its card shows */
+  notOpened?: string;
+}
+
+/** The Feed of a session with no conversation file, or why there is none to read (`SessionOutput`). */
+interface FeedAnswer extends Pick<SessionOutput, 'opening' | 'notOpened'> {
+  feed: FeedRead | null;
 }
 
 /**
@@ -269,6 +296,12 @@ export interface DiffSource {
 export interface SessionQueryDeps {
   list(): readonly SessionSummary[];
   transcriptFor(sessionId: string): string | null;
+  /**
+   * The session's Feed, for one `transcriptFor` has no file for (issue 2347).
+   * `null` when there is no record of it at all, which is not an empty one.
+   * Optional: without it, no file means nothing was said.
+   */
+  feedOf?(sessionId: string): FeedRead | null;
   git: DiffSource;
   /**
    * The display name of the AI a provider id runs (#1365), from the AI
@@ -291,6 +324,8 @@ export interface CardRow {
   /** the session running under the card, or `null` when none is */
   liveId: string | null;
   identity: SessionIdentity;
+  /** something was said on this card with another AI too (`saidWithOtherAi`, issue 2347) */
+  oneAi?: boolean;
 }
 
 /**
@@ -414,6 +449,27 @@ function describeLevel(v: unknown): string {
   // grammar mistake sitting in front of a language model. Cheap to get right.
   const kind = v === null ? 'null' : typeof v;
   return `(${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind})`;
+}
+
+/** What `feedOf` asks of the app: the two owners of a Feed, and which one a session has. */
+export interface FeedOwners {
+  transportOf(sessionId: string): string | undefined;
+  stream: { read(sessionId: string): FeedRead };
+  terminal: { blocks(sessionId: string): FeedBlock[] };
+  /** does the AI of this session write its conversations to files we can read? */
+  keepsFiles(sessionId: string): boolean;
+}
+
+/**
+ * `SessionQueryDeps.feedOf` over the app's two Feeds, by the transport rule
+ * every reader of blocks has. A Terminal session's blocks come out of its file,
+ * so for an AI that writes none there is no record: `null`, not "nothing yet".
+ */
+export function feedOf(sessionId: string, from: FeedOwners): FeedRead | null {
+  const transport = from.transportOf(sessionId);
+  if (transport === undefined) return null;
+  if (transport === 'stream') return from.stream.read(sessionId);
+  return from.keepsFiles(sessionId) ? { blocks: from.terminal.blocks(sessionId) } : null;
 }
 
 /** Run an injected dependency, treating a throw as its empty answer (P6). */
@@ -628,6 +684,34 @@ export class SessionQueries {
   }
 
   /**
+   * The Feed of a session with no conversation file (issue 2347), or `null`
+   * when nothing can be read from it: no record, a read that failed, or an
+   * engine that was to send the conversation again and has not yet, or never
+   * will because it did not open. The blocks so far would pass a part off as
+   * the whole.
+   */
+  private feedFor(sessionId: string): FeedAnswer {
+    if (!this.deps.feedOf) return { feed: { blocks: [] } };
+    const feed = attempt(() => this.deps.feedOf?.(sessionId) ?? null, null);
+    const missing = feed?.earlier === 'opening' || feed?.earlier === 'unopened';
+    return {
+      feed: missing ? null : feed,
+      ...(feed?.earlier === 'opening' ? { opening: true as const } : {}),
+      ...(feed?.notOpened !== undefined ? { notOpened: feed.notOpened } : {}),
+    };
+  }
+
+  /** Is the conversation the session is in only one of the card's (issue 2347)? */
+  private oneAi(sessionId: string): boolean {
+    return attempt(() => this.deps.cards?.().some((c) => c.liveId === sessionId && c.oneAi === true) ?? false, false);
+  }
+
+  /** The name another session reads this one's replies under. */
+  private labelOf(session: SessionSummary): string {
+    return assistantLabelFor(session.providerId, attempt(() => this.deps.aiNameFor?.(session.providerId), undefined));
+  }
+
+  /**
    * A sibling's recent output as text (§5.4 `get_session_output`).
    *
    * An empty answer means the session has produced nothing readable yet — a
@@ -663,7 +747,13 @@ export class SessionQueries {
 
     const file = attempt(() => this.deps.transcriptFor(session.id), null);
     if (!file) {
-      return { ok: true, value: { session, text: '', blocks: 0, truncated: false } };
+      const { feed, ...state } = this.feedFor(session.id);
+      if (!feed) return { ok: true, value: { session, text: '', blocks: 0, truncated: true, unreadable: true, ...state } };
+      const { cut, sinceStart } = materialFromFeed(feed);
+      return {
+        ok: true,
+        value: { ...this.outputOf(session, spokenIn(feed.blocks), want, cut || sinceStart, opts.compactTools), ...state },
+      };
     }
     // Small window first; see `OUTPUT_FIRST_WINDOW` for why, and why only one
     // more read.
@@ -677,12 +767,32 @@ export class SessionQueries {
       read = readAt(HISTORY_TAIL_BYTES);
       all = blocksFrom(read.entries, DISPLAY_CAPS);
     }
+    // THE SAME LIE #766 FOUND ONE LAYER UP, fixed here while the signal is in
+    // hand. `transcriptFor` named a file and the read of it failed — gone since
+    // the path was resolved, locked, a share that dropped — and every other
+    // field then says the sibling has produced nothing. A model told `{text:
+    // '', truncated: false}` concludes its sibling did nothing and acts on it.
+    // `read` is `true` for a file that is genuinely empty, so a brand-new
+    // session still answers honestly empty.
+    const missed = read.cut || read.entries.length >= HISTORY_MAX_LINES || !read.read;
+    const value = this.outputOf(session, all, want, missed, opts.compactTools);
+    return { ok: true, value: read.read ? value : { ...value, unreadable: true } };
+  }
+
+  /** The newest `want` blocks as text. `missed`: there is something before `all` that is not in it. */
+  private outputOf(
+    session: SessionSummary,
+    all: readonly FeedBlock[],
+    want: number,
+    missed: boolean,
+    compactTools = false
+  ): SessionOutput {
     const taken = all.slice(-want);
-    const shown = opts.compactTools
+    const shown = compactTools
       ? taken.map((b) => (b.kind === 'tool' && b.tool ? { ...b, tool: { ...b.tool, out: undefined } } : b))
       : taken;
-    const label = assistantLabelFor(session.providerId, attempt(() => this.deps.aiNameFor?.(session.providerId), undefined));
-    const pieces = shown.map((b) => renderBlockAs(b, label)).filter((s) => s !== '');
+    const label = this.labelOf(session);
+    const pieces = shown.map((b) => renderForReader(b, label)).filter((s) => s !== '');
     const rendered = pieces.join('\n\n');
 
     // CUT FROM THE FRONT, keeping the NEWEST text. `taken` selects the newest
@@ -696,28 +806,12 @@ export class SessionQueries {
       : rendered;
 
     return {
-      ok: true,
-      value: {
-        session,
-        text,
-        // What actually contributed text — a block that renders to nothing is
-        // not output, and counting it produces `{blocks: 20, text: ''}`.
-        blocks: pieces.length,
-        truncated:
-          taken.length < all.length ||
-          overflow ||
-          read.cut ||
-          read.entries.length >= HISTORY_MAX_LINES ||
-          // THE SAME LIE #766 FOUND ONE LAYER UP, fixed here while the signal
-          // is in hand. `transcriptFor` named a file and the read of it failed
-          // — gone since the path was resolved, locked, a share that dropped —
-          // and every other field then says the sibling has produced nothing.
-          // A model told `{text: '', truncated: false}` concludes its sibling
-          // did nothing and acts on it; told `truncated`, it asks again or says
-          // it could not see. `read` is `true` for a file that is genuinely
-          // empty, so a brand-new session still answers honestly empty.
-          !read.read,
-      },
+      session,
+      text,
+      // What actually contributed text — a block that renders to nothing is
+      // not output, and counting it produces `{blocks: 20, text: ''}`.
+      blocks: pieces.length,
+      truncated: taken.length < all.length || overflow || missed,
     };
   }
 
@@ -807,19 +901,18 @@ export class SessionQueries {
       file = undefined;
     }
     if (!file) {
-      // A SESSION WITH NO TRANSCRIPT STILL GETS A PACKAGE, empty but whole —
-      // the same call this file's other readers make (a card that has not
-      // started is a normal state, not an error), and the same one the item's
-      // "a transcript with no tool calls still yields a usable package"
-      // done-when makes one step further along.
+      // NO FILE: the Feed is the record, when there is one (issue 2347). A
+      // session that has said nothing yet STILL GETS A PACKAGE, empty but
+      // whole — a card that has just started is a normal state, not an error.
+      const { feed, notOpened }: FeedAnswer = file === undefined ? { feed: null } : this.feedFor(session.id);
+      const about = { session, assistantLabel: this.labelOf(session), oneAi: this.oneAi(session.id), notOpened };
       return {
         ok: true,
-        value: buildContextPackage({
-          session,
-          entries: [],
-          cut: false,
-          unreadable: file === undefined,
-        }),
+        value: buildPackageFrom(
+          feed
+            ? { ...about, ...materialFromFeed(feed) }
+            : { ...about, ...materialFromFeed({ blocks: [] }), unreadable: true }
+        ),
       };
     }
 
@@ -841,9 +934,11 @@ export class SessionQueries {
 
     return {
       ok: true,
-      value: buildContextPackage({
+      value: buildPackageFrom({
         session,
-        entries: tail.entries,
+        material: materialFromEntries(tail.entries),
+        assistantLabel: this.labelOf(session),
+        oneAi: this.oneAi(session.id),
         goalFromHead,
         ownFromHead,
         cut,
@@ -959,9 +1054,17 @@ export class SessionQueries {
     if (!found.ok) return found;
     const session = found.value;
     const file = attempt(() => this.deps.transcriptFor(session.id), null);
-    if (!file) return { ok: true, value: { session } };
-    const text = attempt(() => firstPrompt(file), undefined);
+    const text = attempt(() => (file ? firstPrompt(file) : this.firstPromptInFeed(session.id)), undefined);
     return { ok: true, value: text === undefined ? { session } : { session, text } };
+  }
+
+  /** `firstPrompt` for a session with no file. Only of a Feed that has the conversation's start (issue 2347). */
+  private firstPromptInFeed(sessionId: string): string | undefined {
+    const { feed } = this.feedFor(sessionId);
+    if (!feed) return undefined;
+    const { material, cut, sinceStart } = materialFromFeed(feed);
+    if (cut || sinceStart || material.compacted) return undefined;
+    return material.blocks.map(promptText).find((text) => text !== undefined);
   }
 
   /**

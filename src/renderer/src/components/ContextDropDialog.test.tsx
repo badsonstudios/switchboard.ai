@@ -119,6 +119,13 @@ describe('honesty on screen', () => {
     expect(line!.textContent).toContain('most recent part');
   });
 
+  it('says it where an AI could not reopen its conversation, and where the card ran on another AI too (issue 2347)', async () => {
+    await mount({ ...OFFER, coverage: 'since-start' });
+    expect(host.querySelector('[data-context-coverage="since-start"]')!.textContent).toContain('since the app was last started');
+    await mount({ ...OFFER, coverage: 'one-ai' });
+    expect(host.querySelector('[data-context-coverage="one-ai"]')!.textContent).toContain('another AI');
+  });
+
   it('says an unreadable transcript explains the EMPTY options, not the session', async () => {
     await mount({ ...OFFER, coverage: 'unreadable' });
     const line = host.querySelector('[data-context-coverage="unreadable"]')!;

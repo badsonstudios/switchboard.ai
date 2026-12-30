@@ -63,6 +63,8 @@ export interface BriefingSource {
   goalFromHead?: string;
   /** the window began after the conversation's start */
   cut: boolean;
+  /** the AI being left could not reopen what was said before its last start (issue 2347) */
+  sinceStart?: boolean;
 }
 
 export interface Briefing {
@@ -123,6 +125,7 @@ export function buildBriefing(src: BriefingSource): Briefing | undefined {
     material: src.material,
     goalFromHead: src.goalFromHead,
     cut: src.cut,
+    sinceStart: src.sinceStart,
     // the AI being left speaks under its own name, never as "Claude"
     assistantLabel: cleanSenderName(src.from.name),
   });

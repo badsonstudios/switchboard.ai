@@ -470,6 +470,15 @@ describe('three more kinds of fold (#1271)', () => {
       expect(runs(cells)[0].subject).toBe('analysis.ipynb');
     });
 
+    // Codex puts a whole patch in one call (issue 2347): folded under the first
+    // file's name, the others would be out of sight.
+    it('a call that changed several files does not join the first one’s run', () => {
+      const patch = (files: string[]): FeedBlockDto =>
+        done('Editing files', 'edit', { summary: 'a.ts', filePath: 'a.ts', editPath: 'a.ts', files });
+      expect(runs(Array.from({ length: 4 }, () => patch(['a.ts', 'b.ts'])))).toEqual([]);
+      expect(runs(Array.from({ length: 4 }, () => patch(['a.ts'])))[0].seqs).toHaveLength(4);
+    });
+
     // Found in review: the path used to be read off `summary`, which main
     // cuts at 120 characters for display.
     it('two long paths that agree for their first 120 characters are two files', () => {

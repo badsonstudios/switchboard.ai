@@ -48,7 +48,7 @@ import {
 } from './queries';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import { HISTORY_MAX_LINES } from '../feed/history';
-import type { FeedBlock } from '../feed/blocks';
+import { DISPLAY_CAPS, type FeedBlock } from '../feed/blocks';
 import { SESSION_TRANSCRIPT, transcriptLines } from '../transcripts/fixtures/session-transcript';
 
 let dir: string;
@@ -1372,5 +1372,25 @@ describe('materialFromBlocks reports a compaction honestly (#1374)', () => {
     const material = materialFromBlocks([blk(1, 'user', 'go'), blk(2, 'assistant', 'done')]);
     expect(material.compacted).toBe(false);
     expect(buildPackageFrom({ session: session(), material, cut: false }).coverage).toBe('whole');
+  });
+});
+
+describe('materialFromBlocks holds what the Feed cut (issue 2347)', () => {
+  const planOf = (n: number): string => {
+    const todos = Array.from({ length: n }, (_, i) => ({ content: `task ${i}`, status: 'pending' as const }));
+    const material = materialFromBlocks([{ seq: 1, kind: 'todos', sidechain: false, todos }]);
+    return sectionOf(buildPackageFrom({ session: session(), material, cut: false }), 'plan').text;
+  };
+
+  it('a plan as long as the Feed keeps may be longer, and it says so', () => {
+    expect(planOf(DISPLAY_CAPS.todos)).toContain(`Only the first ${DISPLAY_CAPS.todos} items are kept here`);
+    expect(planOf(DISPLAY_CAPS.todos - 1)).not.toContain('Only the first');
+  });
+
+  it('what a tool printed is cut as it is for Claude', () => {
+    const out = 'o'.repeat(DISPLAY_CAPS.detail);
+    const tool = { name: 'run', category: 'shell' as const, summary: 'run', out };
+    const [kept] = materialFromBlocks([{ seq: 1, kind: 'tool', sidechain: false, tool }]).blocks;
+    expect(kept.tool?.out).toHaveLength(PACKAGE_CAPS.detail);
   });
 });

@@ -355,7 +355,6 @@ describe('what it does', () => {
       [{ ok: false, reason: 'notTyped' }, 'notTyped'],
       [{ ok: false, reason: 'notFound' }, 'notFound'],
       [{ ok: false, reason: 'gone' }, 'gone'],
-      [{ ok: false, reason: 'other-ai', ai: 'Codex' }, 'otherAi'],
       [null, 'noAnswer'],
     ];
     for (const [answer, key] of said) {

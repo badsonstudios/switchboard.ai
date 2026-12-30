@@ -128,7 +128,7 @@ import { dispatchFactsOf, isMidTurn } from '../../shared/sessions';
 import { pathKey } from '../../shared/projects';
 import { heldNativeIds, recordNativeId, resumeCandidates } from './lineage';
 import { arrivalMark, markArrived, patchMark, pendingArrival, switchCardAi } from './ai-switch';
-import type { FeedBlock } from '../feed/blocks';
+import type { FeedRead } from '../feed/blocks';
 import {
   isProviderIdShape,
   type AiSwitchMark,
@@ -447,7 +447,7 @@ export interface SessionIpcDeps {
     folder: string;
     mark: AiSwitchMark;
     fromConversation?: { providerId: string; nativeSessionId: string };
-    fromBlocks?: readonly FeedBlock[];
+    fromFeed?: FeedRead;
     keepMarkIds?: readonly string[];
   }) => { text: string; turnsSummarised?: number; summaryPartial?: boolean; briefingRef?: string } | undefined;
   /** The exact text behind a mark's `briefingRef` — "see what it was told" (#1295). */
@@ -592,7 +592,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    * the one pending switch; consumed by that switch's first start, replaced by
    * the next switch, and dropped with the card.
    */
-  const departedFeeds = new Map<string, { markId: string; blocks: readonly FeedBlock[] }>();
+  const departedFeeds = new Map<string, FeedRead & { markId: string }>();
   /** the worktrees each card's session made (issue 1884); dropped with the card */
   const worktreeClaims = new WorktreeClaims();
 
@@ -3102,7 +3102,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
                   fromConversation: parkedFrom
                     ? { providerId: arrival.from.providerId, nativeSessionId: parkedFrom.nativeSessionId }
                     : undefined,
-                  fromBlocks: departed?.markId === arrival.id ? departed.blocks : undefined,
+                  fromFeed: departed?.markId === arrival.id ? departed : undefined,
                   keepMarkIds: (prior?.aiSwitches ?? []).map((m) => m.id),
                 });
               } catch (err) {
@@ -3794,6 +3794,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // 0 = the replay threw or was refused, and placed nothing
           dividerPlaced = !!dividerBlock && replayed > 0;
         }
+      }
+      // An engine with no file for us to replay sends the conversation again
+      // itself, or cannot (issue 2347): until it has said which, a reader of
+      // this Feed must not take what is in it for the whole.
+      if (record.transport === 'stream' && plan.resumeSessionId && !plan.transcriptsRoot) {
+        deps.streamFeed?.reopening(record.id, plan.resumeSessionId);
       }
       // A divider the transcript replay did not place (#1294): at the top of a
       // FRESH conversation — everything in it came after the switch — or, for a
@@ -5319,7 +5325,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         // conversation with nothing to hand over, which is not the same as one
         // that was not open and could not be read (the host's distinction)
         if (!deps.streamFeed) break;
-        departedFeeds.set(cardId, { markId, blocks: [...deps.streamFeed.blocks(liveId)] });
+        departedFeeds.set(cardId, { markId, ...deps.streamFeed.read(liveId) });
         break;
       }
     } catch (err) {

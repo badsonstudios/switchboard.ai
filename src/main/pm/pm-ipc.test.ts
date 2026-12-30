@@ -44,7 +44,7 @@ function harness(dir = tempDir('sb-pm-')) {
     pms,
     texts: new PmTexts(path.join(dir, 'pm-sessions'), log),
     rules: new PmRulesFiles(() => [{ id: 'p', name: 'Repo', primaryPath: path.join(dir, 'repo') }], log),
-    handOver: { queries: { resolve, sessionContext: resolve }, readable: () => true, aiName: () => undefined },
+    handOver: { queries: { resolve, sessionContext: resolve } },
     store,
     pushSettings: (s) => pushed.push(s),
     openFile,

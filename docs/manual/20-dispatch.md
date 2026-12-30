@@ -306,6 +306,9 @@ it is a message to the PM like any other, and the PM starts a job for it.
 - **A very long conversation is shortened**, and then the line that begins with
   **Covers** says what was left out. What you asked for last always stays. The PM is told
   where your session's folder is, so it can look at the changes itself.
+- **It works from a session on any AI**, such as Codex. **Covers** also says when the
+  briefing is not all of it, because the AI could not reopen the conversation after a
+  restart, or because the session has run on another AI too.
 
 **You don't see Hand to the PM… on:**
 
@@ -320,12 +323,13 @@ it is a message to the PM like any other, and the PM starts a job for it.
 - nothing has been asked in the session yet;
 - you have not said in your own words what the work is: the session holds only messages
   from other sessions, attached context, pictures or commands;
-- the conversation is too long to read all of it, and nothing you typed is in the parts
-  that were read (its beginning and its most recent part);
+- switchboard could not read all of the conversation, and nothing you typed is in the part
+  that it did read. That happens with a very long one, and with one its AI could not reopen
+  after a restart;
 - the session is not running, so switchboard can't read its conversation. Start it again
   first;
-- the session runs another AI than Claude. Switchboard can't read those conversations, so
-  tell the PM about the work in your own words;
+- the session has only just been started, and its AI is still opening the conversation. Try
+  again in a moment;
 - there is a long message in the PM's box already, and the two don't fit together.
 
 ## Where it sits in the sessions list, and when it goes away

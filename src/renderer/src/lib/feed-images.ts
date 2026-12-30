@@ -50,6 +50,7 @@
 import { PAGE_SHOT_HEIGHT, PAGE_SHOT_WIDTH, docImagePath, docImageUrl, isPageFile } from '../../../shared/doc-image';
 import { classifyHref, isAbsolutePath, resolveRelativePath } from './document-link';
 import type { FeedBlockDto } from './feed';
+import { toolFiles } from '../../../shared/tool-files';
 import { decorateImages, imageChip, type DecorationLabels } from './document-render';
 
 /** The attribute that says "a click here opens this local file". Ours: the
@@ -304,18 +305,19 @@ export function writtenPages(blocks: readonly FeedBlockDto[]): WrittenPage[] {
     }
     const tool = b.tool;
     if (b.kind !== 'tool' || !tool || tool.category !== 'edit' || tool.failed === true || tool.out === undefined) continue;
-    const file = tool.editPath ?? tool.filePath;
-    if (!file || !isAbsolutePath(file) || /^[\\/]{2}/.test(file) || /[\r\n]/.test(file) || file.includes(FIELD) || file.includes(PAGE) || !isPageFile(file)) continue;
-    const key = windowsPath(file) ? slashed(file).toLowerCase() : slashed(file);
-    const same = open.get(key);
-    if (same) {
-      same.seq = b.seq;
-      same.path = file;
-      continue;
+    for (const file of toolFiles(tool)) {
+      if (!isAbsolutePath(file) || /^[\\/]{2}/.test(file) || /[\r\n]/.test(file) || file.includes(FIELD) || file.includes(PAGE) || !isPageFile(file)) continue;
+      const key = windowsPath(file) ? slashed(file).toLowerCase() : slashed(file);
+      const same = open.get(key);
+      if (same) {
+        same.seq = b.seq;
+        same.path = file;
+        continue;
+      }
+      const page = { path: file, seq: b.seq, until: Infinity };
+      open.set(key, page);
+      out.push(page);
     }
-    const page = { path: file, seq: b.seq, until: Infinity };
-    open.set(key, page);
-    out.push(page);
   }
   return out;
 }
