@@ -210,6 +210,18 @@ describe('the stage of the item a worker session is on', () => {
   });
 });
 
+describe('a session that sleeps (issue 2377)', () => {
+  it.each([...PLAIN, 'boxed'] as const)('%s: its row says so, asks for nothing, and says when it cannot be woken', async (look) => {
+    const quiet = await row(look, { session: session('asleep', { liveId: undefined, asleep: { waiting: 0 } }) });
+    expect(text(quiet, '[data-rail-state]')).toBe('sleeping');
+    expect(q(quiet, '.rail-row-open')!.getAttribute('aria-label')).toMatch(/sleeping until it gets a message/);
+    expect(quiet.dataset.sessionStatus).toBe('idle');
+    const stuck = await row(look, { session: session('asleep', { liveId: undefined, asleep: { waiting: 1, failed: { why: 'folder' } } }) });
+    expect(text(stuck, '[data-rail-state]')).toBe('cannot wake');
+    expect(q(stuck, '.rail-row-open')!.getAttribute('aria-label')).toMatch(/could not be woken/);
+  });
+});
+
 describe('one hint on hover', () => {
   it.each(PLAIN)('%s: a running session’s is in the last prompt’s popup, and it has no tooltip beside it', async (look) => {
     const r = await row(look, { folded: true, session: session('working') });

@@ -173,7 +173,9 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'another session, asks what else is running, or when you need to know which sibling to ' +
       'ask about work happening outside this project folder. Sessions that have exited are ' +
       'listed as exited, including ones that ended before switchboard was restarted: a message ' +
-      'to one waits until the user opens it again.',
+      'to one waits until the user opens it again. A session listed as asleep has finished and its ' +
+      'process was ended to free memory: a message from the session that started it wakes it, and ' +
+      'its output can be read as it is.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -237,7 +239,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
       "or pass it a piece of work. The message is placed in that session's message box for the " +
       'user to review, and is only sent when the user presses Enter, unless the user has set ' +
       'that session to accept messages from other sessions automatically. A message to a session ' +
-      'that has exited waits until the user opens it again, then for their Enter. Nothing comes back to ' +
+      'that has exited waits until the user opens it again, then for their Enter. One you started that ' +
+      'is asleep is woken by your message, which can take a minute. Nothing comes back to ' +
       'you automatically: do not wait for a reply or send the same message again. Name the ' +
       'session with the name or id that list_sessions reported.',
     inputSchema: {
@@ -821,7 +824,12 @@ export function renderSessions(sessions: unknown, callerId: unknown): string {
     // described a session whose CLI had gone away as merely done, and an agent
     // reading it would reasonably try to send it work.
     // …and says what a message to it does (#1634): it waits on the card.
-    const status = s.exited === true ? 'exited (your message will wait until the user opens it again)' : s.status;
+    const status =
+      s.asleep === true
+        ? 'asleep (it had finished; a message from the session that started it wakes it)'
+        : s.exited === true
+          ? 'exited (your message will wait until the user opens it again)'
+          : s.status;
     const bits = [status, s.folder, s.providerId].filter((b) => typeof b === 'string' && b !== '');
     const tail = bits.length > 0 ? ` — ${bits.join(' — ')}` : '';
     return `- ${asText(s.name, '(unnamed)')} [id ${asText(s.id, '?')}]${mine}${tail}`;
@@ -1030,7 +1038,20 @@ export function renderSend(payload: unknown): string {
         'read the message when its current turn ends. Nothing comes back to you automatically — use ' +
         'get_session_output later to see what it did.'
       );
+    case 'waking':
+      // a finished worker session that slept (issue 2377)
+      return typeof p.failed === 'string'
+        ? `${name} was asleep and could NOT be woken: ${flat(p.failed)}. Your message is kept and goes in when it wakes, so do not ` +
+            'send it again. The user sees this on its row. Do not wait for a reply; go on with other work, or end your turn.'
+        : `${name} was asleep and is being woken. Your message is kept and goes in as soon as it is open, so do not send it again. ` +
+            'switchboard tells you if it cannot be woken.';
     case 'held': {
+      if (p.asleep === true) {
+        return (
+          `${plain} is asleep, and you did not start it, so your message has NOT been sent and does not wake it. It waits on ` +
+          `${name}'s card until the user wakes that session, reads it and presses Enter. Do not wait for a reply.`
+        );
+      }
       if (p.exited === true) {
         // #1634: never "delivered", and never a promise that the resume brings
         // it in — after the resume it still waits for the user's Enter. The

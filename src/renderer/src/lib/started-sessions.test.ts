@@ -77,6 +77,13 @@ describe('finishedWorkersOf', () => {
 });
 
 describe('the starter’s count after its cards are closed', () => {
+  it('one that sleeps counts by its report, never as ended, and can be closed with the finished ones (issue 2377)', () => {
+    const one = new Map<string, StartedBy>([['a', by('done')]]);
+    const open = [{ id: 'a', status: 'asleep' }];
+    expect(startedCountsFor('orch', one, open)).toMatchObject({ total: 1, done: 1, ended: 0, open: 0 });
+    expect(finishedWorkersOf('orch', one, open)).toEqual(['a']);
+  });
+
   it('"ended, no report" goes when the ended cards are closed', () => {
     const two = new Map<string, StartedBy>([
       ['a', by()],

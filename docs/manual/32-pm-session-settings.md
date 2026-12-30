@@ -30,6 +30,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 | **Light option for easy items** | A cheaper choice, which the PM may use for a routine item | Sonnet, medium |
 | **Worker session permission mode** | How much a worker session asks you before it acts | Same as the PM |
 | **Slow down near the weekly limit** | Pauses every job once this much of your plan's weekly limit is used, 50 to 99% | On, from 90% |
+| **Let finished worker sessions sleep** | Ends the programs of a worker session that has reported and has had nothing to do for 15 minutes, to free memory. It [wakes by itself](26-projects.md#finished-ones-go-to-sleep) when it gets a message | On |
 
 - **Most changes on this page reach a running job too.** These don't: its stages, what the
   project's own rules decided when it began, and the model of a PM that has started. You

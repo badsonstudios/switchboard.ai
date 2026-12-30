@@ -1298,6 +1298,22 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(untold).toContain('one report');
   });
 
+  it('a sleeping session is not said to be over, and the sender is told what became of its message (issue 2377)', () => {
+    const w1 = { id: 'card-w1', name: 'T-12' };
+    const list = renderSessions([{ ...SESSIONS[0], ...w1, status: 'idle', exited: false, asleep: true } as never], null);
+    expect(list).toContain('asleep');
+    expect(list).not.toMatch(/exited|ended/);
+    const waking = renderSend({ session: w1, outcome: 'waking' });
+    expect(waking).toMatch(/is being woken/);
+    expect(waking).toMatch(/do not send it again/);
+    const failed = renderSend({ session: w1, outcome: 'waking', failed: 'the folder it works in is not there any more' });
+    expect(failed).toMatch(/could NOT be woken: the folder it works in is not there any more/);
+    expect(failed).toMatch(/kept/);
+    const other = renderSend({ session: w1, outcome: 'held', shown: true, asleep: true });
+    expect(other).toMatch(/you did not start it/);
+    expect(other).toMatch(/NOT been sent/);
+  });
+
   it('a send that went in because the sender started the session says that, not the user’s switch', () => {
     const out = renderSend({ session: { id: 'sb-w1', name: 'T-12' }, outcome: 'submitted', started: true });
     expect(out).toContain('a session you started');

@@ -65,6 +65,7 @@ const OTHER: PmSettings = {
   qa: { mode: 'self', maxRounds: 1 },
   workerMode: 'ask',
   slowDown: { on: false, percent: 70 },
+  sleepFinished: false,
   boardLayout: 'columns',
   defaultTemplate: 'mine',
   whenDone: 'keep',

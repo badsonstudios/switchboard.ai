@@ -23,6 +23,7 @@ import {
   siblingMessageParts,
 } from '../../shared/sibling-message';
 import type { Logger } from '../log/logger';
+import type { Mailed } from './worker-sleep';
 
 function fakeLog(): Logger {
   const l: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: (): Logger => l };
@@ -661,5 +662,52 @@ describe('the cascade — the innermost deadline fires first', () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(value(await p).outcome).toBe('unconfirmed');
+  });
+});
+
+describe('a message for a session that sleeps (issue 2377)', () => {
+  const ASLEEP = S({ id: 'card-w', name: 'Worker', asleep: true });
+  const world = (got: Mailed, mine = true) => {
+    const sent: { cardId: string; text: string; starter?: true }[] = [];
+    const h = harness(
+      { sessions: [ALPHA, ASLEEP] },
+      {
+        startedBy: () => mine,
+        cardIdFor: (id) => (id === 'live-a' ? 'card-a' : null),
+        sleeper: {
+          send: (cardId, from, text) => {
+            sent.push({ cardId, text, ...(from.starter ? { starter: true } : {}) });
+            return Promise.resolve(got);
+          },
+        },
+      }
+    );
+    return { ...h, sent, send: () => h.delivery.send('live-a', 'Worker', 'go on') };
+  };
+
+  it('from the one that started it: kept with the session, and nothing is written past it', async () => {
+    const w = world({ got: 'in' });
+    expect(value(await w.send())).toMatchObject({ outcome: 'submitted', started: true });
+    expect(w.sent).toEqual([{ cardId: 'card-w', text: 'go on', starter: true }]);
+    expect(w.submitted).toEqual([]);
+    expect(w.pushed).toEqual([]);
+  });
+
+  it('says that it is still waking, or why it could not be woken', async () => {
+    expect(value(await world({ got: 'waking' }).send())).toMatchObject({ outcome: 'waking' });
+    expect(value(await world({ got: 'failed', failed: { why: 'folder' } }).send())).toMatchObject({
+      outcome: 'waking',
+      failed: expect.stringContaining('folder') as string,
+    });
+    expect(reason(await world({ got: 'refused', why: 'full' }).send())).toMatch(/as many messages/);
+    expect(reason(await world({ got: 'refused', why: 'gone' }).send())).toMatch(/closed/);
+  });
+
+  it('from any other session: it waits on the card, and wakes nothing', async () => {
+    const w = world({ got: 'in' }, false);
+    expect(value(await w.send())).toMatchObject({ outcome: 'held', asleep: true });
+    expect(w.sent).toEqual([]);
+    expect(w.submitted).toEqual([]);
+    expect(w.pushed).toHaveLength(1);
   });
 });

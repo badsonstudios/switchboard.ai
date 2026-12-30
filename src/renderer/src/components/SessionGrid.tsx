@@ -46,6 +46,7 @@ import { firstStartOver, firstStartUnderWay } from '../lib/pm-first';
 import { handToPm, isPmCard, pmHasStarted, pmsToHandTo, setPmKeeper } from '../lib/hand-to-pm';
 import { BOARD_PANEL_ID, PmAwayTabs } from './PmAwayTabs';
 import { PmNotStarted, PausedInClosedPm, UnsentToClosedPm } from './PmNotStarted';
+import { SleepingCard } from './SleepingCard';
 import { sessionExited } from '../lib/session-link';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
@@ -545,6 +546,8 @@ export type CardEnded =
       briefingExpired?: BriefingExpired;
       /** a project's PM that nobody has written to (issue 2254): not a failure, and its first message starts it */
       pmIdle?: true;
+      /** a finished worker session that sleeps (issue 2377): its own view (`SleepingCard`) */
+      asleep?: true;
     };
 
 /**
@@ -637,6 +640,7 @@ export function endedCopy(ended: CardEnded): {
   if (ended.kind === 'never-started') {
     // its own view has the box (`PmNotStarted`); these are for the card's live region
     if (ended.pmIdle) return { heading: 'pm.first.title', detail: 'pm.first.body' };
+    if (ended.asleep) return { heading: 'asleep.title', detail: 'asleep.body' };
     // the briefing expired (#1378): say so in plain words, name the AI it was
     // for, and point at the session to dispatch again from — never "Try again",
     // which main would refuse for ever
@@ -748,7 +752,7 @@ export function endedCopy(ended: CardEnded): {
  *     happening"; the word says which nothing.
  */
 export function endedPill(ended: CardEnded): { status: string; labelKey: string } {
-  if (ended.kind === 'never-started') return { status: 'idle', labelKey: 'status.notStarted' };
+  if (ended.kind === 'never-started') return { status: 'idle', labelKey: ended.asleep ? 'status.asleep' : 'status.notStarted' };
   return ended.crashed
     ? { status: 'crashed', labelKey: 'status.crashed' }
     : { status: 'idle', labelKey: 'status.ended' };
@@ -1776,6 +1780,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   );
   // the person's own Claude options its session was started with (issue 1651)
   const cardExtraArgs = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardExtraArgs(cardId));
+  // the row's word on its sleep (issue 2377), which is what it was a moment ago
+  const cardAsleep = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardAsleep(cardId));
+  const wasAsleep = React.useRef(!!cardAsleep);
   const cardCall = React.useSyncExternalStore(subscribeStore, () =>
     cardId ? sessionStore.getCalls().get(cardId) : undefined
   );
@@ -2308,6 +2315,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       if (closedMeanwhile(cardId)) return;
       // showing it is not a try to start it, so there is nothing to report
       if (named?.reason === 'pm-idle') return setEnded({ kind: 'never-started', pmIdle: true });
+      if (named?.reason === 'asleep') return setEnded({ kind: 'never-started', asleep: true });
       const aiMissing = named?.reason === 'ai-missing' ? named.aiName : undefined;
       // #1378: the briefing expired — remembered in the card's own params so a
       // relaunch shows this again instead of falling through to main's fail-open
@@ -2496,6 +2504,24 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       spawning.current = false;
     });
   }, [cardId, ended, live]);
+
+  // It went to sleep, or woke, while this card was here behind another tab
+  // (issue 2377). Only the CHANGE counts: at the start main says it, in its answer
+  // to `sessions:create`.
+  React.useEffect(() => {
+    const was = wasAsleep.current;
+    wasAsleep.current = !!cardAsleep;
+    if (!cardId || was === !!cardAsleep) return;
+    if (cardAsleep) {
+      if (!live && !ended) return;
+      sessionStore.forgetCardLiveIds(cardId);
+      setLive(null);
+      setEnded({ kind: 'never-started', asleep: true });
+    } else if (ended?.kind === 'never-started' && ended.asleep) {
+      setEnded(null);
+    } else return;
+    spawning.current = false;
+  }, [cardId, cardAsleep, ended, live]);
 
   // The label can fill itself from the CLI's own conversation title (P2-E7-06),
   // and it can do it minutes after this card mounted — observed as late as line
@@ -3052,7 +3078,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   React.useEffect(() => {
     if (lastFolder.current === folder) return;
     lastFolder.current = folder;
-    if (ended?.kind === 'never-started' && ended.folderMissing) restartSelf();
+    if (ended?.kind === 'never-started' && (ended.folderMissing || (ended.asleep && cardAsleep?.failed))) restartSelf();
   }, [folder]);
   // Its drive did not answer: a disk that was asleep needs some ten seconds
   // (issue 2190). Main looks on, once for every card on it, and each starts
@@ -3330,6 +3356,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // Session tab when there is more to it than one press. Not "Resume": the board
   // has a button of that name, which lets paused work go on.
   const pmIdle = ended?.kind === 'never-started' && !!ended.pmIdle;
+  const sleeping = ended?.kind === 'never-started' && !!ended.asleep;
   const toSessionTab = (): void => setView(DEFAULT_PANEL_ID);
   const pmAway: PmAway | undefined =
     pmItems === undefined || !(ended || (!live && suspended))
@@ -4652,15 +4679,25 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <AiBadge
               providerId={headerProvider}
               // the rail's twin of the pill's never-started word (#687)
-              status={ended?.kind === 'never-started' ? 'not-started' : pill?.status}
+              status={sleeping ? 'asleep' : ended?.kind === 'never-started' ? 'not-started' : pill?.status}
               call={cardCall}
               spin={false}
             />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
-            {pill && <StatusPill status={pill.status} label={t(pill.labelKey)} />}
+            {pill && <StatusPill status={pill.status} label={t(sleeping && cardAsleep?.failed ? 'status.asleepFailed' : pill.labelKey)} />}
           </div>
-          {pmIdle ? besideBoard(
+          {sleeping && cardId ? (
+            <SleepingCard
+              cardId={cardId}
+              name={headerTitle}
+              asleep={cardAsleep}
+              movedFolder={movedFolder}
+              waiting={<WaitingOnClosedCard cardId={cardId} />}
+              onClose={closeSelf}
+              button={overlayBtn}
+            />
+          ) : pmIdle ? besideBoard(
             <div style={{ flex: 1, minBlockSize: 0, overflow: 'auto', background: 'var(--bg)' }}>
               <PmNotStarted
                 cardId={cardId}
@@ -8206,6 +8243,16 @@ export function cardOnScreen(api: DockviewApi | null, cardId: string): boolean {
   return groupInView(panel.group);
 }
 
+/**
+ * Is this card open where the user can look at it (issue 2377)? Unlike
+ * `cardOnScreen`, a window of its own counts whether or not it has the keyboard:
+ * it can stand on a second screen, and the question here is what may be taken
+ * away, not what may come to the front.
+ */
+export function cardShown(api: DockviewApi | null, cardId: string): boolean {
+  return !!sessionStore.getPresentation(cardId).poppedOut || !!api?.getPanel(`session-${cardId}`)?.api.isVisible;
+}
+
 /** Can what this pane has in front be seen? In the main window it can; in a
  *  popped-out one only while that has the keyboard, as above. */
 function groupInView(group: DockviewGroupPanel): boolean {
@@ -8635,6 +8682,8 @@ export interface GridController {
    * card, where dockview cannot know and the window is asked instead.
    */
   isCardOnScreen: (cardId: string) => boolean;
+  /** ...or in a window of its own, whether that has the keyboard or not (issue 2377) */
+  isCardShown: (cardId: string) => boolean;
   /** Would the user see it, if `revealCard` were called now? (issue 2200) */
   wouldCardShow: (cardId: string, focus: boolean) => boolean;
   /**
@@ -9398,6 +9447,7 @@ export function SessionGrid(props: {
         return groupId ? { popoutGroupId: groupId } : null;
       },
       isCardOnScreen: (cardId) => cardOnScreen(apiRef.current, cardId),
+      isCardShown: (cardId) => cardShown(apiRef.current, cardId),
       wouldCardShow: (cardId, focus) => cardWouldShow(apiRef.current, cardId, focus),
       setLadder,
       openElsewhere: (cardId) => joinElsewhere(apiRef.current, cardId),

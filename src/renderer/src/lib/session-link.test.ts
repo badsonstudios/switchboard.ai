@@ -34,6 +34,13 @@ describe('findSessionLink', () => {
     });
   });
 
+  it('one that sleeps has not exited, though nothing runs in it (issue 2377)', () => {
+    const { liveId: _gone, ...rest } = TRADING;
+    void _gone;
+    expect(findSessionLink([{ ...rest, status: 'asleep' }], { name: 'TradingApp' })?.exited).toBe(false);
+    expect(findSessionLink([{ ...rest, status: 'suspended' }], { name: 'TradingApp' })?.exited).toBe(true);
+  });
+
   it('the live id wins over the name: a renamed card is still the one the brief was about', () => {
     const renamed = { ...TRADING, title: 'Renamed' };
     expect(findSessionLink([renamed, BRAIN], { name: 'TradingApp', liveId: 'live-a' })?.cardId).toBe('card-a');

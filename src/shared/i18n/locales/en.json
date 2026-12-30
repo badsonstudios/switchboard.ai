@@ -503,6 +503,23 @@
     "fold": "Hide the helpers of {name}",
     "rowLabel": "Helper: {description}. {state}, {elapsed}. Started by {session}. Opens its messages."
   },
+  "asleep": {
+    "title": "This session is sleeping",
+    "body": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It wakes when the session that started it sends it a message, or when you do.",
+    "placeholder": "Your message wakes it",
+    "send": "Send and wake",
+    "wake": "Wake it",
+    "waking": "Waking…",
+    "attachments": "To attach a file or use @ and / here, wake it first.",
+    "waiting": "{count, plural, one {# message waits for it and goes in when it wakes.} other {# messages wait for it and go in when it wakes.}}",
+    "notTaken": "The message was not taken. It is still in the box.",
+    "failed": {
+      "folder": "It could not be woken: its folder is not there any more.",
+      "limit": "It was not woken: your plan’s usage limit is reached. Switchboard tries again when it resets.",
+      "limitUntil": "It was not woken: your plan’s usage limit is reached until {when}. Switchboard tries again then.",
+      "start": "It could not be woken: its AI did not start, or its conversation could not be opened."
+    }
+  },
   "started": {
     "by": "started by {session}",
     "chipHint": "Another session, {session}, started this one and gave it its task. Click here to go to that session.",
@@ -958,6 +975,8 @@
     "idle": "calm",
     "suspended": "suspended",
     "closed": "closed",
+    "asleep": "sleeping until it gets a message",
+    "asleepFailed": "sleeping, and could not be woken",
     "ended": "ended",
     "notStarted": "not started",
     "askInput": "Asked you a question",
@@ -1419,6 +1438,8 @@
     "crashed": "crashed",
     "suspended": "suspended",
     "closed": "closed",
+    "asleep": "sleeping",
+    "asleepFailed": "cannot wake",
     "notStarted": "not started",
     "stoppedBy": {
       "you": "stopped by you",
@@ -3852,6 +3873,11 @@
       "percent": "% of the weekly limit ({min} to {max})",
       "percentLabel": "Percent of the weekly limit"
     },
+    "sleepFinished": {
+      "title": "Let finished worker sessions sleep",
+      "blurb": "A worker session that has reported and is not on screen goes to sleep after 15 minutes: its process ends, which frees memory. Its conversation stays, and it wakes when its PM or you write to it.",
+      "check": "Put finished worker sessions to sleep"
+    },
     "merge": {
       "title": "When an item's work is good",
       "blurb": "In a repository with no CI there is nothing to turn green, so “Merge it” opens the pull request and waits for you instead.",
@@ -4350,6 +4376,7 @@
       "pm-pm": "model, effort",
       "pm-workerMode": "worker permission",
       "pm-slowDown": "usage, weekly limit, quota",
+      "pm-sleepFinished": "memory, ram",
       "pm-qa": "review, reviewer",
       "pm-mergePolicy": "merge, pull request, pr",
       "pm-boardLayout": "kanban, board",
@@ -4420,6 +4447,7 @@
       "pm-workerMode": "permission, trust, approval, auto, plan, allow",
       "pm-slowDown": "usage, quota, plan, pause, throttle, budget",
       "pm-slowDown-percent": "usage, quota, threshold, budget",
+      "pm-sleepFinished": "sleep, wake, memory, ram, process, idle, suspend",
       "pm-qa": "review, reviewer, quality, test, check",
       "pm-qa-rounds": "review, repeat, retry, limit, how many",
       "pm-mergePolicy": "pull request, pr, merge, ci, branch, github, automatic",

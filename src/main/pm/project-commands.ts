@@ -46,6 +46,8 @@ export const COMMAND_LIMIT_MS = 30 * 60_000;
 export interface ProjectCommandsDeps {
   /** the card's session, when its process is running */
   live(cardId: string): { liveId: string; status: SessionStatus } | null;
+  /** the card's session is opened again when it is a finished one that sleeps (issue 2377) */
+  wake?(cardId: string): Promise<void>;
   /** the user was the last to write to this worker session */
   userIsIn(cardId: string): boolean;
   /** something is in its message box and was not sent; null = the window did not say */
@@ -218,6 +220,7 @@ export class ProjectCommands implements PmHooks {
     // Another job's command in this same session (two jobs of one PM that finish
     // together) runs to its end first. The same job's own older one is out of date.
     for (let other = this.runs.get(cardId); other && other.jobId !== jobId; other = this.runs.get(cardId)) await other.finished;
+    if (!this.deps.live(cardId)) await this.deps.wake?.(cardId);
     const live = this.deps.live(cardId);
     if (!live) return say(false, 'it is not running');
     const older = this.runs.get(cardId);

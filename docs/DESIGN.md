@@ -7994,6 +7994,37 @@ say about a project's row and about where the user's own sessions stand.
 - **The keyboard stays in the list**: after the project's menu, after a session or a PM is closed
   from its row, and after a PM is added (`lib/list-keyboard`).
 
+**As built (issue 2377, 2026-12-29): a finished worker session sleeps.** One that has reported holds
+an AI process and its helpers for as long as its item is open. After 15 quiet minutes
+(`SLEEP_AFTER_MS`, a constant) its process ends; card and conversation stay. What was left open was
+settled so:
+
+- **One module decides, and it ends and starts nothing itself.** `main/sessions/worker-sleep.ts`. The end is the
+  teardown of every card that lets its session go, with the reason `asleep`; the start is `CardWaker`, which
+  the pick-up after a relaunch uses.
+- **It sleeps only when nothing speaks against it, asked twice.** Not reported, a turn, a background
+  task or subagent, a wake-up it set, a question or approval, a finish command, a message on its way, the
+  user in it or the last to write to it, no conversation to come back to: each keeps it awake.
+  Then the window is asked whether the card is on screen (its own window counts, focused or not) or
+  holds something unsent, and main asks its own part again with nothing awaited before the end. No answer
+  is a reason to stay awake.
+- **Sleep is on the card** (`sleep` in the workspace file, a new field), so it lasts over a restart, and
+  `sessions:create` starts a sleeping card only while it is being woken or after the user's own Restart. The
+  card shown says `asleep`, as a PM that has had no message says `pm-idle`.
+- **A message is on the card and the disk before anything starts**, and leaves it when the session has
+  echoed it. It goes in under one id for good, and Claude Code runs a prompt with a known id once: that is
+  what makes "exactly once" hold over a crash in between. Its report is opened again only then.
+- **Its row has a word of its own**, `sleeping`, in the calm colour. To its PM it is the session it was: found by
+  the id it had, not ended, its report valid.
+- **Only its starter and the user wake it.** A message from any other session waits on the card, as for one that
+  is closed.
+- **When it cannot be woken** (folder, usage limit, no start) the row says `cannot wake`, the PM hears it in the answer
+  or in a message, and what was sent stays. After a limit it is tried again.
+- **The user's "Allow all" comes back with it** only within one run of the app, and only while its PM still has it.
+- **What a wake costs:** no tokens for the start. The first message after the prompt cache has run
+  out (5 minutes, or an hour) writes the conversation into it again, at 1.25 or 2 times the price of input in place of
+  0.1. A session that stayed open that long pays the same.
+
 **As built (issue 2355, 2026-12-27; design in issue 2350 part 4, settles issue 2328):** a PM
 works on the branch it is on. It goes before step 9 and step 12 where they say that items
 start from the project's base. What was left open was settled so:

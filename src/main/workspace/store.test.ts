@@ -1059,6 +1059,28 @@ describe('news a starter card keeps about closed workers (issue 1865)', () => {
   });
 });
 
+describe('a finished worker session that sleeps (issue 2377)', () => {
+  it('is still asleep after a restart, with what waits for it; an older file has none, and a ragged one is awake', () => {
+    const st = makeStore(file);
+    st.load();
+    const sleep = { at: 'T', mail: [{ id: 'm', text: 'x', from: { id: 'l', name: 'PM', starter: true as const } }], failed: { why: 'limit' as const, until: 5 } };
+    for (const id of ['w', 'woken', 'old']) st.upsertSession(sess(id));
+    expect(st.setCardSleep('w', sleep)).toBe(true);
+    st.setCardSleep('woken', sleep);
+    st.setCardSleep('woken', undefined);
+    expect(st.setCardSleep('nobody', sleep)).toBe(false);
+    st.upsertSession({ ...sess('ragged'), sleep: 'yes' as never });
+    st.save();
+    const b = makeStore(file);
+    b.load();
+    expect(b.cardSleep('w')).toEqual(sleep);
+    for (const id of ['woken', 'old', 'ragged']) expect(b.cardSleep(id)).toBeUndefined();
+    // a copy: changing what was read changes nothing
+    b.cardSleep('w')!.mail = [];
+    expect(b.cardSleep('w')).toEqual(sleep);
+  });
+});
+
 describe('the sticky note on a card (#1544)', () => {
   const note = { text: 'Waiting on Tanner', by: 'user' as const, at: '2026-11-06T14:18:00.000Z' };
 

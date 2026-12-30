@@ -5,6 +5,7 @@
 import type { TearDownWhy } from '../../shared/started-sessions';
 import type { CardWaker } from '../sessions/card-waker';
 import type { StartedSessions } from '../sessions/started-sessions';
+import type { WorkerSleep } from '../sessions/worker-sleep';
 import type { CardStart, PmSessions } from './pm-sessions';
 
 /** What `sessions:create` and a session's life ask of a held start. */
@@ -18,6 +19,10 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   startAnswered?(startId: string): void;
   /** a PM nobody has written to: only a message starts it (issue 2254) */
   isIdlePm?(cardId: string): boolean;
+  /** a finished worker session that sleeps, and that nobody is waking (issue 2377) */
+  staysAsleep?(cardId: string): boolean;
+  /** the user restarts it, or moves it to another AI or conversation: it may start */
+  letStart?(cardId: string): void;
   /** what a PM is told in its system prompt, at every start of it */
   pmStanding?(cardId: string): string | undefined;
 }
@@ -27,14 +32,19 @@ type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClos
 export function withPmStarts(
   started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
   pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor'>,
-  waker?: Pick<CardWaker, 'started'>
+  waker?: Pick<CardWaker, 'started'>,
+  sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow'>
 ): Started {
   return {
     opened: (cardId, liveId, resumed) => {
       waker?.started(cardId, liveId, resumed);
       started.opened(cardId, liveId);
       pm.cardOpened(cardId, resumed);
+      // last: what it was woken for goes in here
+      sleep?.opened(cardId, liveId);
     },
+    staysAsleep: (cardId) => sleep?.mayStart(cardId) === false,
+    letStart: (cardId) => sleep?.allow(cardId),
     startAnswered: (startId) => pm.startAnswered(startId),
     isIdlePm: (cardId) => pm.isIdle(cardId),
     pmStanding: (cardId) => pm.standingFor(cardId),
@@ -56,6 +66,7 @@ export function withPmStarts(
     ended: (liveId, why) => {
       started.ended(liveId, why);
       pm.ended(liveId, why !== undefined);
+      sleep?.ended(liveId, why);
     },
     cardClosing: (cardId) => {
       // its starter asked for this close, or the user is closing it (issue 2223)

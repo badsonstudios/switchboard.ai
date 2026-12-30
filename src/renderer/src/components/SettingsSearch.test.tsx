@@ -436,6 +436,7 @@ const EVERYDAY: [typed: string, first: string][] = [
   ['models', 'pm-pm'],
   ['worker model', 'pm-worker'],
   ['weekly limit', 'pm-slowDown'],
+  ['memory', 'pm-sleepFinished'],
   ['reviewer', 'pm-qa'],
   ['merge', 'pm-mergePolicy'],
   ['pr', 'pm-mergePolicy'],

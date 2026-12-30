@@ -42,6 +42,8 @@ export interface StartedCloseDeps {
   busy: (cardId: string) => boolean;
   /** something is waiting in its message box, typed or put there, and not sent: closing would lose it */
   draft: (cardId: string) => boolean;
+  /** is it open where the user can look at it, a window of its own too, focused or not? (issue 2377) */
+  shown: (cardId: string) => boolean;
   /** cards closed here that the list still has; `forgetGone` takes them out */
   leaving: Set<string>;
   /** is a file under this folder, by any of these names for it, open in the app with changes that are not saved? */
@@ -84,7 +86,14 @@ export async function closeStartedCard(deps: StartedCloseDeps, req: CloseCardReq
     const sessions = deps.sessions();
     if (!sessions.some((s) => s.id === cardId)) return deps.answer({ requestId, closed: false, notClosed: 'gone' });
     // before anything that closes: a finish command is about to be sent there (issue 2145)
-    if (req.look) return deps.answer({ requestId, closed: false, ...(deps.draft(cardId) ? { notClosed: 'draft' as const } : {}) });
+    if (req.look) {
+      return deps.answer({
+        requestId,
+        closed: false,
+        ...(deps.draft(cardId) ? { notClosed: 'draft' as const } : {}),
+        ...(deps.shown(cardId) ? { shown: true } : {}),
+      });
+    }
     if (deps.pinned(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'pinned' });
     if (deps.busy(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'busy' });
     if (deps.draft(cardId)) return deps.answer({ requestId, closed: false, notClosed: 'draft' });

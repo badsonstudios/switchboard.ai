@@ -206,8 +206,11 @@ export interface PmStart {
   noRemote?: true;
 }
 
-/** Who a worker session just heard from, or that it has reported. A session is named by its live id. */
-export type HeardFrom = 'user' | { report: WorkerOutcome } | { session: string };
+/**
+ * Who a worker session just heard from, or that it has reported. A session is
+ * named by its live id; `starter` is the one that started it, whatever id it has by now.
+ */
+export type HeardFrom = 'user' | 'starter' | { report: WorkerOutcome } | { session: string };
 
 
 /** What `StartedSessions` asks of this module. */
@@ -258,6 +261,8 @@ export interface PmSessionsDeps {
   cardIdFor(liveId: string): string | null;
   /** the card's session, when its process is running */
   runningFor(cardId: string): string | null;
+  /** the user was the last to write to this worker session, or is not any more */
+  yours?(cardId: string, on: boolean): void;
   /** a prompt from switchboard: now, or once the session is ready; false when it is not running */
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /** `close_session`'s own path, for a worker session of an item that has ended */
@@ -1349,13 +1354,16 @@ export class PmSessions {
       const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
       // some other session's message changes nothing: the user is still in it
       if (typeof from === 'object' && 'session' in from && this.deps.cardIdFor(from.session) !== starter) return;
-      const at = this.jobOfSession(cardId);
-      if (!at) return;
+      if (starter === undefined) return;
       const report = typeof from === 'object' && 'report' in from ? from.report : undefined;
       if (from === 'user' && during) this.midTurn.add(cardId);
       else if (!report) this.midTurn.delete(cardId);
       // the user wrote while it was working: it may have reported without having read that
       const unread = report !== undefined && this.midTurn.has(cardId);
+      // on an item or not: a session the user is in is not put to sleep (issue 2377)
+      if (!unread) this.deps.yours?.(cardId, from === 'user');
+      const at = this.jobOfSession(cardId);
+      if (!at) return;
       // told to stop half way is not a session that could not finish, and the job
       // may have been resumed since
       const stopped = at.job.paused?.why === 'stop' || sessionIn(at.job, cardId)?.wrapUp === true;

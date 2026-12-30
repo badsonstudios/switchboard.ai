@@ -1726,7 +1726,8 @@ export function App(): React.JSX.Element {
             accent: c.accent,
             providerId: c.providerId,
             // a PM nobody has written to: no process, and none that ended either (issue 2254)
-            status: c.notStarted ? 'not-started' : c.status,
+            status: c.notStarted ? 'not-started' : c.asleep ? 'asleep' : c.status,
+            ...(c.asleep ? { asleep: c.asleep } : {}),
             autoKey: c.autoKey,
             repoKey: c.repoKey,
             ...(c.workFolder ? { workFolder: c.workFolder } : {}),
@@ -3590,6 +3591,7 @@ export function App(): React.JSX.Element {
     busy: (cardId) => startedCloseBlock(cardId) !== null || isSendInFlight(cardId),
     draft: (cardId) =>
       hasDraft(cardId) || loadStashedAttachments(cardId).length > 0 || heldMessages(cardId).length > 0 || isSendInFlight(cardId),
+    shown: (cardId) => grid.current?.isCardShown(cardId) ?? true,
     leaving: leavingCards.current,
     // `isAt` knows the file's real path too, when it was opened through a link
     unsaved: (names) => unsavedFiles().some((file) => names.some((folder) => isInside(file, folder) || isAt(file, folder))),

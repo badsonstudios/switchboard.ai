@@ -91,6 +91,7 @@ import {
   type KeptNews,
   type StartedBy,
 } from '../../shared/started-sessions';
+import { cardSleepOf, type CardSleep } from '../../shared/worker-sleep';
 import {
   PM_SETTINGS_DEFAULTS,
   pmDefaults,
@@ -346,6 +347,8 @@ export interface PersistedSession {
    * running, and dropped entry by entry once really given. Absent = none.
    */
   keptNews?: KeptNews[];
+  /** a finished worker session that sleeps, and the messages that wait for it (issue 2377); absent = awake */
+  sleep?: CardSleep;
   /** the PM role (issue 2143); absent = an ordinary session. Its jobs are in `pmRecords`. */
   pm?: true;
   /**
@@ -1429,8 +1432,10 @@ export class WorkspaceStore {
       const withKept = withStarter.keptNews === undefined ? withStarter : withKeptNews(withStarter);
       // the PM role (issue 2143): only a literal `true` is it
       const withRole = withKept.pm === undefined || withKept.pm === true ? withKept : withoutRole(withKept);
+      // its sleep, and what waits for it (issue 2377): a ragged one is awake
+      const withSleep = withRole.sleep === undefined ? withRole : { ...withRole, sleep: cardSleepOf(withRole.sleep) };
       // `groupId` is left as it is, also when it names no group (issue 2257)
-      return sanitizeWorkPlace(withRole);
+      return sanitizeWorkPlace(withSleep);
     });
     // TWO CARDS, ONE CONVERSATION — untied here, once, at the only moment the
     // whole card list is in one place (#539). The policy and every reason for
@@ -2529,6 +2534,22 @@ export class WorkspaceStore {
     else delete s.startedBy;
     this.saveSoon();
     return this.cardStartedBy(cardId);
+  }
+
+  /** This card's sleep and what waits for it (issue 2377), or undefined. */
+  cardSleep(cardId: string): CardSleep | undefined {
+    const z = this.state.sessions.find((s) => s.id === cardId)?.sleep;
+    return z ? (JSON.parse(JSON.stringify(z)) as CardSleep) : undefined;
+  }
+
+  /** Write it, or delete it with `undefined`. FALSE when the card is not there. */
+  setCardSleep(cardId: string, sleep: CardSleep | undefined): boolean {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    if (!s) return false;
+    if (sleep) s.sleep = JSON.parse(JSON.stringify(sleep)) as CardSleep;
+    else delete s.sleep;
+    this.saveSoon();
+    return true;
   }
 
   /** What this card keeps for the sessions it started (issue 1865); empty for none. */

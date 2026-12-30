@@ -144,7 +144,7 @@ export function takeHandoff(cardId: string | undefined, now: number = Date.now()
  * card renders its resume panel instead of a composer, and an ended or crashed
  * one sits under the ended overlay — a drag cannot reach any of them.
  */
-const NO_COMPOSER: ReadonlySet<string> = new Set(['suspended', 'not-started', 'ended', 'crashed']);
+const NO_COMPOSER: ReadonlySet<string> = new Set(['suspended', 'asleep', 'not-started', 'ended', 'crashed']);
 
 /**
  * Who the picker offers, in rail order: every other session a drop could land

@@ -120,6 +120,25 @@ describe('the finish command', () => {
     expect(w.result).toEqual({ ok: true });
   });
 
+  it('wakes a session that sleeps, and does without the command when it cannot be woken (issue 2377)', async () => {
+    for (const wakes of [true, false]) {
+      const w = world();
+      const live = w.live.get('w')!;
+      w.live.delete('w');
+      const asked: string[] = [];
+      (w.commands as unknown as { deps: { wake: (c: string) => Promise<void> } }).deps.wake = (cardId) => {
+        asked.push(cardId);
+        if (wakes) w.live.set('w', live);
+        return Promise.resolve();
+      };
+      void w.finish();
+      await tick();
+      expect(asked).toEqual(['w']);
+      expect(w.sent).toHaveLength(wakes ? 1 : 0);
+      if (!wakes) expect(w.why()).not.toBe('');
+    }
+  });
+
   it('an item that got another number in the update is finished by the one its project knows (issue 2260)', async () => {
     const w = world();
     void w.finish(item({ id: '12.2', was: '12' }));

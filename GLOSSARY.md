@@ -20,6 +20,10 @@ _Avoid_: PM session, PM role, orchestrator, manager session, project manager ses
 A session a **PM** started to work on one **item**. Always say "worker session" in full; a bare "worker" names nothing.
 _Avoid_: worker (alone), started session, child session
 
+**Sleeping session**:
+A finished **worker session** whose programs Switchboard has ended to free memory. Its card and conversation stay, its report stands, and it wakes when its **PM** or the user writes to it.
+_Avoid_: suspended session, ended session, paused session, idle session
+
 **Plain session**:
 A session the user started themselves that no **PM** manages. In a project it stands under the project, after its PMs. Also the heading of the part of the Sessions list with those that are in no project.
 _Avoid_: ordinary session, hand-made session

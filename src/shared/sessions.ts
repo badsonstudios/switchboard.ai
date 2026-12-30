@@ -47,6 +47,7 @@
 // identity, joining the live status on — so it is not this and does not want
 // to be.)
 import type { TransportKind } from './transport';
+import type { CardAsleep } from './worker-sleep';
 
 /**
  * Where a live session is in its lifecycle (P1-E2-03).
@@ -302,7 +303,8 @@ export function cardStatusOf(
 }
 
 /**
- * What the RAIL's status can be: `CardStatus` plus 'not-started' (#687).
+ * What the RAIL's status can be: `CardStatus` plus 'not-started' (#687) and
+ * 'asleep' (issue 2377), which the window makes of a flag beside the status.
  *
  * THE SPLIT IS THE POINT, so read the direction before adding to either half.
  * `CardStatus` is what MAIN puts on the wire — `SessionCardWire.status` is
@@ -317,7 +319,7 @@ export function cardStatusOf(
  * declared a status main is structurally incapable of sending, which is exactly
  * the kind of contract-that-lies #618 spent an issue removing.
  */
-export type RailCardStatus = CardStatus | 'not-started';
+export type RailCardStatus = CardStatus | 'not-started' | 'asleep';
 
 /**
  * How much a session may do unprompted (§5.9) — the four autonomy profiles.
@@ -410,6 +412,8 @@ export interface SessionCardWire {
   status: CardStatus;
   /** a PM nobody has written to yet (issue 2254); its `status` is 'suspended', as that of every card with no session */
   notStarted?: true;
+  /** a finished worker session that sleeps (issue 2377); its `status` is 'suspended' too */
+  asleep?: CardAsleep;
   /** the live session under this card, if any */
   liveId?: string;
   groupId?: string;
@@ -514,7 +518,12 @@ export interface ConversationHandle {
  * log has why", and every other refusal keeps answering exactly that.
  */
 export interface SessionNotStarted {
-  notStarted: NotStartedAiMissing | NotStartedBriefingExpired | NotStartedFolderMissing | NotStartedPmIdle;
+  notStarted: NotStartedAiMissing | NotStartedBriefingExpired | NotStartedFolderMissing | NotStartedPmIdle | NotStartedAsleep;
+}
+
+/** A finished worker session that sleeps (issue 2377): showing its card does not start it. */
+export interface NotStartedAsleep {
+  reason: 'asleep';
 }
 
 /**
@@ -605,7 +614,7 @@ export function isSessionNotStarted(v: unknown): v is SessionNotStarted {
   const n = (v as Record<string, unknown>).notStarted;
   if (typeof n !== 'object' || n === null) return false;
   const r = n as Record<string, unknown>;
-  if (r.reason === 'pm-idle') return true;
+  if (r.reason === 'pm-idle' || r.reason === 'asleep') return true;
   if (r.reason === 'ai-missing') return typeof r.aiName === 'string';
   if (r.reason === 'folder-missing') {
     const flag = (v: unknown): boolean => v === undefined || v === true;
@@ -691,6 +700,12 @@ export interface SessionSummary {
    * `exited: true`. Absent on every live session's row.
    */
   suspended?: true;
+  /**
+   * This row is a finished worker session that sleeps (issue 2377): it has no
+   * process, `id` is its card's, and a message from the session that started it
+   * wakes it. Unlike a `suspended` one it is not `exited`: what it said can be read.
+   */
+  asleep?: true;
 }
 
 /** Is a turn running, so that a message sent now reaches it half way, or after it? */

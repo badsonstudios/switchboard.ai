@@ -215,6 +215,16 @@ const PRESENTATION: Record<RailStatusName, StatusPresentation> = {
     labelKey: 'railStatus.ended',
     shortKey: 'status.ended',
   },
+  // A FINISHED WORKER SESSION WHOSE PROCESS SWITCHBOARD ENDED (issue 2377). It
+  // is not "ended": it wakes when it is written to. Nothing in it asks.
+  asleep: {
+    token: 'idle',
+    needsYou: false,
+    spinner: false,
+    glyphKey: 'railStatus.glyphIdle',
+    labelKey: 'railStatus.asleep',
+    shortKey: 'status.asleep',
+  },
   // #687: the card is on screen and nothing ever ran in it — `sessions:create`
   // was refused, so main has no record of it and this row exists only because
   // the store minted it.

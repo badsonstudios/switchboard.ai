@@ -81,6 +81,8 @@ export interface StartedBy {
    * because the user typed into it.
    */
   noTask?: true;
+  /** the user was the last to write to it (issue 2377). Its report, or a message from its starter, ends that */
+  yours?: true;
 }
 
 /**
@@ -91,8 +93,10 @@ export interface StartedBy {
  *  * `restarted`, `switched-ai`: the user did that, and it goes on afterwards.
  *  * `torn-down`: something else (its window was closed, another conversation was
  *    opened in it). Nobody is told a cause that is not known for certain.
+ *  * `asleep`: it had reported and was quiet, and is opened again when somebody
+ *    has something for it (issue 2377).
  */
-export type TearDownWhy = 'closed' | 'restarted' | 'switched-ai' | 'torn-down';
+export type TearDownWhy = 'closed' | 'restarted' | 'switched-ai' | 'torn-down' | 'asleep';
 
 /**
  * The most news one starter keeps about workers whose cards were closed
@@ -194,6 +198,7 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
     ...(r.toldEnded === true ? { toldEnded: true as const } : {}),
     ...(r.toldIdle === true ? { toldIdle: true as const } : {}),
     ...(r.noTask === true ? { noTask: true as const } : {}),
+    ...(r.yours === true ? { yours: true as const } : {}),
   };
 }
 
@@ -311,7 +316,7 @@ export interface CloseCardRequest {
    * anywhere else keeps its worktree (issue 2147).
    */
   folders?: readonly string[];
-  /** close NOTHING: only say whether something is waiting in its message box, as `notClosed: 'draft'` (issue 2145) */
+  /** close NOTHING: only say whether something is waiting in its message box, as `notClosed: 'draft'` (issue 2145), and whether the card is on screen, as `shown` (issue 2377) */
   look?: true;
 }
 
@@ -350,6 +355,8 @@ export interface CloseCardResult {
    * from elsewhere, and not sent on.
    */
   notClosed?: 'gone' | 'pinned' | 'busy' | 'draft';
+  /** only for a `look`: the card is on screen, or in a window of its own */
+  shown?: true;
   /**
    * Only when removal was asked for and the card was closed. `pending`: the
    * card is closed and the removal has started (it waits for the process to
@@ -370,6 +377,7 @@ export function closeCardResultOf(raw: unknown): CloseCardResult | undefined {
   const out: CloseCardResult = { requestId: r.requestId, closed: r.closed };
   const notClosed = (['gone', 'pinned', 'busy', 'draft'] as const).find((k) => k === r.notClosed);
   if (notClosed) out.notClosed = notClosed;
+  if (r.shown === true) out.shown = true;
   const w = r.worktree as Record<string, unknown> | undefined;
   if (w && typeof w === 'object') {
     if (w.pending === true && typeof w.folder === 'string') out.worktree = { pending: true, folder: w.folder.slice(0, 1000) };

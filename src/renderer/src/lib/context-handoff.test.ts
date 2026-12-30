@@ -108,6 +108,7 @@ describe('who the picker offers', () => {
   it('⚠️ never a card with no prompt box to land on — the drop could not reach it either', () => {
     const rail = [
       live('a', 'suspended'),
+      live('a2', 'asleep'),
       live('b', 'not-started'),
       live('c', 'ended'),
       live('d', 'crashed'),

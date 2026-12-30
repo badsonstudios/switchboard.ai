@@ -1900,7 +1900,7 @@ export class StartedSessions {
    * A card stays in the store until the window reports it gone, so a second
    * ask for it would pass every check and close it twice.
    */
-  private beingClosed(cardId: string): boolean {
+  beingClosed(cardId: string): boolean {
     return [...this.closing.values()].some((c) => c.cardId === cardId);
   }
 
@@ -1967,13 +1967,19 @@ export class StartedSessions {
    * there, and not sent? Only the window knows (issue 2145). Null: it did not
    * say, or has no such card.
    */
-  unsentIn(cardId: string): Promise<boolean | null> {
+  async unsentIn(cardId: string): Promise<boolean | null> {
+    const r = await this.lookAt(cardId);
+    return r === null ? null : r.unsent;
+  }
+
+  /** The same, and whether the card is on screen (issue 2377). Null as above. */
+  lookAt(cardId: string): Promise<{ unsent: boolean; shown: boolean } | null> {
     return new Promise((resolve) => {
       const requestId = crypto.randomUUID();
       const settle = (r: CloseCardResult | null): void => {
         clearTimeout(timer);
         this.looks.delete(requestId);
-        resolve(r === null || r.notClosed === 'gone' ? null : r.notClosed === 'draft');
+        resolve(r === null || r.notClosed === 'gone' ? null : { unsent: r.notClosed === 'draft', shown: r.shown === true });
       };
       const timer = setTimeout(() => settle(null), LOOK_WAIT_MS);
       timer.unref?.();
@@ -2113,12 +2119,26 @@ export class StartedSessions {
    */
   moreWork(callerId: string, workerCard: string): { note: string; sent(): void } | { refused: string } | null {
     try {
-      const mine = this.deps.cardIdFor(callerId);
+      return this.moreWorkFrom(this.deps.cardIdFor(callerId), workerCard);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a link for more work threw', { error: errorText(err) });
+      return null;
+    }
+  }
+
+  /**
+   * The same, by the PM's card. `accepted`: the message was taken for a session
+   * that slept (issue 2377), so a job that is held up since does not turn it back.
+   */
+  moreWorkFrom(mine: string | null, workerCard: string, accepted: true): { note: string; sent(): void } | null;
+  moreWorkFrom(mine: string | null, workerCard: string, accepted?: boolean): { note: string; sent(): void } | { refused: string } | null;
+  moreWorkFrom(mine: string | null, workerCard: string, accepted = false): { note: string; sent(): void } | { refused: string } | null {
+    try {
       const link = this.deps.store.cardStartedBy(workerCard);
       if (!mine || link?.cardId !== mine || !link.reported || link.untold !== undefined || !this.isPm(mine)) return null;
       // more work is new work, and a job that is held up gives out none (issue 2147);
       // a session that was given nothing to do yet is no exception
-      const held = this.deps.pm?.onHold(mine);
+      const held = accepted ? undefined : this.deps.pm?.onHold(mine);
       if (held) return { refused: held };
       if (link.noTask) return null;
       return {
@@ -2977,6 +2997,11 @@ export class StartedSessions {
       if (c.startedBy.cardId === byCard && !c.startedBy.reported && this.running(c.cardId)) n++;
     }
     return n;
+  }
+
+  /** Is a message of switchboard's waiting for this card's session, or is the card being closed? */
+  hasComing(cardId: string): boolean {
+    return this.outbox.has(cardId) || this.beingClosed(cardId);
   }
 
   /** Has this card a process that is running? */

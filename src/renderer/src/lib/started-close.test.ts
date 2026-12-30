@@ -35,6 +35,7 @@ function run(over: Partial<StartedCloseDeps> & { list?: RailSession[] } = {}) {
     pinned: () => false,
     busy: () => false,
     draft: () => false,
+    shown: () => false,
     leaving: new Set(),
     unsaved: () => false,
     retire: (id) => {
@@ -70,6 +71,9 @@ describe('closeStartedCard', () => {
       expect(w.retired).toEqual([]);
       expect(w.answers).toEqual([{ requestId: 'r', closed: false, ...(typed ? { notClosed: 'draft' } : {}) }]);
     }
+    const seen = run({ shown: (id) => id === 'w1' });
+    await closeStartedCard(seen.deps, look);
+    expect(seen.answers).toEqual([{ requestId: 'r', closed: false, shown: true }]);
     const gone = run();
     await closeStartedCard(gone.deps, { ...look, cardId: 'nobody' });
     expect(gone.answers).toEqual([{ requestId: 'r', closed: false, notClosed: 'gone' }]);

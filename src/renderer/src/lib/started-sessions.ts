@@ -97,7 +97,7 @@ const NO_COUNTS: StartedCounts = Object.freeze({
 
 /** Is this card's session running, as the list knows it? */
 function liveCard(s: { status?: string; liveId?: string }): boolean {
-  return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
+  return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'asleep' && s.status !== 'not-started';
 }
 
 /**
