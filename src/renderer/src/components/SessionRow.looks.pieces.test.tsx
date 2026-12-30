@@ -107,6 +107,32 @@ describe.each(LIST_LOOKS)('a PM session in the %s look (issue 2354)', (look) => 
   };
   const fold = (folded: boolean): Partial<RowProps> => ({ fold: { of: 'pm', folded, controls: 'x', onToggle: noop } });
 
+  it('closed, with something waiting for it: the row itself says what comes of that, not to read and send it (issue 2432)', async () => {
+    const said = (el: HTMLElement) => ({
+      row: el.closest<HTMLElement>('.rail-row')!.title.split('\n'),
+      number: el.querySelector<HTMLElement>('[data-rail-waiting="pm"]')!.title,
+      spoken: el.querySelector<HTMLElement>('[data-rail-open="pm"]')!.getAttribute('aria-label'),
+    });
+    const words = '2 messages wait for this PM. The PM gets them by itself when you open it again.';
+    const closed = { liveId: undefined };
+    const own = said(await pm('suspended', { ...closed, owed: 2 }, { waiting: 2 }));
+    expect(own.row).toContain(words);
+    expect(own.number).toBe(words);
+    expect(own.spoken).toContain('2 messages wait until you open it again');
+    expect(own.spoken).not.toContain('from other sessions');
+
+    // ...and one that another session left in its box, which is to be read and sent
+    const both = said(await pm('suspended', { ...closed, owed: 2 }, { waiting: 3 }));
+    expect(both.number.split('\n')).toEqual([expect.stringContaining('1 message from another session is waiting here'), words]);
+    expect(both.spoken).toContain('1 message waiting from another session');
+
+    // opening it is not enough while its work is paused
+    job([item('Working')], 'paused');
+    expect(said(await pm('suspended', { ...closed, owed: 1 }, { waiting: 1 })).row).toContain(
+      '1 message waits for this PM. The PM gets it by itself when it is open and its work goes on.'
+    );
+  });
+
   it('from the left: the PM badge, its name, its branch, its state in words, and the AI’s icon', async () => {
     job([item('QA')]);
     const r = await pm('done');

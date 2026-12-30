@@ -21,8 +21,12 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   startAnswered?(startId: string): void;
   /** a PM nobody has written to: only a message starts it (issue 2254) */
   isIdlePm?(cardId: string): boolean;
+  /** how much waits for a PM the user closed, 0 for any other card (issue 2432) */
+  waitsFor?(cardId: string): number;
   /** a finished worker session that sleeps, and that nobody is waking (issue 2377) */
   staysAsleep?(cardId: string): boolean;
+  /** a finished worker session that is awake only because a timer or a schedule of its own is set (issue 2432) */
+  awakeForSchedule?(cardId: string): boolean;
   /** the user restarts it, or moves it to another AI or conversation: it may start */
   letStart?(cardId: string): void;
   /** `sessions:create` for this card has been answered, whether or not a session came of it */
@@ -37,9 +41,9 @@ type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClos
 
 export function withPmStarts(
   started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor' | 'holdOn'>,
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor' | 'holdOn' | 'waitsFor'>,
   waker?: Pick<CardWaker, 'started'>,
-  sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow' | 'startAnswered'>,
+  sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow' | 'startAnswered' | 'awakeForSchedule'>,
   schedules?: Pick<StreamSchedules, 'opened'>
 ): Started {
   return {
@@ -52,11 +56,13 @@ export function withPmStarts(
       sleep?.opened(cardId, liveId);
     },
     staysAsleep: (cardId) => sleep?.mayStart(cardId) === false,
+    awakeForSchedule: (cardId) => sleep?.awakeForSchedule(cardId) === true,
     letStart: (cardId) => sleep?.allow(cardId),
     cardAnswered: (cardId) => sleep?.startAnswered(cardId),
     sleepHold: (cardId) => pm.holdOn(cardId),
     startAnswered: (startId) => pm.startAnswered(startId),
     isIdlePm: (cardId) => pm.isIdle(cardId),
+    waitsFor: (cardId) => pm.waitsFor(cardId),
     pmStanding: (cardId) => pm.standingFor(cardId),
     peek: (startId, folder, cardId) => {
       const held = started.peek(startId, folder, cardId) ?? pm.peek(startId, folder, cardId);

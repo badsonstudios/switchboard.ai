@@ -416,6 +416,10 @@ export interface SessionCardWire {
   asleep?: CardAsleep;
   /** messages its session has not taken yet, asleep or awake: they go with the card */
   unread?: CardUnread;
+  /** a PM the user closed: how many messages it is given when they open it (issue 2432) */
+  owed?: number;
+  /** a finished worker session that does not sleep because a timer or a schedule of its own is set (issue 2432) */
+  scheduled?: true;
   /** the live session under this card, if any */
   liveId?: string;
   groupId?: string;

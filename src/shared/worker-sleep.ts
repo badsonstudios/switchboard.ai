@@ -4,7 +4,7 @@
 /** How long a finished worker session is quiet before its process ends. */
 export const SLEEP_AFTER_MS = 15 * 60_000;
 
-/** The most messages that wait for one sleeping session. */
+/** The most messages from other sessions that wait for one sleeping session. The user's own always go in. */
 export const SLEEP_MAIL_MAX = 20;
 /** ...and the longest one: what `send_to_session` takes, and a person's own a little more. */
 export const SLEEP_MAIL_CHARS = 100_000;
@@ -67,7 +67,7 @@ export interface CardUnread {
   yours?: true;
 }
 
-/** `sessions:wakeCardNow`: the user opens a sleeping session, with or without a message. */
+/** `sessions:wakeAsleep`: the user opens a sleeping session, with or without a message. */
 export interface WakeAnswer {
   ok: boolean;
   /** the message is kept: the box may be emptied */
@@ -88,6 +88,7 @@ function failureOf(raw: unknown): SleepFailure | undefined {
 function mailOf(raw: unknown): SleepMail[] {
   if (!Array.isArray(raw)) return [];
   const out: SleepMail[] = [];
+  let others = 0;
   for (const one of raw as unknown[]) {
     const r = recordOf(one);
     if (!r || typeof r.id !== 'string' || r.id === '' || r.id.length > 100) continue;
@@ -95,13 +96,14 @@ function mailOf(raw: unknown): SleepMail[] {
     const from = recordOf(r.from);
     // a message of another session is never taken for the user's own
     if (r.from !== undefined && (typeof from?.id !== 'string' || typeof from.name !== 'string')) continue;
+    if (from && ++others > SLEEP_MAIL_MAX) continue;
     out.push({
       id: r.id,
       text: r.text.slice(0, SLEEP_MAIL_CHARS),
       ...(from ? { from: { id: String(from.id).slice(0, 200), name: String(from.name).slice(0, 200), ...(from.starter === true ? { starter: true as const } : {}) } } : {}),
     });
   }
-  return out.slice(0, SLEEP_MAIL_MAX);
+  return out;
 }
 
 /** A value read back from disk, or nothing when it says neither that it sleeps nor holds a message. */

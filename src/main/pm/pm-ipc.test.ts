@@ -195,6 +195,7 @@ describe('two kinds of held start, asked as one', () => {
       ended: say('pm.ended'),
       cardOpened: say('pm.opened'),
       isIdle: (id: string) => id === 'idle',
+      waitsFor: (id: string) => (id === 'shut' ? 2 : 0),
       holdOn: (id: string) => (id === 'held' ? ('paused' as const) : undefined),
       standingFor: (id: string) => (id === 'c' ? 'You are the PM' : undefined),
       phoneNameOfStart: (held: { startId: string }) => (held.startId === 'mine' ? 'PM: Repo' : undefined),
@@ -211,6 +212,7 @@ describe('two kinds of held start, asked as one', () => {
   it('a PM nobody has written to, and what a PM is told, are its own to say (issue 2254)', () => {
     const { both } = pair();
     expect([both.isIdlePm?.('idle'), both.isIdlePm?.('c')]).toEqual([true, false]);
+    expect([both.waitsFor?.('shut'), both.waitsFor?.('c')]).toEqual([2, 0]);
     expect([both.pmStanding?.('c'), both.pmStanding?.('x')]).toEqual(['You are the PM', undefined]);
   });
 

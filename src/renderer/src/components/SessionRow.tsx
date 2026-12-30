@@ -166,7 +166,9 @@ function baseSpokenName(
       const state = s.taskLabel
         ? t('rail.rowDetail', { detail: s.taskLabel, state: t(status) })
         : t(status);
-      return waiting > 0 ? t('rail.rowWaiting', { state, count: waiting }) : state;
+      const owed = s.owed ?? 0;
+      const here = waiting > owed ? t('rail.rowWaiting', { state, count: waiting - owed }) : state;
+      return owed > 0 ? t('rail.rowOwed', { state: here, count: owed }) : here;
     })(),
   });
 }
@@ -357,15 +359,21 @@ export function RowMarks(props: { cardId: string; pinned: boolean }): React.JSX.
  * else. Rule 3 of SessionsRail.tsx's header holds: no
  * animation.
  */
-export function WaitingCount(props: { cardId: string; count: number }): React.JSX.Element | null {
+export function WaitingCount(props: {
+  cardId: string;
+  count: number;
+  /** how many of them wait for a PM the user closed, and what is said of those (issue 2432) */
+  owed?: { count: number; words: string };
+}): React.JSX.Element | null {
   const { t } = useTranslation();
-  const { count } = props;
+  const { count, owed } = props;
+  const here = count - (owed?.count ?? 0);
   if (count === 0) return null;
   return (
     <span
       aria-hidden
       data-rail-waiting={props.cardId}
-      title={t('rail.waitingHint', { count })}
+      title={[...(here > 0 ? [t('rail.waitingHint', { count: here })] : []), ...(owed ? [owed.words] : [])].join('\n')}
       style={{
         minInlineSize: 16,
         blockSize: 16,
@@ -652,7 +660,9 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
       )}
     </span>
   );
-  const waitingCount = <WaitingCount cardId={s.id} count={waiting} />;
+  const waitingCount = (
+    <WaitingCount cardId={s.id} count={waiting} {...(s.owed && pm?.owed ? { owed: { count: s.owed, words: pm.owed } } : {})} />
+  );
   // The AI's icon in its status ring (#1293), where the status
   // glyph was. The state is still in the row button's own name and
   // in the short word on line 1; the badge is an image named
@@ -673,6 +683,8 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
     ...(plain && itemWord?.stage ? [t('rail.stage', { stage: itemWord.word })] : []),
     // the session's own state, where the row has no word for it
     ...(plain && (quietWord || itemWord) ? [word] : []),
+    // nothing else says why this one does not go to sleep like the others (issue 2432)
+    ...(s.scheduled ? [t('rail.scheduled')] : []),
     // a PM's name and branch in full, which the row may have cut, and its work
     ...(pm ? pm.hint : []),
   ];

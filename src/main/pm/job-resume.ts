@@ -20,6 +20,10 @@
 //    limit refused is sent once more, after that limit has reset.
 //  * A process that ends right after it was opened again has not had a go at its
 //    item (`early`).
+//  * A PM session THE USER CLOSED is opened by nobody but the user, whatever sets
+//    this going: the restart, the week, a limit that has reset (issue 2432). Its
+//    worker sessions go on as they do with the app open all along: a turn that was
+//    cut off is ended, and what they say is kept until the PM session is opened.
 import { errorText } from '../../shared/error-text';
 import { YOU_CLOSED_IT, allJobs, currentJobs, openJobs, type ItemStart, type Job, type JobItem } from '../../shared/pm';
 import type { StartedBy } from '../../shared/started-sessions';
@@ -86,6 +90,12 @@ export interface JobResumeDeps {
   note(pmCard: string, jobId: string, f: (job: Job) => Job | undefined): void;
   sessions: ResumeSessions;
   isPm(cardId: string): boolean;
+  /** the user had closed this PM session when the app closed (issue 2432) */
+  keptClosed(cardId: string): boolean;
+  /** what waits for a PM session the user closed is more, or less, than it was */
+  waitsChanged(): void;
+  /** its job paused for the week, and that is over: it goes on when the PM session is opened, and hears so */
+  weekIsOver(pmCard: string): boolean;
   card(cardId: string): { folder: string; startedBy?: { cardId: string } } | undefined;
   jobOfSession(workerCard: string): { pmCard: string; job: Job } | undefined;
   runningFor(cardId: string): string | null;
@@ -121,6 +131,10 @@ export class JobResume {
   private readonly taken = new Set<string>();
   /** PM sessions the user closed, and nobody has opened since: news alone does not open those */
   private readonly closedByUser = new Set<string>();
+  /** how much the list was last told waits for one of those */
+  private readonly waitsSaid = new Map<string, number>();
+  /** cards the user ended in this run of the app: one that does not run is not put back */
+  private readonly endedSince = new Set<string>();
   /** cards this opened, and when */
   private readonly opened = new Map<string, number>();
   /** cards whose turn began in this run of the app */
@@ -163,8 +177,12 @@ export class JobResume {
     this.seen.delete(cardId);
     this.refused.delete(cardId);
     if (!byUser) return;
+    this.endedSince.add(cardId);
     this.mark(cardId, false);
-    if (this.isPmCard(cardId)) this.closedByUser.add(cardId);
+    // one with no job open too: worker sessions of a finished one may still be there
+    if (!this.deps.book.cards().includes(cardId)) return;
+    this.closedByUser.add(cardId);
+    this.waitsMoved(cardId);
   }
 
   starting(pmCard: string, jobId: string, itemId: string, start: Omit<ItemStart, 'at'> | undefined): void {
@@ -192,6 +210,7 @@ export class JobResume {
   /** The app has opened. Before there is a window: what is opened again counts from this moment. */
   recover(): void {
     for (const pmCard of this.deps.book.cards()) {
+      if (this.deps.keptClosed(pmCard)) this.closedByUser.add(pmCard);
       if (!this.board(pmCard)) continue;
       this.toRestore.add(pmCard);
       this.take(pmCard);
@@ -201,11 +220,13 @@ export class JobResume {
   /** A card's session has begun: a PM session whose job was left alone, opened by the user. */
   cardOpened(cardId: string): void {
     this.closedByUser.delete(cardId);
+    this.waitsSaid.delete(cardId);
     if (this.asleep.has(cardId)) this.soon(() => this.asleep.has(cardId) && this.take(cardId, { open: true }));
   }
 
   /** There is news for a PM session that is not running. One the user closed stays closed, and hears it when it is opened. */
   news(pmCard: string): void {
+    if (this.isShut(pmCard)) return this.waitsMoved(pmCard);
     if (this.asleep.has(pmCard) && !this.closedByUser.has(pmCard)) this.soon(() => this.asleep.has(pmCard) && this.take(pmCard));
   }
 
@@ -217,6 +238,42 @@ export class JobResume {
   /** The user closed this PM session, or it was left closed when the app opened: nothing but them opens it. */
   isLeftClosed(pmCard: string): boolean {
     return (this.closedByUser.has(pmCard) || this.asleep.has(pmCard)) && this.deps.runningFor(pmCard) === null;
+  }
+
+  /** The user closed it, and has not opened it since. */
+  isShut(pmCard: string): boolean {
+    return this.closedByUser.has(pmCard) && this.deps.runningFor(pmCard) === null;
+  }
+
+  /**
+   * Something happened to a worker session of this PM session, or to its pause. When the user
+   * closed the PM session and more waits for it now, or less, the list is told: nothing else
+   * draws that row again. A moment later: a process that ends is still there while this is called.
+   */
+  waitsMoved(pmCard: string): void {
+    if (!this.closedByUser.has(pmCard)) return;
+    this.soon(() => {
+      const n = this.isShut(pmCard) ? this.waitsFor(pmCard) : undefined;
+      if (n === undefined || this.waitsSaid.get(pmCard) === n) return;
+      this.waitsSaid.set(pmCard, n);
+      this.deps.waitsChanged();
+    });
+  }
+
+  /**
+   * How much waits for a PM session the user closed: its reports, or 1 for anything else it is to
+   * be told. 0 for any other. Paused work counts too: it is told when that goes on.
+   */
+  waitsFor(pmCard: string): number {
+    if (!this.isShut(pmCard)) return 0;
+    const reports = this.deps.sessions.reports(pmCard);
+    if (reports.texts.length > 0) return reports.texts.length + reports.more;
+    const board = this.board(pmCard);
+    if (!board) return 0;
+    if (this.asleep.get(pmCard) !== undefined || this.deps.weekIsOver(pmCard)) return 1;
+    const job: Job = { ...board, state: 'running' };
+    const plan = this.planFor(pmCard, job, false);
+    return plan.tell || this.strays(pmCard, job, plan).length > 0 ? 1 : 0;
   }
 
   /** Open its session for a Resume, before the job goes on. */
@@ -293,10 +350,32 @@ export class JobResume {
       .finally(() => {
         this.under.delete(pmCard);
         this.composed.delete(pmCard);
+        this.waitsMoved(pmCard);
         // there may have been nothing else to say, or it was changed after that was put together
         this.deps.edits?.release(pmCard);
         this.deps.edits?.due(pmCard);
       });
+  }
+
+  /** What there is to put back and to say, by the record and by what the sessions are doing now. */
+  private planFor(pmCard: string, job: Job, open: boolean): ResumePlan {
+    const restore = this.toRestore.has(pmCard);
+    // a turn that is written down and did not begin in this run was cut off; so was one the
+    // limit refused, and that one can go on once the limit has reset
+    const cutOff = (cardId: string): boolean => {
+      const after = this.refused.get(cardId);
+      return after !== undefined ? this.deps.now() >= after : restore && !this.seen.has(cardId);
+    };
+    return planResume({
+      job,
+      pmCut: job.turn === true && cutOff(pmCard),
+      facts: (cardId) => this.facts(pmCard, job, cardId, !cutOff(cardId)),
+      kept: new Set(this.deps.sessions.closedUntold(pmCard).map((k) => k.cardId)),
+      owed: this.deps.sessions.reports(pmCard).texts.length > 0,
+      restore,
+      startCut: (s) => Date.parse(s.at) < this.since,
+      open: open || this.deps.runningFor(pmCard) !== null,
+    });
   }
 
   /** Everything up to the first `await` happens at once: the sessions on their way are counted before anybody can ask. */
@@ -307,22 +386,10 @@ export class JobResume {
     const head = ask.head ?? this.asleep.get(pmCard);
 
     const restore = this.toRestore.has(pmCard);
-    // a turn that is written down and did not begin in this run was cut off; so was one the
-    // limit refused, and that one can go on once the limit has reset
-    const cutOff = (cardId: string): boolean => {
-      const after = this.refused.get(cardId);
-      return after !== undefined ? this.deps.now() >= after : restore && !this.seen.has(cardId);
-    };
-    const plan = planResume({
-      job,
-      pmCut: job.turn === true && cutOff(pmCard),
-      facts: (cardId) => this.facts(pmCard, job, cardId, !cutOff(cardId)),
-      kept: new Set(this.deps.sessions.closedUntold(pmCard).map((k) => k.cardId)),
-      owed: this.deps.sessions.reports(pmCard).texts.length > 0,
-      restore,
-      startCut: (s) => Date.parse(s.at) < this.since,
-      open: ask.open === true || this.deps.runningFor(pmCard) !== null,
-    });
+    const plan = this.planFor(pmCard, job, ask.open === true);
+    const begin = head ?? (restore ? AFTER_RELAUNCH : SINCE_THEN);
+    // the user closed it: only a turn that was cut off is a reason to start anything
+    const shut = this.isShut(pmCard);
     const own = this.deps.card(pmCard)?.folder;
     if (own !== undefined && !this.deps.isFolder(own)) {
       if (!plan.start) return void this.asleep.set(pmCard, head);
@@ -333,6 +400,9 @@ export class JobResume {
     const back = this.folders(pmCard, plan, own);
     // no reason to open a PM session, and still news for one that is open
     const strays = this.deps.runningFor(pmCard) !== null && this.strays(pmCard, job, plan).length > 0;
+    if (shut && !plan.items.some((i) => i.sessions.some((s) => s.found === 'go-on'))) {
+      return void this.asleep.set(pmCard, back ? begin : head);
+    }
     if (!plan.start && head === undefined && !back) return void this.asleep.set(pmCard, undefined);
     this.asleep.delete(pmCard);
     this.toRestore.delete(pmCard);
@@ -348,7 +418,7 @@ export class JobResume {
       if (now && sessionIn(now, cardId)?.youAt !== undefined) found.set(cardId, 'users');
       else if (!this.goOn(pmCard, cardId)) found.set(cardId, 'not-back');
     };
-    const pm = this.open(pmCard, false);
+    const pm = shut ? undefined : this.open(pmCard, false);
     const cut = plan.items.flatMap((i) => i.sessions).filter((s) => s.wake || s.found === 'go-on');
     this.deps.log.info('pm: picking a job up', { cardId: pmCard, jobId: job.id, restore, sessions: cut.length, tell: plan.tell });
     await Promise.all(
@@ -362,12 +432,13 @@ export class JobResume {
         else onward(cardId);
       })
     );
-    const opened = await pm;
+    // one that was shut may have been opened by the user meanwhile
+    const opened = await (pm ?? (this.isShut(pmCard) ? { ok: false as const } : this.open(pmCard, false)));
     if (this.stopped) return;
-    const begin = head ?? (restore ? AFTER_RELAUNCH : SINCE_THEN);
     // held up meanwhile, or nobody is there to hear it: the next time does all of it, for whoever was not sent on
     const paused = this.board(pmCard)?.state === 'paused';
-    if (restore && (paused || !opened.ok)) this.toRestore.add(pmCard);
+    // (with a PM session that is shut everybody was sent on, but for the ones that did not come back)
+    if (restore && (paused || (!opened.ok && (!shut || found.size > 0)))) this.toRestore.add(pmCard);
     if (paused) return void this.asleep.set(pmCard, begin);
     // held up and resumed while the others were still coming back
     held.forEach(onward);
@@ -386,7 +457,7 @@ export class JobResume {
       (opened.ok && !opened.resumed) ||
       this.deps.sessions.reports(pmCard).texts.length > 0;
     if (!opened.ok) {
-      this.deps.log.warn('pm: a PM session could not be opened again; its job waits for the user', { cardId: pmCard });
+      if (!shut) this.deps.log.warn('pm: a PM session could not be opened again; its job waits for the user', { cardId: pmCard });
       return void this.asleep.set(pmCard, tell ? begin : undefined);
     }
     if (tell) await this.tellPm(pmCard, plan, found, begin, !opened.resumed);
@@ -449,6 +520,7 @@ export class JobResume {
       ...(link?.toldIdle ? { toldIdle: true } : {}),
       ...(this.deps.sessions.idleOwed(cardId) ? { idleOwed: true } : {}),
       ...(this.deps.sessions.restarted(cardId) ? { restarted: true } : {}),
+      ...(this.endedSince.has(cardId) ? { endedSince: true } : {}),
       ...(seen && this.refused.has(cardId) && this.forReset.has(cardId) ? { limited: true } : {}),
     };
   }

@@ -42,8 +42,10 @@ import { worktreeName } from './WorktreeRow';
 export interface ProjectHides {
   approval: ApprovalWatch;
   need?: NeedKind;
-  /** messages other sessions have left there */
+  /** messages other sessions have left there, and what waits for its closed PMs */
   waiting: number;
+  /** ...how many of them the second kind is */
+  owed?: number;
   /** the beat after a jump to one of them */
   flash: boolean;
 }
@@ -336,7 +338,13 @@ export function ProjectCard(props: ProjectCardProps): React.JSX.Element {
           )}
           <span data-project-line>
             <ProjectSummary projectId={project.id} name={project.name} id={summaryId} folded={props.collapsed} />
-            {hides && hides.waiting > 0 && <WaitingCount cardId={project.id} count={hides.waiting} />}
+            {hides && hides.waiting > 0 && (
+              <WaitingCount
+                cardId={project.id}
+                count={hides.waiting}
+                {...(hides.owed ? { owed: { count: hides.owed, words: t('rail.owedInside', { count: hides.owed }) } } : {})}
+              />
+            )}
             {notes.length > 0 && (
               <NotesBadge
                 label={notesLabel}

@@ -553,6 +553,22 @@ export function useHeldCounts(cardIds: readonly string[]): ReadonlyMap<string, n
 }
 
 /**
+ * ...and with it what is kept for a PM the user closed until they open it
+ * (issue 2432). To the list both are messages that wait: one number, in one
+ * place. What it says of them differs: `owedToPm`.
+ */
+export function useWaitingCounts(sessions: readonly { id: string; owed?: number }[]): ReadonlyMap<string, number> {
+  const held = useHeldCounts(sessions.map((s) => s.id));
+  // as one value: the sessions are a new array with every status tick
+  const owed = JSON.stringify(sessions.flatMap((s) => (s.owed ? [[s.id, s.owed]] : [])));
+  return useMemo(() => {
+    const all = new Map(held);
+    for (const [id, n] of JSON.parse(owed) as [string, number][]) all.set(id, (all.get(id) ?? 0) + n);
+    return all;
+  }, [held, owed]);
+}
+
+/**
  * The composer's view of its card's inbox.
  *
  * SUBSCRIBING IS WHAT MAKES A CARD "SHOWN" — `isShown` counts mounted

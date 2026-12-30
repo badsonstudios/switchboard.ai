@@ -35,6 +35,8 @@ export interface SessionFacts {
   limited?: boolean;
   /** the user restarted it or switched its AI, and it has not been at work since */
   restarted?: boolean;
+  /** the user ended it, or restarted it, since the app opened: it is not put back */
+  endedSince?: boolean;
 }
 
 /**
@@ -130,7 +132,7 @@ function find(s: ItemSession, f: SessionFacts, input: ResumeInput): Omit<Session
     // a quiet one is spoken of when it has been quiet for a while, as always
     return s.working ? is(f.seen ? 'running' : 'go-on') : is('idle');
   }
-  if (!input.restore) return is(f.restarted ? 'restarted' : 'ended', !f.toldEnded);
+  if (!input.restore || f.endedSince) return is(f.restarted ? 'restarted' : 'ended', !f.toldEnded);
   // the PM session was told that it ended, and a quit says nothing: the user ended it
   if (f.toldEnded) return is('ended');
   if (users) return is('users', false, true);

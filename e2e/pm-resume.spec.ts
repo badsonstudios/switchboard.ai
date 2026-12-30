@@ -13,7 +13,7 @@ import path from 'path';
 import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
-import { pmOpener, sessionRow } from './fixtures/two-projects';
+import { addSession, answerClosePm, openProject, pmOpener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -229,6 +229,43 @@ test.describe('a job after a relaunch (issue 2148)', () => {
     await openChat(w);
     await expect(w.getByText('Pick it up where it stands').first()).toBeVisible({ timeout: 40_000 });
     expect(await cardOf('job-repo')).toEqual(pm);
+  });
+
+  test('two PMs in a project, one closed for now: the other comes back with its work, and that one stays closed (issue 2432)', async () => {
+    test.setTimeout(240_000);
+    const { repo, at } = repository(['1', '2', 'desk', '9']);
+    const shut = await jobOfThree(repo, at);
+    const w1 = a!.window;
+    await addSession(a!, at('desk'));
+    const other = await cardOf('job-wt-desk');
+    await makePm(a!, other.cardId);
+    await openProject(a!, repo);
+    await startJob(a!, other, { words: 'Another ticket', typed: true });
+    await must('addItems', other.liveId, { items: [{ id: '9', title: 'Ticket 9' }] });
+    await must('start', other.liveId, { folder: at('9'), prompt: 'Do 9', name: 'W-9', item: '9' });
+    await cardOf('W-9');
+    for (const title of ['W-1', 'W-9', 'job-wt-desk']) await hang(title);
+    const home = a!.home;
+    await saved('"turn":true', 'the turn of the PM that stays open');
+    await expectSaved(home, (ws) => (JSON.stringify(ws).match(/"working":true/g) ?? []).length === 2, 'the turns of W-1 and W-9');
+    const rowOf = (w: Page, id: string) => w.locator(`nav .rail-row:has([data-rail-open="${id}"])`);
+    await rowOf(w1, shut.cardId).click({ button: 'right' });
+    await w1.locator('[data-rail-menu-item="close"]').click();
+    await answerClosePm(w1, 'keep');
+    await saved('"keptClosed":true', 'that the user closed one');
+    await a!.close();
+
+    const w = await relaunch(home);
+    await cardOf('job-wt-desk');
+    await cardOf('W-9');
+    // a turn of the closed one's worker session was cut off, and is ended
+    await cardOf('W-1');
+    await rowOf(w, other.cardId).locator('[data-rail-title]').click();
+    await w.locator('[data-vtab="feed"]:visible').click();
+    await expect(w.getByText('Pick it up where it stands').first()).toBeVisible({ timeout: 40_000 });
+    await w.waitForTimeout(3_000);
+    expect((await cards()).find((c) => c.cardId === shut.cardId)?.liveId).toBeUndefined();
+    await expect(rowOf(w, shut.cardId).locator('[data-rail-state]')).toHaveText('closed');
   });
 
   test('a paused job stays paused: nothing is opened, and nobody is told anything until Resume', async () => {

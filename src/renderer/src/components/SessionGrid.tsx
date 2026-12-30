@@ -45,7 +45,7 @@ import { closeOrRemovePm, removePm, setPmRetirer } from '../lib/close-pm';
 import { firstStartOver, firstStartUnderWay } from '../lib/pm-first';
 import { handToPm, isPmCard, pmHasStarted, pmsToHandTo, setPmKeeper } from '../lib/hand-to-pm';
 import { BOARD_PANEL_ID, PmAwayTabs } from './PmAwayTabs';
-import { PmNotStarted, PausedInClosedPm, UnsentToClosedPm } from './PmNotStarted';
+import { OwedToClosedPm, PmNotStarted, PausedInClosedPm, UnsentToClosedPm } from './PmNotStarted';
 import { SleepingCard } from './SleepingCard';
 import { sessionExited } from '../lib/session-link';
 import { ContributionBoundary } from '../extensibility/boundary';
@@ -3267,6 +3267,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           {switchBackNotice}
         </div>
       )}
+      {isPm && <OwedToClosedPm cardId={cardId} />}
       {/* messages another session sent after it ended (#1634): they wait here
           until a Restart, then in the composer for the user's Enter */}
       <WaitingOnClosedCard cardId={cardId} button={isPm ? t(overlayCopy.action ?? 'pm.closed.open') : undefined} />
@@ -3285,6 +3286,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
         {t(isPm ? 'pm.closed.body' : 'grid.suspendedHint')}
         {isPm && <PausedInClosedPm cardId={cardId} />}
       </div>
+      {isPm && <OwedToClosedPm cardId={cardId} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         <button onClick={resumeSelf} style={overlayBtn(true)}>
           {t(isPm ? 'pm.closed.open' : 'grid.resume')}

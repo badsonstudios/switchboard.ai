@@ -3,6 +3,7 @@ import type { StartedBy } from '../../shared/started-sessions';
 import type { SessionStatus } from '../../shared/sessions';
 import { SLEEP_AFTER_MS, SLEEP_MAIL_MAX, asleepOf, cardSleepOf, unreadOf, type CardSleep, type SleepHold } from '../../shared/worker-sleep';
 import type { Logger } from '../log/logger';
+import { statusChangeIsActivity } from './idle-note';
 import { SLEEP_LOOK_MS, WorkerSleep, withSleeping, type WindowSays, type WorkerSleepDeps } from './worker-sleep';
 
 const warned: unknown[] = [];
@@ -26,7 +27,7 @@ function world(over: Partial<WorkerSleepDeps> = {}) {
     ['live-pm', PM],
     ['live-w1', W],
   ]);
-  const is = { on: true, pm: [PM], atWork: false, held: false, kept: false, underWay: false, canResume: true, folder: true, limit: null as number | null, names: true, hold: undefined as SleepHold | undefined };
+  const is = { on: true, pm: [PM], atWork: false, scheduled: false, held: false, kept: false, underWay: false, canResume: true, folder: true, limit: null as number | null, names: true, hold: undefined as SleepHold | undefined };
   const did = {
     ended: [] as string[],
     opened: 0,
@@ -53,7 +54,8 @@ function world(over: Partial<WorkerSleepDeps> = {}) {
     cardOf: (l) => cardOfLive.get(l) ?? null,
     live: (c) => live.get(c) ?? null,
     isPm: (c) => is.pm.includes(c),
-    atWork: () => is.atWork,
+    atWork: () => is.atWork || is.scheduled,
+    scheduled: () => is.scheduled,
     isHeld: () => is.held,
     holdOf: () => is.hold,
     kept: () => is.kept,
@@ -215,7 +217,8 @@ describe('falling asleep', () => {
       const row = w.live.get(W)!;
       const was = row.status;
       row.status = status;
-      w.sleep.statusChanged(row.liveId, was, status);
+      // the app's rule for what counts as one, where it hears of every status
+      if (statusChangeIsActivity(was, status)) w.sleep.activity(W);
     };
     for (let round = 0; round < 6; round++) {
       await vi.advanceTimersByTimeAsync(10_000);
@@ -410,13 +413,21 @@ describe('waking', () => {
     expect(v.did.heard).toEqual(['user']);
   });
 
-  it('takes no more messages than it can keep', async () => {
+  it('takes no more messages of other sessions than it can keep; what the user writes always goes in (issue 2432)', async () => {
     const w = await asleep();
     w.opening(() => Promise.resolve(false));
     for (let i = 0; i < SLEEP_MAIL_MAX; i++) await w.sleep.send(W, OTHER, `m${i}`, 1000);
     expect(await w.sleep.send(W, OTHER, 'one too many', 1000)).toEqual({ got: 'refused', why: 'full' });
-    expect(await w.sleep.wakeByUser(W, 'me too')).toEqual({ ok: false });
     expect(mail(w)).toHaveLength(SLEEP_MAIL_MAX);
+    expect(await w.sleep.wakeByUser(W, 'me too')).toEqual({ ok: true, kept: true });
+    expect(await w.sleep.wakeByUser(W, 'and this')).toEqual({ ok: true, kept: true });
+    expect(await w.sleep.send(W, OTHER, 'still one too many', 1000)).toEqual({ got: 'refused', why: 'full' });
+    // ...and is read back with the rest when the app starts again
+    const read = cardSleepOf(JSON.parse(JSON.stringify(w.disk.get(W))));
+    expect(read?.mail).toHaveLength(SLEEP_MAIL_MAX + 2);
+    expect(read?.mail?.slice(-2).map((m) => m.text)).toEqual(['me too', 'and this']);
+    const more = Array.from({ length: SLEEP_MAIL_MAX + 5 }, (_, i) => ({ id: `m${i}`, text: 'x', from: OTHER }));
+    expect(cardSleepOf({ at: 'T', mail: more })?.mail).toHaveLength(SLEEP_MAIL_MAX);
   });
 
   it('an AI that does not name the prompts it takes has taken what was written to it', async () => {
@@ -555,6 +566,92 @@ describe('what is stopped is not set going by a message (review round 1)', () =>
     expect(w.disk.get(W)?.mail).toHaveLength(1);
   });
 
+  it('the user woke it, and it slept again since: a command that wakes it does not let in what is held back (issue 2432)', async () => {
+    const w = await waiting('over');
+    w.disk.set(W, { at: 'T' });
+    await w.sleep.wakeByUser(W, undefined);
+    await w.quiet();
+    expect(w.sleep.isAsleep(W)).toBe(true);
+    w.disk.set(W, { ...w.disk.get(W)!, mail: [{ id: 'm2', text: 'Later', from: OTHER }] });
+    await w.sleep.wake(W, 'command');
+    expect([w.sleep.isAsleep(W), words(w)]).toEqual([false, []]);
+  });
+
+  it.each(HOLDS)('%s: a restart does not start one that was awake, with a message held back (issue 2432)', async (hold) => {
+    const w = await waiting(hold);
+    // the user had woken it: no process now, and its card does not say that it sleeps
+    w.disk.set(W, { mail: w.disk.get(W)!.mail });
+    w.sleep.start();
+    await vi.advanceTimersByTimeAsync(5 * SLEEP_LOOK_MS);
+    expect([w.did.opened, words(w), w.disk.get(W)?.mail?.length]).toEqual([0, [], 1]);
+    // the end of what was in the way does
+    w.is.hold = undefined;
+    await vi.advanceTimersByTimeAsync(SLEEP_LOOK_MS);
+    expect([w.did.opened, words(w)]).toEqual([1, ['m1']]);
+    w.sleep.stop();
+  });
+
+  it('the user was the last to write to it, and the app closed before it had read what waits: that goes in when it is opened, but for a pause (issue 2432)', async () => {
+    for (const hold of HOLDS) {
+      const w = await waiting(hold);
+      // both were let in then, because the user was in it; what let them in is gone with the app, and `yours` is not
+      w.disk.set(W, { mail: [...w.disk.get(W)!.mail!, { id: 'm2', text: 'mine' }] });
+      w.links.get(W)!.yours = true;
+      w.live.set(W, { liveId: 'live-w1', status: 'idle' });
+      w.sleep.opened(W, 'live-w1');
+      expect([hold, words(w)]).toEqual([hold, hold === 'paused' ? ['m2'] : ['m1', 'm2']]);
+    }
+  });
+
+  it('the user restarts it: that is the user opening it, so what is held back goes in, but for a pause (issue 2432)', async () => {
+    for (const hold of HOLDS) {
+      const w = await waiting(hold);
+      w.sleep.allow(W);
+      w.live.set(W, { liveId: 'live-w1', status: 'idle' });
+      w.sleep.opened(W, 'live-w1');
+      expect([hold, words(w)]).toEqual([hold, hold === 'paused' ? [] : ['m1']]);
+    }
+  });
+
+  it('the user has just opened it: what comes then goes in too, but for a pause (issue 2432)', async () => {
+    for (const hold of HOLDS) {
+      const w = await waiting(hold);
+      await w.sleep.wakeByUser(W, undefined);
+      const got = await w.sleep.send(W, OTHER, 'one more', 50);
+      expect([hold, words(w).length, got.got]).toEqual(hold === 'paused' ? [hold, 0, 'held'] : [hold, 2, 'in']);
+    }
+  });
+
+  it('the user is in it, and its process ends with a message held back: it did wake, so nobody hears that it could not (issue 2432)', async () => {
+    const w = await waiting('paused');
+    await w.sleep.wakeByUser(W, 'mine');
+    await tick();
+    w.sleep.taken('live-w2', w.did.submitted[0].id);
+    w.crash(W);
+    expect(w.disk.get(W)).toEqual({ mail: [expect.objectContaining({ id: 'm1' })] });
+    expect(w.did.told).toEqual([]);
+    // resumed, it goes in as it would have
+    w.is.hold = undefined;
+    w.sleep.look();
+    await tick();
+    expect(w.did.submitted.map((m) => m.text)).toEqual(['mine', expect.stringContaining('go on') as string]);
+    expect(w.did.opened).toBe(2);
+    // one that dies with a message of the PM's it was given did not wake for it
+    w.crash(W);
+    expect(w.disk.get(W)).toMatchObject({ failed: { why: 'start' } });
+    expect(w.did.told).toHaveLength(1);
+  });
+
+  it('it was given its message, and dies before it has read it, with the work held up since: it did not wake for it, and says so (issue 2432)', async () => {
+    const w = await waiting(undefined);
+    await w.sleep.wake(W);
+    expect(words(w)).toEqual(['m1']);
+    w.is.hold = 'closed';
+    w.crash(W);
+    expect(w.disk.get(W)).toMatchObject({ failed: { why: 'start' }, mail: [{ id: 'm1' }] });
+    expect(w.did.told).toHaveLength(1);
+  });
+
   it('the work is stopped while the session opens: it does not go in', async () => {
     const w = await waiting(undefined);
     w.opening(() => {
@@ -576,6 +673,39 @@ describe('what is stopped is not set going by a message (review round 1)', () =>
     w.is.hold = 'over';
     w.sleep.look();
     expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('...in the first minute too: after it fell asleep, after a start of the app, after a wake that failed (issue 2432)', async () => {
+    const changed = vi.fn();
+    const after = (w: World, hold: SleepHold | undefined): number => {
+      changed.mockClear();
+      w.is.hold = hold;
+      w.sleep.look();
+      return changed.mock.calls.length;
+    };
+    const w = world({ changed });
+    w.is.hold = 'closed';
+    await w.quiet();
+    expect(w.sleep.isAsleep(W)).toBe(true);
+    expect(after(w, undefined)).toBe(1);
+
+    const next = world({ changed });
+    next.live.delete(W);
+    next.disk.set(W, { at: 'T' });
+    next.is.hold = 'closed';
+    next.sleep.start();
+    expect(after(next, undefined)).toBe(1);
+    next.sleep.stop();
+
+    const failed = await waiting(undefined);
+    const f = world({ changed });
+    f.live.delete(W);
+    f.disk.set(W, failed.disk.get(W)!);
+    f.is.folder = false;
+    await f.sleep.wakeByUser(W, undefined);
+    f.is.hold = 'over';
+    await f.sleep.wakeByUser(W, undefined);
+    expect(after(f, undefined)).toBe(1);
   });
 });
 
@@ -658,6 +788,57 @@ describe('a wake that goes wrong half way (review round 1)', () => {
     expect(w.did.told).toEqual([]);
     w.sleep.look();
     expect(ids(w)).toEqual(['m1', 'm1']);
+  });
+});
+
+describe('a schedule of its own keeps it awake (issue 2432)', () => {
+  it('says so of one that would sleep but for that, and redraws its row when that is over', async () => {
+    const changed = vi.fn();
+    const w = world({ changed });
+    expect(w.sleep.awakeForSchedule(W)).toBe(false);
+    w.is.scheduled = true;
+    expect(w.sleep.awakeForSchedule(W)).toBe(true);
+    await w.quiet();
+    expect(w.did.ended).toEqual([]);
+    changed.mockClear();
+    w.sleep.look();
+    expect(changed).not.toHaveBeenCalled();
+    w.is.scheduled = false;
+    w.sleep.look();
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing while it works, and says it again after that turn, at once and not at the next look', () => {
+    const changed = vi.fn();
+    const w = world({ changed });
+    w.is.scheduled = true;
+    w.sleep.look();
+    expect(w.sleep.awakeForSchedule(W)).toBe(true);
+    for (const [status, says] of [['working', false], ['done', true]] as const) {
+      changed.mockClear();
+      w.live.get(W)!.status = status;
+      w.sleep.activity(W);
+      expect([status, w.sleep.awakeForSchedule(W), changed.mock.calls.length]).toEqual([status, says, 1]);
+    }
+  });
+
+  it.each([
+    ['the user is in it', (w: World) => void (w.links.get(W)!.yours = true)],
+    ['it asks something', (w: World) => void (w.is.held = true)],
+    ['a finish command is at work in it', (w: World) => void (w.is.kept = true)],
+    ['something is on its way to it', (w: World) => void (w.is.underWay = true)],
+    ['a message waits for it', (w: World) => void w.disk.set(W, { mail: [{ id: 'm1', text: 'go on', from: OTHER }] })],
+    ['its conversation cannot be opened again', (w: World) => void (w.is.canResume = false)],
+    ['sleeping is switched off', (w: World) => void (w.is.on = false)],
+    ['it has not reported', (w: World) => void delete w.links.get(W)!.reported],
+    ['it is a PM', (w: World) => void w.is.pm.push(W)],
+    ['it does not run', (w: World) => void w.live.delete(W)],
+    ['no session started it', (w: World) => void w.links.clear()],
+  ])('not when %s: it would not sleep anyway', (_why, make) => {
+    const w = world();
+    w.is.scheduled = true;
+    make(w);
+    expect(w.sleep.awakeForSchedule(W)).toBe(false);
   });
 });
 

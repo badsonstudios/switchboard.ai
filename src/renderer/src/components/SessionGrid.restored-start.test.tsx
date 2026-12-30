@@ -337,10 +337,11 @@ describe('the card work is handed to is not started by being shown', () => {
   it('closed, or ended before its card was looked at: shown closed, and it stays that until it is opened', async () => {
     for (const status of ['suspended', 'ended', 'crashed']) {
       const id = `card-${++seq}`;
-      lay(id, { status, conversation: true });
+      lay(id, { status, conversation: true, owed: 2 });
       expect(kept(id), status).toBe(true);
       await mountCard(id, true);
       expect(host.textContent, status).toContain('This PM is closed');
+      expect(host.textContent, status).toContain('2 messages wait for this PM');
       // that word is for paused work (issue 2380)
       expect(host.textContent, status).not.toContain('Resume');
       expect(created, status).toEqual([]);

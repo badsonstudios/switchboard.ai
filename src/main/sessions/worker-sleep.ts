@@ -44,7 +44,6 @@ import {
 } from '../../shared/worker-sleep';
 import type { Logger } from '../log/logger';
 import type { Woken } from './card-waker';
-import { statusChangeIsActivity } from './idle-note';
 
 /** How often it looks. */
 export const SLEEP_LOOK_MS = 60_000;
@@ -69,6 +68,8 @@ export interface WorkerSleepDeps {
   atWork(liveId: string): boolean;
   /** why this worker session may not be set going without the user; undefined when it may */
   holdOf(cardId: string): SleepHold | undefined;
+  /** all that is still to come is a timer or a schedule of its own (`onlyScheduled` in `sleep-facts.ts`) */
+  scheduled(liveId: string): boolean;
   /** a question or an approval waits for the user, whatever the status says */
   isHeld(liveId: string): boolean;
   /** a question it asked that nobody has answered, a finish command at work, the user in it */
@@ -200,8 +201,8 @@ export class WorkerSleep {
   private readonly halted = new Set<string>();
   /** the user opened these: what `holdOf` leaves to the user may go in */
   private readonly byUser = new Set<string>();
-  /** what the window was last told of `holdOf`, for the sleeping ones */
-  private readonly holdSaid = new Map<string, SleepHold | undefined>();
+  /** what the window has read of a card that moves without a word: `drawn` */
+  private readonly said = new Map<string, SleepHold | 'schedule' | undefined>();
   private lookSoon = false;
   /** by message: the live session it was written to, until that has taken it, and what follows then */
   private readonly sentTo = new Map<string, { liveId: string; then?: () => void }>();
@@ -220,6 +221,7 @@ export class WorkerSleep {
     this.timer = setInterval(() => this.look(), this.deps.lookMs ?? SLEEP_LOOK_MS);
     this.timer.unref?.();
     for (const c of this.cards()) {
+      this.said.set(c.cardId, this.drawn(c.cardId));
       if (this.deps.sleepOf(c.cardId)?.mail) void this.wake(c.cardId);
     }
   }
@@ -246,15 +248,13 @@ export class WorkerSleep {
 
   // ── falling asleep ────────────────────────────────────────────────────────
 
-  /** Something happened in this session: the quarter of an hour begins again. */
+  /**
+   * Something happened in this session: the quarter of an hour begins again. A turn is
+   * told here however short it is: `look` only sees what is true when it looks.
+   */
   activity(cardId: string): void {
     this.quiet.delete(cardId);
-  }
-
-  /** Its status moved. A turn is seen here however short it is: `look` only sees what is true when it looks. */
-  statusChanged(liveId: string, from: SessionStatus | undefined, to: SessionStatus): void {
-    const cardId = statusChangeIsActivity(from, to) ? this.deps.cardOf(liveId) : null;
-    if (cardId !== null) this.activity(cardId);
+    this.sayDrawn(cardId);
   }
 
   /** A PM's work changed (paused, resumed, an item ended): look at once, and not in a minute. */
@@ -273,16 +273,14 @@ export class WorkerSleep {
       const now = this.now();
       const cards = this.cards();
       const there = new Set(cards.map((c) => c.cardId));
-      for (const kept of [this.quiet, this.heldBack, this.halted, this.byUser, this.holdSaid]) {
+      for (const kept of [this.quiet, this.heldBack, this.halted, this.byUser, this.said]) {
         for (const id of kept.keys()) if (!there.has(id)) kept.delete(id);
       }
       for (const { cardId, startedBy } of cards) {
         const sleep = this.deps.sleepOf(cardId);
         if (sleep?.mail) this.goOn(cardId, sleep, now);
-        if (sleep?.at !== undefined) {
-          this.sayHold(cardId);
-          continue;
-        }
+        this.sayDrawn(cardId);
+        if (sleep?.at !== undefined) continue;
         const live = this.deps.live(cardId);
         if (!live || this.awakeBecause(cardId, startedBy, live)) {
           this.quiet.delete(cardId);
@@ -299,26 +297,48 @@ export class WorkerSleep {
 
   /** Something waits for this one: see to it that it goes in as soon as it may. */
   private goOn(cardId: string, sleep: CardSleep, now: number): void {
-    if (this.waking.has(cardId)) return;
-    if (this.deps.holdOf(cardId)) return void this.heldBack.add(cardId);
+    if (this.waking.has(cardId) || this.holdsBack(cardId)) return;
     const again = this.heldBack.delete(cardId);
     // resumed: a Stop from before that is over too
     if (again) this.halted.delete(cardId);
     const live = sleep.at === undefined ? this.deps.live(cardId) : null;
     if (live) return this.deliver(cardId, live.liveId);
     // the usage limit is over: what waited for that goes on by itself
-    if (again || (sleep.failed?.why === 'limit' && now >= (sleep.failed.until ?? 0))) void this.wake(cardId);
+    if (again || (sleep.failed?.why === 'limit' && now >= (sleep.failed.until ?? 0))) void this.begin(cardId, 'mail');
   }
 
-  private sayHold(cardId: string): void {
-    const hold = this.deps.holdOf(cardId);
-    const changed = this.holdSaid.has(cardId) && this.holdSaid.get(cardId) !== hold;
-    this.holdSaid.set(cardId, hold);
-    if (changed) this.deps.changed();
+  /** Is something in the way of what waits for this one? Then it is tried again once that is over. */
+  private holdsBack(cardId: string): boolean {
+    if (!this.deps.holdOf(cardId)) return false;
+    this.heldBack.add(cardId);
+    return true;
   }
 
-  /** Everything main knows that keeps a session awake; undefined when nothing does. */
-  private awakeBecause(cardId: string, link: StartedBy, live: { liveId: string; status: SessionStatus }): string | undefined {
+  /** What the page of a sleeping one, and the row of one that is awake, say of the moment. */
+  private drawn(cardId: string): SleepHold | 'schedule' | undefined {
+    if (this.isAsleep(cardId)) return this.deps.holdOf(cardId);
+    return this.awakeForSchedule(cardId) ? 'schedule' : undefined;
+  }
+
+  /** The window reads it when something else changes, so it is told when only this has. */
+  private sayDrawn(cardId: string): void {
+    const now = this.drawn(cardId);
+    if (this.said.get(cardId) === now) return;
+    this.said.set(cardId, now);
+    this.deps.changed();
+  }
+
+  /** It would sleep, but for a timer or a schedule of its own. */
+  awakeForSchedule(cardId: string): boolean {
+    const live = this.deps.live(cardId);
+    // asked for every card of the list, and hardly any has one
+    if (!live || !this.deps.scheduled(live.liveId)) return false;
+    const link = this.cards().find((c) => c.cardId === cardId)?.startedBy;
+    return link !== undefined && this.awakeBecause(cardId, link, live, true) === undefined;
+  }
+
+  /** Everything main knows that keeps a session awake; undefined when nothing does. `butWork`: leave out what is still to come. */
+  private awakeBecause(cardId: string, link: StartedBy, live: { liveId: string; status: SessionStatus }, butWork = false): string | undefined {
     if (!this.deps.on()) return 'off';
     if (this.deps.isPm(cardId)) return 'pm';
     // opened and given nothing to do: there is no conversation to come back to
@@ -327,7 +347,7 @@ export class WorkerSleep {
     if (live.status !== 'idle' && live.status !== 'done') return live.status;
     // one that is held back does not go in by waiting: it is as well kept in a session that sleeps
     if (this.deps.sleepOf(cardId) && !this.deps.holdOf(cardId)) return 'a message';
-    if (this.deps.atWork(live.liveId)) return 'at work';
+    if (!butWork && this.deps.atWork(live.liveId)) return 'at work';
     if (this.deps.isHeld(live.liveId)) return 'a question';
     if (this.deps.kept(cardId)) return 'kept';
     if (this.deps.underWay(cardId) || this.waking.has(cardId)) return 'under way';
@@ -362,6 +382,7 @@ export class WorkerSleep {
       else this.allowedAll.delete(cardId);
       this.deps.end(cardId);
       this.deps.log.info('a finished worker session went to sleep', { cardId, sessionId: live.liveId });
+      this.said.set(cardId, this.drawn(cardId));
       this.deps.changed();
     } catch (err) {
       this.deps.log.warn('worker-sleep: putting a session to sleep threw', { cardId, error: errorText(err) });
@@ -401,6 +422,12 @@ export class WorkerSleep {
       // that one may stop where the user, or the command, may go on
       return held.run.then(() => (this.isAsleep(cardId) ? this.wake(cardId, by) : undefined));
     }
+    // one with a process is not started by this, and `deliver` knows what may go in
+    if (by === 'mail' && (this.isAsleep(cardId) || !this.deps.live(cardId)) && this.holdsBack(cardId)) return Promise.resolve();
+    return this.begin(cardId, by);
+  }
+
+  private begin(cardId: string, by: WakeFor): Promise<void> {
     // from the next tick, so that it is on the list before anything can ask `mayStart`
     const run = Promise.resolve()
       .then(() => this.open(cardId, by))
@@ -418,14 +445,6 @@ export class WorkerSleep {
     // open already, and it only has not taken all of it yet
     const running = sleep.at === undefined ? this.deps.live(cardId) : null;
     if (running) return this.deliver(cardId, running.liveId);
-    if (by === 'mail') {
-      const hold = this.deps.holdOf(cardId);
-      if (hold) {
-        this.heldBack.add(cardId);
-        this.deps.log.info('a sleeping worker session is not woken for what waits', { cardId, hold });
-        return;
-      }
-    }
     const until = this.deps.limitedUntil();
     // its first turn would only be refused. The user may open it all the same
     if (by !== 'user' && sleep.mail && until !== null && until > this.now()) return this.failed(cardId, { why: 'limit', until });
@@ -470,7 +489,8 @@ export class WorkerSleep {
     const link = this.cards().find((c) => c.cardId === cardId)?.startedBy;
     const starter = link?.cardId;
     const hold = this.deps.holdOf(cardId);
-    // the user opened it, or is at work in it: all but a pause of theirs is over with that
+    // the user opened it, or was the last to write to it: all but a pause of theirs is over with that.
+    // `yours` is on the card, so it holds after a restart too, for what was written and not taken
     const held = hold !== undefined && (hold === 'paused' || !(this.byUser.has(cardId) || link?.yours));
     for (const m of this.deps.sleepOf(cardId)?.mail ?? []) {
       if (this.sentTo.get(m.id)?.liveId === liveId) continue;
@@ -543,7 +563,9 @@ export class WorkerSleep {
   /**
    * A session's process is gone. `why`: the app ended it, and it goes on some
    * other time with what still waits. One that ended by itself before it had
-   * taken what it was woken for did not wake: it sleeps again, and says so.
+   * taken what it was woken for did not wake: it sleeps again, and says so. One in
+   * which all that waits was held back had been awake (issue 2432): that goes in when
+   * the hold is over, as it would have.
    */
   ended(liveId: string, why?: TearDownWhy): void {
     try {
@@ -556,8 +578,8 @@ export class WorkerSleep {
       this.halted.delete(cardId);
       const sleep = this.deps.sleepOf(cardId);
       if (this.stopped || !sleep?.mail || sleep.at !== undefined) return;
-      for (const m of sleep.mail) this.sentTo.delete(m.id);
-      if (why !== undefined) return;
+      const tried = sleep.mail.filter((m) => this.sentTo.delete(m.id)).length > 0;
+      if (why !== undefined || (!tried && this.holdsBack(cardId))) return;
       this.former.set(liveId, cardId);
       this.failed(cardId, { why: 'start' });
     } catch (err) {
@@ -570,6 +592,7 @@ export class WorkerSleep {
     const card = this.cards().find((c) => c.cardId === cardId);
     if (!sleep || !card) return;
     this.deps.setSleep(cardId, { ...sleep, at: sleep.at ?? new Date(this.now()).toISOString(), failed });
+    this.said.set(cardId, this.drawn(cardId));
     this.deps.log.warn('a sleeping worker session could not be woken', { cardId, why: failed.why, messages: sleep.mail?.length ?? 0 });
     this.deps.changed();
     // a sender that is still waiting is told in its answer
@@ -637,7 +660,8 @@ export class WorkerSleep {
     const sleep = this.deps.sleepOf(cardId);
     if (!sleep) return { got: 'refused', why: 'gone' };
     const mail = sleep.mail ?? [];
-    if (mail.length >= SLEEP_MAIL_MAX || m.text.length > SLEEP_MAIL_CHARS) return { got: 'refused', why: 'full' };
+    const full = m.from !== undefined && mail.filter((x) => x.from).length >= SLEEP_MAIL_MAX;
+    if (full || m.text.length > SLEEP_MAIL_CHARS) return { got: 'refused', why: 'full' };
     const id = crypto.randomUUID();
     return this.keep(cardId, sleep, [...mail, { id, ...m }]) ? id : { got: 'refused', why: 'gone' };
   }

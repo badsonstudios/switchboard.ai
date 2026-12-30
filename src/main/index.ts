@@ -4,6 +4,7 @@ import { runCapture } from './transport/run-capture';
 import { errorText } from '../shared/error-text';
 import { saidWithOtherAi } from '../shared/ai-switch';
 import { dispatchedIn } from '../shared/dispatch-lineage';
+import { keptClosedIn } from '../shared/kept-closed';
 import { savedEffortIn } from '../shared/effort';
 import { applyBadge, parseBadgeRequest } from './app-badge';
 import { customProgramOk, detectEditors, editorPrefOf, launchEditor, realEditorEnv, resolveEditor } from './editor/editor-launch';
@@ -109,7 +110,7 @@ import { withPmStarts } from './pm/card-starts';
 import { lookAtFolder } from './pm/folder-look';
 import { CardWaker } from './sessions/card-waker';
 import { WorkerSleep, withSleeping, type SleepRow } from './sessions/worker-sleep';
-import { isAtWork, keepSleep, windowSaysOf } from './sessions/sleep-facts';
+import { isAtWork, keepSleep, onlyScheduled, windowSaysOf, type WorkFacts } from './sessions/sleep-facts';
 import { StreamSchedules } from './sessions/stream-schedules';
 import type { WakeAnswer } from '../shared/worker-sleep';
 import { limitReachedUntil } from '../shared/plan-limit';
@@ -3953,7 +3954,6 @@ app
     streamPermissions.onPermissionAnswered((a) => idleActivity(a.sessionId));
     manager.onStatusChange((change) => {
       if (statusChangeIsActivity(change.from, change.to)) idleActivity(change.sessionId);
-      workerSleep.statusChanged(change.sessionId, change.from, change.to);
     });
     idleNotes.start();
     // ── SESSIONS STARTED BY SESSIONS (#1800) ─────────────────────────────
@@ -4096,6 +4096,8 @@ app
         },
         limitedUntil: (liveId) => limitReachedUntil(streamPlanLimit.reportFor(liveId), Date.now()),
       },
+      keptClosed: (cardId) => keptClosedIn(workspace.getUi(), cardId),
+      waitsChanged: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
       copy: (job, pmName) => jobCopies.write(job, pmName),
       push: (change) => {
         broker.send(currentWindow, 'pm:changed', change);
@@ -4264,6 +4266,14 @@ app
     let owedReview: (liveId: string) => boolean = () => false;
     // What decides is `sessions/worker-sleep.ts`; this is where it finds its facts.
     const e2eSleepMs = app.isPackaged ? undefined : positiveMs(process.env.SWITCHBOARD_E2E_SLEEP_AFTER_MS);
+    const workFacts: WorkFacts = {
+      background: (id) => streamBackground.tasksFor(id),
+      workers: (id) => streamWorkers.workersFor(id),
+      wakeupDue: (id) => streamWakeups.dueAt(id),
+      scheduled: (id) => streamSchedules.isSet(id),
+      continues: (id) => continueAtReset.pendingFor(id),
+      owedReview: (id) => owedReview(id),
+    };
     const workerSleep: WorkerSleep = new WorkerSleep({
       on: () => !workspace.isReadOnly() && workspace.getPmSettings().sleepFinished,
       started: () => workspace.listSessions().flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy }] : [])),
@@ -4272,15 +4282,8 @@ app
       cardOf: (liveId) => cardIdForLive(liveId),
       live: liveNow,
       isPm: (cardId) => workspace.pmCards().includes(cardId),
-      atWork: (liveId) =>
-        isAtWork(liveId, {
-          background: (id) => streamBackground.tasksFor(id),
-          workers: (id) => streamWorkers.workersFor(id),
-          wakeupDue: (id) => streamWakeups.dueAt(id),
-          scheduled: (id) => streamSchedules.isSet(id),
-          continues: (id) => continueAtReset.pendingFor(id),
-          owedReview: (id) => owedReview(id),
-        }),
+      atWork: (liveId) => isAtWork(liveId, workFacts),
+      scheduled: (liveId) => onlyScheduled(liveId, workFacts),
       holdOf: (cardId) => pmSessions.holdOn(cardId, true),
       isHeld: (liveId) => streamPermissions.holdsRequestFor(liveId),
       kept: (cardId) => pmSessions.userIsIn(cardId) || pmSessions.isAsking(cardId) || pmSessions.finishing(cardId),

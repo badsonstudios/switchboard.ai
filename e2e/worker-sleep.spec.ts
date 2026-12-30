@@ -10,10 +10,10 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { expectSaved, launchApp, LaunchedApp, pollAsync } from './fixtures/app';
+import { closeSettings, expectSaved, launchApp, LaunchedApp, openSettingsTab, pollAsync } from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
-import { openProject, pmOpener, sessionRow } from './fixtures/two-projects';
+import { answerClosePm, openProject, pmOpener, sessionRow } from './fixtures/two-projects';
 
 test.afterAll(async () => teardown());
 
@@ -226,7 +226,8 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
 
   /** Its folder is away for a moment, so what the PM sends waits on the card. */
   const leaveWaiting = async (pm: Live, folder: string, message: string): Promise<void> => {
-    fs.renameSync(folder, `${folder}-elsewhere`);
+    // Windows lets go of the folder a moment after the process that worked in it is gone
+    await expect(() => fs.renameSync(folder, `${folder}-elsewhere`)).toPass({ timeout: 15_000 });
     expect((await must('send', pm.liveId, { to: 'W-1', message })).failed).toContain('folder');
     await expect(word(a!.window, 'W-1')).toHaveText('cannot wake');
   };
@@ -303,6 +304,111 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     await toPm(w);
     await w.locator('[data-vtab="feed"]:visible').click();
     await expect(w.getByText('NOT delivered').first()).toBeVisible({ timeout: 25_000 });
+  });
+
+  test('a PM closed for now stays closed over two restarts: its cut-off session finishes, what waits is counted on its row, and goes in once when it is opened (issue 2432)', async () => {
+    test.setTimeout(240_000);
+    const { repo, at } = repository(['2']);
+    const { pm, tree } = await jobWithOneDone(repo, at, true);
+    let w = a!.window;
+    await asleep('W-1');
+    await leaveWaiting(pm, tree, 'Kept for later');
+    fs.renameSync(`${tree}-elsewhere`, tree);
+    // the other one is in the middle of a turn
+    const two = await cardOf('W-2');
+    await a!.app.evaluate((_e, to) => {
+      (globalThis as unknown as { __switchboardPm: { deps: { tell(c: string, t: string): boolean } } }).__switchboardPm.deps.tell(to, '!hang');
+    }, two.cardId);
+    const home = a!.home;
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('"working":true'), 'the turn of W-2');
+    await pmOpener(w).click({ button: 'right' });
+    await w.locator('[data-rail-menu-item="close"]').click();
+    await answerClosePm(w, 'keep');
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('"keptClosed":true'), 'that the user closed the PM');
+    await a!.close();
+
+    const isShut = async (): Promise<void> => {
+      expect((await cards()).find((c) => c.cardId === pm.cardId)?.liveId).toBeUndefined();
+      expect(await isAsleep('W-1')).toBe(true);
+    };
+    const waits = (): Locator => w.locator(`[data-rail-waiting="${pm.cardId}"]`);
+    const said = (text: string): Locator => w.locator('[data-feed-block="user"]:visible').filter({ hasText: text });
+
+    a = await launchApp({ home, env: ENV });
+    w = a.window;
+    const back = await cardOf('W-2');
+    await open(w, 'W-2');
+    await expect(said('the app was closed while you were working')).toHaveCount(1, { timeout: 25_000 });
+    await isShut();
+    await expect(waits()).toHaveCount(0);
+    await must('report', back.liveId, { outcome: 'done', summary: 'Finished with the PM closed' });
+    await expect(waits()).toHaveText('1', { timeout: 15_000 });
+    // in words: in each look on the row itself, for in one the number goes from under the pointer, and on its page
+    const words = '1 message waits for this PM. The PM gets it by itself when you open it again.';
+    for (const look of ['tree', 'column', 'boxed']) {
+      const dialog = await openSettingsTab(w, 'appearance');
+      await dialog.locator(`[data-list-look-option="${look}"]`).check();
+      await closeSettings(w);
+      await expect(w.locator('nav')).toHaveAttribute('data-list-look', look);
+      await expect(waits()).toBeVisible();
+      await expect(waits()).toHaveAttribute('title', words);
+      await sessionRow(w, 'job-repo').hover();
+      expect((await sessionRow(w, 'job-repo').getAttribute('title'))?.split('\n')).toContain(words);
+    }
+    await toPm(w);
+    await expect(w.locator('[data-testid="pm-owed"]:visible')).toHaveText(words);
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('Finished with the PM closed'), 'the report that is kept');
+    await w.waitForTimeout(3_000);
+    await isShut();
+    await open(w, 'W-1');
+    await expect(sleepingCard(w)).toContainText('goes in when you open its PM again');
+    await a.close();
+
+    a = await launchApp({ home, env: ENV });
+    w = a.window;
+    await expect(waits()).toHaveText('1', { timeout: 25_000 });
+    await w.waitForTimeout(5_000);
+    await isShut();
+
+    // the user opens it, and it is given everything once
+    await toPm(w);
+    await w.getByRole('button', { name: 'Open this PM again' }).first().click();
+    await cardOf('job-repo');
+    await w.locator('[data-vtab="feed"]:visible').click();
+    // a long message is folded on the page, so what it says is read in the answer
+    await expect(w.getByText('Finished with the PM closed').first()).toBeVisible({ timeout: 45_000 });
+    await expect(said('Pick it up where it stands')).toHaveCount(1);
+    await expect(waits()).toHaveCount(0);
+    await cardOf('W-1');
+    await open(w, 'W-1');
+    await expect(w.getByText('FAKE-REPLY').filter({ hasText: 'Kept for later' }).last()).toBeVisible({ timeout: 25_000 });
+    await expect(said('Kept for later')).toHaveCount(1);
+  });
+
+  test('one the user woke in paused work, with a message held back, is not started by a restart (issue 2432)', async () => {
+    test.setTimeout(150_000);
+    const { repo, at } = repository(['2']);
+    const { pm, tree } = await jobWithOneDone(repo, at, true);
+    let w = a!.window;
+    await asleep('W-1');
+    await leaveWaiting(pm, tree, 'Work that is held');
+    fs.renameSync(`${tree}-elsewhere`, tree);
+    await w.evaluate((id) => window.switchboard.pm.control(id, 'pause'), pm.cardId);
+    await open(w, 'W-1');
+    await sleepingCard(w).locator('[data-sleeping-wake]').click();
+    await cardOf('W-1');
+    await toPm(w);
+    const home = a!.home;
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('Work that is held') && !JSON.stringify(ws).includes('"sleep":{"at"'), 'that W-1 is awake');
+    await a!.close();
+
+    // it would be asleep again at once, and that is not what this looks at
+    a = await launchApp({ home, env: { ...ENV, SWITCHBOARD_E2E_SLEEP_AFTER_MS: '600000' } });
+    w = a.window;
+    await expect(sessionRow(w, 'W-1')).toBeVisible({ timeout: 25_000 });
+    await w.waitForTimeout(8_000);
+    const one = (await cards()).find((c) => c.title === 'W-1');
+    expect([one?.liveId, one?.unread]).toEqual([undefined, expect.objectContaining({ count: 1 })]);
   });
 
   test('it still sleeps after a relaunch, says when it cannot be woken, keeps the message, and is closed with its item', async () => {

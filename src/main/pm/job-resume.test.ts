@@ -35,6 +35,9 @@ interface Live {
 class World {
   // ── on disk ──
   cards = new Map<string, Card>([['pm', { folder: '/repo' }]]);
+  pms = ['pm'];
+  /** PMs the user closed, as the window saves it with their cards */
+  keptClosed = new Set<string>();
   records = new Map<string, PmRecord>();
   folders = new Set(['/repo', '/wt/a', '/wt/b', '/wt/c']);
   /** cards whose conversation cannot be opened again */
@@ -60,6 +63,8 @@ class World {
   both!: ReturnType<typeof withPmStarts>;
   /** runs while a prompt goes in, before whoever sent it knows that it did */
   onSubmit: (() => void) | undefined;
+  /** how often the list was told that what waits for a closed PM changed */
+  redrawn = 0;
   private n = 0;
   build: 'never' | 'none' = 'none';
   /** the project's commands; without them both moments pass at once, as in a project that has none */
@@ -88,7 +93,7 @@ class World {
           const c = this.cards.get(id);
           return c && { providerId: 'claude-code', name: id, folder: c.folder, ...(c.startedBy ? { startedBy: c.startedBy } : {}) };
         },
-        pmCards: () => ['pm'],
+        pmCards: () => this.pms,
         // off disk, through the reader: a mark it drops is a mark that is lost
         record: (id) => {
           const r = this.records.get(id);
@@ -140,6 +145,8 @@ class World {
       },
       copy: () => {},
       push: () => {},
+      keptClosed: (id) => this.keptClosed.has(id),
+      waitsChanged: () => void this.redrawn++,
       log,
     });
     this.starts = new StartedSessions({
@@ -217,6 +224,7 @@ class World {
     const id = `s${++this.n}-${cardId}`;
     this.live.set(id, { cardId, status: 'idle' });
     this.started.push(cardId);
+    this.keptClosed.delete(cardId);
     this.both.statusChanged(id, 'idle');
     this.both.opened?.(cardId, id, resumed);
     return true;
@@ -227,6 +235,12 @@ class World {
     const id = this.liveOf(cardId)!;
     this.both.ended(id, byUser === true ? 'torn-down' : byUser || undefined);
     this.live.delete(id);
+  }
+
+  /** "Close for now", on a PM. */
+  closePm(cardId = 'pm'): void {
+    this.exit(cardId, 'closed');
+    this.keptClosed.add(cardId);
   }
 
   /** `sessions:closeCard`: the user closes it for good. */
@@ -281,8 +295,8 @@ class World {
   }
 
   /** A worker session for this item, by the PM session's own call. */
-  async worker(name: string, item: string, folder = `/wt/${item}`, purpose = 'work'): Promise<void> {
-    const r = this.starts.start(this.liveOf('pm')!, { item, folder, purpose, name, prompt: `Do ${item}` });
+  async worker(name: string, item: string, folder = `/wt/${item}`, purpose = 'work', pm = 'pm'): Promise<void> {
+    const r = this.starts.start(this.liveOf(pm)!, { item, folder, purpose, name, prompt: `Do ${item}` });
     await vi.advanceTimersByTimeAsync(0);
     const asked = this.asked.pop();
     if (!asked) throw new Error(JSON.stringify(await r));
@@ -698,6 +712,440 @@ describe('a paused job', () => {
     expect(w.job.state).toBe('running');
     expect(w.started.sort()).toEqual(['one', 'pm']);
     expect(w.to('pm')[0]).toContain('no longer holds the work up');
+  });
+});
+
+describe('a PM session the user closed for now (issue 2432)', () => {
+  const HOUR = 60 * 60_000;
+  /** the user opens it, and everything that comes of that has come */
+  const reopen = async (w: World): Promise<void> => {
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    await w.window();
+    await vi.advanceTimersByTimeAsync(HOUR);
+  };
+
+  it.each(['quit', 'crash'] as const)('%s: it stays closed; the turn that was cut off is ended, and its report goes in once, when the user opens it', async (how) => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    await w.relaunch(how);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    await w.window();
+    expect(w.started).toEqual(['one']);
+    expect(w.to('one')).toHaveLength(1);
+    expect(w.pm.waitsFor('pm')).toBe(0);
+    const before = w.redrawn;
+    w.report('one', 'done', 'Built and tested.');
+    w.status('one', 'done');
+    await vi.advanceTimersByTimeAsync(HOUR);
+    await w.window();
+    expect(w.started).toEqual(['one']);
+    expect(w.pm.waitsFor('pm')).toBe(1);
+    expect(w.redrawn).toBeGreaterThan(before);
+
+    await reopen(w);
+    expect(w.started).toEqual(['one', 'pm']);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('Built and tested.');
+    expect(w.to('one')).toHaveLength(1);
+    expect(w.pm.waitsFor('pm')).toBe(0);
+  });
+
+  it('a second restart, and a third: the same, and nothing is lost or said twice', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    await w.relaunch();
+    w.report('one', 'done', 'Built and tested.');
+    w.status('one', 'done');
+    for (const how of ['quit', 'crash'] as const) {
+      await w.relaunch(how);
+      await vi.advanceTimersByTimeAsync(HOUR);
+      await w.window();
+      expect(w.started).toEqual([]);
+      expect(w.sent).toEqual([]);
+      expect(w.pm.waitsFor('pm')).toBe(1);
+    }
+    await reopen(w);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('Built and tested.');
+  });
+
+  it('none of its worker sessions was at work: nothing starts, the list says that something waits, and they come back with it', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('one', 'done');
+    w.status('pm', 'done');
+    w.closePm();
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    await w.window();
+    expect(w.started).toEqual([]);
+    expect(w.pm.waitsFor('pm')).toBe(1);
+    await reopen(w);
+    expect(w.started).toEqual(['pm', 'one']);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('one')).toEqual([]);
+  });
+
+  it('one at work and one quiet: both are open again, and only the first is sent on', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    w.status('two', 'done');
+    w.status('pm', 'done');
+    w.closePm();
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.started.sort()).toEqual(['one', 'two']);
+    expect(w.sent.map((s) => s.to)).toEqual(['one']);
+    // one the user ends by now stays ended when the PM is opened
+    w.exit('two', true);
+    await reopen(w);
+    expect(w.started.sort()).toEqual(['one', 'pm', 'two']);
+    expect(w.sent.map((s) => s.to)).toEqual(['one', 'pm']);
+  });
+
+  it('opened by the user while its worker sessions are on their way: one message', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    w.status('pm', 'done');
+    w.closePm();
+    w.report('two', 'blocked', 'It needs a key.');
+    await w.relaunch('quit', false);
+    w.open('pm');
+    // they take longer than it is given to settle in
+    await vi.advanceTimersByTimeAsync(90_000);
+    await w.window();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('It needs a key.');
+  });
+
+  it('the week that held it up is over: it goes on when the user opens it, as with the app open all along', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    const job = { ...w.job, state: 'paused' as const, paused: { why: 'week' as const, at: w.job.startedAt, percent: 95, resetsAt: new Date(T0 + 60_000).toISOString() } };
+    w.records.set('pm', { cardId: 'pm', past: [], job });
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    await w.window();
+    expect(w.started).toEqual([]);
+    expect(w.job.state).toBe('paused');
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    await w.window();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(w.job.state).toBe('running');
+    expect(w.started).toEqual(['pm', 'one']);
+    expect(w.to('one')).toHaveLength(1);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('no longer holds the work up');
+  });
+
+  it('the usage limit refused the turn that was to go on: once more after the reset, and the PM session stays closed', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    w.limitUntil = Date.now() + 5 * HOUR;
+    await w.relaunch();
+    expect(w.to('one')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    await w.window();
+    expect(w.to('one')).toHaveLength(2);
+    expect(w.started).toEqual(['one']);
+  });
+
+  it('its own turn was refused, and the user closed it before the reset: the reset does not open it', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.limitUntil = Date.now() + 5 * HOUR;
+    await w.relaunch();
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+    w.closePm();
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    await w.window();
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+  });
+
+  it('a worker session that did not come back is tried again with the PM session, which hears of it', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    w.empty.add('one');
+    await w.relaunch();
+    expect(w.started).toEqual([]);
+    expect(w.pm.waitsFor('pm')).toBe(1);
+    w.empty.clear();
+    await reopen(w);
+    expect(w.started).toEqual(['pm', 'one']);
+    expect(w.to('one')).toHaveLength(1);
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it.each([true, false])('one goes quiet without a report: it is counted after a while, and the list is told; at work again, it is not (after a restart: %s)', async (restart) => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    if (restart) await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.pm.waitsFor('pm')).toBe(0);
+    w.status('one', 'done');
+    await vi.advanceTimersByTimeAsync(1000);
+    let before = w.redrawn;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([1, 1]);
+    // the user gives it more to do
+    before = w.redrawn;
+    w.status('one', 'working');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([0, 1]);
+    // nothing new, nothing drawn
+    w.status('one', 'done');
+    w.status('one', 'working');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(w.redrawn - before).toBe(1);
+  });
+
+  it.each([false, true])('one that ends is counted, and the list is told (ended by the user: %s)', async (byUser) => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await vi.advanceTimersByTimeAsync(HOUR);
+    w.status('pm', 'done');
+    w.closePm();
+    await vi.advanceTimersByTimeAsync(1000);
+    const before = w.redrawn;
+    w.exit('one', byUser);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([1, 1]);
+  });
+
+  it('opened, and closed again before it was given anything: the list is told again', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    w.report('one');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(w.pm.waitsFor('pm')).toBe(1);
+    // with it open the list says nothing of it
+    w.open('pm');
+    expect(w.pm.waitsFor('pm')).toBe(0);
+    const before = w.redrawn;
+    w.closePm();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([1, 1]);
+  });
+
+  it('one that could not be opened again: the list is told, for nothing else says so', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    w.empty.add('one');
+    await w.relaunch('quit', false);
+    await vi.advanceTimersByTimeAsync(1000);
+    const before = w.redrawn;
+    await w.window();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([w.started, w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([[], 1, 1]);
+  });
+
+  it('the user closes the card of its worker session: that is counted, and it hears of it', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await vi.advanceTimersByTimeAsync(HOUR);
+    w.status('pm', 'done');
+    w.closePm();
+    await vi.advanceTimersByTimeAsync(1000);
+    const before = w.redrawn;
+    w.closeCard('one');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([1, 1]);
+    await reopen(w);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('"one"');
+    expect(w.pm.waitsFor('pm')).toBe(0);
+  });
+
+  it('counts every report, also those that do not fit in the first message', async () => {
+    const w = await running();
+    const ids = [1, 2, 3, 4, 5, 6, 7].map((n) => `n${n}`);
+    w.pm.addItems(w.liveOf('pm')!, { items: ids.map((id) => ({ id, title: `Item ${id}` })) });
+    for (const id of ids) {
+      w.folders.add(`/wt/${id}`);
+      await w.worker(`w-${id}`, id);
+      w.report(`w-${id}`, 'done', `Report of ${id}`);
+      w.status(`w-${id}`, 'done');
+    }
+    w.closePm();
+    // as many as may work at once report to a closed one: here all seven, off the disk
+    for (const id of ids) {
+      const c = w.cards.get(`w-${id}`)!;
+      c.startedBy = { ...c.startedBy!, untold: `Report of ${id}` };
+    }
+    expect(w.pm.waitsFor('pm')).toBe(7);
+  });
+
+  it('a folder that was gone is back: it is told so when the user opens it, and the row counts it', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('one', 'done');
+    w.folders.delete('/wt/a');
+    // told that it is gone
+    w.status('pm', 'working');
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.to('pm')).toHaveLength(1);
+    w.status('pm', 'done');
+    w.closePm();
+    expect(w.pm.waitsFor('pm')).toBe(0);
+    w.folders.add('/wt/a');
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect([w.started, w.pm.waitsFor('pm')]).toEqual([[], 1]);
+    await reopen(w);
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it('paused work: what happened to its worker sessions counts, and it hears of it when that goes on', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await vi.advanceTimersByTimeAsync(HOUR);
+    w.status('pm', 'done');
+    w.pm.control('pm', 'pause');
+    w.closePm();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(w.pm.waitsFor('pm')).toBe(0);
+    const before = w.redrawn;
+    w.exit('one');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before]).toEqual([1, 1]);
+    w.sent = [];
+    await w.resume();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.to('pm').join()).toContain('"one"');
+  });
+
+  it('the week that held it up is over: that counts, and the list is told', async () => {
+    const w = await running();
+    w.status('pm', 'done');
+    w.closePm();
+    const job = { ...w.job, state: 'paused' as const, paused: { why: 'week' as const, at: w.job.startedAt, percent: 95, resetsAt: new Date(T0 + 60_000).toISOString() } };
+    w.records.set('pm', { cardId: 'pm', past: [], job });
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(w.pm.waitsFor('pm')).toBe(0);
+    const before = w.redrawn;
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    expect([w.pm.waitsFor('pm'), w.redrawn - before, w.started]).toEqual([1, 1, []]);
+    await reopen(w);
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it.each([true, false])('one did not come back: opening it tries that one again, and leaves alone what the user ended meanwhile (was it cut off: %s)', async (cut) => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    await w.worker('three', 'c');
+    if (!cut) w.status('two', 'done');
+    w.status('pm', 'done');
+    w.closePm();
+    w.empty.add('three');
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.started.sort()).toEqual(['one', 'two']);
+    if (cut) w.status('two', 'done');
+    w.exit('two', true);
+    w.empty.clear();
+    await reopen(w);
+    expect(w.started.sort()).toEqual(['one', 'pm', 'three', 'two']);
+    expect(w.liveOf('two')).toBeNull();
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it('Resume opens it: that is the user', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.pm.control('pm', 'pause');
+    w.closePm();
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(w.started).toEqual([]);
+    expect(await w.resume()).toEqual({ ok: true });
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it('closed, and opened again before the app was closed: it comes back like any other', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.status('pm', 'done');
+    w.closePm();
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    await w.relaunch();
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+  });
+
+  it('two PMs in a project, one of them closed: the other comes back with its work', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pms = ['pm', 'other'];
+    w.cards.set('other', { folder: '/repo' });
+    w.open('other');
+    const r = await w.pm.startJob(w.liveOf('other')!, { words: 'Another job' });
+    if (!r.ok) throw new Error(r.reason);
+    w.pm.addItems(w.liveOf('other')!, { items: [{ id: 'z', title: 'Item z' }] });
+    await w.worker('two', 'z', '/wt/b', 'work', 'other');
+    w.status('pm', 'done');
+    // ...and that one was in the middle of a turn
+    w.status('other', 'working');
+    w.closePm();
+    await w.relaunch();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    await w.window();
+    expect(w.started.sort()).toEqual(['one', 'other', 'two']);
+    expect(w.to('other')).toHaveLength(1);
+    expect(w.to('pm')).toEqual([]);
+    expect(w.pm.waitsFor('other')).toBe(0);
+  });
+
+  it.each([true, false])('after a restart it holds up what waits for its worker sessions, until it is open (it had an open job: %s)', async (job) => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.report('one');
+    w.status('one', 'done');
+    if (!job) w.records.set('pm', { cardId: 'pm', past: [] });
+    w.closePm();
+    expect(w.pm.holdOn('one')).toBe('closed');
+    await w.relaunch();
+    expect(w.pm.holdOn('one')).toBe('closed');
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.pm.holdOn('one')).toBeUndefined();
+  });
+
+  it('one that is left alone after a restart, with nothing under way, holds it up too', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.report('one');
+    w.status('one', 'done');
+    w.status('pm', 'done');
+    await w.relaunch();
+    expect(w.started).toEqual([]);
+    expect(w.pm.holdOn('one')).toBe('closed');
+    expect(w.pm.waitsFor('pm')).toBe(0);
   });
 });
 

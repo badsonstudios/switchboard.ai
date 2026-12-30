@@ -170,6 +170,14 @@ describe('a project with two PMs', () => {
     expect($('[data-project-need]')!.dataset.projectNeed).toBe('1');
   });
 
+  it('folded, what waits for its closed PMs is counted on its row, and it says that they get it by themselves (issue 2432)', async () => {
+    await mount(SHOP, ALL.map((x) => (x.id === 'till' ? { ...x, status: 'suspended' as const, owed: 1 } : x.id === 'web' ? { ...x, status: 'suspended' as const, owed: 2 } : x)));
+    expect($('[data-rail-waiting="web"]')!.title).toBe('2 messages wait for this PM. The PM gets them by itself when you open it again.');
+    await click('[data-project-toggle="shop"]');
+    expect($('[data-rail-waiting="shop"]')!.textContent).toBe('3');
+    expect($('[data-rail-waiting="shop"]')!.title).toBe('3 messages wait for PMs you closed. A PM gets its messages by itself when you open it again.');
+  });
+
   it('its menu has + PM…', async () => {
     await mount(SHOP);
     await click('[data-project-menu]');

@@ -4944,6 +4944,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         const asleep =
           card.sleep && !(rec && rec.exitCode === null) ? asleepOf(card.sleep, deps.startedSessions?.sleepHold?.(card.id)) : undefined;
         const unread = unreadOf(card.sleep);
+        const owed = deps.startedSessions?.waitsFor?.(card.id) ?? 0;
         return {
           cardId: card.id,
           // the rail shows (and renames) the session title; the task label is a
@@ -4960,6 +4961,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           status: asleep ? 'suspended' : cardStatusOf(rec),
           ...(asleep ? { asleep } : {}),
           ...(unread ? { unread } : {}),
+          ...(owed > 0 ? { owed } : {}),
+          ...(deps.startedSessions?.awakeForSchedule?.(card.id) ? { scheduled: true as const } : {}),
           ...(!rec && deps.startedSessions?.isIdlePm?.(card.id) ? { notStarted: true as const } : {}),
           ...(asleep ? {} : { liveId }),
           // The transport this card's next session will be ASKED for, by the SAME

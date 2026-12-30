@@ -71,7 +71,7 @@ import { waitingOnApproval } from '../lib/approval-watch';
 import { useApprovalLookup } from '../lib/use-approval-watch';
 import { dismissWaiting, markAllSeen } from '../lib/seen';
 import { uiGet, uiSet } from '../lib/ui-state';
-import { useHeldCounts } from '../lib/sibling-inbox';
+import { useWaitingCounts } from '../lib/sibling-inbox';
 import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
 import { DND_TYPE, PROJECT_DND_TYPE } from '../lib/rail-dnd';
 import { isLit, UrgencyMarks } from '../lib/urgency';
@@ -793,7 +793,7 @@ export function SessionsRail(props: {
    * without a human keypress. A quiet mark you find when you look is the right
    * loudness for "somebody left you a note".
    */
-  const waitingCounts = useHeldCounts(props.sessions.map((s) => s.id));
+  const waitingCounts = useWaitingCounts(props.sessions);
 
   /**
    * The order this drag would leave the plain sessions in and the line that
@@ -1144,6 +1144,7 @@ export function SessionsRail(props: {
     approval: approvalOf(waitingOnApproval(members, props.calls)),
     need: needOf(members),
     waiting: members.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
+    owed: members.reduce((n, m) => n + (m.owed ?? 0), 0),
     flash: !!props.urgency && members.some((m) => isLit(props.urgency!, m.id, now)),
   });
   /** the list ⋯ menu's items: each dimmed when it would do nothing */

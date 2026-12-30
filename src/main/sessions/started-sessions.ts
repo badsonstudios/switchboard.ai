@@ -2545,7 +2545,10 @@ export class StartedSessions {
    * Nothing when that quiet spell is already over (it worked again).
    */
   private idleLost(cardId: string): void {
-    if (this.toldIdle.delete(cardId)) this.idleOwed.add(cardId);
+    if (!this.toldIdle.delete(cardId)) return;
+    this.idleOwed.add(cardId);
+    const starter = this.deps.store.cardStartedBy(cardId)?.cardId;
+    if (starter !== undefined) this.deps.pm?.waitsMoved(starter);
   }
 
   /** The quiet spell is over (or the card is): no timer, and no notice owed for it. */

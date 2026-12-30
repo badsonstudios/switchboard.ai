@@ -9,8 +9,12 @@ import { registerDraftBox } from '../lib/draft-port';
 import { useUnsentToPm } from '../lib/hand-to-pm';
 import { beginFirst, registerFirstBox, sendFirstMessage } from '../lib/pm-first';
 import { usePmRecord } from '../lib/pm-records';
+import { owedToPm } from '../lib/pm-row-facts';
 import { pmRefusalWords } from '../lib/pm-refusals';
+import { sessionStore } from '../store/session-store';
 import '../theme/pm-board.css';
+
+const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
 
 /** On the card of a PM that is not running, which shows no message box: one it holds is not lost (issue 2259). */
 export function UnsentToClosedPm({ cardId }: { cardId: string | undefined }): React.JSX.Element | null {
@@ -19,6 +23,19 @@ export function UnsentToClosedPm({ cardId }: { cardId: string | undefined }): Re
   return (
     <div data-testid="pm-unsent" style={{ color: 'var(--text)', fontSize: 12, marginBlockStart: 12, maxInlineSize: 260, marginInline: 'auto' }}>
       {t('pm.hand.unsent')}
+    </div>
+  );
+}
+
+/** On the card of a PM the user closed: what it is given when they open it (issue 2432). */
+export function OwedToClosedPm({ cardId }: { cardId: string | undefined }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const count = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardOwed(cardId));
+  const words = owedToPm(t, count, usePmRecord(cardId));
+  if (words === undefined) return null;
+  return (
+    <div data-testid="pm-owed" style={{ color: 'var(--text)', fontSize: 12, marginBlock: 12, maxInlineSize: 260, marginInline: 'auto' }}>
+      {words}
     </div>
   );
 }

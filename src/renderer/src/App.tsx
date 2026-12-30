@@ -1728,6 +1728,8 @@ export function App(): React.JSX.Element {
             status: c.notStarted ? 'not-started' : c.asleep ? 'asleep' : c.status,
             ...(c.asleep ? { asleep: c.asleep } : {}),
             ...(c.unread ? { unread: c.unread } : {}),
+            ...(c.owed ? { owed: c.owed } : {}),
+            ...(c.scheduled ? { scheduled: true as const } : {}),
             autoKey: c.autoKey,
             repoKey: c.repoKey,
             ...(c.workFolder ? { workFolder: c.workFolder } : {}),

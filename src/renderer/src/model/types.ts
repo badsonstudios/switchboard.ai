@@ -51,6 +51,10 @@ export interface RailSession {
   asleep?: CardAsleep;
   /** messages its session has not taken yet, asleep or awake: closing the card loses them */
   unread?: CardUnread;
+  /** a PM the user closed: how many messages it is given when they open it (issue 2432) */
+  owed?: number;
+  /** a finished worker session that does not sleep because a timer or a schedule of its own is set (issue 2432) */
+  scheduled?: true;
   /** the session group of 0.8.167 and before: nothing sends it any more, the upgrade took it off the record (issue 2260) */
   groupId?: string;
   /** the top of the checkout its folder is in, as git prints it, or the folder */

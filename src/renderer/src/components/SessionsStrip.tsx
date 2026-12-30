@@ -44,7 +44,7 @@ import type { CallingCards } from '../lib/queue';
 import { callTotal, finishedCount, needCount } from '../lib/rail-view';
 import { dismissWaiting, markAllSeen } from '../lib/seen';
 import { sessionStore } from '../store/session-store';
-import { useHeldCounts } from '../lib/sibling-inbox';
+import { useWaitingCounts } from '../lib/sibling-inbox';
 import { edgesByCall, sameEdgesByCall, type EdgesByCall } from '../lib/strip-overflow';
 import { callsText } from '../lib/pm-view';
 import { isLit, UrgencyMarks } from '../lib/urgency';
@@ -344,7 +344,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
   // anything that would leave it pointing at the wrong spot closes it instead.
   const [open, setOpen] = React.useState<{ id: string; top: number; start: number } | null>(null);
 
-  const waiting = useHeldCounts(order.flat.map((s) => s.id));
+  const waiting = useWaitingCounts(order.flat);
   // the number each session has for the keys: pinned first, then the showing
   // project's, as `getNumbered` counts them (issues 2252 and 2253)
   const showing = React.useSyncExternalStore(subscribeStore, () => sessionStore.getState().showing);
