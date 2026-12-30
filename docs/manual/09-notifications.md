@@ -506,7 +506,7 @@ You're typing in one session, and another one stops to ask for permission or to
 ask you a question. Its row lights up and the **"N need you"** count goes up,
 but you're looking at your own work, not at the list. And an approval doesn't
 wait forever: after five minutes with no answer, switchboard declines it for
-you and the session carries on without it.
+you and the session carries on without it. On Codex, that ends its turn.
 
 So that moment has a **sound of its own**: a quick high-low-high-low, unlike
 the plain beep and unlike any of the eight session sounds. It means *a session

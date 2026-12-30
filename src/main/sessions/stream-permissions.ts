@@ -41,6 +41,7 @@ import { targetPath } from '../../shared/tool-paths';
 import { HOST_STYLE } from '../fs/read-scope';
 import { Logger } from '../log/logger';
 import type { PermissionDecision } from './engine-controls';
+import type { Refusal } from './engine-events';
 import type { EngineEvent, PermissionRequestEvent } from './engine-events';
 import { ASK_USER_QUESTION_TOOL, withoutPreviews } from '../../shared/ask-user-question';
 import { EXIT_PLAN_MODE_TOOL } from '../../shared/plan-mode';
@@ -198,12 +199,13 @@ function answersLookRight(answers: unknown): boolean {
  * `control_response` to the `can_use_tool`). `requestId` is the engine's own id,
  * as the `permission-request` event carried it. False = it could not be
  * written, which every nobody-answered deny below already reads as "the session is
- * gone".
+ * gone". `no`: whose no it is, for an AI whose turn a no ends (issue 2430).
  */
 export type SendToSession = (
   sessionId: string,
   requestId: string,
-  decision: PermissionDecision
+  decision: PermissionDecision,
+  no?: Refusal
 ) => boolean;
 
 /**
@@ -832,7 +834,7 @@ export class StreamPermissions {
           : 'The switchboard window was open but not where anyone could see it',
         'stop'
       );
-      this.send(sessionId, nativeRequestId, { behavior: 'deny', message });
+      this.send(sessionId, nativeRequestId, { behavior: 'deny', message }, { by: 'nobody' });
       // Unlike `forgetSession`, this session is ALIVE and carries on: the
       // `permission-held` that `streamStatusEvent` already applied one message
       // ago has to end, or the card the user eventually reopens shows a
@@ -897,7 +899,8 @@ export class StreamPermissions {
       const delivered = this.send(
         sessionId,
         nativeRequestId,
-        { behavior: 'deny', message }
+        { behavior: 'deny', message },
+        { by: 'nobody' }
       );
       // Same reason as the no-window branch: an unbound session that is still
       // ALIVE carries on, so the `permission-held` applied one message ago has
@@ -1058,6 +1061,7 @@ export class StreamPermissions {
     // the words `unavailable` uses for every other undeliverable verdict.
     const undeliverable =
       decision === 'allow' && isQuestion(p.request.tool) && updatedInput !== undefined && !answered;
+    const objection = decision === 'deny' ? this.sanitizeDenialReason(p, reason) : undefined;
     const payload: PermissionDecision = undeliverable
       ? {
           behavior: 'deny',
@@ -1067,7 +1071,7 @@ export class StreamPermissions {
         }
       : decision === 'allow'
         ? { behavior: 'allow', updatedInput: answered ?? p.request.input }
-        : { behavior: 'deny', message: this.denialMessage(p, reason) };
+        : { behavior: 'deny', message: this.denialMessage(objection) };
     if (undeliverable) {
       this.log.error('an answered question could not be delivered — denied instead of skipped', {
         requestId,
@@ -1075,7 +1079,8 @@ export class StreamPermissions {
       });
     }
 
-    const sent = this.send(p.sessionId, p.nativeRequestId, payload);
+    const no: Refusal | undefined = decision === 'deny' ? { by: 'user', ...(objection ? { reason: objection } : {}) } : undefined;
+    const sent = this.send(p.sessionId, p.nativeRequestId, payload, no);
     // Before `notifyResolved`, so this half stays a mirror image
     // of `HookListener.decide` — a divergence between the two would be a trap
     // for whoever reads one to understand the other, which is the shape of the
@@ -1144,8 +1149,7 @@ export class StreamPermissions {
    * The framing is unconditional and the words are appended under an attribution
    * that makes clear whose they are.
    */
-  private denialMessage(p: Pending, reason?: string): string {
-    const objection = this.sanitizeDenialReason(p, reason);
+  private denialMessage(objection?: string): string {
     if (!objection) return DENIAL_FRAMING;
     // ⚠️ THE QUOTE IS FENCED AND THE RULE IS RESTATED AFTER IT, and both halves
     // were added by review rather than being there from the start.
@@ -1494,7 +1498,7 @@ export class StreamPermissions {
     this.pending.delete(requestId);
     if (p.timer) clearTimeout(p.timer);
     const message = this.unavailable(what, 'stop');
-    this.send(p.sessionId, p.nativeRequestId, { behavior: 'deny', message });
+    this.send(p.sessionId, p.nativeRequestId, { behavior: 'deny', message }, { by: 'nobody' });
     // the same guard as `decide`: one of two holds timing out must not walk
     // the session to `working` over the one that is still waiting (#1202)
     if (!this.holdsAnotherFor(p.sessionId, requestId)) {

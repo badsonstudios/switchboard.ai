@@ -125,7 +125,9 @@ request or answers it for you, and the five minutes below are the same everywher
 A request for permission does not wait for ever. If nobody answers within
 **five minutes**, switchboard declines it for you and tells the session that
 nobody answered. The session carries on without having done that thing, so a
-missed approval is work that did not happen.
+missed approval is work that did not happen. A session on **Codex** stops there
+instead: a refusal ends its turn, and it waits for your next message.
+([A worker session](23-using-codex.md#a-worker-session-on-codex) is told to go on.)
 
 **If nobody can see the window, it doesn't wait at all.** When the switchboard
 window is open but you couldn't see it if you looked — it is hidden, or on a

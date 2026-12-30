@@ -294,6 +294,8 @@ function harness(
     extraArgs?: string[];
     /** what the app tells a worker session with a start command (issue 2145) */
     appendSystemPrompt?: string;
+    /** a PM started it, on another AI than Claude (issue 2430) */
+    started?: boolean;
   }> = [];
   const upserted: PersistedSession[] = [];
   /** #1664: every immediate save, as the cards stood when it was asked for */
@@ -597,6 +599,7 @@ function harness(
           autonomy?: string;
           extraArgs?: readonly string[];
           appendSystemPrompt?: string;
+          started?: boolean;
         }
       ) => {
         if (opts.throwOnSpawn) throw new Error('spawn exploded');
@@ -615,6 +618,7 @@ function harness(
           ...(o?.autonomy ? { autonomy: o.autonomy } : {}),
           ...(o?.extraArgs ? { extraArgs: [...o.extraArgs] } : {}),
           ...(o?.appendSystemPrompt ? { appendSystemPrompt: o.appendSystemPrompt } : {}),
+          ...(o?.started !== undefined ? { started: o.started } : {}),
         });
         const id = spawnIds.shift() ?? record.id;
         knownIds.add(id);
@@ -5639,6 +5643,60 @@ describe('a refused sessions call answers null and says why — it never throws 
       h.call('sessions:setAutonomy', 'card-1', 'plan');
       expect(h.upserted.at(-1)?.autonomy).toBe('plan');
       expect(h.controlCalls).toContainEqual(['setMode', rec.id, 'plan']);
+    });
+
+    // issue 2430: a session a PM started on another AI goes through one rule for its
+    // mode, at every start and at every change. Claude's keep the way they had.
+    describe('the mode of a session a PM started', () => {
+      const startedBy = { cardId: 'pm', name: 'PM', at: 'x' };
+      const starts = (cap: (pm: string, want?: string) => string, held?: object) => ({
+        peek: (id: unknown) => (id === 'st' ? held : undefined),
+        claim: () => undefined,
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: () => undefined,
+        workerMode: cap,
+      });
+      const card = (providerId: string, over: Partial<PersistedSession> = {}) =>
+        priorCard({ folder: dir, identity: { title: 't', folder: dir, providerId }, autonomy: 'full-auto', ...over });
+      const again = { cardId: 'card-1', folder: '', title: 't' };
+
+      it('on another AI: what the PM has now, at a later start and when the user picks one', () => {
+        const cap = vi.fn(() => 'ask');
+        const h = harness(undefined, dir, { prior: card('generic', { startedBy }), startedSessions: starts(cap) });
+        h.call('sessions:create', { ...again, folder: dir });
+        expect(h.created[0]).toMatchObject({ autonomy: 'ask', started: true });
+        expect(cap).toHaveBeenCalledWith('pm', 'full-auto');
+        expect(h.upserted.at(-1)?.autonomy).toBe('ask');
+        expect(h.call('sessions:setAutonomy', 'card-1', 'auto-edit')).toBe('ask');
+        expect(h.upserted.at(-1)?.autonomy).toBe('ask');
+        expect(h.controlCalls.at(-1)).toEqual(['setMode', expect.any(String), 'ask']);
+      });
+
+      it('the first start of one, too', () => {
+        const held = { startId: 'st', prompt: 'Do it', worker: true, mode: 'auto-edit' };
+        const h = harness(undefined, dir, { startedSessions: starts(() => 'plan', held) });
+        h.call('sessions:create', { ...again, folder: dir, startId: 'st' });
+        // the held start was capped as it was read
+        expect(h.created[0]).toMatchObject({ autonomy: 'auto-edit', started: true });
+      });
+
+      it.each([
+        ['a worker on Claude', 'claude-code', { startedBy }],
+        ["the user's own session on another AI", 'generic', {}],
+      ])('%s keeps its own', (_what, providerId, over) => {
+        const cap = vi.fn(() => 'plan');
+        const h = harness(undefined, dir, {
+          prior: card(providerId, over),
+          startedSessions: starts(cap),
+          registered: ['generic', 'claude-code'],
+        });
+        h.call('sessions:create', { ...again, folder: dir });
+        expect(h.created[0].autonomy).toBe('full-auto');
+        expect(h.created[0]).not.toHaveProperty('started');
+        expect(h.call('sessions:setAutonomy', 'card-1', 'auto-edit')).toBe('auto-edit');
+        expect(cap).not.toHaveBeenCalled();
+      });
     });
 
     it('setAutonomy on a card with no live session only stores it, and an unknown mode reaches nothing', () => {

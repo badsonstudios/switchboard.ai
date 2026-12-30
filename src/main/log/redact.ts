@@ -16,6 +16,8 @@ const SECRET_VALUE_RES: RegExp[] = [
   // is the backstop that makes it safe to invite a user to paste one at all.
   /github_pat_[A-Za-z0-9_]{30,}/g,
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, // JWT
+  // our tool server's name on Codex: the random part is what keeps it ours (issue 2430)
+  /switchboard_[0-9a-f]{16}/g,
   /\b[0-9a-f]{32,}\b/gi, // long hex (session tokens, hashes-as-secrets)
 ];
 

@@ -135,6 +135,15 @@ export function stdioMcpServer(
   };
 }
 
+/**
+ * `systemPrompt`, as Codex's adapter 2.18.0 takes it (read in its source: text
+ * blocks only, none of them empty, and `append` is what leaves the agent's own
+ * words standing).
+ */
+export function systemPromptParam(text: string): Record<string, unknown> {
+  return { mode: 'append', content: [{ type: 'text', text }] };
+}
+
 /** `{mcpServers: [...]}` back out of what the `mcp` capability shaped, or `[]`. */
 export function readMcpServers(config: Record<string, unknown> | undefined): AcpMcpServer[] {
   const list = config?.mcpServers;
@@ -149,6 +158,8 @@ export function readMcpServers(config: Record<string, unknown> | undefined): Acp
 export interface AgentInfo {
   protocolVersion: number | undefined;
   loadSession: boolean;
+  /** it takes a `systemPrompt` with `session/new` and `session/load` (read in Codex's adapter 2.18.0) */
+  systemPrompt: boolean;
   image: boolean;
   authMethods: string[];
   /**
@@ -180,6 +191,7 @@ export function readInitialize(result: Record<string, unknown>): AgentInfo {
   return {
     protocolVersion: typeof result.protocolVersion === 'number' ? result.protocolVersion : undefined,
     loadSession: caps.loadSession === true,
+    systemPrompt: obj(obj(caps.sessionCapabilities)?.systemPrompt) !== undefined,
     image: prompt.image === true,
     authMethods: methods.map((m) => obj(m)?.id).filter((id): id is string => typeof id === 'string' && id !== ''),
     authMethodNames: methodNames(methods),

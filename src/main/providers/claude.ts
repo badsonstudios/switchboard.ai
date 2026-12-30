@@ -11,21 +11,7 @@ import os from 'os';
 import path from 'path';
 import { ProviderAdapter, SpawnOptions, SpawnRecipe } from '../extensibility/contributions';
 import { BUS_SERVER_NAME } from '../bus/bus-paths';
-import { NO_ASK_JOB_TOOLS } from '../../shared/pm-tools';
-import { OLD_REPORT_TOOL, REPORT_TOOL } from '../../shared/started-sessions';
-
-/**
- * The bus tools the CLI may run without asking. The two note tools (#1544)
- * only write the caller's own note. `report_to_pm` (#1844) is a
- * started session's one report: it changes nothing on disk, switchboard itself
- * refuses it for a session nobody started, and a prompt for it is a report
- * that never arrives when the user is away (a started session begins in ask,
- * and an unanswered request is declined after five minutes). The job tools
- * (issue 2172) keep the job record, and main refuses them for a session
- * they are not meant for. Every Claude session gets the whole list: a session
- * can become a PM session while it runs, and this is read when it starts.
- */
-const NO_ASK_TOOLS = ['set_session_note', 'set_waiting_note', REPORT_TOOL, OLD_REPORT_TOOL, ...NO_ASK_JOB_TOOLS] as const;
+import { NO_ASK_TOOLS } from '../bus/no-ask-tools';
 import type { BusLaunch } from '../bus/launch';
 import { SlashCommand } from '../../shared/slash-commands';
 // The transcript LOCATION is Claude's, so the check for "is this conversation

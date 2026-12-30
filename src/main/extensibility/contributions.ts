@@ -191,6 +191,15 @@ export interface ProviderCapabilities {
    * Absent: not known, and the briefing says "not known" — never a guess.
    */
   instructionFiles?: readonly string[];
+  /**
+   * What each of our modes is on this AI in a session a PM started, by what that
+   * mode really lets through (issue 2430). The one table for the start, for every
+   * later change of the mode, and for whether a start is allowed at all.
+   *
+   * Absent: nobody has checked this AI, so a PM can start one in full-auto only.
+   * Claude declares none and needs none: the modes are its own.
+   */
+  startedModes?: Partial<Record<AutonomyMode, string>>;
   // ── Per-AI surfaces (E40 item 05, #1288) ─────────────────────────────────
   //
   // The app's chrome around a session (what it cost, whether the AI's service
@@ -601,7 +610,7 @@ export interface SpawnOptions {
    * and effort ids. Only ever set alongside `resumeSessionId`, and only when
    * it was kept for THAT conversation. Absent: the agent's defaults stand.
    */
-  resumeSettings?: { model?: string; effort?: string };
+  resumeSettings?: { model?: string; effort?: string; brief?: string };
   /**
    * FORK the resumed conversation instead of continuing it (§5.5 Level 3).
    *
@@ -652,6 +661,8 @@ export interface SpawnOptions {
    * An adapter that has no such thing ignores it.
    */
   appendSystemPrompt?: string;
+  /** a PM started this session (issue 2430): `startedModes` is the table its mode goes by */
+  started?: boolean;
   /** extra settings to inject at spawn (S-02 mechanism); hooks land in E2-05 */
   settings?: Record<string, unknown>;
   /**

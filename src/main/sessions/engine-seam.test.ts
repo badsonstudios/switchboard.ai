@@ -808,7 +808,7 @@ describe('the grep: the control path speaks no provider wire (#1287)', TREE_WALK
       expect(code).toMatch(new RegExp(`manager\\.onEngineEvent\\(\\(sessionId, ev\\) => ${store}\\.ingest\\(sessionId, ev\\)\\)`));
     }
     // …and the router answers through the provider, not the transport
-    expect(code).toMatch(/manager\.answerPermission\(sessionId, requestId, decision\)/);
+    expect(code).toMatch(/manager\.answerPermission\(sessionId, requestId, decision, no\)/);
     expect(code).not.toMatch(/manager\.sendToTransport\(/);
   });
 });

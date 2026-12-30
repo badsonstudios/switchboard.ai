@@ -6,6 +6,7 @@ import { addItems, newJob } from './job-record';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL } from '../../shared/pm-tools';
 import { BUS_SERVER_NAME } from '../bus/bus-paths';
 import { TOOLS } from '../bus/bus-tools';
+import { BUILT_IN_WORKER_BRIEF } from './built-in-texts';
 import { pickUpText } from './resume-words';
 import { EMPTY_BOARD, commandInstructions, describeBoard, describeJob, jobName, jobOnBoard, pmCatchUp, pmStanding, settingsBlock, withProjectText, workerInstructions, workerPrompt } from './prompts';
 
@@ -223,6 +224,38 @@ describe('a worker session', () => {
     expect(out).toContain('End with `report_to_pm`.');
     expect(out).toContain('Then report_to_pm again.');
     expect(out).not.toMatch(/orchestrator/i);
+  });
+
+  // The groundwork for other AIs must not change a word for Claude (issue 2430)
+  it('on Claude it is word for word what it was: the brief, and the contract', () => {
+    expect(workerPrompt({ ...base, task: 'Look', windows: true })).toBe(
+      'Look\n\n# Brief\n\n[switchboard: this session was started by another session, "Runner", to do the task above. When the task is ' +
+        'finished, or you cannot finish it, call the switchboard tool report_to_pm EXACTLY ONCE with the outcome ("done", "failed" or ' +
+        '"blocked") and a short summary of what you did and what is left. That report is how "Runner" learns you are finished: ending ' +
+        'your turn without it tells it nothing. Do not report progress, and do not report twice. If you need a decision or an approval, ' +
+        'ask the user in the normal way; the user sees this session like any other.]'
+    );
+  });
+
+  it('on another AI: its own tools, the project’s rules by file, and what a no and a first command do (issue 2430)', () => {
+    const j = job();
+    const ai = { name: 'Codex', reads: ['AGENTS.md'] };
+    const out = workerInstructions({ ...base, brief: BUILT_IN_WORKER_BRIEF, ai, windows: true, job: j, item: j.items[0] });
+    expect(out).toContain('## While you run on Codex');
+    expect(out).toContain('report_to_pm, set_item_stage, set_session_note and set_waiting_note');
+    // names only Claude makes of a tool
+    expect(out).not.toContain('mcp__');
+    expect(out).toContain('look for CLAUDE.md and .claude/CLAUDE.md in the project');
+    expect(out).toContain('can hang for some minutes');
+    expect(out).toContain('Unless this session is in full-auto, a commit, a push');
+    expect(out).toContain('A no can end your turn');
+    // the task is not in here, so there is nothing "above"
+    expect(out).toContain('to do the task in its first message');
+    expect(out).not.toContain('the task above');
+    expect(out).toContain('Item: 12, "Fix it"');
+    const elsewhere = workerInstructions({ ...base, ai: { name: 'Mine', reads: ['CLAUDE.md'] } });
+    expect(elsewhere).not.toContain('look for CLAUDE.md');
+    expect(elsewhere).not.toContain('can hang');
   });
 
   it('with no item there is no item to talk about, and it still reports', () => {

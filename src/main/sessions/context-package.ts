@@ -812,8 +812,15 @@ const isBriefing = (b: FeedBlock): boolean => b.kind === 'user' && !b.sidechain 
 export const STILL_ANSWERING = ' …[still answering]';
 const isUnfinished = (b: FeedBlock): boolean => b.kind === 'assistant' && b.streaming === true && (b.text ?? '').trim() !== '';
 
+/** The most of an error another session is handed (issue 2430). One can hold the whole command that failed. */
+export const FAILURE_MAX = 1_000;
+
 /** Why a turn failed, as the app's words about the session and on one line (`AppLine`). */
-const failureLine = (b: FeedBlock): string => `[Switchboard, not the AI: a turn failed] ${(b.text ?? '').replace(/\s+/g, ' ').trim()}`;
+const failureLine = (b: FeedBlock): string => {
+  const why = (b.text ?? '').replace(/\s+/g, ' ').trim();
+  const shown = why.length > FAILURE_MAX ? `${why.slice(0, FAILURE_MAX)} …[the rest of the error is left out]` : why;
+  return `[Switchboard, not the AI: a turn failed] ${shown}`;
+};
 
 /** What only comes when the session went on after a failed turn. A prompt alone has got nowhere yet. */
 const WENT_ON: ReadonlySet<FeedBlock['kind']> = new Set(['assistant', 'thinking', 'tool', 'todos']);

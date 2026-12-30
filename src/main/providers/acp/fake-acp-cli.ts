@@ -4,6 +4,7 @@
 // (out/main/fake-acp-cli.js) and run under `electron --run-as-node`, exactly
 // like `fake-stream-cli.ts`.
 import { FakeAcpAgent } from './fake-acp-agent';
+import { callMcpTool } from './fake-mcp-client';
 
 const agent = new FakeAcpAgent({
   write: (frame) => {
@@ -11,6 +12,9 @@ const agent = new FakeAcpAgent({
   },
   requireAuth: process.env.FAKE_ACP_REQUIRE_AUTH === '1',
   cannotReopen: process.env.FAKE_ACP_CANNOT_REOPEN === '1',
+  noSystemPrompt: process.env.FAKE_ACP_NO_SYSTEM_PROMPT === '1',
+  ...(process.env.CODEX_CONFIG ? { config: process.env.CODEX_CONFIG } : {}),
+  callTool: callMcpTool,
 });
 
 let buf = '';

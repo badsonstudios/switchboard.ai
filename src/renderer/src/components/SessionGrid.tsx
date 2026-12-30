@@ -1824,7 +1824,11 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const setCardAutonomyTo = (next: Autonomy): void => {
     if (!cardId) return;
     setCardAutonomy(next);
-    void window.switchboard.sessions.setAutonomy(cardId, next);
+    // a session that a PM started on another AI gets no more than its PM has (issue 2430)
+    void Promise.resolve(window.switchboard.sessions.setAutonomy(cardId, next)).then((raw) => {
+      const kept = answered(raw);
+      if (isAutonomy(kept) && kept !== next) setCardAutonomy(kept);
+    });
   };
   // The per-card transport state (P2-E18-08b) lived here: the current mode, the
   // pending-restart flag, and the toggle that drove `sessions:setTransport`.

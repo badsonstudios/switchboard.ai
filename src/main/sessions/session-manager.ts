@@ -42,7 +42,7 @@ import {
 } from './session-state';
 import { streamStatusEvent } from './stream-status';
 import { refusedExtraArg } from '../../shared/claude-extra-args';
-import type { EngineEvent, EngineTranslator, PermissionRequestEvent } from './engine-events';
+import type { EngineEvent, EngineTranslator, PermissionRequestEvent, Refusal, TurnEndEvent } from './engine-events';
 import type { ControlVerdict } from '../../shared/control';
 
 /**
@@ -114,6 +114,13 @@ function extraArgsAtExit(
   return { extraArgs: [...lines], ...(refused ? { refusedExtraArg: refused } : {}) };
 }
 
+/** See `SessionManager.setRefusalAnswer`. */
+export interface RefusalAnswer {
+  takes(sessionId: string, refused: NonNullable<TurnEndEvent['refused']>): boolean;
+  /** false: nothing went in */
+  send(sessionId: string): boolean;
+}
+
 export class SessionManager {
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly listeners = new Set<(c: StatusChange) => void>();
@@ -155,6 +162,7 @@ export class SessionManager {
     | ((sessionId: string, ev: PermissionRequestEvent) => boolean)
     | null = null;
   private heldRequestProbe: ((sessionId: string) => boolean) | null = null;
+  private refusalAnswer: RefusalAnswer | null = null;
   /** Does the user want the AI's suggested next prompt (#1635)? Asked at each spawn. */
   private promptSuggestionsWanted: () => boolean = () => false;
   /**
@@ -509,7 +517,7 @@ export class SessionManager {
     opts?: {
       resumeSessionId?: string;
       /** kept settings for `resumeSessionId` (#1317), passed through to the adapter */
-      resumeSettings?: { model?: string; effort?: string };
+      resumeSettings?: { model?: string; effort?: string; brief?: string };
       /**
        * Fork `resumeSessionId` rather than continuing it (§5.5 Level 3,
        * P2-E11-12). Passed straight through to the adapter, which decides
@@ -528,6 +536,8 @@ export class SessionManager {
       extraArgs?: readonly string[];
       /** words for the AI's system prompt (issue 2145), passed through to the adapter */
       appendSystemPrompt?: string;
+      /** a PM started this session (issue 2430), passed through to the adapter */
+      started?: boolean;
       settings?: Record<string, unknown>;
       /** Which transport to ASK the adapter for (P2-E18-08a). The adapter
        *  answers in the recipe; a provider that cannot speak it returns a PTY
@@ -612,6 +622,7 @@ export class SessionManager {
         // only when there are some: an adapter sees exactly what it saw before
         ...(opts?.extraArgs?.length ? { extraArgs: opts.extraArgs } : {}),
         ...(opts?.appendSystemPrompt ? { appendSystemPrompt: opts.appendSystemPrompt } : {}),
+        ...(opts?.started ? { started: true } : {}),
         settings: Object.keys(settings).length > 0 ? settings : undefined,
         // Undefined when there is no bus, no `mcp` capability, or the adapter
         // declined — and the adapter then passes no `--mcp-config` at all, so
@@ -713,6 +724,8 @@ export class SessionManager {
       const translate = this.translatorFor(id, adapter.capabilities?.events);
       pump = (m) => {
         const events = this.translateFrame(id, translate, m);
+        // turns that ended with a no the app answers by itself (issue 2430)
+        const goesOn: SessionEvent[] = [];
         for (const ev of events) {
           // `conversation_reset` — the CLI saying, in as many words, that it
           // threw the conversation away. #753 is #748's defect in the second
@@ -822,7 +835,8 @@ export class SessionManager {
           // The EVENT, for the suppressor: whether a standing grant covers THIS
           // request is a question about the request itself (#974), and the
           // `permission-request` event carries the request (#1287).
-          if (status && !this.holdSuppressed(id, status, ev)) this.apply(id, status);
+          if (status && ev.type === 'turn-end' && this.answersRefusal(id, ev)) goesOn.push(status);
+          else if (status && !this.holdSuppressed(id, status, ev)) this.apply(id, status);
         }
         // The raw frame to the provider's own controls (#1287) — the ONLY raw
         // reader left, and it is the provider's: the replies to what its
@@ -840,6 +854,9 @@ export class SessionManager {
             }
           }
         }
+        // Everybody has seen the turn end, so the next one can begin. When no
+        // message went in after all, the session is as finished as it looks.
+        for (const status of goesOn) if (!this.sendAfterRefusal(id)) this.apply(id, status);
       };
       proc.onMessage(pump);
     }
@@ -1321,7 +1338,7 @@ export class SessionManager {
    * threw — the router's fail-open paths read false exactly as they always
    * read a failed write.
    */
-  answerPermission(id: string, requestId: string, decision: PermissionDecision): boolean {
+  answerPermission(id: string, requestId: string, decision: PermissionDecision, no?: Refusal): boolean {
     const control = this.sessionControls.get(id)?.controls.approvals;
     if (!control) {
       // A provider that RAISES requests but declares no way to answer them is
@@ -1331,7 +1348,7 @@ export class SessionManager {
       return false;
     }
     try {
-      return control.answer(requestId, decision) === true;
+      return control.answer(requestId, decision, no) === true;
     } catch (err) {
       this.log.error('provider approvals control threw', { sessionId: id, error: errorText(err) });
       return false;
@@ -1491,6 +1508,36 @@ export class SessionManager {
       } catch (err) {
         this.log.error('prompt-suggestions pause threw', { sessionId: id, error: errorText(err) });
       }
+    }
+  }
+
+  /**
+   * Who writes to a session whose turn a no has just ended (issue 2430,
+   * `worker-refusals.ts`). `takes` is asked before the end reaches the status: a
+   * session that is written to in the same breath never stopped being at work, so
+   * it does not flash as finished, say so, sleep, or count as idle. `send` writes,
+   * once every listener has seen the end.
+   */
+  setRefusalAnswer(answer: RefusalAnswer): void {
+    this.refusalAnswer = answer;
+  }
+
+  private answersRefusal(id: string, ev: TurnEndEvent): boolean {
+    if (!ev.refused || !this.refusalAnswer) return false;
+    try {
+      return this.refusalAnswer.takes(id, ev.refused);
+    } catch (err) {
+      this.log.error('asking who answers a refusal threw', { sessionId: id, error: errorText(err) });
+      return false;
+    }
+  }
+
+  private sendAfterRefusal(id: string): boolean {
+    try {
+      return this.refusalAnswer?.send(id) === true;
+    } catch (err) {
+      this.log.error('answering a refusal threw', { sessionId: id, error: errorText(err) });
+      return false;
     }
   }
 

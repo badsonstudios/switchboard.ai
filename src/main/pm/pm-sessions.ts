@@ -142,7 +142,9 @@ import {
   pmStanding,
   settingsBlock,
   withProjectText,
+  workerInstructions,
   workerPrompt,
+  type WorkerAi,
 } from './prompts';
 
 /**
@@ -170,6 +172,8 @@ export interface CardStart {
   allowAll?: boolean;
   /** the AI it must run on; absent = the user's default */
   ai?: string;
+  /** a PM started it (issue 2430): its mode goes through that AI's table for such sessions */
+  worker?: true;
   /** words added to its system prompt, on this start and every later one of the card (issue 2145). A PM's are its own (`standingFor`) */
   standing?: string;
   /** `prompt` is this command and nothing else; it goes in only when the AI has a command of this name */
@@ -1297,7 +1301,7 @@ export class PmSessions {
    * command ALONE, because Claude hands everything after a command to it as
    * arguments; the rest is `standing`.
    */
-  workerPromptFor(cardId: string, start: PmStart, pmName: string, task: string): WorkerWords {
+  workerPromptFor(cardId: string, start: PmStart, pmName: string, task: string, ai?: WorkerAi): WorkerWords {
     const jobs = currentJobs(this.recordOf(cardId));
     const job = start.item ? jobs.find((j) => j.id === start.item?.jobId) : jobs.at(-1);
     const item = job && start.item ? itemIn(job, start.item.id) : undefined;
@@ -1315,6 +1319,11 @@ export class PmSessions {
       ...(start.noRemote ? { noRemote: true as const } : {}),
       purpose: start.item?.purpose ?? 'work',
     };
+    // On another AI everything but the task goes in with the conversation, at every
+    // start of it (issue 2430): these words are kept on its card.
+    if (ai && !start.command) {
+      return { prompt: task, standing: workerInstructions({ ...words, ai, windows: process.platform === 'win32' }) };
+    }
     if (!start.command) return { prompt: workerPrompt(words) };
     return {
       prompt: start.command,

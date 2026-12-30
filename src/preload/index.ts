@@ -686,7 +686,7 @@ const api = {
       ipcRenderer.invoke('sessions:briefingText', ref),
     setTaskLabel: (cardId: string, label: string): Promise<void> =>
       ipcRenderer.invoke('sessions:setTaskLabel', cardId, label),
-    setAutonomy: (cardId: string, autonomy: AutonomyMode): Promise<void> =>
+    setAutonomy: (cardId: string, autonomy: AutonomyMode): Promise<AutonomyMode | undefined> =>
       ipcRenderer.invoke('sessions:setAutonomy', cardId, autonomy),
     // NO `setTransport` (#952). It chose a card's transport (P2-E18-08b) and
     // applied to the NEXT spawn, like autonomy — the CLI cannot change either on a

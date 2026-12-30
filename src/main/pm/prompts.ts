@@ -440,6 +440,45 @@ function stagesLine(job: Job, item: JobItem, purpose: WorkerPurpose, reviewer: b
         `Leave "${stages[stages.length - 1]}" to the PM, which ends the item once its work has landed.`;
 }
 
+/** An AI that is not Claude, as far as a worker session's words go (issue 2430). */
+export interface WorkerAi {
+  name: string;
+  /** the instruction files it reads by itself in a project's folder; absent = not known */
+  reads?: readonly string[];
+}
+
+/** The file with a project's rules for Claude: what a worker on another AI has to be sent to. */
+const PROJECT_RULES_FILE = 'CLAUDE.md';
+
+/**
+ * What is not the same for a worker session on another AI (issue 2430; measured in
+ * `spike/findings/2343-other-ais.md`). It says which AI it speaks of, because the
+ * card keeps these words and the user can move it to another one.
+ */
+function otherAiLines(ai: WorkerAi, windows: boolean): string[] {
+  return [
+    `The switchboard tools you have for this are ${REPORT_TOOL}, ${SET_STAGE_TOOL}, set_session_note and set_waiting_note. ` +
+      `${ai.name} may show them under a longer name; they need no approval.`,
+    ...(ai.reads?.includes(PROJECT_RULES_FILE)
+      ? []
+      : [
+          `This project may keep its rules in ${PROJECT_RULES_FILE}, which ${ai.name} does not read by itself. Before anything else, ` +
+            `look for ${PROJECT_RULES_FILE} and .claude/${PROJECT_RULES_FILE} in the project's folder, and read what is there and ` +
+            'the files it names as rules. They hold for you too. What they say about tools or commands that only Claude has does not.',
+        ]),
+    ...(windows
+      ? [
+          'On Windows the first command of a session can hang for some minutes without any output, while its safety is set up. ' +
+            'That is normal: wait for it, and do not start it again or go around it.',
+        ]
+      : []),
+    'Unless this session is in full-auto, a commit, a push and everything that needs the network is a question to the user, ' +
+      'and so is a change to a file. Ask in the normal way, by trying it.',
+    'A no can end your turn. When it does, switchboard writes to you what was refused: go on without it then, or report. ' +
+      'Do not try to get the same thing done another way.',
+  ];
+}
+
 export interface WorkerPromptInput {
   pmName: string;
   /** what the PM session wrote */
@@ -457,6 +496,10 @@ export interface WorkerPromptInput {
   /** there is no remote, so no pull request either */
   noRemote?: true;
   purpose: WorkerPurpose;
+  /** the AI it runs on, when that is not Claude (issue 2430) */
+  ai?: WorkerAi;
+  /** the computer runs Windows; only another AI is told what that means for it */
+  windows?: boolean;
 }
 
 /**
@@ -484,7 +527,12 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
   const item = facts.length > 0 ? `\n\n## Your item\n\n${facts.map((f) => `- ${f}`).join('\n')}` : '';
   // a brief the user made their own may have the tool's earlier name (issue 2258)
   const brief = withProjectText(w.brief, (w.rules ?? NO_RULES).workerBrief, 'worker brief').replaceAll(OLD_REPORT_TOOL, REPORT_TOOL);
-  return `${brief}${item}\n\n${workerPreamble(w.pmName)}`;
+  if (!w.ai) return `${brief}${item}\n\n${workerPreamble(w.pmName)}`;
+  const own = `\n\n## While you run on ${w.ai.name}\n\n${otherAiLines(w.ai, w.windows === true).map((l) => `- ${l}`).join('\n')}`;
+  // It is not in the prompt here, so there is no task "above"; and the long names are Claude's
+  return `${brief}${item}${own}\n\n${workerPreamble(w.pmName, 'to do the task in its first message')}`
+    .replaceAll(` (its full name is ${SET_STAGE_TOOL_FULL})`, '')
+    .replaceAll('mcp__switchboard__', '');
 }
 
 /**
