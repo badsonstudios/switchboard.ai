@@ -584,16 +584,33 @@ programs can slow a computer down just as badly as one busy one:
   `git status` run at a time, and they are ended after five minutes.
   A `startMaxMs` in the hundreds means that starting any program is slow on this
   computer, which usually is the antivirus.
+
+**All the programs on the computer** are counted too, in a line of their own that
+says `running programs`. Switchboard does that only when there is a reason, which
+is the `why` on the line:
+
+- **`slow`**: switchboard itself had not answered for a second or more. Waking
+  up from sleep doesn't count when Windows says that the computer slept. On some
+  laptops it doesn't say so after standby, and then there can be such a line
+  though nothing was slow. If it stays slow, it counts again after ten
+  minutes at the earliest, and after up to an hour when counting is slow as well.
+- **`report`**: you sent a [problem report](#sending-a-problem-report).
+
+While nothing is wrong it doesn't count at all. So leftover programs that don't
+slow switchboard down show only in a problem report. (Up to version 0.9.1 it
+counted every minute, which on Windows kept *WMI Provider Host* busy.)
+
 - **`sysProcs`** is how many programs are running on the whole machine, and
   **`sysTop`** lists the most common ones by name, for example
-  `"node.exe": 122`. If that number climbs over a day, something is leaving
-  programs behind. If `children` stays small while it climbs, the leftovers
-  aren't switchboard's own.
+  `"node.exe": 122`. If one number is far higher than you would expect,
+  something is leaving programs behind. If `children` is small on the `cpu heartbeat`
+  line nearest to it, the leftovers aren't switchboard's own. Windows
+  shortens long names here: `runtimebroke...` is `runtimebroker.exe`.
 - **`sysEnumMs`** is how long counting took, in thousandths of a second. On a
   healthy machine that's well under a second. If it's many seconds, starting
   any program on the machine has become slow, which usually means antivirus or
-  the disk is struggling. If a count is still running when the next line is
-  written, the line says so with `sysEnumPendingMs`.
+  the disk is struggling. A count that takes more than half a minute is given up,
+  and the line says so with `sysEnumError`.
 
 Busy minutes are recorded as warnings, so they stand out when you read back
 through the file, and the first line covers the minute from launch onwards —
@@ -624,13 +641,21 @@ your browser not opening — the dialog stays open with the reason written next
 to the button, and everything you typed is still there, so you can pick another
 option and send again.
 
-**Closing the box while it is still sending does not cancel the report.** It is
-already on its way: a GitHub issue that gets filed still opens in your browser,
-and nothing else happens — the app does not pull you back to where you were
-when you pressed Send.
+**Closing the box before the report has gone out takes it back**, with **Cancel** or
+`Esc`. No browser opens, and a line above your sessions says that nothing was sent.
+What you typed is still there the next time you open the box. While the button says
+**Sending…**, a click beside the box does nothing, so clicking back from Explorer
+does not stop the report.
+
+Once GitHub is getting the issue, it is too late: then the issue is there, and it
+opens in your browser. If GitHub doesn't answer, the line says that the report may have
+reached it already. Look there before you send it again.
+
+If you quit switchboard while a report is being sent, it doesn't wait for the report. The log
+says that it was not sent, or that this isn't known.
 
 **Whichever you choose, the zip is always written and always shown to you in
-Explorer.** What is in it, and what is not, is [below](#what-is-in-the-zip).
+Explorer**, unless you cancelled. What is in it, and what is not, is [below](#what-is-in-the-zip).
 The box says the same in short.
 
 **Reports about speed carry their numbers in the text**, not only in the zip: how
@@ -640,10 +665,15 @@ means a report about sluggishness is useful the moment it arrives, without
 anyone having to ask for the file first. If the detailed recording has never
 been switched on, the report says so rather than leaving a gap.
 
+**It also says how many programs are running on the computer, and which ones the
+most often**, because leftover programs can slow everything down. The report waits
+up to ten seconds for that list. If it takes longer, the report goes out without
+it and says so.
+
 **The zip is never attached for you.** GitHub only accepts file attachments
 through its website. So the report carries the useful details as text — your
 description, the version and system information, any recent minutes where the
-app was working unusually hard, and the performance summary — and the zip waits
+app was working unusually hard, the programs that were running when it was slow, and the performance summary — and the zip waits
 in your folder. Drag it onto the issue to attach it.
 
 Those busy-minute lines also record **how long it had been since you last
@@ -662,7 +692,8 @@ It contains:
 - switchboard's log files;
 - your saved layout and settings (`workspace.json`);
 - a short summary of your build and your computer: versions, Windows version,
-  number of processor cores, memory;
+  number of processor cores, memory, how many programs are running and the most
+  common ones;
 - the performance summary and, if you ever switched it on, the detailed timings
   described in [When it feels slow](19-performance.md).
 
@@ -678,6 +709,7 @@ is the same one everywhere in that zip, so the log can still be followed:
 | your user name, your computer's name, an e-mail address | `user`, `computer`, `e-mail 1` |
 | another computer or server, by name or by number | `address 5` |
 | an AI you added yourself | `AI 1` |
+| a program that isn't widely known | `program 2` |
 | a commit | `hash 4` |
 | an extra option you gave Claude | its name, not what you set it to: `--agent=[...]` |
 | job texts, reports, notes, drafts, reasons, your own commands | left out; only how long they were |

@@ -31,6 +31,7 @@ import { NEEDS_YOU_SOUND, SOUND_BANK } from '../../shared/sounds';
 import { catalogEntries, shippedRegistry } from '../ai-catalog/catalog';
 import { COMMON_BRANCHES, isErrorCode } from './known-words';
 import { isStandardAcpWord } from '../providers/acp/standard-words';
+import { QPROCESS_NAME_CHARS, type CensusFields } from './process-census';
 import { isAbsolutePath, isHash, isOrdinary, isOurs, option, StandIns, type MachineNames, type StandInKind } from './stand-ins';
 
 type Rule =
@@ -144,9 +145,16 @@ const COMMON_PROGRAMS = new Set(
   `svchost conhost cmd powershell pwsh openconsole windowsterminal node claude codex git git-remote-https bash sh ssh ssh-agent rg
   electron switchboard switchboard.ai msedge msedgewebview2 chrome firefox explorer runtimebroker dllhost taskhostw tasklist
   searchindexer searchhost searchprotocolhost msmpeng system registry csrss lsass services wininit winlogon dwm fontdrvhost
-  smss spoolsv sihost ctfmon wmiprvse audiodg code dotnet python python3 npm npx java docker wsl wslhost wslservice vmmem
+  smss spoolsv qprocess sihost ctfmon wmiprvse audiodg code dotnet python python3 npm npx java docker wsl wslhost wslservice vmmem
   systemd init launchd kthreadd zsh fish kworker xorg gnome-shell finder mds mdworker windowserver
   idle memory secure`.split(/\s+/)
+);
+/** `qprocess` shortens a name, so a shortened one is known by how a known one begins: with its dots, or just cut off. */
+const CUT_PROGRAMS = new Set(
+  [...COMMON_PROGRAMS]
+    .map((p) => `${p}.exe`)
+    .filter((p) => p.length > QPROCESS_NAME_CHARS)
+    .flatMap((p) => [`${p.slice(0, QPROCESS_NAME_CHARS - 3)}...`, p.slice(0, QPROCESS_NAME_CHARS)])
 );
 /** Chromium's own names for its helper processes, as Electron reports them. */
 const HELPER_PROCESS = /^(?:Network|Audio|Storage|Video Capture|Node|Proxy Resolver|Data Decoder|Tracing)(?: ?Utility)?(?: ?Service)?$/;
@@ -309,6 +317,13 @@ export class ReportWords {
     return this.line(line, LOG_FIELDS);
   }
 
+  /** How many programs run on the computer, and which most, in one line (issue 2448). */
+  programs(f: CensusFields): string {
+    if (typeof f.sysProcs !== 'number') return typeof f.sysEnumError === 'string' ? `could not be listed: ${this.text(f.sysEnumError)}` : programCount(f);
+    const top = (this.record(f, LOG_FIELDS).sysTop ?? {}) as Record<string, number>;
+    return `${programCount(f)}; most common: ${Object.entries(top).map(([name, n]) => `${name} ${n}`).join(', ')}`;
+  }
+
   /** Free text of ours that may quote a path: why a file is missing. */
   text(s: string): string {
     return this.to.text(s);
@@ -425,7 +440,7 @@ export class ReportWords {
 
   private program(name: string): string {
     const bare = name.replace(/\.exe$/i, '').toLowerCase().replace(/(?<=[a-z])[\d.]+$/, '');
-    if (COMMON_PROGRAMS.has(bare) || HELPER_PROCESS.test(name)) return name;
+    if (COMMON_PROGRAMS.has(bare) || CUT_PROGRAMS.has(name.toLowerCase()) || HELPER_PROCESS.test(name)) return name;
     return this.to.name('program', name);
   }
 
@@ -521,6 +536,14 @@ export class ReportWords {
       ? this.to.name('address', v)
       : said;
   }
+}
+
+/** The part of that line that needs no table: no name is in it. */
+export function programCount(f: CensusFields | undefined): string {
+  if (f === undefined) return 'not counted';
+  if (typeof f.sysProcs === 'number') return `${f.sysProcs} running, counted in ${String(f.sysEnumMs)} ms`;
+  if (typeof f.sysEnumPendingMs === 'number') return `not counted: the list did not come within ${Math.round(f.sysEnumPendingMs / 1000)} s`;
+  return 'could not be listed';
 }
 
 /** The branch this build came from, when it says nothing: a release or a common name. */

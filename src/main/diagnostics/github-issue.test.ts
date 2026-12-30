@@ -105,6 +105,23 @@ describe('createIssue — the happy path', () => {
 });
 
 describe('createIssue — every refusal gets its own name', () => {
+  it('posts nothing when it was cancelled while the token was looked for (issue 2448)', async () => {
+    const fetchImpl = fetchStub(() => Promise.resolve(res(201)));
+    let cancelled = false;
+    const slow: TokenSource[] = [
+      {
+        id: 'test',
+        resolve: () => {
+          cancelled = true;
+          return Promise.resolve(TOKEN);
+        },
+      },
+    ];
+    const r = await createIssue({ title: 't', body: 'b', version: '1', tokenSources: slow, fetchImpl, mayPost: () => !cancelled });
+    expect(r.ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('says no-token when nothing local can supply one, and never calls out', async () => {
     const fetchImpl = fetchStub(() => Promise.resolve(res(201)));
     const r = await createIssue({

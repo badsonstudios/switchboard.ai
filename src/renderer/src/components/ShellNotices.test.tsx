@@ -41,6 +41,8 @@ const props = (over: Partial<ShellNoticesProps> = {}): ShellNoticesProps => ({
   lostDispatches: [],
   onLostDispatchRead: vi.fn(),
   quiet: null,
+  reportTakenBack: null,
+  onReportTakenBackRead: vi.fn(),
   ...over,
 });
 
@@ -168,6 +170,18 @@ describe('a monitor that is back', () => {
     expect(p.onRestoreLayout).toHaveBeenCalled();
     await click(button('restore-no'));
     expect(p.onDismissOffer).toHaveBeenCalled();
+  });
+});
+
+describe('a problem report that was taken back (issue 2448)', () => {
+  it('says that nothing was sent, or that it is not known', async () => {
+    const p = await render({ reportTakenBack: 'not-sent' });
+    expect(notice('report-taken-back')?.textContent).toContain('Nothing was sent.');
+    await click(button('report-taken-back-read'));
+    expect(p.onReportTakenBackRead).toHaveBeenCalled();
+    await render({ reportTakenBack: 'maybe-sent' });
+    expect(notice('report-taken-back')?.textContent).toContain('it may have reached GitHub already');
+    expect(notice('report-taken-back')?.textContent).not.toContain('Nothing was sent');
   });
 });
 

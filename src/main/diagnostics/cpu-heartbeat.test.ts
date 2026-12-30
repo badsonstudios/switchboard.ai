@@ -40,6 +40,7 @@ function harness(opts: {
   now?: () => number;
   mono?: () => number;
   idleSec?: () => number;
+  onSlow?: () => void;
 }) {
   const log = fakeLog();
   const hb = new CpuHeartbeat({
@@ -50,6 +51,7 @@ function harness(opts: {
     counters: opts.counters,
     mono: opts.mono,
     idleSec: opts.idleSec,
+    onSlow: opts.onSlow,
   });
   return { hb, log };
 }
@@ -445,6 +447,68 @@ describe('CpuHeartbeat — the lag gauge', () => {
   });
 });
 
+
+describe('CpuHeartbeat: telling somebody that the app was slow (issue 2448)', () => {
+  /** Each step is one tick: how far the wall clock and the monotonic one moved. */
+  function told(steps: { wall: number; mono?: number; wokeAfter?: boolean }[], withMono = true): number {
+    let wall = 0;
+    let mono = 0;
+    const onSlow = vi.fn();
+    const { hb } = harness({ now: () => wall, onSlow, ...(withMono ? { mono: () => mono } : {}) });
+    vi.useFakeTimers();
+    try {
+      hb.start();
+      for (const s of steps) {
+        wall += s.wall;
+        mono += s.mono ?? s.wall;
+        vi.advanceTimersByTime(LAG_TICK_MS);
+        if (s.wokeAfter) hb.clockJumped();
+      }
+      return onSlow.mock.calls.length;
+    } finally {
+      hb.stop();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  }
+  const quiet = { wall: LAG_TICK_MS };
+  const stall = { wall: LAG_TICK_MS + LAG_WARN_MS };
+
+  it('tells once for a stall of a second, one tick after it, and never in a quiet minute', () => {
+    expect(told([stall])).toBe(0);
+    expect(told([stall, quiet, quiet, quiet])).toBe(1);
+    expect(told([stall, quiet, quiet, quiet], false)).toBe(1);
+    expect(told(Array.from({ length: 60 }, () => ({ wall: LAG_TICK_MS + LAG_WARN_MS - 1 })))).toBe(0);
+  });
+
+  it('⭐ a computer that slept is not a slow app, also when `resume` comes after the first tick', () => {
+    expect(told([{ wall: 3_600_000, wokeAfter: true }, quiet, quiet])).toBe(0);
+    // no `resume` at all: the monotonic clock did not see the time pass
+    expect(told([{ wall: 3_600_000, mono: LAG_TICK_MS }, quiet, quiet])).toBe(0);
+  });
+
+  it('a listener that throws costs nothing: the gauge goes on', () => {
+    let t = 0;
+    const { hb } = harness({
+      now: () => t,
+      onSlow: () => {
+        throw new Error('no');
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      hb.start();
+      for (const step of [stall.wall, quiet.wall, stall.wall + 500]) {
+        t += step;
+        expect(() => vi.advanceTimersByTime(LAG_TICK_MS)).not.toThrow();
+      }
+      expect(hb.beat()?.lagMaxMs).toBe(LAG_WARN_MS + 500);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+});
 
 // ── #1031: the three fields that make a lag reading mean something ──────────
 //

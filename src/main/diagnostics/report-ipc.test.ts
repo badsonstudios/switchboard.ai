@@ -11,6 +11,8 @@ import type { CreateIssueDeps, CreateIssueResult } from './github-issue';
 import {
   GITHUB_TOKEN_SECRET_KEY,
   REPORT_REPO,
+  mayHaveBeenFiled,
+  type ReportProblem,
   type ReportResult,
   type ReportStatus,
   type ReportWriteResult,
@@ -32,6 +34,7 @@ function fakeBroker() {
   return {
     broker,
     submit: (draft: unknown) => handlers.get('diag:submit')?.(null, draft) as Promise<ReportResult>,
+    cancel: () => handlers.get('diag:cancel')?.(null),
     status: () => handlers.get('diag:reportStatus')?.(null) as Promise<ReportStatus>,
     setToken: (v: unknown) =>
       handlers.get('diag:setGitHubToken')?.(null, v) as Promise<ReportWriteResult>,
@@ -47,6 +50,7 @@ function harness(
     writeOk?: boolean;
     outDirIsAFile?: boolean;
     tokenSources?: () => TokenSource[];
+    programs?: () => Promise<Record<string, unknown>>;
   } = {}
 ) {
   const root = tempDir('sb-report-ipc-');
@@ -108,13 +112,14 @@ function harness(
   } as unknown as Logger;
 
   const f = fakeBroker();
-  registerReportIpc({
+  const { quitting } = registerReportIpc({
     broker: f.broker,
     log,
     secrets,
     bundleDeps,
     sh: { showItemInFolder, openExternal },
     fileIssue,
+    ...(opts.programs ? { programs: opts.programs } : {}),
     // THE CREDENTIAL STORE SOURCE ONLY — deliberately never `ghCliToken`.
     // Without this the chain falls through to the real one and the suite shells
     // out to `gh auth token` on whoever's machine is running it: slow, a live
@@ -124,6 +129,7 @@ function harness(
   });
   return {
     ...f,
+    quitting,
     showItemInFolder,
     openExternal,
     setSecret,
@@ -328,6 +334,164 @@ describe('diag:submit — destinations', () => {
       expect(h.openExternal).not.toHaveBeenCalled();
     }
   );
+});
+
+describe('diag:submit: the programs running on the computer (issue 2448)', () => {
+  it('the number and the most common names are in the ticket, an unknown name replaced', async () => {
+    const h = harness({
+      ghToken: 't',
+      programs: () => Promise.resolve({ sysProcs: 812, sysEnumMs: 180, sysTop: { 'node.exe': 122, 'Malarkey.exe': 9 } }),
+    });
+    await h.submit({ subject: 's', description: 'd', destination: 'github' });
+    const body = h.fileIssue.mock.calls[0][0].body;
+    expect(body).toContain('programs:      812 running, counted in 180 ms; most common: node.exe 122, program 1 9');
+    expect(body).not.toContain('Malarkey');
+  });
+
+  it('a list that did not come in time is said, and the report goes out', async () => {
+    const h = harness({ ghToken: 't', programs: () => Promise.resolve({ sysEnumPendingMs: 10_004 }) });
+    const r = await h.submit({ subject: 's', description: 'd', destination: 'github' });
+    expect(r.ok).toBe(true);
+    expect(h.fileIssue.mock.calls[0][0].body).toContain('programs:      not counted: the list did not come within 10 s');
+  });
+
+  it('is not asked for a report without a subject', async () => {
+    const programs = vi.fn(() => Promise.resolve({}));
+    await harness({ programs }).submit({ subject: ' ', description: 'd', destination: 'zip' });
+    expect(programs).not.toHaveBeenCalled();
+  });
+});
+
+describe('diag:cancel: what is not out yet stays in (issue 2448)', () => {
+  const draft = { subject: 's', description: 'd', destination: 'github' };
+
+  it('⭐ cancelled while the list is being made: nothing is built, shown or sent', async () => {
+    let listed!: (f: Record<string, unknown>) => void;
+    const h = harness({ ghToken: 't', programs: () => new Promise((resolve) => (listed = resolve)) });
+    const sent = h.submit(draft);
+    h.cancel();
+    listed({ sysProcs: 3 });
+    expect(await sent).toMatchObject({ ok: false, url: null, bundle: { path: null } });
+    expect(h.fileIssue).not.toHaveBeenCalled();
+    expect(h.openExternal).not.toHaveBeenCalled();
+    expect(h.showItemInFolder).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(h.root, 'out'))).toBe(false);
+  });
+
+  it('cancelled while the zip is being made: nothing is shown or sent', async () => {
+    const h = harness({ ghToken: 't' });
+    const sent = h.submit(draft);
+    await Promise.resolve(); // past the list, into the zip
+    h.cancel();
+    await sent;
+    expect(h.fileIssue).not.toHaveBeenCalled();
+    expect(h.showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  it('cancelled while a GitHub sign-in is looked for: no browser opens', async () => {
+    const h = harness();
+    h.fileIssue.mockImplementation((d) => {
+      h.cancel();
+      expect(d.mayPost?.()).toBe(false);
+      return Promise.resolve({ ok: false, url: null, number: null, problem: 'no-token' });
+    });
+    expect((await h.submit(draft)).ok).toBe(false);
+    expect(h.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('too late: an issue that was filed is told, so that it can be closed', async () => {
+    const h = harness({ ghToken: 't' });
+    h.fileIssue.mockImplementation(() => {
+      h.cancel();
+      return Promise.resolve({ ok: true, url: 'https://github.com/o/r/issues/9', number: 9 });
+    });
+    expect(await h.submit(draft)).toMatchObject({ ok: true, number: 9 });
+  });
+
+  /** the post leaves, the user cancels, and then `problem` is all there is */
+  const leftThenCancelled = async (problem: ReportProblem) => {
+    const h = harness({ ghToken: 't' });
+    h.fileIssue.mockImplementation((d) => {
+      expect(d.mayPost?.()).toBe(true);
+      h.cancel();
+      return Promise.resolve({ ok: false, url: null, number: null, problem });
+    });
+    const result = await h.submit(draft);
+    const said = [...h.info.mock.calls, ...h.warn.mock.calls].map((c) => String(c[0]));
+    return { result, said };
+  };
+
+  it('⭐ too late, and GitHub did not answer: never says that nothing was sent', async () => {
+    for (const problem of ['network', 'refused'] as const) {
+      const { result, said } = await leftThenCancelled(problem);
+      expect(said).toContain('report cancelled too late, it is not known whether github has it');
+      expect(said).not.toContain('report cancelled, nothing was sent');
+      expect(result).toMatchObject({ ok: false, problem });
+      expect(mayHaveBeenFiled(result.problem)).toBe(true);
+    }
+  });
+
+  it('too late, and GitHub did not let it in: there is no issue, and the log says why', async () => {
+    const { result, said } = await leftThenCancelled('auth');
+    expect(said).toContain('report cancelled, github had refused it');
+    expect(mayHaveBeenFiled(result.problem)).toBe(false);
+  });
+
+  it('does not wait for a slow list once it is cancelled', async () => {
+    const h = harness({ programs: () => new Promise(() => {}) });
+    const sent = h.submit(draft);
+    h.cancel();
+    expect((await sent).ok).toBe(false);
+    expect(h.info).toHaveBeenCalledWith('report cancelled, nothing was sent');
+  });
+
+  it('a cancel with nothing on its way, or an earlier one, does not stop the next report', async () => {
+    const h = harness({ ghToken: 't' });
+    h.cancel();
+    const first = h.submit(draft);
+    h.cancel();
+    const second = h.submit(draft);
+    expect((await first).ok).toBe(false);
+    expect((await second).ok).toBe(true);
+    expect(h.fileIssue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('quitting while a report is being sent (issue 2448)', () => {
+  const draft = { subject: 's', description: 'd', destination: 'github' };
+  const said = (h: ReturnType<typeof harness>): string[] =>
+    [...h.info.mock.calls, ...h.warn.mock.calls].map((c) => String(c[0])).filter((m) => /quit|closed|cancelled/.test(m));
+
+  it('⭐ says once that it was not sent, and nothing goes out after that', async () => {
+    let listed!: (f: Record<string, unknown>) => void;
+    const h = harness({ ghToken: 't', programs: () => new Promise((resolve) => (listed = resolve)) });
+    const sent = h.submit(draft);
+    h.quitting();
+    h.quitting(); // a Windows shutdown, and then the quit
+    listed({ sysProcs: 3 });
+    await sent;
+    expect(said(h)).toEqual(['the app was closed while a report was being sent, it was not sent']);
+    expect(h.fileIssue).not.toHaveBeenCalled();
+  });
+
+  it('says that it is not known, once the report has left', async () => {
+    const h = harness({ ghToken: 't' });
+    h.fileIssue.mockImplementation((d) => {
+      d.mayPost?.();
+      h.quitting();
+      return Promise.resolve({ ok: false, url: null, number: null, problem: 'network' });
+    });
+    await h.submit(draft);
+    expect(said(h)).toEqual(['the app was closed while a report was being sent, it is not known whether it went out']);
+  });
+
+  it('says nothing when no report is on its way', async () => {
+    const h = harness({ ghToken: 't' });
+    h.quitting();
+    await h.submit(draft);
+    h.quitting();
+    expect(said(h)).toEqual([]);
+  });
 });
 
 describe('the credential channels', () => {

@@ -546,6 +546,8 @@ export function App(): React.JSX.Element {
   // yet", which the dialog renders as unknown rather than as "no credential".
   const [reportOpen, setReportOpen] = useState(false);
   const [reportStatus, setReportStatus] = useState<ReportStatus | null>(null);
+  /** what became of a report that was taken back (issue 2448), until it is read or the box is opened again */
+  const [reportTakenBack, setReportTakenBack] = useState<'not-sent' | 'maybe-sent' | null>(null);
   // Help ▸ Feature request… (#1008). No status to fetch — unlike the report
   // dialog there is no credential involved and nothing to ask main about
   // before the window opens, because neither channel posts anything.
@@ -1399,6 +1401,7 @@ export function App(): React.JSX.Element {
     // Cleared FIRST, so the dialog cannot show last time's answer while this
     // one is in flight — the `openSettings` rule, for its reason.
     setReportStatus(null);
+    setReportTakenBack(null);
     setReportOpen(true);
     // THE TWIN CLOSES (#1008). Defensive since #1020: the keyboard guard now
     // refuses the other Help item while either is open, and only the top of
@@ -3870,7 +3873,9 @@ export function App(): React.JSX.Element {
         open={reportOpen}
         onClose={() => setReportOpen(false)}
         status={reportStatus}
-        onSubmit={async (draft) => {
+        onTakenBack={(maybeSent) => setReportTakenBack(maybeSent ? 'maybe-sent' : 'not-sent')}
+        onSubmit={async (draft, signal) => {
+          setReportTakenBack(null);
           // E21's numbers join the report HERE rather than in the dialog (#927).
           // The dialog's job is a subject and a description; it does not need to
           // know this feature exists, and the bridge call is already here.
@@ -3886,6 +3891,8 @@ export function App(): React.JSX.Element {
             perf = undefined;
           }
           const full: ReportDraft = { ...draft, ...(perf ? { perf } : {}) };
+          if (signal.aborted) return unavailableReport(draft.destination);
+          signal.addEventListener('abort', () => void bridge.diagnostics?.cancel?.().catch(() => {}));
 
           const answer = bridge.diagnostics?.submit?.(full);
           // No namespace, or a refusal: a real result saying nothing was sent,
@@ -4009,6 +4016,8 @@ export function App(): React.JSX.Element {
         lostDispatches={lostDispatches}
         onLostDispatchRead={(cardId) => setLostDispatches((prev) => prev.filter((d) => d.cardId !== cardId))}
         quiet={quietState}
+        reportTakenBack={reportTakenBack}
+        onReportTakenBackRead={() => setReportTakenBack(null)}
       />
       {/* #1143: the sessions, listed across the top instead of down the left.
           Gated INSIDE like the banners above so the shell column stays a

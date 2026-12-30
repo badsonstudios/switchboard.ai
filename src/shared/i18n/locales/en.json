@@ -2984,6 +2984,8 @@
     "submit": "Send report",
     "cancel": "Cancel",
     "working": "Sending…",
+    "takenBack": "You took the problem report back. Nothing was sent.",
+    "takenBackMaybeSent": "You took the problem report back, but it may have reached GitHub already. Look there before you send it again.",
     "statusUnknown": "Checking this machine for a GitHub sign-in…",
     "tokenNotStored": "That token could not be saved on this machine, so nothing was stored.",
     "bundleNote": "The zip is always written and shown in your folder, whichever option you pick — GitHub only accepts attachments through its website, so it is never attached for you.",

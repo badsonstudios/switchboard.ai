@@ -45,12 +45,13 @@ const handlers = {
   onClose: vi.fn(),
   // The signature is declared as a type argument rather than as named
   // parameters the body ignores — same information, no unused bindings.
-  onSubmit: vi.fn<(d: ReportDraft) => Promise<ReportResult>>(async () => ok()),
+  onSubmit: vi.fn<(d: ReportDraft, signal: AbortSignal) => Promise<ReportResult>>(async () => ok()),
   onSetToken: vi.fn<(v: string) => Promise<ReportWriteResult>>(async () => ({
     status: status(),
     ok: true,
   })),
   onOpenIssue: vi.fn<(url: string) => void>(),
+  onTakenBack: vi.fn<(maybeSent: boolean) => void>(),
 };
 
 function status(over: Partial<ReportStatus> = {}): ReportStatus {
@@ -131,11 +132,14 @@ describe('the report dialog', () => {
     await click(destination('zip')!);
     await click(submitButton());
 
-    expect(handlers.onSubmit).toHaveBeenCalledWith({
-      subject: 'CPU pegged again',
-      description: 'the fans spun up and it froze',
-      destination: 'zip',
-    });
+    expect(handlers.onSubmit).toHaveBeenCalledWith(
+      {
+        subject: 'CPU pegged again',
+        description: 'the fans spun up and it froze',
+        destination: 'zip',
+      },
+      expect.any(AbortSignal)
+    );
   });
 
   it('offers GitHub and the zip, and no email (#1494)', async () => {
@@ -370,6 +374,86 @@ describe('a send still in flight when the dialog is simply CLOSED (#1019)', () =
     expect(handlers.onClose).not.toHaveBeenCalled();
     // the report WAS sent, and the issue it filed is real — it still opens
     expect(handlers.onOpenIssue).toHaveBeenCalledWith('https://x/7');
+  });
+
+  it('⭐ takes the report back, but not one that has had its answer (issue 2448)', async () => {
+    const signal = (n: number): AbortSignal => handlers.onSubmit.mock.calls[n][1];
+    await sendThenClose();
+    expect(signal(0).aborted).toBe(true);
+
+    handlers.onSubmit.mockImplementationOnce(async () => ok({ ok: false, problem: 'network' }));
+    await render(true);
+    await type(field('subject')!, 'second');
+    await click(submitButton());
+    await render(false);
+    expect(signal(1).aborted).toBe(false);
+  });
+
+  const scrim = (): HTMLElement => dialog()!.parentElement!;
+  const press = async (el: Element, event: Event): Promise<void> => {
+    await act(async () => {
+      el.dispatchEvent(event);
+    });
+  };
+  const mouseDown = (): MouseEvent => new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+
+  it('⭐ a click beside the box closes it, but not while a report is being sent (issue 2448)', async () => {
+    const first = deferred();
+    handlers.onSubmit.mockImplementationOnce(() => first.promise);
+    await render(true);
+    await type(field('subject')!, 'first');
+    await click(submitButton());
+
+    const beside = mouseDown();
+    await press(scrim(), beside);
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    expect(beside.defaultPrevented).toBe(true); // the focus stays in the box, for Escape
+    expect(document.activeElement).toBe(dialog());
+
+    await press(dialog()!, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(handlers.onClose).toHaveBeenCalledTimes(1);
+
+    // a send that failed is over: the click counts again
+    await act(async () => first.resolve(ok({ ok: false, problem: 'network' })));
+    await press(scrim(), mouseDown());
+    expect(handlers.onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('⭐ says what became of a report that was taken back, and has its words again', async () => {
+    const answers: [Partial<ReportResult>, boolean][] = [
+      [{ ok: false }, false],
+      [{ ok: false, problem: 'auth' }, false],
+      [{ ok: false, problem: 'network' }, true],
+      [{ ok: false, problem: 'refused' }, true],
+    ];
+    for (const [answer, maybeSent] of answers) {
+      handlers.onTakenBack.mockClear();
+      const first = await sendThenClose();
+      await act(async () => first.resolve(ok(answer)));
+      expect(handlers.onTakenBack.mock.calls, JSON.stringify(answer)).toEqual([[maybeSent]]);
+      await render(true);
+      expect(field('subject')?.value).toBe('first');
+      await render(false); // not sent this time: an ordinary close, which starts clean
+      await render(true);
+      expect(field('subject')?.value).toBe('');
+      await render(false);
+    }
+  });
+
+  it('a report that went out after all is not offered again, and nobody is told that it was not sent', async () => {
+    const first = await sendThenClose();
+    await act(async () => first.resolve(ok({ url: 'https://x/7' })));
+    expect(handlers.onTakenBack).not.toHaveBeenCalled();
+    await render(true);
+    expect(field('subject')?.value).toBe('');
+  });
+
+  it('news of an older report is not told once a newer one was sent', async () => {
+    const first = await sendThenClose();
+    await render(true);
+    await click(submitButton());
+    await act(async () => first.resolve(ok({ ok: false })));
+    expect(handlers.onTakenBack).not.toHaveBeenCalled();
   });
 
   // The two below passed before the fix as well — a re-open has always reset

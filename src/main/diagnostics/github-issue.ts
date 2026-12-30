@@ -43,6 +43,8 @@ export interface CreateIssueDeps {
   fetchImpl?: typeof globalThis.fetch;
   /** never receives the token or the body — only shapes and counts */
   log?: (msg: string, fields?: LogFields) => void;
+  /** asked once, right before the POST; `false` when the user has taken the report back (issue 2448) */
+  mayPost?: () => boolean;
 }
 
 export interface CreateIssueResult {
@@ -104,6 +106,8 @@ export async function createIssue(deps: CreateIssueDeps): Promise<CreateIssueRes
     deps.log?.('issue not filed: no credential could be resolved locally');
     return fail('no-token');
   }
+  // Finding the token can take a while, and this is the last moment to stop.
+  if (deps.mayPost?.() === false) return fail('unavailable');
 
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);

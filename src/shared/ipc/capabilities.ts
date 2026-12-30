@@ -258,6 +258,7 @@ export const CHANNEL_CAPABILITIES = {
   'testDisplay:setNoActivate': 'settings.write',
   'diag:reportStatus': 'diagnostics.credential',
   'diag:submit': 'diagnostics.report',
+  'diag:cancel': 'diagnostics.report',
   'diag:setGitHubToken': 'diagnostics.credential',
   // Help ▸ Feature request… (#1008). `shell.openExternal` and deliberately NOT
   // `diagnostics.report`, even though one of its two channels names the same

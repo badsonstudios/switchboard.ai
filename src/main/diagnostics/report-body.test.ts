@@ -118,6 +118,26 @@ describe('composeIssueBody', () => {
     expect(body).toContain('None recorded in the current log');
   });
 
+  it('names the programs that were running when the app was slow, an unknown one replaced (issue 2448)', () => {
+    const list = (i: number, why: string, top: object): string =>
+      JSON.stringify({ ts: `2026-09-18T0${i}:30:00Z`, level: 'info', subsystem: 'cpu', msg: 'running programs', why, sysProcs: 800 + i, sysTop: top });
+    const logsDir = logsWith([
+      list(1, 'slow', { 'git.exe': 900 }),
+      list(2, 'slow', { 'node.exe': 122, 'malarkey.exe': 9 }),
+      list(3, 'slow', { 'runtimebroke...': 77 }),
+      list(4, 'report', { 'cmd.exe': 5 }),
+      // more busy minutes since than the ticket takes: the lists stay all the same
+      ...Array.from({ length: MAX_HEARTBEAT_LINES + 3 }, () => beat('warn', 5)),
+    ]);
+    const body = composeIssueBody(deps({ logsDir }));
+    expect(body).toContain('"sysProcs":802,"sysTop":{"node.exe":122,"program 1":9}');
+    expect(body).toContain('"sysProcs":803,"sysTop":{"runtimebroke...":77}');
+    expect(body).not.toContain('"sysProcs":801'); // the last two are enough
+    expect(body).not.toContain('"sysProcs":804'); // the report's own has its line under Build
+    expect(body).not.toContain('malarkey');
+    expect(body.split('"msg":"cpu heartbeat"')).toHaveLength(MAX_HEARTBEAT_LINES + 1);
+  });
+
   it('inlines the busy minutes when there are some', () => {
     const body = composeIssueBody(deps({ logsDir: logsWith([beat('warn', 3)]) }));
     expect(body).toContain('"msg":"cpu heartbeat"');

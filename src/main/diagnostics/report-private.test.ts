@@ -438,6 +438,21 @@ describe('the finished zip', () => {
     expect(files[CAPTURE_FILE]).toContain('"p99":48');
   });
 
+  it('says how many programs run and which most, with the names nobody knows replaced (issue 2448)', async () => {
+    // `qprocess` shortens a long name: a known one is still known
+    const sysTop = { 'node.exe': 122, 'runtimebroke...': 40, 'msedgewebvie...': 31, 'malarkey too...': 12, 'malarkey.exe': 3 };
+    const line = JSON.stringify({ ts: AT, level: 'info', subsystem: 'cpu', msg: 'running programs', why: 'slow', sysProcs: 812, sysEnumMs: 180, sysTop, tool: 'qprocess' });
+    const d = { ...deps({ log: line }), programs: { sysProcs: 812, sysEnumMs: 180, sysTop, tool: 'qprocess' } };
+    const { files } = await build(d);
+    expect(files['bundle-info.txt']).toContain(
+      'programs:      812 running, counted in 180 ms; most common: node.exe 122, runtimebroke... 40, msedgewebvie... 31, program 1 12, program 2 3\n'
+    );
+    expect(JSON.parse(files['logs/switchboard.log'])).toMatchObject({
+      msg: 'running programs', why: 'slow', tool: 'qprocess', sysTop: { 'node.exe': 122, 'runtimebroke...': 40, 'msedgewebvie...': 31, 'program 1': 12, 'program 2': 3 },
+    });
+    for (const [name, text] of Object.entries(files)) expect(text.toLowerCase(), name).not.toContain('malarkey');
+  });
+
   it('leaves out a field nobody listed, its name included', async () => {
     const { files } = await build(deps());
     const state = JSON.parse(files['workspace.json']) as Record<string, unknown>;

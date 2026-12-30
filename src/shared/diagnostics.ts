@@ -111,6 +111,14 @@ export type ReportProblem =
    */
   | 'unavailable';
 
+/**
+ * After these two nobody knows whether there is an issue: the report had left,
+ * and GitHub did not answer or answered with an error, which can come after it
+ * made the issue. Every other problem means that there is none.
+ */
+export const mayHaveBeenFiled = (problem: ReportProblem | undefined): boolean =>
+  problem === 'network' || problem === 'refused';
+
 /** One file that did not make it into the zip, and why. */
 export interface SkippedEntry {
   name: string;

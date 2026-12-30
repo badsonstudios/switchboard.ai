@@ -1,20 +1,69 @@
-// #719 — the heartbeat's machine-wide process census.
-import { describe, it, expect } from 'vitest';
+// #719, issue 2448 — the machine-wide process count: when it is taken, and by whom.
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import path from 'path';
 import {
   ProcessCensus,
-  Enumerate,
+  firstOf,
+  namesFromQprocess,
   namesFromTasklist,
   namesFromPs,
   summarize,
-  CENSUS_MS,
-  CENSUS_SLOW_MS,
-  CENSUS_BACKOFF_STEP,
-  CENSUS_MAX_MS,
-  CENSUS_TIMEOUT_MS,
   systemEnumerate,
+  viaQprocess,
+  viaTasklist,
+  CENSUS_BACKOFF_STEP,
+  CENSUS_FRESH_MS,
+  CENSUS_MAX_PAUSE_MS,
+  CENSUS_PAUSE_MS,
+  CENSUS_REPORT_WAIT_MS,
+  CENSUS_SLOW_MS,
+  CENSUS_TIMEOUT_MS,
+  QPROCESS_NAME_CHARS,
+  type Enumerate,
+  type Listed,
+  type Run,
 } from './process-census';
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('parsing the platform listers', () => {
+  // The columns and the dots are as the real one prints them (Windows 11); the names are made up.
+  const row = (user: string, session: string, id: number, pid: number, image: string, mark = ' '): string =>
+    `${mark}${user.padEnd(20)}  ${session.padEnd(16)}  ${String(id).padStart(4)}  ${String(pid).padStart(5)}  ${image}`;
+  const HEADER = ' USERNAME              SESSIONNAME         ID    PID  IMAGE';
+
+  it('reads the image name out of each `qprocess *` row', () => {
+    const out = [
+      HEADER,
+      row('(unknown)', 'services', 0, 0, ''),
+      row('(unknown)', 'services', 0, 432, 'secure system'),
+      row('sam', 'console', 1, 12345, 'node.exe', '>'),
+      row('sam', 'console', 1, 1200, 'runtimebroke...'),
+      row('sam', 'rdp-tcp#12', 2, 123456, '7z 24.exe'),
+      '',
+    ].join('\r\n');
+    expect(out).toContain(' (unknown)             services             0    432  secure system'); // a real row
+    expect(namesFromQprocess(out)).toEqual(['system idle process', 'secure system', 'node.exe', 'runtimebroke...', '7z 24.exe']);
+  });
+
+  it('⭐ takes nothing of a user name for a program, whatever it looks like', () => {
+    const users = ['sam 2', '7', '1  2  sam', 'sam 1  1200  x', 'a  0      0  b.exe', 'sam.exe', '12345  7z.exe'];
+    for (const user of users) {
+      for (const session of ['', 'console', 'rdp-tcp#12']) {
+        for (const pid of [4, 1200, 12345, 123456]) {
+          expect(namesFromQprocess(row(user, session, 2, pid, '7z.exe')), `${user} | ${session} | ${pid}`).toEqual(['7z.exe']);
+          // wider than its column, as a name can be in another alphabet
+          expect(namesFromQprocess(row(user.padEnd(33, '.'), session, 2, pid, '7z.exe'))).toEqual(['7z.exe']);
+        }
+        expect(namesFromQprocess(row(user, session, 0, 0, ''))).toEqual(['system idle process']);
+        // a program whose name is a number looks like the pid of one with no name
+        for (const image of ['360', '0']) expect(namesFromQprocess(row(user, session, 2, 1200, image))).toEqual([image]);
+      }
+    }
+  });
+
   it('reads the image name out of each `tasklist /fo csv /nh` row', () => {
     const out = [
       '"System Idle Process","0","Services","0","8 K"',
@@ -43,192 +92,233 @@ describe('summarize', () => {
   });
 });
 
-/** An enumerator the test answers by hand, so "still running" is a real state. */
-function manual(): { enumerate: Enumerate; calls: number; answer: (err: Error | null, out?: string) => void } {
-  let pending: ((err: Error | null, stdout: string) => void) | null = null;
-  const m = {
-    calls: 0,
-    enumerate: ((cb) => {
-      m.calls++;
-      pending = cb;
-    }) as Enumerate,
-    answer: (err: Error | null, out = '') => {
-      const cb = pending;
-      pending = null;
-      cb?.(err, out);
-    },
+/** A lister the test answers by hand, on a clock the test moves. */
+function harness() {
+  let t = 5_000;
+  let pending: Parameters<Enumerate>[0] | null = null;
+  const enumerate = vi.fn<Enumerate>((cb) => {
+    pending = cb;
+  });
+  const info = vi.fn<(msg: string, fields?: Record<string, unknown>) => void>();
+  const warn = vi.fn<(msg: string, fields?: Record<string, unknown>) => void>();
+  const log = { debug: vi.fn(), info, warn, error: vi.fn(), child: vi.fn() };
+  const census = new ProcessCensus({ log, enumerate, now: () => t });
+  const answer = (names: string[] | Error, tookMs = 200): void => {
+    t += tookMs;
+    const cb = pending;
+    pending = null;
+    cb?.(names instanceof Error ? names : null, { names: names instanceof Error ? [] : names, tool: 'qprocess' });
   };
-  return m;
+  return { census, enumerate, info, warn, answer, wait: (ms: number) => void (t += ms) };
 }
 
-describe('ProcessCensus', () => {
-  it('reports the last finished count, with how long it took', () => {
-    let t = 1_000;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: (o) => o.split(','), now: () => t });
-    c.sample();
-    t += 120;
-    m.answer(null, 'a,b,a');
-    expect(c.fields()).toEqual({ sysProcs: 3, sysEnumMs: 120, sysTop: { a: 2, b: 1 } });
+describe('ProcessCensus: a list only when there is a reason (issue 2448)', () => {
+  it('⭐ takes none on its own, however long the app runs', () => {
+    vi.useFakeTimers();
+    const h = harness();
+    vi.advanceTimersByTime(6 * 3_600_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(h.enumerate).not.toHaveBeenCalled();
   });
 
-  it('never stacks a second count behind a slow one, and says how late it is', () => {
-    // Stacking spawns during an incident is how a diagnostic feeds the thing
-    // it is measuring.
-    let t = 0;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [], now: () => t });
-    c.sample();
-    t = 500;
-    c.sample();
-    expect(m.calls).toBe(1);
-    expect(c.fields().sysEnumPendingMs).toBeUndefined(); // not late yet: no noise
-
-    t = 45_000;
-    c.sample();
-    expect(m.calls).toBe(1);
-    expect(c.fields().sysEnumPendingMs).toBe(45_000);
-
-    m.answer(null, '');
-    c.sample();
-    expect(m.calls).toBe(2); // free again once it lands
+  it('takes one when the app was slow, and writes the number and the names to the log', () => {
+    const h = harness();
+    h.census.noteSlow();
+    h.answer(['node.exe', 'git.exe', 'node.exe'], 180);
+    expect(h.info.mock.calls).toEqual([
+      ['running programs', { why: 'slow', sysProcs: 3, sysEnumMs: 180, sysTop: { 'node.exe': 2, 'git.exe': 1 }, tool: 'qprocess' }],
+    ]);
   });
 
-  it('reports a failed count as a field, and keeps going', () => {
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [] });
-    c.sample();
-    m.answer(new Error('spawn tasklist ENOENT'));
-    expect(c.fields().sysEnumError).toContain('ENOENT');
-    c.sample();
-    expect(m.calls).toBe(2);
+  it('⭐ an app that stays slow gets one every ten minutes, not one a minute', () => {
+    const h = harness();
+    for (let minute = 0; minute < 60; minute += 1) {
+      h.census.noteSlow();
+      h.answer(['a'], 0);
+      h.wait(60_000);
+    }
+    expect(h.enumerate).toHaveBeenCalledTimes(3_600_000 / CENSUS_PAUSE_MS);
   });
 
-  it('survives an enumerator that THROWS instead of calling back', () => {
-    const c = new ProcessCensus({
-      enumerate: () => {
-        throw new Error('spawn ENOMEM');
-      },
+  it('waits longer after a slow one, up to an hour, and is back to ten minutes after a fast one', () => {
+    const h = harness();
+    const pause = (): number => {
+      const before = h.enumerate.mock.calls.length;
+      let ms = 0;
+      for (h.census.noteSlow(); h.enumerate.mock.calls.length === before; h.census.noteSlow()) {
+        h.wait(60_000);
+        ms += 60_000;
+      }
+      return ms;
+    };
+    h.census.noteSlow();
+    h.answer(['a'], CENSUS_SLOW_MS); // exactly at the threshold counts as slow
+    expect(pause()).toBe(CENSUS_PAUSE_MS * CENSUS_BACKOFF_STEP);
+    // a failed one is slow whatever it says: the timeout is the failure that matters
+    h.answer(new Error('Command failed: qprocess *'), 10);
+    expect(pause()).toBe(CENSUS_PAUSE_MS * CENSUS_BACKOFF_STEP ** 2);
+    h.answer(new Error('Command failed: qprocess *'), CENSUS_TIMEOUT_MS);
+    expect(pause()).toBe(CENSUS_MAX_PAUSE_MS);
+    h.answer(['a'], CENSUS_SLOW_MS * 3);
+    expect(pause()).toBe(CENSUS_MAX_PAUSE_MS);
+    h.answer(['a'], 50);
+    expect(pause()).toBe(CENSUS_PAUSE_MS);
+  });
+
+  it('never starts a second one beside one that is still running', () => {
+    const h = harness();
+    h.census.noteSlow();
+    h.wait(CENSUS_MAX_PAUSE_MS * 2);
+    h.census.noteSlow();
+    void h.census.forReport();
+    expect(h.enumerate).toHaveBeenCalledTimes(1);
+    h.answer(['a']);
+  });
+
+  it('writes a failed one to the log as a warning, and one that throws too', () => {
+    const h = harness();
+    h.census.noteSlow();
+    h.answer(new Error('spawn qprocess ENOENT'), 7);
+    expect(h.warn.mock.calls).toEqual([
+      ['running programs', { why: 'slow', sysEnumError: expect.stringContaining('ENOENT') as string, sysEnumMs: 7 }],
+    ]);
+    h.enumerate.mockImplementation(() => {
+      throw new Error('spawn ENOMEM');
     });
-    expect(() => c.sample()).not.toThrow();
-    expect(c.fields().sysEnumError).toContain('ENOMEM');
+    h.wait(CENSUS_MAX_PAUSE_MS);
+    expect(() => h.census.noteSlow()).not.toThrow();
+    expect(h.warn.mock.calls[1][1]?.sysEnumError).toContain('ENOMEM');
   });
 
-  it('does nothing once stopped', () => {
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate });
-    c.stop();
-    c.sample();
-    c.start();
-    expect(m.calls).toBe(0);
+  it('does nothing once stopped, and a late answer is not written', async () => {
+    const h = harness();
+    h.census.noteSlow();
+    h.census.stop();
+    h.answer(['a']);
+    h.wait(CENSUS_MAX_PAUSE_MS);
+    h.census.noteSlow();
+    expect(await h.census.forReport()).toHaveProperty('sysEnumError');
+    expect(h.enumerate).toHaveBeenCalledTimes(1);
+    expect(h.info).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProcessCensus: the list for a problem report', () => {
+  it('takes a fresh one, also in the pause after a slow one', async () => {
+    const h = harness();
+    h.census.noteSlow();
+    h.answer(['old'], CENSUS_SLOW_MS);
+    h.wait(CENSUS_FRESH_MS);
+    const report = h.census.forReport();
+    h.answer(['node.exe', 'node.exe'], 210);
+    expect(await report).toMatchObject({ sysProcs: 2, sysEnumMs: 210, sysTop: { 'node.exe': 2 } });
+    expect(h.info.mock.calls.at(-1)?.[1]).toMatchObject({ why: 'report', sysProcs: 2 });
   });
 
-  // ── #1031: back off while the machine cannot spawn ───────────────────────
-  //
-  // In #1007 this census reported 3.4-30.5 SECONDS per count and repeatedly hit
-  // its 30s timeout, once a minute, on the machine it was measuring. Asking a
-  // struggling machine to spawn that often is the diagnostic feeding the thing
-  // it is there to describe.
+  it('uses one that is less than a minute old: Send pressed twice asks once', async () => {
+    const h = harness();
+    const first = h.census.forReport();
+    h.answer(['a', 'b']);
+    await first;
+    h.wait(CENSUS_FRESH_MS - 1);
+    expect(await h.census.forReport()).toEqual(await first);
+    expect(h.enumerate).toHaveBeenCalledTimes(1);
+  });
 
-  it('⭐ counts every tick while counts are FAST — the healthy rate is not halved', () => {
-    // THE REGRESSION TEST FOR A MEASURED BUG (review). The first draft paced
-    // itself by comparing the clock against a due-time set when a count
-    // FINISHED, while the timer fires on fixed boundaries and `setInterval`
-    // fires a hair late — so every other tick was skipped and a healthy machine
-    // counted every two minutes while `sysEnumEveryMs` stayed absent claiming it
-    // was one. The jitter below is the whole point: a real tick never lands
-    // exactly on its boundary.
-    let t = 0;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [], now: () => t });
+  it('⭐ does not hang on a slow one: it answers at the limit, and says so in the log', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const report = h.census.forReport();
+    h.wait(CENSUS_REPORT_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(CENSUS_REPORT_WAIT_MS);
+    expect(await report).toEqual({ sysEnumPendingMs: CENSUS_REPORT_WAIT_MS });
+    expect(h.warn).toHaveBeenCalledWith(expect.stringContaining('no list in time'), { sysEnumPendingMs: CENSUS_REPORT_WAIT_MS });
+    // the list itself still reaches the log when it comes
+    h.answer(['a'], 9_000);
+    expect(h.warn.mock.calls.at(-1)?.[1]).toMatchObject({ why: 'report', sysProcs: 1, sysEnumMs: 19_000 });
+  });
 
-    c.start();
-    expect(m.calls).toBe(1);
-    t += 300; // the count takes a moment, as a real spawn does
-    m.answer(null, '');
+  it('leaves no timer behind when the list came in time', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const report = h.census.forReport();
+    h.answer(['a']);
+    await report;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
-    for (let i = 1; i <= 4; i += 1) {
-      t = i * CENSUS_MS + i * 2; // 2ms of timer slop per tick, always late
-      c.tick();
-      expect(m.calls, `tick ${i}`).toBe(i + 1);
-      t += 300;
-      m.answer(null, '');
+describe('which lister is asked', () => {
+  const says = (err: Error | null, names: string[], tool: string) => vi.fn<Enumerate>((cb) => cb(err, { names, tool }));
+  const run = (e: Enumerate): { err: Error | null; listed: Listed } => {
+    let got: { err: Error | null; listed: Listed } | undefined;
+    e((err, listed) => (got = { err, listed }));
+    if (!got) throw new Error('no answer');
+    return got;
+  };
+
+  it('asks only the first when that answers', () => {
+    const second = says(null, ['b'], 'tasklist');
+    expect(run(firstOf(says(null, ['a'], 'qprocess'), second)).listed).toEqual({ names: ['a'], tool: 'qprocess' });
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('asks the second when the first is not there, says nothing readable, or throws', () => {
+    const missing = Object.assign(new Error('spawn qprocess ENOENT'), { code: 'ENOENT' });
+    const throws: Enumerate = () => {
+      throw missing;
+    };
+    for (const first of [says(missing, [], 'qprocess'), says(null, [], 'qprocess'), throws]) {
+      expect(run(firstOf(first, says(null, ['b'], 'tasklist')))).toEqual({ err: null, listed: { names: ['b'], tool: 'tasklist' } });
     }
-    expect(c.fields().sysEnumEveryMs).toBeUndefined();
-    c.stop();
+    expect(run(firstOf(says(missing, [], 'qprocess'), throws)).err).toBe(missing);
   });
 
-  it('widens its cadence after a slow count, and says so in the fields', () => {
-    let t = 0;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [], now: () => t });
+  it('⭐ never asks the second after the first was too slow', () => {
+    const second = says(null, ['b'], 'tasklist');
+    const tooSlow = Object.assign(new Error('Command failed: qprocess *'), { killed: true });
+    expect(run(firstOf(says(tooSlow, [], 'qprocess'), second)).err).toBe(tooSlow);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
 
-    c.sample();
-    t += CENSUS_SLOW_MS; // exactly at the threshold counts as slow
-    m.answer(null, '');
-    expect(c.fields().sysEnumEveryMs).toBe(CENSUS_MS * CENSUS_BACKOFF_STEP);
+describe('starting a lister', () => {
+  const HOME = process.env.SystemRoot;
+  afterEach(() => {
+    if (HOME === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = HOME;
+  });
+  const LIST = ' (unknown)             services             0    432  secure system\r\n';
+  const ended = (code: number | string | null, more = {}): Error => Object.assign(new Error('Command failed'), { code, ...more });
+  const start = (via: typeof viaQprocess, err: Error | null, out: string) => {
+    const run = vi.fn<Run>((_file, _args, _options, done) => done(err, out));
+    let got: [Error | null, Listed] | undefined;
+    via(CENSUS_TIMEOUT_MS, run)((e, l) => (got = [e, l]));
+    return { file: run.mock.calls[0][0], got };
+  };
 
-    // A tick at the OLD cadence is now too early and must not spawn...
-    t += CENSUS_MS;
-    c.tick();
-    expect(m.calls).toBe(1);
-
-    // ...and at the new one it does.
-    t += CENSUS_MS;
-    c.tick();
-    expect(m.calls).toBe(2);
+  it('starts the copy in the folder of Windows itself, never one from PATH', () => {
+    process.env.SystemRoot = 'D:\\Win\\';
+    expect(start(viaQprocess, null, LIST).file).toBe('D:\\Win\\System32\\qprocess.exe');
+    expect(start(viaTasklist, null, '').file).toBe('D:\\Win\\System32\\tasklist.exe');
+    delete process.env.SystemRoot;
+    expect(start(viaQprocess, null, LIST).file).toBe('C:\\Windows\\System32\\qprocess.exe');
   });
 
-  it('counts a FAILED count as slow — the failure it guards against is the timeout', () => {
-    let t = 0;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [], now: () => t });
-    c.sample();
-    t += CENSUS_TIMEOUT_MS;
-    m.answer(new Error('Command failed: tasklist /fo csv /nh'));
-    // A reset to one-a-minute here would keep asking a wedged machine to spawn
-    // every minute for ever, which is exactly #1007's shape.
-    expect(c.fields().sysEnumEveryMs).toBe(CENSUS_MS * CENSUS_BACKOFF_STEP);
+  it('uses a list it can read, whatever number the program ended with', () => {
+    expect(start(viaQprocess, ended(1), LIST).got).toEqual([null, { names: ['secure system'], tool: 'qprocess' }]);
+    const said = ended(1);
+    expect(start(viaQprocess, said, 'No Process exists for *').got).toEqual([said, { names: [], tool: 'qprocess' }]);
   });
 
-  it('snaps straight back to one a minute on the first fast count', () => {
-    let t = 0;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [], now: () => t });
-
-    c.sample();
-    t += CENSUS_SLOW_MS;
-    m.answer(null, '');
-    expect(c.fields().sysEnumEveryMs).toBe(CENSUS_MS * CENSUS_BACKOFF_STEP);
-
-    // Two ticks: the first burns the skip the backoff asked for, the second is
-    // the one that counts.
-    c.tick();
-    c.tick();
-    expect(m.calls).toBe(2);
-    t += 50; // fast: spawning is cheap again
-    m.answer(null, '');
-    // Recovery is immediate where backoff is gradual, and the FIELD GOES AWAY —
-    // its presence is what tells a reader a steady `sysProcs` is fresh rather
-    // than stale.
-    expect(c.fields().sysEnumEveryMs).toBeUndefined();
+  it('uses no half list of a program that was ended for taking too long', () => {
+    const late = ended(null, { killed: true });
+    expect(start(viaQprocess, late, LIST).got).toEqual([late, { names: [], tool: 'qprocess' }]);
   });
+});
 
-  it('cannot back off for ever', () => {
-    let t = 0;
-    const m = manual();
-    const c = new ProcessCensus({ enumerate: m.enumerate, parse: () => [], now: () => t });
-    c.sample();
-    for (let i = 0; i < 20; i += 1) {
-      t += CENSUS_SLOW_MS * 2; // every count is slow, every time
-      m.answer(null, '');
-      // Burn whatever skip the backoff just asked for; the tick after it counts.
-      for (let k = 0; k <= CENSUS_MAX_MS / CENSUS_MS; k += 1) c.tick();
-    }
-    expect(c.fields().sysEnumEveryMs).toBe(CENSUS_MAX_MS);
-  });
-
-  // The real lister, once, so a platform whose output the parser misreads
+describe('the real listers', () => {
+  // The real listers, so a platform whose output the parser misreads
   // fails here rather than as a silent zero on the owner's laptop.
   //
   // ⏱ Its budget comes from measurement, not from the app (issue 1917). On
@@ -238,7 +328,7 @@ describe('ProcessCensus', () => {
   // abandons a count at `CENSUS_TIMEOUT_MS` (30 s) and reports it as a failed
   // field, which is right for a diagnostic and wrong for this check: a timeout
   // says the machine was busy, not that the parser misread anything. So the
-  // test runs the SAME lister with a longer leash. A lister that truly hangs is
+  // test runs the SAME listers with a longer leash. A lister that truly hangs is
   // still ended, at `LISTER_MS`.
   //
   // When Windows will not list processes at all, the check has nothing to
@@ -252,29 +342,25 @@ describe('ProcessCensus', () => {
   // named refusals skip: any other lister error, and any output the parser
   // gets wrong, still fails below.
   const LISTER_MS = 120_000;
-  it('counts this machine for real', async (ctx) => {
-    const real = systemEnumerate(LISTER_MS);
-    let refused: string | undefined;
-    const c = new ProcessCensus({
-      enumerate: (cb) =>
-        real((err, out) => {
-          refused = refusedByTheMachine(err, LISTER_MS);
-          cb(err, out);
-        }),
-    });
-    c.sample();
-    const t0 = Date.now();
-    while (c.fields().sysProcs === undefined && c.fields().sysEnumError === undefined) {
-      if (Date.now() - t0 > LISTER_MS + 5_000) throw new Error('census never finished');
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    c.stop();
-    if (refused) ctx.skip(`Windows did not list processes (${refused}); nothing to parse`);
-    const f = c.fields();
-    expect(f.sysEnumError).toBeUndefined();
-    expect(f.sysProcs as number).toBeGreaterThan(3);
-    expect(Object.keys(f.sysTop as object).length).toBeGreaterThan(0);
-  }, LISTER_MS + 15_000);
+  const listers: [string, () => Enumerate][] = [['the one the app asks', () => systemEnumerate(LISTER_MS)]];
+  if (process.platform === 'win32') listers.push(['tasklist, the second choice', () => viaTasklist(LISTER_MS)]);
+
+  for (const [name, real] of listers) {
+    it(`counts this machine for real: ${name}`, async (ctx) => {
+      const { err, listed } = await new Promise<{ err: Error | null; listed: Listed }>((resolve) =>
+        real()((e, l) => resolve({ err: e, listed: l }))
+      );
+      const refused = refusedByTheMachine(err, LISTER_MS);
+      if (refused) ctx.skip(`Windows did not list processes (${refused}); nothing to parse`);
+      expect(err).toBeNull();
+      expect(listed.names.length).toBeGreaterThan(3);
+      // This very process is one of them. Not asked elsewhere: vitest renames
+      // its workers, and `ps` prints the new name.
+      if (process.platform !== 'win32') return;
+      const own = path.basename(process.execPath).toLowerCase().slice(0, QPROCESS_NAME_CHARS);
+      expect(listed.names.map((n) => n.toLowerCase().slice(0, QPROCESS_NAME_CHARS))).toContain(own);
+    }, LISTER_MS + 15_000);
+  }
 
   // The skip above must stay that narrow, or it becomes a way for a broken
   // lister to go quiet.

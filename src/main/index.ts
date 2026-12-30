@@ -523,6 +523,8 @@ let onWindowBecameVisible: (() => void) | null = null;
 let recheckMainPlacement: (() => void) | null = null;
 let busySessions: () => string[] = () => [];
 let quitConfirmed = false;
+/** the problem reports: a Windows shutdown comes with no `quit` */
+let reportsRef: { quitting: () => void } | null = null;
 /** Windows may be signing out or shutting down (`maybe`), or is (`now`): sessions that end then ended with it */
 let systemEnding: { maybe(): void; now(): void } | null = null;
 
@@ -1044,6 +1046,7 @@ function createWindow(): BrowserWindow {
   win.on('session-end', () => {
     // no `will-quit` comes after this, and the sessions' processes are ending
     systemEnding?.now();
+    reportsRef?.quitting();
     flushAtQuit(workspace, log.app, 'session-end');
   });
   // A window that can no longer answer a permission hold has to say so.
@@ -2534,7 +2537,7 @@ app
     // `percentCPUUsage` is a share of the WHOLE MACHINE (measured — probe 719),
     // so the service converts to cores' worth; `cores` goes on every line so the
     // laptop's numbers and this desktop's can be read against each other.
-    const processCensus = new ProcessCensus();
+    const processCensus = new ProcessCensus({ log: createLogger(sink, 'cpu') });
     // E21 tier 1 (#923). A blocked MAIN process makes every window feel
     // sluggish at once, which is a different symptom from a slow renderer and
     // has to be told apart from it — the renderer can only ever report on
@@ -2590,14 +2593,12 @@ app
         streams: streams.list().length,
         // #719, 2026-09-22: 122 `node.exe` sat on the laptop at idle and nobody
         // could say whose they were. `children` is what WE have running, by
-        // who started it. The census is the whole machine, with the most
-        // common image names and how long counting them took. Ours small and
-        // the machine's huge means someone else is spawning.
+        // who started it. The whole machine's count is a line of its own, and
+        // only when there is a reason for one (issue 2448, `process-census.ts`).
         children: liveChildren(),
         // Issue 2376: `children.git` is one look a minute. This is the whole
         // minute, and what starting them cost the main thread.
         git: takeGitStarts(),
-        ...processCensus.fields(),
         // E21 (#923). The heartbeat already wakes once a minute and already
         // writes one line; adding a second timer to report on SCHEDULING would
         // be a diagnostic that costs a wakeup to say the machine is busy.
@@ -2605,6 +2606,7 @@ app
         // which is the only shape that can show a burst.
         ...(loopFields() ?? {}),
       }),
+      onSlow: () => processCensus.noteSlow(),
     });
     /**
      * Read main's event-loop delay for the heartbeat, and copy it into the
@@ -2617,7 +2619,6 @@ app
       if (latest) perfCapture.recordLoop(latest);
       return fields as unknown as Record<string, number> | null;
     }
-    processCensus.start();
     cpuHeartbeat.start();
     // The lag gauge cannot tell a SUSPENDED machine from a WEDGED one — both
     // look like "no timer fired for hours" — so the OS is asked rather than
@@ -3065,7 +3066,7 @@ app
     // same `secretStore` the push credentials use — one store, one set of
     // rules about what may read it. `bundleDeps` is a thunk because uptime and
     // the log paths are read fresh for every report, not captured at startup.
-    registerReportIpc({
+    const reports = registerReportIpc({
       broker,
       log: createLogger(sink, 'report'),
       secrets: secretStore,
@@ -3077,7 +3078,10 @@ app
         identity: BUILD_IDENTITY,
         uptimeMs: Math.round(process.uptime() * 1000),
       }),
+      programs: () => processCensus.forReport(),
     });
+    reportsRef = reports;
+    app.once('quit', () => reports.quitting());
     // Help ▸ Feature request… (#1008). Report-a-problem's twin minus the
     // evidence: no zip, no credential, no network call of ours — just the
     // user's words handed to their own mail client or browser, pre-filled,
@@ -5400,7 +5404,7 @@ app
       health.stop(); // same, for the status-page poll
       cpuHeartbeat.stop(); // the #719 per-process CPU line, and its lag gauge
       eventLoop.stop(); // E21's event-loop histogram (#923)
-      processCensus.stop(); // …and the machine-wide process count it carries
+      processCensus.stop(); // …and the machine-wide process count it asks for
       aiCatalog.dispose(); // a Test or sign-in in flight: abort it, killing what it started
       staticServer?.close();
       scheduleForcedExit();

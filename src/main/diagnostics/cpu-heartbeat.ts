@@ -167,10 +167,18 @@ export interface CpuHeartbeatDeps {
    * and fail-open: a counter that throws must never cost us the CPU line, which
    * is the part we came for.
    *
-   * Values are not only numbers: the #719 process census carries a name →
-   * count map (`sysTop`) and the app's own children by kind.
+   * Values are not only numbers: the app's own children come by kind.
    */
   counters?: () => Record<string, unknown>;
+  /**
+   * The app did not answer for `LAG_WARN_MS` or longer (issue 2448). Told one tick
+   * after the stall was seen: `resume` often arrives just after the first tick of
+   * a woken computer, and a sleep is not a slow app. Where a monotonic clock is
+   * given, time only the wall clock saw is not a stall either. A standby in which
+   * that clock runs on, and which Windows does not report, still looks like a
+   * stall (see `mono`): one list too many, and the pause after it holds.
+   */
+  onSlow?: () => void;
 }
 
 /** what one beat found, returned so tests assert on values rather than log text */
@@ -220,6 +228,8 @@ export class CpuHeartbeat {
   /** idle seconds as they were at the worst stall of this minute */
   private lagIdleSec: number | null = null;
   private resumedFromSleep = false;
+  /** a stall was seen on the last tick, and `onSlow` has not been told yet */
+  private slowSeen = false;
 
   constructor(private readonly deps: CpuHeartbeatDeps) {}
 
@@ -293,6 +303,7 @@ export class CpuHeartbeat {
     // at the moment their machine woke up (review).
     try {
       this.resumedFromSleep = true;
+      this.slowSeen = false;
       this.lagExpectedAt = (this.deps.now ?? Date.now)() + LAG_TICK_MS;
       // The monotonic baseline is re-armed too. If it were left alone, the first
       // tick after a wake would report the whole suspend against the clock whose
@@ -315,8 +326,11 @@ export class CpuHeartbeat {
   private lagTick(): void {
     try {
       if (this.stopped) return;
+      const tell = this.slowSeen;
+      this.slowSeen = false;
       const now = (this.deps.now ?? Date.now)();
       const drift = now - this.lagExpectedAt;
+      let stalled = drift;
       if (drift > this.lagMaxMs) {
         this.lagMaxMs = drift;
         // ⭐ IDLE TIME IS CAPTURED HERE, AT THE WORST TICK, not at beat time
@@ -345,6 +359,7 @@ export class CpuHeartbeat {
         if (this.monoExpectedAt !== null) {
           const monoDrift = monoNow - this.monoExpectedAt;
           if (monoDrift > this.lagMonoMaxMs) this.lagMonoMaxMs = monoDrift;
+          stalled = Math.min(drift, monoDrift);
           const gap = drift - monoDrift;
           if (gap > this.lagClockGapMaxMs) this.lagClockGapMaxMs = gap;
         }
@@ -358,6 +373,8 @@ export class CpuHeartbeat {
       // growing without bound while the throw persisted.
       this.lagExpectedAt = now + LAG_TICK_MS;
       if (monoNow !== null) this.monoExpectedAt = monoNow + LAG_TICK_MS;
+      if (stalled >= LAG_WARN_MS) this.slowSeen = true;
+      if (tell) this.deps.onSlow?.();
     } catch {
       // A gauge that can throw into setInterval is a modal over the user's work.
     }
