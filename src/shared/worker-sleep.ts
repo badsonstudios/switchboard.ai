@@ -129,3 +129,8 @@ export function unreadOf(s: CardSleep | undefined): CardUnread | undefined {
   if (!s?.mail?.length) return undefined;
   return { count: s.mail.length, ...(s.mail.some((m) => !m.from) ? { yours: true as const } : {}) };
 }
+
+/** For another session: why one that sleeps cannot be read when its AI keeps no conversation file, and when it can (issue 2347). */
+export const ASLEEP_UNREAD =
+  'It had finished, and its AI keeps no conversation file that switchboard can read. It can be read once it is awake: ' +
+  'a message from the session that started it, or the user, wakes it.';

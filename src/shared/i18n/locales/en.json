@@ -674,10 +674,9 @@
       "refused": {
         "empty": "Nothing has been asked in this session yet, so there is nothing to hand over. Give the work to the PM in its own message box.",
         "notTyped": "You have not said in your own words what the work is in this session: it holds only messages from other sessions, attached context, pictures or commands. Nothing was put in the PM’s message box. Give the work to the PM there.",
-        "notFound": "This conversation is too long for Switchboard to read all of it, and it found nothing that you typed yourself in the parts it read. Nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
-        "unreadable": "Switchboard could not read this session’s conversation, so nothing was put in the PM’s message box.",
+        "notFound": "Switchboard could not read all of this conversation, and it found nothing that you typed yourself in the part it read. Nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
+        "unreadable": "Switchboard could not read this session’s conversation, so nothing was put in the PM’s message box. If the session has just been started, try again in a moment.",
         "gone": "This session is not running any more, so its conversation could not be read. Start it again and try once more.",
-        "otherAi": "Switchboard cannot read the conversations of {ai}, so nothing was put in the PM’s message box. Tell the PM about the work in your own words.",
         "noPm": "That PM is not there any more, or this session is not in its project any more. Nothing was handed over.",
         "full": "The message box of the PM already holds a long message, and the briefing does not fit behind it. Send that message or make it shorter, then try again.",
         "noAnswer": "Switchboard did not answer, so nothing was put in the PM’s message box. Try again."
@@ -1207,7 +1206,9 @@
     "coverage": {
       "whole": "This covers the whole of that session's conversation.",
       "recent": "This covers the most recent part of that session's conversation — there is older history it does not include.",
-      "unreadable": "That session's transcript could not be read. The options below will look empty — that says what could not be seen, not that the session has done nothing."
+      "since-start": "This covers only what was said since the app was last started, or that session was last started in it. Its AI could not reopen the earlier conversation.",
+      "one-ai": "This covers what was said with one AI. That session has run on another AI too, and that part is not included.",
+      "unreadable": "That session's conversation could not be read. The options below will look empty — that says what could not be seen, not that the session has done nothing."
     },
     "option": {
       "state": "Last response",
@@ -2672,6 +2673,7 @@
     "thinking": "thinking…",
     "thoughtFor": "Thought for {s}s",
     "editStats": "+{added} / -{removed} lines",
+    "editOthers": "Also in this step: {files}",
     "in": "IN",
     "out": "OUT",
     "updateTodos": "Update Todos",

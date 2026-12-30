@@ -86,7 +86,7 @@ describe('the source, per direction', () => {
       folder,
       mark: mark('codex', 'claude-code'),
       fromConversation: { providerId: 'codex', nativeSessionId: 'acp-1' },
-      fromBlocks: blocks,
+      fromFeed: { blocks },
     });
     expect(got?.turnsSummarised).toBe(1);
     expect(got?.text).toContain('Codex read `AGENTS.md`; you read `CLAUDE.md`.');
@@ -94,7 +94,7 @@ describe('the source, per direction', () => {
 
   it('a Claude conversation with no transcript yet falls back to the Feed, else hands over nothing', () => {
     const blocks = [{ seq: 1, kind: 'user', text: 'from the feed', sidechain: false }] as FeedBlock[];
-    expect(host().brief(claudeToCodex({ fromBlocks: blocks }))?.text).toContain('from the feed');
+    expect(host().brief(claudeToCodex({ fromFeed: { blocks } }))?.text).toContain('from the feed');
     expect(host().brief(claudeToCodex())).toBeUndefined();
     expect(host().brief(claudeToCodex({ fromConversation: undefined }))).toBeUndefined();
   });
@@ -115,7 +115,7 @@ describe('the source, per direction', () => {
         folder,
         mark: mark('codex', 'claude-code'),
         fromConversation: { providerId: 'codex', nativeSessionId: 'acp-1' },
-        fromBlocks: [],
+        fromFeed: { blocks: [] },
       })
     ).toBeUndefined();
     // …and one with no conversation at all is simply nothing

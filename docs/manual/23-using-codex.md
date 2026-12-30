@@ -52,8 +52,10 @@ See [Switching a session to another AI](25-switching-ais.md).
 ## What works
 
 - **The conversation.** Codex's replies stream in as Claude's do. Each command
-  it runs is a step box that shows its exit code. Codex does not send the
-  command's output, so the box cannot show it.
+  it runs is a step box that shows the first line of what the command
+  printed. Click **OUT** in the box to read the rest and the exit code. If a
+  command prints a lot, the box keeps the end and says that the start is cut. When Codex changes several files in one step, the box shows the change
+  in the first one and names the others under **Also in this step**.
 - **Approvals.** When Codex asks before doing something, you get the usual
   approval bar. It shows the command, or the files and what would change in
   them, and anything else Codex wants with it, such as network access to a
@@ -80,7 +82,11 @@ See [Switching a session to another AI](25-switching-ais.md).
   the app.
 - **The other sessions.** A Codex session is connected to the other sessions
   the same way a Claude session is, so it can read their work and send them
-  messages.
+  messages. They can read its work too.
+- **Handing it over.** Everything that hands a session's work to another one works
+  from a Codex session as well: **Hand to the PM…**, **Dispatch…**, the **context**
+  chip, naming the session with `@`, and moving the card to another AI. A PM can
+  look at what its worker did when that worker runs on Codex.
 
 ### What each mode means for Codex
 
@@ -118,6 +124,16 @@ Codex to ask before it edits anything, use **plan**.
 ## What is different from Claude
 
 - **No Fork.** A Codex conversation cannot be forked yet.
+- **What is handed over comes from the card.** Codex keeps its conversations to
+  itself, so another session gets what this card has: the newest 1,000 entries, each
+  message up to 20,000 characters. That includes the name of every file it touched
+  and the end of what its commands printed. If Codex stopped with an error, such as a usage limit, that is handed over too,
+  marked as a line from switchboard.ai and not as Codex's words. Other lines that
+  switchboard.ai wrote on the card are left out. A long conversation is given from its
+  recent end, and a message you never sent is marked. If Codex could not open at all,
+  for example because you are not signed in, whoever asks is told so, with the reason
+  on the card. After a restart Codex sends the conversation again. If it can't, the
+  hand-over says that it holds only what was said since the app was last started.
 - **No live MCP controls.** The MCP list cannot switch Codex's servers on or
   off, or reconnect them, while it runs.
 - **`AGENTS.md`, not `CLAUDE.md`.** Codex reads a project's instructions from

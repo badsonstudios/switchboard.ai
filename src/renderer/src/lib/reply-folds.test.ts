@@ -32,6 +32,11 @@ const edit = (seq: number, path: string, over: Partial<NonNullable<FeedBlockDto[
 const NONE = { folded: new Set<string>(), revealed: new Set<number>() };
 
 describe('what a reply is', () => {
+  it('one step that changed three files counts three (issue 2347)', () => {
+    const patch = edit(2, 'a.ts', { name: 'Editing files', filePath: 'a.ts', files: ['a.ts', 'b.ts', 'c.ts'] });
+    expect(findReplies([prompt(1), patch, edit(3, 'b.ts'), prompt(4)])[0]).toMatchObject({ steps: 2, files: 3 });
+  });
+
   it('everything after a prompt up to the next one; nothing before the first prompt', () => {
     const blocks = [say(1), prompt(2), say(3), tool(4, {}), prompt(5), say(6)];
     const r = findReplies(blocks);

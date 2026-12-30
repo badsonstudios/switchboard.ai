@@ -81,6 +81,7 @@ import {
   isCliNoticeKind,
   type CliNoticeKind,
 } from '../../../shared/cli-notice';
+import { toolFiles } from '../../../shared/tool-files';
 import { MentionProse } from '../components/MentionProse';
 import { SentFileList } from '../components/SentFileList';
 import { resetWhen } from '../lib/plan-limit-view';
@@ -560,6 +561,20 @@ function FailedReason({ b }: { b: FeedBlockDto }): React.JSX.Element | null {
   );
 }
 
+/**
+ * The files a step names besides the one its header shows (issue 2347): an AI
+ * can change several in one call, and the box has room for one diff.
+ */
+function OtherFiles({ files }: { files: readonly string[] }): React.JSX.Element | null {
+  const { t } = useTranslation();
+  if (files.length === 0) return null;
+  return (
+    <div data-feed-other-files style={{ fontSize: 9.5, color: 'var(--muted)', marginBlockEnd: 2, wordBreak: 'break-word' }}>
+      {t('feedView.editOthers', { files: files.join(', ') })}
+    </div>
+  );
+}
+
 /** Edit/Write block (E10-06): header + added/removed subtitle + shaded panes. */
 function EditBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
   const { t } = useTranslation();
@@ -601,6 +616,7 @@ function EditBlock({ b }: { b: FeedBlockDto }): React.JSX.Element {
         <div style={{ fontSize: 9.5, color: 'var(--muted)', marginBlock: 2 }}>
           {t('feedView.editStats', { added, removed })}
         </div>
+        <OtherFiles files={toolFiles(b.tool).filter((f) => f !== b.tool?.filePath)} />
         {open && (
           // the diff is for READING: scrolling it and selecting out of it must
           // not fold the block away underneath the pointer
@@ -1474,6 +1490,8 @@ function ToolRow({ b }: { b: FeedBlockDto }): React.JSX.Element {
         ) : (
           <div style={headerStyle}>{header}</div>
         )}
+        {/* the summary names the first of them, and says how many more */}
+        <OtherFiles files={toolFiles(b.tool).slice(1)} />
         {open && b.tool?.detail && (
           <pre
             id={detailId}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clipCodePoints, clipCodeUnits, clipPathStart } from './clip-text';
+import { clipCodePoints, clipCodeUnits, clipOutput, clipPathStart, clipToEnd, OUTPUT_CUT_LINE } from './clip-text';
 
 // Built from code points, never typed: an escape in test source has been
 // decoded into the wrong bytes in this repo more than once.
@@ -93,6 +93,28 @@ describe('clipPathStart (issue 2397)', () => {
     const cut = clipPathStart('x'.repeat(9) + EMOJI + '.ts', 5);
     expect(hasLoneSurrogate(cut)).toBe(false);
     expect(cut).toBe('….ts');
+  });
+});
+
+describe('keeping the end (issue 2347)', () => {
+  it('clipToEnd keeps the last ones, and never half a character', () => {
+    expect(clipToEnd('abcdef', 2)).toBe('ef');
+    expect(clipToEnd('ab', 5)).toBe('ab');
+    expect(clipToEnd('a' + EMOJI + 'bc', 3)).toBe('bc');
+    expect(clipToEnd('abc', 0)).toBe('');
+  });
+
+  it('clipOutput says that the start is gone, once, within the limit', () => {
+    const long = 'x'.repeat(300) + 'the end';
+    const once = clipOutput(long, 200);
+    expect(once.startsWith(`${OUTPUT_CUT_LINE}\nx`)).toBe(true);
+    expect(once.endsWith('the end')).toBe(true);
+    expect(once).toHaveLength(200);
+    const twice = clipOutput(once, 100);
+    expect(twice).toHaveLength(100);
+    expect(twice.split(OUTPUT_CUT_LINE)).toHaveLength(2);
+    expect(clipOutput('short', 200)).toBe('short');
+    expect(clipOutput('short', 200, true)).toBe(`${OUTPUT_CUT_LINE}\nshort`);
   });
 });
 

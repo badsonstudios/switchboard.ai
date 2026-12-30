@@ -317,6 +317,16 @@ export interface CliNoticeEvent {
   notice: CliNotice;
 }
 
+/**
+ * The engine did not open and will not: not signed in, no answer in time, its
+ * process gone first (issue 2347). `why` is what the card says, no more. The
+ * Feed keeps it for a reader that asks what this session did.
+ */
+export interface OpenFailedEvent {
+  type: 'open-failed';
+  why: string;
+}
+
 export interface PromptSuggestionEvent {
   type: 'prompt-suggestion';
   /** trimmed, non-empty, clipped by the translator */
@@ -586,7 +596,8 @@ export type EngineEvent =
   | WorkdirEvent
   | WorkerEvent
   | PromptSuggestionEvent
-  | CliNoticeEvent;
+  | CliNoticeEvent
+  | OpenFailedEvent;
 
 /**
  * One session's translator: one wire frame in, the neutral events it means out

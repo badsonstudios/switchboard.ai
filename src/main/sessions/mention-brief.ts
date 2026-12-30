@@ -50,7 +50,7 @@
 //
 // NO MODEL WRITES ANY OF THIS, and the brief says so — the rule §5.5 holds the
 // package to. PURE: no file handles, no clock, no git. The caller reads.
-import { COVERAGE_LINE, emptySection, type ContextPackage } from './context-package';
+import { emptySection, notOpenedLines, shortCoverageLine, type ContextPackage } from './context-package';
 import { TRIM_MARKER, type SessionOutput } from './queries';
 import { sliceTail } from './transcript-blocks';
 import { HOST_STYLE, type PathStyle } from '../fs/read-scope';
@@ -299,7 +299,8 @@ export function buildMentionBrief(
         'before you change anything.'
     );
   }
-  head.push(`- **How much of it this saw:** ${COVERAGE_LINE[pkg.coverage]}`);
+  head.push(`- **How much of it this saw:** ${shortCoverageLine(pkg)}`);
+  head.push(...notOpenedLines(pkg));
 
   // ── 4. how to get more (built now, because its size is part of the budget) ──
   const more =
@@ -336,11 +337,17 @@ export function buildMentionBrief(
   body.push('## Recent conversation');
   body.push('');
   if (output.text === '') {
-    body.push(
-      output.truncated
-        ? 'There is earlier activity, but its most recent part holds nothing readable.'
-        : 'Nothing has been said in this session yet.'
-    );
+    if (output.unreadable && output.notOpened !== undefined) {
+      body.push('Its AI did not open, so what was said here before could not be read. That says nothing about what the session did.');
+    } else if (output.unreadable) {
+      body.push('Switchboard could not read this conversation just now, which says nothing about what the session did.');
+    } else {
+      body.push(
+        output.truncated
+          ? 'There is earlier activity, but its most recent part holds nothing readable.'
+          : 'Nothing has been said in this session yet.'
+      );
+    }
   } else {
     const intro =
       'Oldest first. What the user typed and what the session replied are given in ' +

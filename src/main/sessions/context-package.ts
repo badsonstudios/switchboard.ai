@@ -62,13 +62,18 @@
 // package rendering differently on two of the user's computers. Numbers are
 // formatted by hand. Timestamps that appear in the output come FROM THE
 // TRANSCRIPT, which is stable by construction.
-import { DerivationCaps, FeedBlock, TEXT_CAP, touchedPath } from '../feed/blocks';
-import { promptParts } from '../feed/last-prompt';
+import { BLOCK_CAP, DerivationCaps, DISPLAY_CAPS, FeedBlock, FeedRead, TEXT_CAP, touchedPath } from '../feed/blocks';
+import { isClipped, promptParts } from '../feed/last-prompt';
 import { isCommandPlumbing } from '../../shared/command-invocation';
-import { clipCodeUnits } from '../../shared/clip-text';
+import { clipCodeUnits, clipOutput } from '../../shared/clip-text';
+import { toolFiles } from '../../shared/tool-files';
+import { pathKey } from '../../shared/projects';
+import type { ContextCoverage } from '../../shared/context-drop';
+import { ASLEEP_UNREAD } from '../../shared/worker-sleep';
+import { saidWithOtherAi } from '../../shared/ai-switch';
 import { cleanSenderName } from '../../shared/sibling-message';
 import { mentionLabel } from '../../shared/mention-prompt';
-import { blocksFrom, renderBlock, renderBlockAs, sliceTail } from './transcript-blocks';
+import { blocksFrom, renderBlockAs, sliceTail } from './transcript-blocks';
 // TYPE-ONLY, and it has to stay that way: `queries.ts` imports this module for
 // `sessionContext`, so a VALUE import here would close a runtime cycle between
 // them. A type import is erased.
@@ -219,8 +224,12 @@ export interface ContextPackage {
    *    statement about the work rather than about the read. A session that has
    *    no transcript AT ALL is a different and normal state, and is `'whole'` —
    *    there is genuinely nothing to have missed.
+   *  - `'since-start'` (issue 2347) — an AI that keeps no conversation we can
+   *    reopen: everything since the session was last started, nothing before.
+   *  - `'one-ai'` (issue 2347) — all of what was said with one AI, on a card
+   *    that has run on another one too. That part is another conversation.
    */
-  coverage: 'whole' | 'recent' | 'unreadable';
+  coverage: ContextCoverage;
   sections: PackageSection[];
   /**
    * What the window held and the document does not, in words ("3 earlier
@@ -229,6 +238,10 @@ export interface ContextPackage {
    * conversation (issue 2259).
    */
   leftOut?: readonly string[];
+  /** its AI did not open, and why, in the words its card shows (issue 2347) */
+  notOpened?: string;
+  /** it sleeps, and can only be read once it is awake (`SessionOutput.asleep`) */
+  asleep?: true;
   /** The user's own words, uncut: for a document that is sent as theirs (`pm/hand-over.ts`). */
   own?: OwnWords;
   /**
@@ -483,7 +496,9 @@ export { cap as capText };
  * the reader cannot detect.
  */
 export function promptText(block: FeedBlock): string | undefined {
-  if (block.kind !== 'user' || block.sidechain) return undefined;
+  // A PROMPT THAT NEVER WENT OUT was not said to the session (issue 2155): it is
+  // no goal and no instruction. The recent activity still has it, marked.
+  if (block.kind !== 'user' || block.sidechain || block.notSent) return undefined;
   const text = (block.text ?? '').trim();
   // A SLASH COMMAND IS NOT PROSE (#846). The CLI writes `/clear` as an ordinary
   // user line whose text is `<command-name>…</command-name>` markup, and it
@@ -567,6 +582,8 @@ export interface OwnWords {
   typed: boolean;
   /** all they typed is from the beginning of a read that was cut: between there and the end can be more */
   fromStart?: true;
+  /** how many turns there were cut to the Feed's limit: what they typed can have stood behind the cut (issue 2347) */
+  clipped?: number;
   /** messages of other sessions, oldest first */
   messages: readonly { from: string; text: string }[];
 }
@@ -667,6 +684,8 @@ export interface PackageMaterial {
   compacted: boolean;
   /** the user's turns uncut, where the source has them (`ownWordsOf`) */
   turns?: readonly FeedBlock[];
+  /** how many items of a plan the source keeps; absent = `PACKAGE_CAPS.todos` */
+  todosCap?: number;
 }
 
 /** A Claude-shaped transcript's entries, normalised. */
@@ -712,32 +731,44 @@ export function materialFromEntries(all: readonly Record<string, unknown>[]): Pa
 /**
  * Feed blocks, normalised — the source for an AI that writes no transcript we
  * can read (an ACP agent, #1295). The blocks are the Feed's own, derived under
- * the Feed's caps rather than `PACKAGE_CAPS`; the sections' own caps still
- * bound the document.
+ * the Feed's caps rather than `PACKAGE_CAPS`; what a tool printed is cut to
+ * the package's here, or one long result would fill the recent activity on this
+ * path and not on the other. The sections' own caps bound the rest.
  *
- * FILES come from `tool.filePath`, the one field a block carries for a file
- * (an ACP edit's diff sets it; so does a Claude `file_path`). A known Claude
- * tool name keeps its verb; any other tool that names a file through an edit
- * path is an edit, and the rest were looked at — never more than the block
- * says.
+ * THE END of it, as the Feed keeps (`clipOutput`): a command says there how it
+ * went.
+ *
+ * FILES are the ones the call names (`toolFiles`): one, or every file of a patch.
+ * A known Claude tool name keeps its verb; for any other the call's own class
+ * says whether it changed or read them, and the rest were looked at — never more
+ * than the block says. ON WINDOWS one file can be written in several ways
+ * (`C:\r\a.ts`, `c:/r/a.ts`): it is listed once, as it was written first.
  */
-export function materialFromBlocks(blocks: readonly FeedBlock[]): PackageMaterial {
+export function materialFromBlocks(blocks: readonly FeedBlock[], windows = process.platform === 'win32'): PackageMaterial {
+  const writtenAs = new Map<string, string>();
+  const asFirst = (p: string): string => {
+    if (!windows) return p;
+    const key = pathKey(p);
+    if (!writtenAs.has(key)) writtenAs.set(key, p);
+    return writtenAs.get(key)!;
+  };
   const files = new Map<string, FileTouch>();
   let seen = 0;
   for (const b of blocks) {
     // a subagent's calls count, as they do in `filesTouched`: it worked in the same
     // folder, and the two sources must not disagree about which files were touched
     const tool = b.kind === 'tool' ? b.tool : undefined;
-    const path = tool?.filePath;
-    if (!tool || !path) continue;
+    if (!tool) continue;
     const named = verbFor(tool.name);
-    const verb = named === 'looked at' && tool.editPath ? 'edited' : named;
-    const existing = files.get(path);
-    const touch = existing ?? { verbs: new Set<string>(), calls: 0, lastSeen: 0 };
-    touch.verbs.add(verb);
-    touch.calls += 1;
-    touch.lastSeen = seen++;
-    if (!existing) files.set(path, touch);
+    const byClass = tool.category === 'edit' || tool.editPath ? 'edited' : tool.category === 'read' && tool.files ? 'read' : named;
+    for (const path of new Set(toolFiles(tool).map(asFirst))) {
+      const existing = files.get(path);
+      const touch = existing ?? { verbs: new Set<string>(), calls: 0, lastSeen: 0 };
+      touch.verbs.add(named === 'looked at' ? byClass : named);
+      touch.calls += 1;
+      touch.lastSeen = seen++;
+      if (!existing) files.set(path, touch);
+    }
   }
   // A COMPACTION DIVIDER IS THE SAME EVIDENCE `materialFromEntries` reads off
   // a dropped summary (#1374): the conversation runs back further than these
@@ -745,7 +776,72 @@ export function materialFromBlocks(blocks: readonly FeedBlock[]): PackageMateria
   // evidence, never inferred from emptiness. Hard-coded `false` until #1259
   // gave the Feed a compaction block to see.
   const compacted = blocks.some((b) => b.kind === 'compaction');
-  return { blocks, files, compacted };
+  const kept = blocks.map((b) =>
+    b.tool?.out !== undefined && b.tool.out.length > PACKAGE_CAPS.detail
+      ? { ...b, tool: { ...b.tool, out: clipOutput(b.tool.out, PACKAGE_CAPS.detail) } }
+      : b
+  );
+  return { blocks: kept, files, compacted, todosCap: DISPLAY_CAPS.todos };
+}
+
+/**
+ * What was said and done in a Feed: without the app's own notes to the user.
+ * WHY A TURN FAILED STAYS: without it a session that ran into its usage limit
+ * looks like one that has finished. `renderForReader` says whose line it is.
+ */
+export function spokenIn(blocks: readonly FeedBlock[]): FeedBlock[] {
+  return blocks.filter((b) => b.fromApp !== 'note');
+}
+
+/**
+ * A Feed read as a conversation (issue 2347), and how far back it goes. The
+ * Feed keeps its newest `BLOCK_CAP` blocks: a full one has lost older ones.
+ */
+export function materialFromFeed(feed: FeedRead): { material: PackageMaterial; cut: boolean; sinceStart: boolean } {
+  return {
+    material: materialFromBlocks(spokenIn(feed.blocks)),
+    cut: feed.blocks.length >= BLOCK_CAP || feed.earlier === 'cut',
+    sinceStart: feed.earlier === 'lost',
+  };
+}
+
+/** An AI-switch briefing the app sent, in the turn of the AI it was sent to. */
+const isBriefing = (b: FeedBlock): boolean => b.kind === 'user' && !b.sidechain && isBriefingText((b.text ?? '').trim());
+
+/** Stands behind a reply that was read while it was being written. A file holds only finished ones. */
+export const STILL_ANSWERING = ' …[still answering]';
+const isUnfinished = (b: FeedBlock): boolean => b.kind === 'assistant' && b.streaming === true && (b.text ?? '').trim() !== '';
+
+/** Why a turn failed, as the app's words about the session and on one line (`AppLine`). */
+const failureLine = (b: FeedBlock): string => `[Switchboard, not the AI: a turn failed] ${(b.text ?? '').replace(/\s+/g, ' ').trim()}`;
+
+/** What only comes when the session went on after a failed turn. A prompt alone has got nowhere yet. */
+const WENT_ON: ReadonlySet<FeedBlock['kind']> = new Set(['assistant', 'thinking', 'tool', 'todos']);
+
+/** The failed turn a session stands at, if it does. */
+function standingFailure(blocks: readonly FeedBlock[]): FeedBlock | undefined {
+  const last = blocks.findLast((b) => !b.sidechain && WENT_ON.has(b.kind));
+  return last?.fromApp === 'turn-failed' ? last : undefined;
+}
+
+/**
+ * One block as another session reads it. A BRIEFING IS NAMED, NOT COPIED
+ * (#1295): copying it would hand the next reader a summary of a summary, under
+ * "User:".
+ */
+export function renderForReader(b: FeedBlock, assistant: string): string {
+  if (isBriefing(b)) return BRIEFING_IN_ACTIVITY;
+  if (b.fromApp) return failureLine(b);
+  const text = renderBlockAs(b, assistant);
+  return isUnfinished(b) ? text.trimEnd() + STILL_ANSWERING : text;
+}
+
+/**
+ * Did this card run on another AI too (issue 2347)? The divider of the switch
+ * says so in a Feed, and the briefing the app sent says so in either source.
+ */
+function ranOnAnotherAi(blocks: readonly FeedBlock[]): boolean {
+  return blocks.some((b) => isBriefing(b) || (b.aiSwitch !== undefined && saidWithOtherAi([b.aiSwitch])));
 }
 
 /** Everything `buildPackageFrom` needs: the normalised material and the read's reach. */
@@ -756,9 +852,22 @@ export interface MaterialSource {
   /** the user's own words there (`ownWordsIn`), for a read that was cut */
   ownFromHead?: Pick<OwnWords, 'later' | 'typed'>;
   cut: boolean;
+  /** the material begins at the session's last start, and what was before is gone (issue 2347) */
+  sinceStart?: boolean;
+  /** the card is known to have run on another AI too: what was said there is not in this */
+  oneAi?: boolean;
   unreadable?: boolean;
+  /** its AI did not open, and why (`FeedRead.notOpened`) */
+  notOpened?: string;
+  /** `SessionOutput.asleep` */
+  asleep?: true;
   /** whose prose the recent activity names; absent = `Claude`, as before (#1295) */
   assistantLabel?: string;
+}
+
+/** How many of the user's turns the source had to cut. None where it has them whole. */
+function clippedTurns(m: PackageMaterial): number {
+  return m.turns ? 0 : m.blocks.filter((b) => b.kind === 'user' && !b.sidechain && !b.notSent && isClipped(b)).length;
 }
 
 /**
@@ -768,9 +877,10 @@ export interface MaterialSource {
  * that are known.
  */
 function ownWords(src: MaterialSource): OwnWords {
-  const said = ownWordsOf(src.material.turns ?? src.material.blocks);
+  const clipped = clippedTurns(src.material);
+  const said = { ...ownWordsOf(src.material.turns ?? src.material.blocks), ...(clipped > 0 ? { clipped } : {}) };
   const head = src.ownFromHead;
-  const first = head?.later[0] ?? (src.cut ? undefined : said.later[0]);
+  const first = head?.later[0] ?? (src.cut || src.sinceStart ? undefined : said.later[0]);
   if (head?.typed && !said.typed) {
     return { ...said, first, later: [...head.later.slice(1), ...said.later], typed: true, fromStart: true };
   }
@@ -799,7 +909,9 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
   // honest answer is that we do not know the goal, which is what
   // `emptySection('goal', …)` says. A fallback would make that sentence
   // unreachable and replace it with a confident wrong answer.
-  const known = src.goalFromHead ?? (src.cut ? undefined : prompts[0]);
+  // The same after a restart that could not reopen the conversation: the first
+  // prompt there is only the first one since.
+  const known = src.goalFromHead ?? (src.cut || src.sinceStart ? undefined : prompts[0]);
   const goal = cap((known ?? '').trim(), GOAL_CHAR_CAP);
 
   // ── Later instructions (the honest stand-in for "decisions") ────────────
@@ -855,10 +967,12 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
   const todos = lastTodos?.todos ?? [];
   const done = todos.filter((t) => t.status === 'completed').length;
   const active = todos.filter((t) => t.status === 'in_progress').length;
+  const todosCap = src.material.todosCap ?? PACKAGE_CAPS.todos;
   const planItems = todos.map((t) => cap(`- [${t.status}] ${t.content}`, TODO_ITEM_CHAR_CAP));
   const planBody = todos.length
     ? `${done} of ${todos.length} done, ${active} in progress.\n\n` +
-      planItems.map((i) => i.text).join('\n')
+      planItems.map((i) => i.text).join('\n') +
+      (todos.length >= todosCap ? `\n\nOnly the first ${todosCap} items are kept here; the list may be longer.` : '')
     : // Not the same claim as "kept no todo list", and `emptySection` cannot
       // tell them apart — an emptied list is a fact worth carrying, because it
       // usually means the work it held is finished.
@@ -873,7 +987,7 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     // derivation where this cannot see it, so it is inferred from the one
     // condition that implies it.
     truncated:
-      planCapped.truncated || planItems.some((i) => i.truncated) || todos.length >= PACKAGE_CAPS.todos,
+      planCapped.truncated || planItems.some((i) => i.truncated) || todos.length >= todosCap,
   };
 
   // ── Files touched (from the material — see `materialFromEntries`) ────────
@@ -917,15 +1031,7 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
   // ── Recent activity ─────────────────────────────────────────────────────
   const tail = blocks.slice(-SNIPPET_BLOCKS);
   const rendered = tail
-    .map((b) =>
-      // A BRIEFING IN THE WINDOW is named, not copied (#1295): copying it would
-      // hand the next reader a summary of a summary, under "User:".
-      b.kind === 'user' && !b.sidechain && isBriefingText((b.text ?? '').trim())
-        ? BRIEFING_IN_ACTIVITY
-        : src.assistantLabel === undefined
-          ? renderBlock(b)
-          : renderBlockAs(b, src.assistantLabel)
-    )
+    .map((b) => renderForReader(b, src.assistantLabel ?? 'Claude'))
     .filter((s) => s !== '')
     .join('\n\n');
   // CUT FROM THE FRONT, keeping the newest — `sessionOutput`'s lesson, for the
@@ -944,7 +1050,9 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
   // ── Where it left off ───────────────────────────────────────────────────
   const lastProse = [...blocks]
     .reverse()
-    .find((b) => b.kind === 'assistant' && !b.sidechain && (b.text ?? '').trim());
+    .find((b) => b.kind === 'assistant' && !b.sidechain && !b.fromApp && (b.text ?? '').trim());
+  // A turn that failed is where it stands now; the reply is from before that.
+  const failure = standingFailure(blocks);
   // `!sidechain` on both: a subagent's closing sentence is not what THIS
   // session last said, and its last tool call is not what this session last
   // did. `renderBlock` marks a subagent line in the activity section; a bare
@@ -959,8 +1067,11 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
   // of the two — "it was editing X when it stopped" is what the next session
   // needs to know — so it is the one that always survives.
   const stateParts: string[] = [];
+  const failed = cap(failure ? failureLine(failure) : '', STATE_CHAR_CAP);
+  if (failed.text) stateParts.push(failed.text);
   const prose = cap((lastProse?.text ?? '').trim(), STATE_CHAR_CAP);
-  if (prose.text) stateParts.push(prose.text);
+  if (prose.text && failed.text) stateParts.push('What the AI said last, before that:');
+  if (prose.text) stateParts.push(prose.text + (lastProse && isUnfinished(lastProse) ? STILL_ANSWERING : ''));
   if (lastTool?.tool) {
     stateParts.push(`Last action: ${lastTool.tool.name} ${lastTool.tool.summary}`.trimEnd());
   }
@@ -970,6 +1081,7 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     // `PACKAGE_CAPS.text`, or a last action whose summary hit `summary`, was
     // cut before this function ever saw it.
     truncated:
+      failed.truncated ||
       prose.truncated ||
       (lastProse !== undefined && derivationCut(lastProse)) ||
       (lastTool !== undefined && derivationCut(lastTool)),
@@ -984,16 +1096,28 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     section('state', 'Where it left off', state),
   ];
 
+  const own = ownWords(src);
+  // `compacted` counts as `recent` for the reason above: the CLI compacted
+  // this conversation, so there IS older history not included here — which is
+  // exactly what `COVERAGE_LINE.recent` says, and it also switches every
+  // section's empty sentence to its hedged form, which is where the lie was.
+  const older = src.cut || compacted ? 'recent' : src.sinceStart ? 'since-start' : undefined;
+  const otherAi = src.oneAi === true || ranOnAnotherAi(blocks);
+  const leftOut = [
+    // two things are missing then, and the coverage names only the one
+    ...(older && otherAi ? [WITH_ANOTHER_AI] : []),
+    ...(later.length > keptInstructions.length ? [earlierInstructions(later.length - keptInstructions.length)] : []),
+    ...(own.clipped ? [longMessageEnds(own.clipped)] : []),
+  ];
+
   return {
     session: src.session,
-    // `compacted` counts as `recent` for the reason above: the CLI compacted
-    // this conversation, so there IS older history not included here — which is
-    // exactly what `COVERAGE_LINE.recent` says, and it also switches every
-    // section's empty sentence to its hedged form, which is where the lie was.
-    coverage: src.unreadable ? 'unreadable' : src.cut || compacted ? 'recent' : 'whole',
+    coverage: src.unreadable ? 'unreadable' : (older ?? (otherAi ? 'one-ai' : 'whole')),
     sections,
-    ...(later.length > keptInstructions.length ? { leftOut: [earlierInstructions(later.length - keptInstructions.length)] } : {}),
-    own: ownWords(src),
+    ...(leftOut.length > 0 ? { leftOut } : {}),
+    ...(src.notOpened !== undefined ? { notOpened: src.notOpened } : {}),
+    ...(src.asleep ? { asleep: src.asleep } : {}),
+    own,
     tokens: sections.reduce((n, s) => n + s.tokens, 0),
   };
 }
@@ -1067,6 +1191,11 @@ export const COVERAGE_LINE: Record<ContextPackage['coverage'], string> = {
   whole: 'the whole conversation',
   recent:
     'the most recent part of the conversation — there is older history not included here',
+  'since-start':
+    'only what was said since the app was last started, or this session was last started in it — ' +
+    'its AI could not reopen the earlier conversation, so anything said before that is not included here',
+  'one-ai':
+    'what was said with one AI — this session has run on another AI too, and that part is not included here',
   unreadable:
     '**nothing — this session\'s transcript could not be read.** The empty sections below ' +
     'say what this handoff could not see, NOT what the session did. Do not conclude from ' +
@@ -1076,10 +1205,28 @@ export const COVERAGE_LINE: Record<ContextPackage['coverage'], string> = {
 /** How `leftOut` names the instructions that are not in the document. */
 export const earlierInstructions = (n: number): string => `${n} earlier instruction${n === 1 ? '' : 's'}`;
 
+/** ...and the user's messages that are in it without their end. */
+export const longMessageEnds = (n: number): string => `the end of ${n} very long message${n === 1 ? '' : 's'}`;
+
+/** ...and the part of a card that is another conversation, where the coverage does not say it. */
+export const WITH_ANOTHER_AI = 'what was said with another AI in this session';
+
+/** `COVERAGE_LINE`, and the other AI: for a document that has not all of the package. */
+export function shortCoverageLine(pkg: ContextPackage): string {
+  const line = COVERAGE_LINE[pkg.coverage];
+  return pkg.coverage !== 'unreadable' && pkg.leftOut?.includes(WITH_ANOTHER_AI) ? `${line}. Left out here: ${WITH_ANOTHER_AI}` : line;
+}
+
+/** The line of a document that says why the session's AI has nothing to show: it did not open, or it sleeps. */
+export function notOpenedLines(pkg: ContextPackage): string[] {
+  if (pkg.asleep) return [`- **It is asleep:** ${ASLEEP_UNREAD}`];
+  return pkg.notOpened === undefined ? [] : [`- **Its AI did not open:** ${pkg.notOpened}`];
+}
+
 /** `COVERAGE_LINE`, and what is missing all the same. */
 function coverageLine(pkg: ContextPackage): string {
   if (!pkg.leftOut?.length || pkg.coverage === 'unreadable') return COVERAGE_LINE[pkg.coverage];
-  const read = pkg.coverage === 'whole' ? 'the conversation, but not all of it' : COVERAGE_LINE.recent;
+  const read = pkg.coverage === 'whole' ? 'the conversation, but not all of it' : COVERAGE_LINE[pkg.coverage];
   return `${read}. Left out here: ${pkg.leftOut.join(', ')}`;
 }
 
@@ -1140,6 +1287,7 @@ export function renderPackage(pkg: ContextPackage): string {
   lines.push(`- **Session:** ${pkg.session.name} (${pkg.session.providerId})`);
   lines.push(`- **Folder:** ${pkg.session.folder}`);
   lines.push(`- **Covers:** ${coverageLine(pkg)}`);
+  lines.push(...notOpenedLines(pkg));
   lines.push(`- **Estimated size:** ~${groupDigits(pkg.tokens)} tokens of content`);
   for (const s of pkg.sections) {
     lines.push('');

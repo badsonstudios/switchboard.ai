@@ -84,6 +84,15 @@ export type BriefingTextResult =
   | { readonly ok: true; readonly text: string }
   | { readonly ok: false; readonly reason: 'bad-ref' | 'gone' };
 
+/**
+ * Was something said with an AI this card is not on now, or has it been (issue
+ * 2347)? Then no one conversation is all of it. Not after a switch made before
+ * anything was said: that one left nothing behind.
+ */
+export function saidWithOtherAi(marks: readonly AiSwitchMark[] | undefined): boolean {
+  return (marks ?? []).some((m) => !m.startedFresh);
+}
+
 /** How many marks a card keeps; the oldest are dropped. */
 export const MAX_AI_SWITCHES = 20;
 

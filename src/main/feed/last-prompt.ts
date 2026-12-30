@@ -35,7 +35,7 @@
 // looking at.
 import { clipCodeUnits } from '../../shared/clip-text';
 import { commandInvocation, commandWords, isCommandPlumbing } from '../../shared/command-invocation';
-import { BLOCK_CAP, type FeedBlock } from './blocks';
+import { BLOCK_CAP, TEXT_CAP, type FeedBlock } from './blocks';
 
 /** enough to recognise the task; the popup shows a few lines of it */
 export const LAST_PROMPT_CAP = 600;
@@ -66,6 +66,8 @@ const SIBLING_MESSAGE =
 const DROPPED_CONTEXT =
   /^\s*# Context from "[^\n]*" \(session\)[^\n]*\n\nThis (?:handoff was|is one section of a handoff) extracted mechanically from the session/;
 const DROPPED_CONTEXT_END = '\n\n\n';
+/** either of the two markers above, opened and never closed: the text was cut behind it */
+const UNFINISHED = /\[(?:Context|Message) \S+ from another switchboard session,[\s\S]*$/;
 const INTERRUPT_MARKER = '[Request interrupted';
 const COMPACT_SUMMARY = 'This session is being continued from a previous conversation';
 
@@ -104,6 +106,17 @@ function behindDropped(text: string): string | null {
   return at < 0 ? '' : text.slice(at + DROPPED_CONTEXT_END.length);
 }
 
+/**
+ * Was this block's text cut to the Feed's limit? What stood behind the cut is
+ * gone, so the end of attached work can no longer be found in it, and what is
+ * left of that work must not pass for the user's words (issue 2347).
+ */
+export function isClipped(b: FeedBlock): boolean {
+  const n = b.text?.length ?? 0;
+  // one short of it too: the cut never splits an emoji
+  return n === TEXT_CAP || n === TEXT_CAP - 1;
+}
+
 /** One `user` block, taken apart. */
 export interface PromptParts {
   /** what the user typed, tidied; a slash command as they write it, arguments and all. '' for nothing */
@@ -129,15 +142,16 @@ export function promptParts(b: FeedBlock): PromptParts | null {
     return typed && shown ? { typed, shown, bareCommand: !/\s/.test(typed), messages: [] } : null;
   }
   const messages: PromptParts['messages'] = [];
+  const clipped = isClipped(b);
   let rest = withoutContext(b);
   for (;;) {
     const m = rest.match(SIBLING_MESSAGE);
-    const behind = m ? rest.slice(m[0].length) : behindDropped(rest);
+    const behind = m ? rest.slice(m[0].length) : clipped && DROPPED_CONTEXT.test(rest) ? '' : behindDropped(rest);
     if (behind === null) break;
     if (m) messages.push({ from: m[2], text: tidy(m[3]) });
     rest = behind;
   }
-  const typed = tidy(rest);
+  const typed = tidy(clipped ? rest.replace(UNFINISHED, '') : rest);
   return { typed, shown: typed, bareCommand: false, messages };
 }
 

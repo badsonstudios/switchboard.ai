@@ -280,11 +280,13 @@ export class FeedBuffer {
     out: string,
     failed = false,
     pictures?: readonly PictureData[],
-    attached?: readonly string[]
+    attached?: readonly string[],
+    files?: readonly string[]
   ): boolean {
     const target = this.awaitingResult.get(toolUseId);
     if (!target?.tool || target.tool.out !== undefined) return false;
     target.tool.out = out;
+    if (files) target.tool.files = [...files];
     if (failed) target.tool.failed = true;
     if (pictures && pictures.length > 0) target.tool.pictures = this.pictures.keep(this, pictures);
     const sends = this.awaitingSends.get(toolUseId);

@@ -7,6 +7,7 @@
 // the constant both sides import.
 import { describe, it, expect } from 'vitest';
 import {
+  CONTEXT_COVERAGES,
   CONTEXT_DND_TYPE,
   CONTEXT_FIDELITIES,
   DEFAULT_FIDELITY,
@@ -44,6 +45,11 @@ describe('what §5.5 asks the dialog to offer', () => {
 describe('isContextOffer — the boundary guard', () => {
   it('accepts a well-formed offer', () => {
     expect(isContextOffer(offer())).toBe(true);
+  });
+
+  it('accepts every reach a read can have, and no other word (issue 2347)', () => {
+    for (const coverage of CONTEXT_COVERAGES) expect(isContextOffer(offer({ coverage })), coverage).toBe(true);
+    expect(isContextOffer(offer({ coverage: 'some' as ContextOffer['coverage'] }))).toBe(false);
   });
 
   it('rejects the things a broken bridge actually hands back', () => {

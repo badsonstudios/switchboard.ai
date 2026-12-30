@@ -313,8 +313,11 @@ export class AcpSession {
    */
   forget(exited = false): void {
     if (this.phase === 'gone') return;
+    // `failed` has said it already
+    const opened = this.phase !== 'starting' && this.phase !== 'opening';
     this.phase = 'gone';
     const unsent = this.dropQueued();
+    if (exited && !opened) unsent.push({ type: 'open-failed', why: `${this.cfg.displayName} stopped before it opened` });
     this.clearTimers();
     this.calls.clear();
     for (const o of this.outstanding.values()) o.settle?.({ ok: false, message: 'the session has stopped' });
@@ -555,7 +558,7 @@ export class AcpSession {
         const why =
           `${this.cfg.displayName} did not switch to the mode you picked (${last.refused}), and the one it is in asks you less.` +
           (unsent.length > 0 ? ' What you had already sent and it had not started was dropped.' : '');
-        const events = [...unsent, ...this.content.notice(why)];
+        const events = [...unsent, ...this.content.notice(why, unsent.length > 0 ? 'turn-failed' : 'note')];
         if (now !== undefined) events.push(...this.modeEvent(now));
         // a queued prompt had moved the card to `working`
         if (unsent.length > 0 && this.turn === undefined) events.push({ type: 'turn-end', failed: true, label: 'acp:mode-refused' });
@@ -817,7 +820,7 @@ export class AcpSession {
           `${this.cfg.displayName} could not reopen the previous conversation (${message}); this is a new one.`
         );
       case 'prompt': {
-        const events = [...this.content.notice(`${this.cfg.displayName} reported an error: ${message}`)];
+        const events = [...this.content.notice(`${this.cfg.displayName} reported an error: ${message}`, 'turn-failed')];
         events.push(...this.endTurn(id, null));
         return events;
       }
@@ -1034,7 +1037,8 @@ export class AcpSession {
     const unsent = this.dropQueued();
     const owed = unsent.length > 0 || this.turn !== undefined;
     this.turn = undefined;
-    const events = [...unsent, ...this.content.notice(`${this.cfg.displayName} ${why}`)];
+    const said = `${this.cfg.displayName} ${why}`;
+    const events: EngineEvent[] = [...unsent, ...this.content.notice(said), { type: 'open-failed', why: said }];
     if (owed)
       events.push({
         type: 'turn-end',

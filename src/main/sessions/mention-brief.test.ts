@@ -336,6 +336,15 @@ describe('the recent conversation', () => {
   });
 });
 
+describe('a conversation that could not be read (issue 2347)', () => {
+  it('is not called a session in which nothing was said', () => {
+    const text = brief(pkg({}, { coverage: 'unreadable' }), { ...said('', true), unreadable: true });
+    expect(text).toContain('could not read this conversation just now');
+    expect(text).not.toContain('Nothing has been said');
+    expect(brief(pkg(), said(''))).toContain('Nothing has been said in this session yet.');
+  });
+});
+
 describe('sameFolder', () => {
   it('folds separators and a trailing separator everywhere', () => {
     expect(sameFolder('/home/dan/sb', '/home/dan/sb/', POSIX_STYLE)).toBe(true);

@@ -71,6 +71,7 @@ import {
   DerivedBlock,
   DISPLAY_CAPS,
   FeedBlock,
+  FeedRead,
   HydrateOptions,
   ReplayEntry,
   TEXT_CAP,
@@ -149,6 +150,12 @@ interface StreamedSession {
   deriveFailLogged?: boolean;
   /** a divider waiting for the first `conversation` event (#1294, `placeMarker`) */
   pendingMarker?: DerivedBlock;
+  /** the conversation the engine was asked to reopen, until it names one (`reopening`) */
+  reopening?: string;
+  /** what was said before is not in this buffer: the engine named another one, or the replay was cut (`read`) */
+  earlier?: 'lost' | 'cut';
+  /** the engine did not open, and why (the `open-failed` event) */
+  notOpened?: string;
   /**
    * The delivery ids this buffer has already drawn (#680): every
    * `ReplayEntry.echoId` `hydrate` replayed and every
@@ -252,6 +259,7 @@ export class StreamFeed {
     if (opts.sidechainBacklogBefore !== undefined) {
       s.sidechainBacklogBefore = opts.sidechainBacklogBefore;
     }
+    if (opts.cut) s.earlier = 'cut';
     let n = 0;
     // Markers (#1294) in time order, each placed before the first entry stamped
     // after it. An entry with no readable stamp places nothing: it cannot be
@@ -511,6 +519,10 @@ export class StreamFeed {
         return this.finalize(sessionId);
       case 'conversation':
         return this.onConversation(sessionId, ev);
+      case 'open-failed':
+        // The words are on the card already, as a message of their own.
+        this.ensure(sessionId).notOpened = ev.why;
+        return;
       case 'conversation-reset':
         // The engine saying, in as many words, that it threw the conversation
         // away. #748: Claude's frame for this used to fall through the
@@ -736,6 +748,11 @@ export class StreamFeed {
     // never empty: the translator drops an init that names no conversation
     const id = ev.id;
     const s = this.ensure(sessionId);
+    s.notOpened = undefined;
+    if (s.reopening !== undefined) {
+      if (s.reopening !== id) s.earlier = 'lost';
+      s.reopening = undefined;
+    }
     if (s.conversationId === undefined || s.conversationId === id) {
       s.conversationId = id;
       // the divider that waited for the loaded history to land (#1294)
@@ -764,6 +781,8 @@ export class StreamFeed {
    * decides whether a wipe happens at all; this only performs it.
    */
   private wipe(sessionId: string, s: StreamedSession, why: string): void {
+    // the conversation from here on is a new one, and this buffer has its start
+    s.earlier = undefined;
     s.buffer.reset();
     s.assembling.clear();
     s.deliveries.clear();
@@ -855,7 +874,7 @@ export class StreamFeed {
     }
     for (const intent of intents) {
       if (intent.t === 'tool-result') {
-        s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures, intent.attached);
+        s.buffer.attachResult(intent.toolUseId, intent.out, intent.failed === true, intent.pictures, intent.attached, intent.files);
         continue;
       }
       // Only an assistant message can complete streamed deltas; a replayed
@@ -1077,6 +1096,27 @@ export class StreamFeed {
   /** Backlog for a panel that is mounting, or re-mounting. */
   blocks(sessionId: string): FeedBlock[] {
     return this.sessions.get(sessionId)?.buffer.list() ?? [];
+  }
+
+  /**
+   * This session was started to go on with conversation `id`, and its engine
+   * sends that conversation again itself (an ACP `session/load`). Until it
+   * names the conversation it opened, the Feed holds a part of it; and when it
+   * names another one it could not reopen this one, so the earlier part is
+   * gone. `read` says so (issue 2347). For an engine whose history the host
+   * replays from a file there is nothing to wait for: do not call this.
+   */
+  reopening(sessionId: string, id: string): void {
+    this.ensure(sessionId).reopening = id;
+  }
+
+  /** The blocks, and whether anything is known to be missing in front of them (issue 2347). */
+  read(sessionId: string): FeedRead {
+    const s = this.sessions.get(sessionId);
+    const blocks = s?.buffer.list() ?? [];
+    const failed = s?.notOpened !== undefined ? { notOpened: s.notOpened } : {};
+    if (s?.reopening !== undefined) return { blocks, earlier: s.notOpened !== undefined ? 'unopened' : 'opening', ...failed };
+    return s?.earlier ? { blocks, earlier: s.earlier, ...failed } : { blocks, ...failed };
   }
 
   /** Is any block still claiming to take tokens? (#140's "never open for ever".) */

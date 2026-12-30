@@ -71,6 +71,9 @@ export interface FeedBlockDto {
     questions?: SettledQuestion[];
     /** the file an edit changes, whole: what same-file edits fold on (#1271) */
     editPath?: string;
+    /** every file the call names, when `filePath` does not say it all (issue 2347):
+     *  read it with `toolFiles` (`shared/tool-files.ts`) */
+    files?: string[];
     /** an MCP call: which server, which of its tools (#1271) */
     mcp?: { server: string; tool: string };
     /** a web search or fetch: the query, or the site (#1271) */

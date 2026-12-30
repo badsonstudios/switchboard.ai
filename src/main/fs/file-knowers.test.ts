@@ -35,6 +35,12 @@ describe('knowersOf', () => {
     ]);
   });
 
+  it('a session whose one call changed several files knows each of them (issue 2347)', () => {
+    const others = ['b.ts', 'c.ts'].map((f) => path.join(ROOT, 'src', f));
+    const patch = block({ category: 'edit', filePath: others[0], editPath: others[0], files: [others[0], REAL, others[1]] });
+    expect(knowersOf(REAL, [session([patch])], asIs).map((k) => k.liveId)).toEqual(['l1']);
+  });
+
   it('not one that failed to read it, or read another file of that name', () => {
     const other = path.join(ROOT, 'old', 'a.ts');
     const told = knowersOf(REAL, [session([block({ filePath: REAL, failed: true }), block({ filePath: other })])], asIs);

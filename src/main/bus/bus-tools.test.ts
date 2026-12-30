@@ -462,6 +462,17 @@ describe('renderSessions', () => {
 });
 
 describe('renderOutput (#764)', () => {
+  it('a conversation that could not be read is not a session that did nothing (issue 2347)', () => {
+    const session = { id: 's', name: 'Beta', folder: 'C:/b' };
+    const out = renderOutput({ session, text: '', blocks: 0, truncated: true, unreadable: true });
+    expect(out).toMatch(/could NOT read the conversation of/);
+    expect(out).not.toMatch(/has not produced any readable output/);
+    // "in a moment" only where a moment helps: not for a conversation file that would not read
+    expect(out).not.toMatch(/opening|in a moment/);
+    const opening = renderOutput({ session, text: '', blocks: 0, truncated: true, unreadable: true, opening: true });
+    expect(opening).toMatch(/still opening the conversation again: ask once more in a moment/);
+  });
+
   const payload = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
     session: SESSIONS[1],
     text: 'Claude: the regulator is the fault',
@@ -745,6 +756,12 @@ describe('renderContext (#800)', () => {
     expect(out).toMatch(/statement about the READ/);
     expect(out).toMatch(/older history this did not reach/);
     expect(out).not.toMatch(/fact about the session/);
+  });
+
+  it('...and names the other AI where that is what is missing (issue 2347)', () => {
+    const out = renderContext(emptyPkg({ coverage: 'one-ai' }));
+    expect(out).toMatch(/has run on another AI too/);
+    expect(out).not.toMatch(/older history/);
   });
 
   it('the RECENT coverage line survives VERBATIM — the half that actually matters', () => {

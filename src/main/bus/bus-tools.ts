@@ -15,6 +15,7 @@
 import { errorText } from '../../shared/error-text';
 import { DETAIL_ARG, MESSAGE_ARG, NOTE_TEXT_ARG, SESSION_ARG } from './channel';
 import { SESSION_NOTE_MAX } from '../../shared/session-note';
+import { ASLEEP_UNREAD } from '../../shared/worker-sleep';
 // A constant-only module with no imports of its own, so it is safe in the child
 // graph for the reason `sibling-message` is — and the levels an agent is OFFERED
 // must be the levels `SessionQueries` accepts.
@@ -175,14 +176,14 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'listed as exited, including ones that ended before switchboard was restarted: a message ' +
       'to one waits until the user opens it again. A session listed as asleep has finished and its ' +
       'process was ended to free memory: a message from the session that started it wakes it, and ' +
-      'its output can be read as it is.',
+      'its output can be read as it is, or once it is awake when its AI keeps no conversation file.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'get_session_output',
     description:
       'Read what another switchboard session has been doing recently — the tail of its ' +
-      'conversation, including the prose it wrote and the tools it ran. Use this to find out ' +
+      'conversation, including the prose it wrote and the tools it ran, whichever AI it runs on. Use this to find out ' +
       'what a sibling has already tried, what it concluded, or where it got stuck, instead of ' +
       'asking the user to copy it across. Name the session with the name or id that ' +
       'list_sessions reported. Returns the most recent activity only, and says so when it had ' +
@@ -274,8 +275,8 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'has been doing lately and where it left off, in one document. Use this when you are taking ' +
       "over or continuing a sibling's work and need its context in one piece, rather than reading " +
       'its raw output and piecing the story together yourself. Name the session with the name or ' +
-      'id that list_sessions reported. The handoff is extracted mechanically from that session' +
-      "'s transcript — no model writes it — and it states in the document how much of the " +
+      'id that list_sessions reported, whichever AI it runs on. The handoff is extracted mechanically from that ' +
+      "session's conversation — no model writes it — and it states in the document how much of the " +
       'conversation it was able to cover.',
     inputSchema: {
       type: 'object',
@@ -928,6 +929,22 @@ export function renderOutput(payload: unknown): string {
   const p = asRecord(payload);
   const name = who(p);
   const text = typeof p.text === 'string' ? p.text : '';
+  // ITS AI DID NOT OPEN (issue 2347), so asking again changes nothing until the
+  // user has put it right. The reason is another program's words: it goes
+  // inside the fence, like everything else from over there.
+  if (typeof p.notOpened === 'string') {
+    const before =
+      p.unreadable === true
+        ? ' What was said there before could not be read, which says nothing about what that session did.'
+        : text === ''
+          ? ' Nothing has been said to it.'
+          : ' What is on its card stands below that, oldest first; long messages and tool results are shortened.';
+    return (
+      `${name} is not working: its AI did not open. Asking again will not change that; the user has to put it right and ` +
+      `start the session again. Its card says why, below.${before}\n\n` +
+      quoted(text === '' ? p.notOpened : `${p.notOpened}\n\n${text}`)
+    );
+  }
   if (text === '') {
     // ⚠️ `truncated` IS READ ON THIS BRANCH TOO (#764 review). It used to be
     // read only below, so `{text: '', truncated: true}` — which the core really
@@ -935,6 +952,13 @@ export function renderOutput(payload: unknown): string {
     // that render to nothing, e.g. an attachment-only user turn — came out as
     // the flat claim that the sibling had done nothing at all. The core had
     // computed the correcting fact and the renderer threw it away.
+    if (p.unreadable === true) {
+      return (
+        `switchboard could NOT read the conversation of ${name} just now, which says nothing about what that session ` +
+        `did.${p.opening === true ? ' Its AI is still opening the conversation again: ask once more in a moment.' : ''}` +
+        (p.asleep === true ? ` It is asleep. ${ASLEEP_UNREAD}` : '')
+      );
+    }
     return p.truncated === true
       ? `${name} has earlier activity, but the most recent part of its conversation contains no` +
           ' readable text. Ask again for more of it.'
@@ -1388,7 +1412,7 @@ export function renderContext(payload: unknown): string {
   const level = asText(p.level, '');
   const head =
     `Context handoff from ${name}${level ? `, at detail level "${level}"` : ''}. It was extracted ` +
-    "mechanically from that session's transcript — no model wrote it — and long messages and tool " +
+    "mechanically from that session's conversation — no model wrote it — and long messages and tool " +
     'results are shortened. The document below says for itself how much of that conversation it ' +
     'covers; read that line before you rely on it.';
   if (text === '') {
@@ -1400,7 +1424,7 @@ export function renderContext(payload: unknown): string {
   }
   if (p.coverage === 'unreadable') {
     return (
-      `${head} switchboard could NOT read ${name}'s transcript at all, so the empty sections below ` +
+      `${head} switchboard could NOT read ${name}'s conversation at all, so the empty sections below ` +
       'say what this handoff could not see — NOT what that session did.\n\n' +
       quoted(text)
     );
@@ -1426,7 +1450,9 @@ export function renderContext(payload: unknown): string {
       p.coverage !== 'whole'
         ? 'Nothing was recorded at this level in the part of the conversation switchboard could ' +
           'read — which is a statement about the READ, not about what that session has done. ' +
-          'There is older history this did not reach.'
+          (p.coverage === 'one-ai'
+            ? 'It has run on another AI too, and that part is not in this.'
+            : 'There is older history this did not reach.')
         : level === DEFAULT_FIDELITY
           ? 'That session has recorded nothing to hand over yet — no goal, no plan, no files, no ' +
             'output. That is a fact about the session rather than a failed read, and there is no ' +

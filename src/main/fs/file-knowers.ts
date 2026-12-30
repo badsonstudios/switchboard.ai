@@ -4,6 +4,7 @@
 // names no file.
 import path from 'path';
 import type { FeedBlock } from '../feed/blocks';
+import { toolFiles } from '../../shared/tool-files';
 import type { FileKnower, FileWriter } from '../../shared/ipc/fs';
 
 export interface RunningSession {
@@ -25,13 +26,16 @@ export function knowersOf(
   const name = path.basename(real).toLowerCase();
   return sessions.flatMap((s) => {
     const tried = new Set<string>();
-    const knows = s.blocks.some(({ tool }) => {
-      const file = tool?.filePath ?? tool?.editPath;
-      if (!file || tool?.failed || tried.has(file)) return false;
-      tried.add(file);
-      // the disk is asked only about a file that is called the same
-      return path.basename(file).toLowerCase() === name && resolve(path.resolve(s.folder, file)) === real;
-    });
+    const knows = s.blocks.some(
+      ({ tool }) =>
+        !tool?.failed &&
+        toolFiles(tool).some((file) => {
+          if (tried.has(file)) return false;
+          tried.add(file);
+          // the disk is asked only about a file that is called the same
+          return path.basename(file).toLowerCase() === name && resolve(path.resolve(s.folder, file)) === real;
+        })
+    );
     if (!knows) return [];
     const inside = path.relative(resolve(s.folder) ?? s.folder, real);
     const outside = inside === '' || inside.startsWith('..') || path.isAbsolute(inside);

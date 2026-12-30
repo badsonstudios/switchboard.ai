@@ -38,10 +38,10 @@ import { errorText } from '../../shared/error-text';
 import type { AiSwitchMark, BriefingTextResult } from '../../shared/ai-switch';
 import type { ProviderCapabilities } from '../extensibility/contributions';
 import type { Logger } from '../log/logger';
-import { BLOCK_CAP, type FeedBlock } from '../feed/blocks';
+import type { FeedRead } from '../feed/blocks';
 import { HISTORY_MAX_LINES, readTranscriptWindow } from '../feed/history';
 import { locateConversation } from '../transcripts/paths';
-import { materialFromBlocks, materialFromEntries, type PackageMaterial } from './context-package';
+import { materialFromEntries, materialFromFeed, type PackageMaterial } from './context-package';
 import { PACKAGE_TAIL_BYTES, firstPrompt } from './queries';
 import { buildBriefing } from './ai-briefing';
 
@@ -62,8 +62,8 @@ export interface BriefingRequest {
   mark: AiSwitchMark;
   /** the conversation the card left, parked under `mark.from` */
   fromConversation?: { providerId: string; nativeSessionId: string };
-  /** the Feed's blocks for the session the card left, taken at the switch */
-  fromBlocks?: readonly FeedBlock[];
+  /** the Feed of the session the card left, taken at the switch */
+  fromFeed?: FeedRead;
   /** the marks the card still holds; any other briefing of the card's is removed */
   keepMarkIds?: readonly string[];
 }
@@ -122,7 +122,7 @@ export function createBriefingHost(deps: BriefingHostDeps): BriefingHost {
   /** The conversation being left, normalised — or nothing to summarise. */
   const sourceFor = (
     req: BriefingRequest
-  ): { material: PackageMaterial; goalFromHead?: string; cut: boolean } | undefined => {
+  ): { material: PackageMaterial; goalFromHead?: string; cut: boolean; sinceStart?: boolean } | undefined => {
     const transcripts = caps(req.mark.from.providerId)?.transcripts;
     if (req.fromConversation && transcripts) {
       const found = locateConversation(transcripts.projectsRoot(), req.folder, req.fromConversation.nativeSessionId);
@@ -147,11 +147,14 @@ export function createBriefingHost(deps: BriefingHostDeps): BriefingHost {
         return { material: materialFromEntries(tail.entries), goalFromHead, cut };
       }
     }
-    // taken at the switch and EMPTY: the session was open and held nothing
-    if (req.fromBlocks && req.fromBlocks.length === 0) return undefined;
-    if (req.fromBlocks && req.fromBlocks.length > 0) {
-      // the Feed keeps its newest BLOCK_CAP blocks; a full buffer has lost older ones
-      return { material: materialFromBlocks(req.fromBlocks), cut: req.fromBlocks.length >= BLOCK_CAP };
+    if (req.fromFeed) {
+      // it was not all there yet, so nothing can be said about it
+      if (req.fromFeed.earlier === 'opening') throw new Error('the conversation being left was still being reopened');
+      // ...and here it never will be: its AI did not open (not signed in, for one)
+      if (req.fromFeed.earlier === 'unopened') throw new Error('the AI being left did not open, so its conversation could not be read');
+      // taken at the switch and EMPTY: the session was open and held nothing
+      if (req.fromFeed.blocks.length === 0 && !req.fromFeed.earlier) return undefined;
+      return materialFromFeed(req.fromFeed);
     }
     // A CONVERSATION THAT IS THERE AND COULD NOT BE READ is a failure, not
     // "nothing to hand over" (review finding): an AI with no transcript whose
@@ -214,8 +217,14 @@ export function createBriefingHost(deps: BriefingHostDeps): BriefingHost {
         material: source.material,
         goalFromHead: source.goalFromHead,
         cut: source.cut,
+        sinceStart: source.sinceStart,
       });
-      if (!briefing) return undefined;
+      if (!briefing) {
+        // nothing said since an AI that could not reopen its conversation was
+        // started: there was more, so this is no fresh start (issue 2347)
+        if (source.sinceStart) throw new Error('the AI being left could not reopen its conversation, and nothing was said since');
+        return undefined;
+      }
       const briefingRef = keep(req.cardId, req.mark.id, briefing.text, req.keepMarkIds);
       return {
         text: briefing.text,

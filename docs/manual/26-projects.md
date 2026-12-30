@@ -561,6 +561,9 @@ its programs are ended, and its card, its conversation and its worktree stay.
   wakes nothing. To attach a file or to use **@** and **/**, wake it first.
 - **Your PM, the sessions you start yourself, and a worker session you wrote to last** never
   go to sleep.
+- **Your PM can read what it said while it sleeps**, except when it runs on an AI that keeps its
+  conversations to itself, such as Codex. Then the PM is told that it is asleep and can be read
+  once it is awake.
 - **It still sleeps after a restart** of Switchboard, and it is closed with its item like any other.
 - **What a wake costs:** starting it again uses none of your plan. The first message after a
   long break costs more than usual, because Claude has dropped its

@@ -3670,6 +3670,29 @@ describe('a resumed Direct session replays its history (#395)', () => {
     ]);
   });
 
+  // issue 2347: an AI that keeps its conversations to itself sends this one
+  // again on its own time, so until it has, what the Feed holds is a part.
+  it('an AI with no conversation file: the Feed knows that the earlier part is still on its way; with one, it is all there', () => {
+    seedTranscript();
+    const own = new ClaudeFedFeed();
+    const start = (caps: ProviderCapabilities, streamFeed: ClaudeFedFeed, nativeSessionId?: string): void => {
+      const prior = priorCard({ folder: dir, ...(nativeSessionId ? { nativeSessionId } : {}) });
+      const h = harness(caps, dir, { transport: 'stream', liveIds: ['live-1'], streamFeed, prior });
+      h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 'x' });
+    };
+    start({ resume: { canResume: () => true } }, own, NATIVE);
+    expect(own.read('live-1')).toEqual({ blocks: [], earlier: 'opening' });
+
+    const claude = new ClaudeFedFeed();
+    start(capsWith(() => root), claude, NATIVE);
+    expect(claude.read('live-1').earlier).toBeUndefined();
+
+    // nothing to reopen: nothing to wait for
+    const fresh = new ClaudeFedFeed();
+    start({ resume: { canResume: () => true } }, fresh);
+    expect(fresh.read('live-1')).toEqual({ blocks: [] });
+  });
+
   // #1303: the Feed reads no transcript format itself. A provider that locates
   // transcripts but declares no READER is not replayed as though it were Claude.
   it('a provider with no history reader replays nothing — the card still starts', () => {
@@ -8663,7 +8686,7 @@ describe('sessions:switchAi — one card, one conversation per AI (#1294)', () =
       switchTo(h, 'other');
       const codex = start(h);
       // what the Claude session's Feed held, taken BEFORE it was torn down
-      expect(req?.fromBlocks?.map((b) => b.text)).toEqual(['fix the login redirect']);
+      expect(req?.fromFeed?.blocks.map((b) => b.text)).toEqual(['fix the login redirect']);
       expect(req?.keepMarkIds).toEqual([req?.mark.id]);
       // the divider placed at the top now says what was sent — no relaunch
       expect(markOf(feed, codex.id)).toMatchObject({
@@ -8751,7 +8774,7 @@ describe('sessions:switchAi — one card, one conversation per AI (#1294)', () =
       const h = make({
         streamFeed: feed,
         aiSwitchBriefing: (r) => {
-          blocksSeen.push(r.fromBlocks?.length ?? 0);
+          blocksSeen.push(r.fromFeed?.blocks.length ?? 0);
           return undefined;
         },
         forgetBriefings: (id) => forgot.push(id),

@@ -10,6 +10,7 @@ const agent = new FakeAcpAgent({
     process.stdout.write((typeof frame === 'string' ? frame : JSON.stringify(frame)) + '\n');
   },
   requireAuth: process.env.FAKE_ACP_REQUIRE_AUTH === '1',
+  cannotReopen: process.env.FAKE_ACP_CANNOT_REOPEN === '1',
 });
 
 let buf = '';

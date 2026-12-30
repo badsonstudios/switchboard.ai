@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { FeedBlock } from '../feed/blocks';
 import type { LoopingDto, RepeatedFailureSettings } from '../../shared/repeated-failure';
 import { REPEATED_FAILURE_QUOTE_CAP } from '../../shared/repeated-failure';
+import { OUTPUT_CUT_LINE } from '../../shared/clip-text';
 import { MAX_COMMANDS, RepeatedFailureDetector, commandKey, errorLine, failureText } from './repeated-failure';
 
 const MIN = 60_000;
@@ -68,6 +69,10 @@ describe('errorLine: the one line a row quotes', () => {
     // the shape the CLI sends for a failed shell command (spike/findings/1200)
     expect(errorLine('Exit code 1\n> vitest run\nFAIL src/a.test.ts > adds')).toBe('FAIL src/a.test.ts > adds');
     expect(errorLine('Exit code 2\nsomething odd')).toBe('something odd');
+  });
+
+  it('steps over the app’s own line that the start of the output is cut (issue 2347)', () => {
+    expect(errorLine(`${OUTPUT_CUT_LINE}\nsomething odd\nExit code 1`)).toBe('something odd');
   });
 
   it('quotes "Exit code N" only when there is nothing else', () => {

@@ -607,6 +607,7 @@ export function replayResumedHistory(
     const blocks = feed.hydrate(args.sessionId, entries, {
       sidechainBacklogBefore: replayedAt,
       markers: args.markers,
+      cut,
     });
     log.info('replayed the resumed conversation into the Feed', {
       sessionId: args.sessionId,

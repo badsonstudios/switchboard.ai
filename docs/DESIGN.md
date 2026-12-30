@@ -816,7 +816,8 @@ spawn via `--mcp-config`.
 Tools exposed:
 
 - `list_sessions()` → names, folders, providers, statuses
-- `get_session_output(session, lastN?)` → recent transcript tail of a sibling
+- `get_session_output(session, lastN?)` → recent transcript tail of a sibling; its Feed's
+  blocks where its AI writes no transcript (issue 2347, §5.5)
 - `send_to_session(session, message)` → queues a message into a sibling's prompt
   composer (delivery policy below)
 - `get_session_diff(session)` → sibling's current uncommitted diff
@@ -1331,6 +1332,46 @@ reads its JSONL. Leaving an ACP agent reads the Feed's own blocks, taken at the
 switch, because there is no transcript to read. Both are normalised into one
 intermediate before rendering. Rungs (b) and (c) are not built. Design record §6
 "As built, item 12".
+
+**As built (issue 2347, 2026-12-29): any AI, one reader.** Until here everything that asks
+about a session, but for the switch above, read Claude's transcript, and for a Codex session
+answered "the whole conversation" over nothing. Now:
+
+- **`SessionQueries` reads the transcript where there is one and the session's Feed where
+  there is not** (`feedOf`), through the switch's `materialFromBlocks`. So `Hand to the PM…`,
+  Dispatch, the context chip, `@Name`, `get_session_context` and `get_session_output` all have
+  it, for every AI, and none of them asks which AI it is. The question is whether there is
+  anything to read.
+- **The Feed says what is missing in front of it** (`StreamFeed.read`): `opening` while the
+  engine still sends the conversation it was started to go on with, `lost` when it opened
+  another one instead, `cut` when a replay did not reach the beginning. `opening` is read as
+  *unreadable*: a part of a replay looks like the whole.
+- **Two more answers to "what does it cover"**, for every AI: `since-start` (the AI could not
+  reopen the conversation) and `one-ai` (the card has said something with another AI too; from
+  the card's switches, so a card moved before its first message is *whole*). A full Feed
+  (1,000 blocks) and a compaction are `recent`. In all but *whole* the first prompt is not
+  called the Goal unless it is known to be the first.
+- **What the user did not say stays so.** A message marked "Not sent" (issue 2155) is never a
+  goal, an instruction or own words; in the activity it is marked. A briefing the app sent at
+  a switch is named, not copied. A message cut at the Feed's 20,000 characters is counted
+  under "Left out", and attached work whose end was cut off is not taken for the user's words.
+- **The limits are the package's own.** Nothing is read from disk, and a tool's output is cut
+  to the package's 600 characters. The Feed keeps 30 to-do items; a list that long says so.
+- **What the AI did is read off the whole call** (`acp-events.ts`). A call names every file in
+  its `locations` and its diffs (Codex puts a whole patch in one call), except the hits of a
+  search. What a command printed comes in pieces (`terminal_output_delta`) and is put
+  together; its end is kept, and a cut is said in the text itself. A title is one short line.
+- **The app's own lines on a card are not the AI's words.** A notice is marked `fromApp`,
+  with its kind. A `note` ("cannot reopen a previous conversation") is on the card only. A
+  `turn-failed` ("reported an error: …", a usage limit) is in every hand-over, headed
+  "Switchboard, not the AI", and is where the session left off until it goes on. When the AI did not open (`open-failed`), the asker gets the words the
+  card already shows, and is not told to ask again. A reply read before it is finished says
+  that the session is still answering.
+- **A sleeping worker session on such an AI cannot be read** (issue 2377): its Feed went with
+  its process. It is *unreadable*, and every answer says that it is asleep and can be read
+  once it is awake. One with a transcript is read as before.
+- **A Terminal session of an AI without a transcript** has no record the app can read, and is
+  unreadable. Adopting a conversation (Level 3) stays Claude to Claude.
 
 ### 5.6 Agent watcher windows
 
@@ -8200,9 +8241,9 @@ Ticket: "Where do Dispatch and Remote Control fit?" (2218).
 - **A second hand-over of the same session replaces its first**, as long as that still
   stands in the box word for word; one the user changed is their text, and both stay.
   Only its beginning, length and hash are kept to find it again.
-- **An empty session, one in which the user typed nothing, one that cannot be read and one
-  on another AI** are refused in
-  words. Only Claude's conversations can be read.
+- **An empty session, one in which the user typed nothing, and one that cannot be read** are
+  refused in words. *(2026-12-29, issue 2347: a session on another AI was refused here too,
+  because only Claude's conversations could be read. It is not any more: see §5.5.)*
 - **Dispatch on a PM** is gone from the card's menu, from "Dispatch again" and from the
   palette, which got a way to leave a command out for a session. A PM session from
   before step 9 counts as a PM until the migration (step 15).
