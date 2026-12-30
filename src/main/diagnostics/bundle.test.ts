@@ -80,6 +80,14 @@ describe('bundleInfo', () => {
     expect(info).toContain('version:       0.8.90');
     expect(info).toMatch(/logical cores: \d+/);
   });
+
+  it('says how many programs run, or why nobody knows; no name without the table (issue 2448)', () => {
+    const info = (programs?: Record<string, unknown>): string => bundleInfo({ ...harness(), programs }, new Date(), []);
+    expect(info({ sysProcs: 9, sysEnumMs: 80, sysTop: { 'malarkey.exe': 4 } })).toContain('programs:      9 running, counted in 80 ms\n');
+    expect(info({ sysEnumPendingMs: 10_000 })).toContain('programs:      not counted: the list did not come within 10 s\n');
+    expect(info({ sysEnumError: 'spawn C:\\Malarkey ENOENT' })).toContain('programs:      could not be listed\n');
+    expect(info()).toContain('programs:      not counted\n');
+  });
 });
 
 describe('buildBundle', () => {

@@ -3,7 +3,7 @@
 // The laptop showed 122 `node.exe` at idle and nobody could say whose they
 // were. The process census (`process-census.ts`) counts the whole machine;
 // this counts OUR share, and it needs no enumeration because we were there at
-// every spawn. Read together on the heartbeat line: if our count is small and
+// every spawn. Read together, the two lines of the log: if our count is small and
 // the machine's is huge, someone else is doing the spawning.
 //
 // Counted per child we HOLD. On Windows that is often a launcher (see

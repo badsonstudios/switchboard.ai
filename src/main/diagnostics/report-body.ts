@@ -10,7 +10,8 @@
 //
 //   • the build/machine facts, which are what every bug report needs and
 //     nobody remembers to include;
-//   • the `cpu heartbeat` lines #719 writes, filtered to the WARN ones.
+//   • the `cpu heartbeat` lines #719 writes, filtered to the WARN ones, and
+//     which programs were running when the app was slow (issue 2448).
 //
 // THE TICKET IS PUBLIC (issue 2378), so the heartbeat lines go through the same
 // table as the zip's files: they name the busiest programs on the computer, and
@@ -30,10 +31,14 @@ import {
   wellFormed,
 } from '../../shared/feedback';
 import { clipCodeUnits } from '../../shared/clip-text';
-import { publicBranch, type ReportWords } from './report-files';
+import type { CensusFields } from './process-census';
+import { programCount, publicBranch, type ReportWords } from './report-files';
 
 /** how many warn-level heartbeats to carry; enough to show a shape, not a wall */
 export const MAX_HEARTBEAT_LINES = 12;
+
+/** how many lists of programs made because the app was slow; the last may be one that failed */
+export const MAX_SLOW_LISTS = 2;
 
 /**
  * GitHub rejects an issue body over 65,536 characters with a 422 — which would
@@ -68,10 +73,14 @@ export interface ReportBodyDeps {
    * could not supply them, which prints a sentence rather than nothing.
    */
   perf?: PerfSummary;
+  /** the programs running on the computer, or why they could not be counted (issue 2448) */
+  programs?: CensusFields;
 }
 
 /**
- * The busiest minutes #719's heartbeat recorded, most recent last.
+ * The busiest minutes #719's heartbeat recorded, most recent last, and after
+ * them the last lists of programs made because the app was slow. Those come last
+ * because a report that must fit in a link drops its lines from the top.
  *
  * Reads the live log whole rather than seeking: it is bounded at 5 MB by the
  * sink, and this runs once, when a human pressed a button. Fail-open — no log,
@@ -90,10 +99,10 @@ export function recentBusyMinutes(
   } catch {
     return [];
   }
-  const hits = raw
-    .split('\n')
-    .filter((l) => l.includes('"msg":"cpu heartbeat"') && l.includes('"level":"warn"'));
-  return hits.slice(-max).map((l) => words.logLine(l));
+  const lines = raw.split('\n');
+  const busy = lines.filter((l) => l.includes('"msg":"cpu heartbeat"') && l.includes('"level":"warn"'));
+  const lists = lines.filter((l) => l.includes('"msg":"running programs"') && l.includes('"why":"slow"'));
+  return [...busy.slice(-max), ...lists.slice(-MAX_SLOW_LISTS)].map((l) => words.logLine(l));
 }
 
 /** One sentence on what is in the zip, and who can read it (issue 2378). */
@@ -250,6 +259,7 @@ function buildSection(deps: ReportBodyDeps): string[] {
     `platform:      ${process.platform} ${os.release()} (${process.arch})`,
     `logical cores: ${os.cpus().length}`,
     `electron:      ${process.versions.electron ?? 'n/a'}`,
+    `programs:      ${deps.programs && deps.words ? deps.words.programs(deps.programs) : programCount(deps.programs)}`,
     '```',
   ];
 }
@@ -260,7 +270,7 @@ function buildSection(deps: ReportBodyDeps): string[] {
  * nothing was busy.
  */
 function busySection(busy: string[], hadAny: boolean, looked: boolean): string[] {
-  const out = ['', '### Recent busy minutes (CPU heartbeat, warnings only)', ''];
+  const out = ['', '### Recent busy minutes (CPU heartbeat warnings, and the programs running when the app was slow)', ''];
   if (busy.length > 0) {
     out.push('```json', ...busy, '```');
   } else if (!looked) {

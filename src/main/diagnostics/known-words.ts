@@ -113,7 +113,7 @@ const CODE_WORDS: ReadonlySet<string> = new Set(
   mark marker marks maximized mb measure mentions minimize minor minutes models monitor most mount moved ms msg
   multi netbsd news notebook notification notifications notify ntfy numstat obey obj offer offered ok oldest once
   oneshot op openbsd operator option options orientation os ours outcome outline over overlay overlong overrides
-  owed own panels param parameter params parked passed past paste patch paths pattern pause pending percent perf
+  owed own panels qprocess param parameter params parked passed past paste patch paths pattern pause pending percent perf
   permissions pick picked pins placed placement platform pms point policy poll popout porcelain position power
   preferred prefix preflight prefs prepare presentation primary private probe problem problems procs products
   promise property prototype prs pseudo publish purpose purposes pushover question quote rail raise raised rate rb

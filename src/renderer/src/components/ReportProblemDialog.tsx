@@ -38,6 +38,7 @@ import {
   type ReportResult,
   type ReportStatus,
   type ReportWriteResult,
+  mayHaveBeenFiled,
 } from '../../../shared/diagnostics';
 
 export interface ReportProblemDialogProps {
@@ -45,11 +46,14 @@ export interface ReportProblemDialogProps {
   onClose: () => void;
   /** null only for the frame before main answers */
   status: ReportStatus | null;
-  onSubmit: (draft: ReportDraft) => Promise<ReportResult>;
+  /** `signal` aborts when the dialog is closed before the answer came: send nothing any more */
+  onSubmit: (draft: ReportDraft, signal: AbortSignal) => Promise<ReportResult>;
   /** store a GitHub token; an empty string forgets it */
   onSetToken: (value: string) => Promise<ReportWriteResult>;
   /** hand the new issue's URL to the browser */
   onOpenIssue?: (url: string) => void;
+  /** a report was taken back; `maybeSent` when it is not known whether GitHub has it all the same */
+  onTakenBack?: (maybeSent: boolean) => void;
 }
 
 /** `ReportProblem` -> the i18n key under `report.problem` */
@@ -111,6 +115,12 @@ export function ReportProblemDialog(props: ReportProblemDialogProps): React.JSX.
    * issue.
    */
   const attempt = React.useRef(0);
+  /** The send still on its way, if any: closing the dialog takes it back (issue 2448). */
+  const sending = React.useRef<AbortController | null>(null);
+  /** The newest send, over or not: news of an older one would be taken for news of this one. */
+  const newest = React.useRef<AbortController | null>(null);
+  /** A report was taken back, so the next opening has its words again. */
+  const keepWords = React.useRef(false);
 
   React.useEffect(() => {
     // BUMPED BEFORE THE `open` GUARD (#1019), so CLOSING invalidates an
@@ -118,15 +128,24 @@ export function ReportProblemDialog(props: ReportProblemDialogProps): React.JSX.
     // twin. Cancel while a report is still being filed, click into a composer,
     // and a late success used to run `close()` a second time, whose focus
     // restore yanks the caret out of wherever the user went; a late failure set
-    // an error line on a dialog nobody was looking at. The report itself is
-    // unaffected: it was sent, and a filed issue still opens (see `submit`).
+    // an error line on a dialog nobody was looking at. A report that was
+    // filed before it could be taken back still opens (see `submit`).
     attempt.current += 1;
+    if (sending.current) {
+      sending.current.abort();
+      sending.current = null;
+      keepWords.current = true;
+    }
     if (!props.open) return;
-    // A re-open starts clean. A half-typed token left in the box from last time
-    // is a credential on screen for no reason, and a stale success line would
-    // claim something was filed that was not.
-    setSubject('');
-    setDescription('');
+    // A re-open starts clean, but for the words of a report that was taken
+    // back. A half-typed token left in the box from last time is a credential
+    // on screen for no reason, and a stale success line would claim something
+    // was filed that was not.
+    if (!keepWords.current) {
+      setSubject('');
+      setDescription('');
+    }
+    keepWords.current = false;
     setToken('');
     setBusy(false);
     setResult(null);
@@ -141,10 +160,13 @@ export function ReportProblemDialog(props: ReportProblemDialogProps): React.JSX.
   const submit = (): void => {
     if (!filable) return;
     const mine = ++attempt.current;
+    const controller = (newest.current = sending.current = new AbortController());
+    // Send is disabled now, and a disabled button drops the focus: Escape would go nowhere
+    dialogRef.current?.focus();
     setBusy(true);
     setResult(null);
     void props
-      .onSubmit({ subject, description, destination })
+      .onSubmit({ subject, description, destination }, controller.signal)
       // `.catch` here rather than trusting the caller never to reject — the
       // same stance `saveToken` takes below
       .catch((): ReportResult => ({
@@ -156,11 +178,19 @@ export function ReportProblemDialog(props: ReportProblemDialogProps): React.JSX.
         problem: 'unavailable',
       }))
       .then((r) => {
+        if (sending.current === controller) sending.current = null;
         if (attempt.current !== mine) {
           // A send from an earlier opening, or one the dialog was closed on.
           // The issue it filed is real, so it may still open; this dialog,
           // though, is no longer its business.
-          if (reportProblem(r) === null && r.url) props.onOpenIssue?.(r.url);
+          if (reportProblem(r) !== null) {
+            if (newest.current === controller) props.onTakenBack?.(mayHaveBeenFiled(r.problem));
+            return;
+          }
+          // It went out after all: its words are not needed again. One bump is
+          // the close, so nobody has opened the dialog since.
+          if (attempt.current === mine + 1) keepWords.current = false;
+          if (r.url) props.onOpenIssue?.(r.url);
           return;
         }
         // A SEND THAT WORKED CLOSES THE DIALOG. Leaving it open with a success
@@ -222,6 +252,8 @@ export function ReportProblemDialog(props: ReportProblemDialogProps): React.JSX.
       kind="report"
       dialogRef={dialogRef}
       onDismiss={close}
+      // the zip comes up in Explorer first, and the click back onto the app is no "take it back"
+      ignoreClickBeside={busy}
       title={t('report.title')}
       intro={t('report.intro')}
       cancelLabel={t('report.cancel')}

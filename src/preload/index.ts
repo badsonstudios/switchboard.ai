@@ -2276,6 +2276,8 @@ const api = {
   diagnostics: {
     reportStatus: (): Promise<ReportStatus> => ipcRenderer.invoke('diag:reportStatus'),
     submit: (draft: ReportDraft): Promise<ReportResult> => ipcRenderer.invoke('diag:submit', draft),
+    /** Take back the report being sent: nothing goes out that has not gone out yet. */
+    cancel: (): Promise<void> => ipcRenderer.invoke('diag:cancel'),
     /**
      * Store a GitHub token; an empty string forgets it. Answers the status the
      * store now holds AND whether the write happened — a machine with no

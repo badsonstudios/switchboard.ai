@@ -49,8 +49,10 @@ export interface ComposeDialogProps {
   children: React.ReactNode;
   /** put this on nothing else: the hook that owns focus restoration supplies it */
   dialogRef: React.RefObject<HTMLDivElement | null>;
-  /** Escape, the scrim, and Cancel all land here */
+  /** Escape, a click on the scrim, and Cancel all land here */
   onDismiss: () => void;
+  /** a click beside the dialog does nothing; Escape and Cancel still work (issue 2448) */
+  ignoreClickBeside?: boolean;
   onSubmit: () => void;
   canSubmit: boolean;
   /** why the button is dead, as its tooltip; omit when it is not */
@@ -114,7 +116,8 @@ export function ComposeDialog(props: ComposeDialogProps): React.JSX.Element {
   const { top, lift } = useModalLayer(true);
   return (
     <div
-      onMouseDown={props.onDismiss}
+      // prevented, or the click would take the focus out of the dialog, and Escape with it
+      onMouseDown={props.ignoreClickBeside ? (e) => e.preventDefault() : props.onDismiss}
       style={{
         position: 'fixed',
         inset: 0,

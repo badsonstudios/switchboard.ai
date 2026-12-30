@@ -36,7 +36,8 @@ import type { BuildIdentity } from '../../shared/build-identity';
 import { AIS_FILE } from '../ai-catalog/ais-store';
 import { CAPTURE_FILE } from './perf-capture';
 import { summaryAsText, type PerfSummary } from '../../shared/perf';
-import { publicBranch, ReportWords, type Snapshot } from './report-files';
+import type { CensusFields } from './process-census';
+import { programCount, publicBranch, ReportWords, type Snapshot } from './report-files';
 import { machineNames, type MachineNames } from './stand-ins';
 
 export interface BundleDeps {
@@ -58,6 +59,8 @@ export interface BundleDeps {
    * only legible inside the app it came from does not survive that trip.
    */
   perf?: PerfSummary;
+  /** the programs running on the computer, or why they could not be counted (issue 2448) */
+  programs?: CensusFields;
   /** whose computer this is; injectable so a test does not depend on its machine */
   machine?: MachineNames;
 }
@@ -82,7 +85,8 @@ export function bundleInfo(
   deps: BundleDeps,
   at: Date,
   skipped: SkippedEntry[],
-  captured = false
+  captured = false,
+  words: ReportWords | null = null
 ): string {
   const id = deps.identity;
   const lines = [
@@ -100,6 +104,7 @@ export function bundleInfo(
     `electron:      ${process.versions.electron ?? 'n/a'}`,
     `chrome:        ${process.versions.chrome ?? 'n/a'}`,
     `node:          ${process.versions.node}`,
+    `programs:      ${deps.programs && words ? words.programs(deps.programs) : programCount(deps.programs)}`,
   ];
   // Stated in the bundle itself, not only in the code: whoever opens this must
   // be able to tell "there was no log" from "we chose not to include it".
@@ -263,7 +268,7 @@ export async function buildReport(deps: BundleDeps): Promise<BuiltReport> {
   for (const s of skipped) s.reason = words === null ? 'could not be included' : words.text(s.reason);
 
   // LAST, so it can report what the walk above could not collect.
-  zip.addBuffer(Buffer.from(bundleInfo(deps, at, skipped, captured), 'utf8'), 'bundle-info.txt');
+  zip.addBuffer(Buffer.from(bundleInfo(deps, at, skipped, captured, words), 'utf8'), 'bundle-info.txt');
   zip.end();
 
   const out = path.join(deps.outDir, bundleName(deps.version, at));

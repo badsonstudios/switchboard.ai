@@ -188,6 +188,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 - **A worker session on Codex never has more permission than its PM.** In ask, plan and auto-edit it asks you
   before it changes a file, commits, pushes or uses the internet, also if you moved it to Codex yourself. Your
   own Codex sessions work as before. (Issue 2430)
+- **Switchboard no longer keeps "WMI Provider Host" busy.** It listed every program on your computer once a
+  minute, for its own log, and on Windows that made WMI Provider Host work for seconds each time. Now it does so
+  only when switchboard itself was slow, ten minutes apart at least, or when you report a problem, and in a way that
+  hardly uses WMI Provider Host. A problem report now says how many programs are running and which are
+  the most common. (Issue 2448)
+- **Closing the Report a problem box before the report has gone out takes it back.** It used to go out all the same.
+  Now a line says that nothing was sent, and what you typed is still there when you open the box again. A click beside
+  the box while a report is being sent does nothing. (Issue 2448)
 
 ### Added
 

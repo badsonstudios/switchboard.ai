@@ -7,7 +7,8 @@
 //   * a dispatch was lost before it started: its card is gone with it;
 //   * a card is in another conversation, until that card has been on screen,
 //     and again when it is closed before the user has said "Got it";
-//   * what quiet hours held back, once they are over.
+//   * what quiet hours held back, once they are over;
+//   * a problem report was taken back while it was being sent (issue 2448).
 //
 // One strip of rows. Each row has a live region of its own that is always
 // there, so that what it comes to say is read out, and only that
@@ -109,6 +110,9 @@ export interface ShellNoticesProps {
   onLostDispatchRead: (cardId: string) => void;
   /** the quiet hours as Settings last had them */
   quiet: QuietState | null;
+  /** a problem report that was taken back, or null */
+  reportTakenBack: 'not-sent' | 'maybe-sent' | null;
+  onReportTakenBackRead: () => void;
 }
 
 export function ShellNotices(props: ShellNoticesProps): React.JSX.Element {
@@ -124,6 +128,18 @@ export function ShellNotices(props: ShellNoticesProps): React.JSX.Element {
   const update = props.updateNotice;
   return (
     <div data-testid="shell-notices" style={stripStyle}>
+      <div role="status">
+        {props.reportTakenBack && (
+          <div data-shell-notice="report-taken-back" style={rowStyle}>
+            <span style={words}>
+              {t(props.reportTakenBack === 'not-sent' ? 'report.takenBack' : 'report.takenBackMaybeSent')}
+            </span>
+            <NoticeButton handle="report-taken-back-read" onClick={props.onReportTakenBackRead}>
+              {t('events.gotIt')}
+            </NoticeButton>
+          </div>
+        )}
+      </div>
       <div role="status">
         {update && (
           <div data-shell-notice={`update-${update.kind}`} style={rowStyle}>

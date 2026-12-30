@@ -1,11 +1,12 @@
 // The report dialog's IPC (#815).
 //
-// Three channels, and their shape is the security story — the same one
+// Four channels, and their shape is the security story — the same one
 // `events/push-ipc.ts` tells, for the same reason:
 //
 //   • `diag:reportStatus` — CAN this machine file an issue? Booleans only.
 //   • `diag:setGitHubToken` — write a token INTO the OS store. One direction.
 //   • `diag:submit`        — build the bundle and send the report.
+//   • `diag:cancel`        — take back the report that is on its way.
 //
 // **There is no channel that reads a token back, and there will not be one.**
 // The renderer runs third-party markdown and remote-ish content; the whole
@@ -22,6 +23,7 @@ import { IpcBroker } from '../ipc/broker';
 import type { Logger } from '../log/logger';
 import { buildReport, type BundleDeps } from './bundle';
 import { composeBrowserIssue, composeIssueBody } from './report-body';
+import type { CensusFields } from './process-census';
 import { sanitizeSummary } from '../../shared/perf';
 import { createIssue, type CreateIssueResult } from './github-issue';
 import { tokenSourcesFor, type TokenSource } from '../update/token';
@@ -29,9 +31,11 @@ import type { SecretStore } from '../secrets/store';
 import {
   GITHUB_TOKEN_SECRET_KEY,
   isFilable,
+  mayHaveBeenFiled,
   type BundleResult,
   type ReportDestination,
   type ReportDraft,
+  type ReportProblem,
   type ReportResult,
   type ReportStatus,
   type ReportWriteResult,
@@ -54,6 +58,8 @@ export interface ReportIpcDeps {
   secrets: SecretStore;
   /** rebuilt per call — uptime and paths move between reports */
   bundleDeps: () => BundleDeps;
+  /** the programs running now; answers within its own limit and never rejects */
+  programs?: () => Promise<CensusFields>;
   sh?: ReportShell;
   /** injectable for tests; defaults to the real GitHub call */
   fileIssue?: typeof createIssue;
@@ -72,7 +78,18 @@ export interface ReportIpcDeps {
   tokenSources?: () => TokenSource[];
 }
 
-export function registerReportIpc(deps: ReportIpcDeps): void {
+/** One report on its way. */
+interface Send {
+  cancelled: boolean;
+  /** it has left, for GitHub or the browser: nobody can take it back now */
+  out: boolean;
+  over: boolean;
+  /** stops the wait for the list of programs */
+  stopWaiting: () => void;
+}
+const newSend = (): Send => ({ cancelled: false, out: false, over: false, stopWaiting: () => {} });
+
+export function registerReportIpc(deps: ReportIpcDeps): { quitting: () => void } {
   const { broker, log, secrets } = deps;
   const sh = deps.sh ?? electronReportShell;
   const fileIssue = deps.fileIssue ?? createIssue;
@@ -127,7 +144,28 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
     return { status: await status(), ok };
   });
 
+  /**
+   * The send in progress. One is enough: the dialog sends one at a time, and
+   * closing it takes that one back before it can start another.
+   */
+  let current: Send = { ...newSend(), over: true };
+  // What is posted is public and cannot be taken back, so Cancel holds until the
+  // moment of the POST (issue 2448). After that it does nothing.
+  broker.handle('diag:cancel', (): void => {
+    current.cancelled = true;
+    current.stopWaiting();
+  });
+
   broker.handle('diag:submit', async (_e, raw: unknown): Promise<ReportResult> => {
+    const send = (current = newSend());
+    try {
+      return await submit(raw, send);
+    } finally {
+      send.over = true;
+    }
+  });
+
+  const submit = async (raw: unknown, send: Send): Promise<ReportResult> => {
     const draft = (raw ?? {}) as Partial<ReportDraft>;
     const subject = typeof draft.subject === 'string' ? draft.subject.trim() : '';
     const description = typeof draft.description === 'string' ? draft.description : '';
@@ -148,8 +186,27 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
     // where local data genuinely leaves the machine.
     const perf = sanitizeSummary(draft?.perf);
 
-    const bundleDeps = { ...deps.bundleDeps(), ...(perf ? { perf } : {}) };
+    /** The dialog is closed; `problem` decides what the user is told (`mayHaveBeenFiled`). */
+    const takenBack = (bundle: BundleResult, problem?: ReportProblem): ReportResult => {
+      if (send.over) return { ok: false, destination, url: null, number: null, bundle }; // `quitting` has said it
+      if (mayHaveBeenFiled(problem)) log.warn('report cancelled too late, it is not known whether github has it');
+      else if (send.out) log.info('report cancelled, github had refused it');
+      else log.info('report cancelled, nothing was sent');
+      return { ok: false, destination, url: null, number: null, bundle, ...(problem ? { problem } : {}) };
+    };
+
+    // First, so its line is in the log the zip takes.
+    const programs =
+      deps.programs &&
+      (await Promise.race([
+        deps.programs(),
+        new Promise<undefined>((resolve) => (send.stopWaiting = () => resolve(undefined))),
+      ]));
+    if (send.cancelled) return takenBack(empty);
+
+    const bundleDeps = { ...deps.bundleDeps(), ...(perf ? { perf } : {}), ...(programs ? { programs } : {}) };
     const { bundle, words } = await buildReport(bundleDeps);
+    if (send.cancelled) return takenBack(bundle);
     if (!bundle.ok) {
       // NOT a stop. A report with no zip is still worth filing — the inline
       // diagnostics are most of the value, and refusing here would lose the
@@ -181,6 +238,7 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
       bundlePath: bundle.path,
       uptimeMs: bundleDeps.uptimeMs,
       ...(perf ? { perf } : {}),
+      ...(programs ? { programs } : {}),
     };
 
     const filed: CreateIssueResult = await fileIssue({
@@ -190,7 +248,9 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
       tokenSources: tokenSources(),
       ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       log: (msg, fields) => log.info(msg, fields),
+      mayPost: () => (send.out = !send.cancelled),
     });
+    if (send.cancelled && !filed.ok) return takenBack(bundle, filed.problem);
 
     // NO CREDENTIAL IS NOT A DEAD END (#1494). The repo is public, so GitHub's
     // own new-issue form takes the report from anyone signed in to GitHub in
@@ -204,6 +264,7 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
           log.info('report not handed to the browser: description too long for a link');
           return { ok: false, destination, url: null, number: null, bundle, problem: form.problem };
         }
+        send.out = true;
         await sh.openExternal(form.url);
         // the SIZE, never the words — the same rule Feature request keeps
         log.info('report handed to the browser', { chars: form.url.length });
@@ -228,5 +289,16 @@ export function registerReportIpc(deps: ReportIpcDeps): void {
       bundle,
       ...(filed.problem ? { problem: filed.problem } : {}),
     };
-  });
+  };
+
+  return {
+    /** The app ends now. It does not wait for a report, so the log says what became of it. */
+    quitting: () => {
+      if (current.over) return;
+      current.cancelled = true;
+      current.over = true;
+      if (current.out) log.warn('the app was closed while a report was being sent, it is not known whether it went out');
+      else log.info('the app was closed while a report was being sent, it was not sent');
+    },
+  };
 }
