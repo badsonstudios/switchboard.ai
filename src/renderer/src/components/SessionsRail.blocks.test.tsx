@@ -199,7 +199,7 @@ describe('the blocks, top to bottom', () => {
     ]);
     const heading = $('[data-plain-heading]')!;
     // the ones they started stand under them, and are not counted again
-    expect(heading.textContent).toBe('Plain sessions · 1');
+    expect($('[data-plain-count]', heading)!.textContent).toBe('Plain sessions · 1');
     const order = [$('[data-rail-open="mine"]')!, card('game'), heading, $('[data-rail-open="away"]')!];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -3,7 +3,8 @@
 //
 // ONE SET, as it has always been: `project:<id>` for a project's row, `pm:<card>`
 // and `tree:<card>` for what is under another session, `awaiting-prs` for the
-// block over the list (issue 2323). One kind of key reads the other way round,
+// block over the list (issue 2323), `plain-sessions` for the sessions in no
+// project (issue 2374). One kind of key reads the other way round,
 // because what it stands for STARTS FOLDED (issue 2256): in the set,
 // `helpers-open:<card>` means the user OPENED it. It is persisted whole as the
 // `railCollapsed` ui key. Keys of an older version (a group's id,
@@ -27,6 +28,9 @@ export const helpersKey = (cardId: string): string => `helpers-open:${cardId}`;
 
 /** the Awaiting PRs block; no part of "Collapse everything", which is about the list under it */
 export const AWAITING_PRS_KEY = 'awaiting-prs';
+
+/** the plain sessions under their heading (issue 2374); read only while there is a heading to open it with */
+export const PLAIN_KEY = 'plain-sessions';
 
 const startsFolded = (key: string): boolean => key.startsWith('helpers-open:');
 

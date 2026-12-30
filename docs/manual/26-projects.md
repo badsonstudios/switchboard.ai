@@ -657,8 +657,8 @@ worker session, not for the others and not for the PM. For how to answer, see
   here, so nothing runs off to the side.
 - **There is too little room here to show this request:** the window or the pane is too low
   to read it in, so there is no **Allow**. Make it taller, or press **Open the session**.
-- **While the PM is not running**, such as after you suspended it, the violet box is
-  gone. Answer in the worker sessions, or start the PM again.
+- **While the PM is not running**, such as after you closed it, the violet box is
+  gone. Answer in the worker sessions, or open the PM again.
 
 When the PM itself asks you something, that is below the violet box and as wide as
 the card, as in any session.

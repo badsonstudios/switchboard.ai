@@ -206,7 +206,7 @@
   white-space: normal;
 }
 /* a line ends between two of them, never inside one */
-:is([data-pm-words], [data-project-summary], [data-other-calls]) > * {
+:is([data-pm-words], [data-project-summary], [data-plain-summary], [data-other-calls]) > * {
   white-space: nowrap;
 }
 /* ...but for one that has not the room even on a line of its own, in a wide font: in two, not under the marks */
@@ -324,15 +324,65 @@
 
 
 /* ── the plain sessions ───────────────────────────────────────────────────── */
+/* its heading folds it (issue 2374): the arrow and the letters of the Projects
+   heading, and folded the words of a folded project */
 [data-plain-heading] {
-  margin-block: 12px 6px;
-  padding-inline: 2px;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 1px;
+  /* room for the ring of an approval; the words of a second line stand under
+     the first, and the arrow in front of both, under that of the projects */
+  margin-block: 9px 3px;
+  margin-inline-start: -4px;
+  padding-block: 3px;
+  padding-inline: 20px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+[data-plain-toggle] {
+  margin-inline-start: -16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 1px 2px;
+  border: none;
+  background: none;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 1.4px;
+  text-align: start;
   text-transform: uppercase;
+  cursor: pointer;
+}
+[data-plain-chevron] {
+  display: inline-block;
+  flex-shrink: 0;
+  inline-size: 8px;
+  font-size: 8px;
+  transition: transform 0.12s;
+}
+[data-plain-toggle][aria-expanded='false'] > [data-plain-chevron] {
+  transform: rotate(-90deg);
+}
+[data-plain-says] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+[data-plain-summary] [data-tone] {
+  color: color-mix(in srgb, var(--tone-ink) 45%, var(--text));
+  font-weight: 600;
 }
 
 /* ── the looks with no boxes ──────────────────────────────────────────────── */
@@ -423,8 +473,8 @@
   inset-block-start: 4px;
   inset-inline-start: var(--ico);
 }
-/* the project's card has no column to put its mark in */
-[data-plain-list] [data-project-name-line] > .need-mark {
+/* the project's card has no column to put its mark in, nor has the plain sessions' heading */
+[data-plain-list] :is([data-project-name-line], [data-plain-says]) > .need-mark {
   position: static !important;
 }
 

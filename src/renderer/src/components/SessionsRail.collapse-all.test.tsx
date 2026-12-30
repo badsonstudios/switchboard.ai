@@ -17,7 +17,7 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { pathKey, type WorktreeJob } from '../../../shared/projects';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
-import { helpersKey, treeFoldKey } from '../lib/rail-collapse';
+import { helpersKey, PLAIN_KEY, treeFoldKey } from '../lib/rail-collapse';
 import { resetWorkersForTest, setWorkers } from '../lib/session-workers';
 import { resetJobsForTests, setJobs } from '../lib/worktree-jobs';
 
@@ -155,10 +155,13 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     expect(uiGet<string[]>('railCollapsed', []).sort()).toEqual(['project:p', 'project:q']);
   });
 
-  it('"Collapse everything" folds the cards and the sessions with others under them; "Expand everything" opens them all', async () => {
+  it('"Collapse everything" folds the cards, the plain sessions, and the sessions with others under them; "Expand everything" opens them all', async () => {
     await mount(LIST);
     await runListItem('fold-everything');
-    expect([cardBody('p').hidden, cardBody('q').hidden, treeFolded('x')]).toEqual([true, true, true]);
+    expect([cardBody('p').hidden, cardBody('q').hidden, $('[data-rail-open="x"]')]).toEqual([true, true, null]);
+    // the plain sessions opened by hand (issue 2374): the ones under others are folded still
+    await click($('[data-plain-toggle]')!);
+    expect(treeFolded('x')).toBe(true);
 
     await runListItem('unfold-everything');
     expect([cardBody('p').hidden, cardBody('q').hidden, treeFolded('x')]).toEqual([false, false, false]);
@@ -178,7 +181,7 @@ describe('the Sessions list ⋯ menu (issue 1725)', () => {
     await click($('[data-rail-list-menu]')!);
     if (!listItem('fold-everything')) await openListMenu();
     await click(listItem('fold-everything')!);
-    expect(uiGet<string[]>('railCollapsed', []).sort()).toEqual(['project:p', 'project:q', treeFoldKey('x')].sort());
+    expect(uiGet<string[]>('railCollapsed', []).sort()).toEqual(['project:p', 'project:q', PLAIN_KEY, treeFoldKey('x')].sort());
     await openListMenu();
     for (const id of ['fold-projects', 'fold-everything'])
       expect(listItem(id)!.getAttribute('aria-disabled'), id).toBe('true');

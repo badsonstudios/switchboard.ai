@@ -479,6 +479,21 @@ describe('the panel and the keyboard share one cursor', () => {
   });
 });
 
+describe('a PM that is shown closed (issue 2380)', () => {
+  it('is one whose card says so: not one whose session ended by itself, and no other session (issue 2423)', () => {
+    const store = new SessionStore();
+    store.setProjects([
+      { id: 'p', name: 'Shop', color: 'red', commonDir: 'C:/shop/.git', primaryPath: 'C:/shop', hiddenWorktrees: [], worktrees: null, pms: ['pm'] },
+    ]);
+    store.setSessions([session('pm', { status: 'ended' }), session('mine', { status: 'suspended' })]);
+    expect(store.isPmShownClosed('pm')).toBe(false);
+    for (const id of ['pm', 'mine']) store.setPresentation(id, { suspended: true });
+    expect(store.isPmShownClosed('pm')).toBe(true);
+    expect(store.isPmShownClosed('mine')).toBe(false);
+    expect(store.isPmShownClosed(undefined)).toBe(false);
+  });
+});
+
 describe('dockview lifecycle flags (written by the grid, read by the panel)', () => {
   it('default to false and round-trip', () => {
     const store = new SessionStore();

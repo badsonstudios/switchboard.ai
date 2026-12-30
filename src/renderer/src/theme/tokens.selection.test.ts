@@ -44,6 +44,7 @@ describe('controls are not selectable, content is (issue 1708)', () => {
       "[role='menuitemcheckbox']",
       '.rail-row',
       '[data-project-header]',
+      '[data-plain-heading]',
       '.dv-tabs-and-actions-container',
       "[data-testid='composer-options']",
       "[data-select='none']",

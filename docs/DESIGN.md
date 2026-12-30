@@ -7832,7 +7832,11 @@ From top to bottom:
      line each (item number, title, stage). Each line opens its worker session.
    - Finished work is not in the list. It lives on the board.
    - After the PMs stand **the user's own sessions in that project**.
-4. **Plain sessions**, at the bottom: only the ones in no project.
+4. **Plain sessions**, at the bottom: only the ones in no project. *(2026-12-29, issue 2374, asked
+   for by Dan: a click on the heading folds them to it. Folded it says what calls the user as a
+   folded project does, by the same counting; a click on those words goes to the session and opens
+   the section. A new session leaves it folded, as it leaves a project. It is part of "Collapse
+   everything". With no projects there is no heading, and then a saved fold hides nothing.)*
 
 **What leaves the list:** session groups and project groups, worktree boxes, the
 PRIMARY and FOUND tags, worktree ordering and dragging, and the ahead/behind
