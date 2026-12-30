@@ -160,7 +160,8 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   **Stop**; the app moved the card to another conversation. In a banner over your sessions: a new version, a monitor
   that is back, a dispatched session that was lost before it started, and what quiet hours held back, once
   they are over. Requests and questions are in **Needs you** and on the session. Several notices on one
-  card scroll in a strip of their own, newest first, so the message box and an approval keep their room.
+  card scroll in a strip of their own, newest first, so the message box and an approval keep their room. On
+  a card too small for that, a mark in its header says how many there are.
   (Issue 2334)
 - **"Mark as seen" also works for a session that crashed, keeps failing or has a review back.** Right-click
   the session, or press the button on a crashed card. It leaves every count at once, also its project's

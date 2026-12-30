@@ -66,7 +66,8 @@ It works for a session that:
 It leaves every count, on the list, on its project's heading, at the bottom of the window and on the
 taskbar icon, and `Ctrl+Space` passes it by. Nothing else changes: a crashed session still says
 **crashed**, and a notice on the card stays until you press **Got it** there. If it happens
-again, it is counted again.
+again, it is counted again. A worker session whose review you only marked as seen stays awake, so that
+**Inject findings** goes on working.
 
 **An approval or a question can't be marked as seen.** It is counted until you answer it,
 because the session can't go on without you.
@@ -82,13 +83,16 @@ every tab of the card, and also when the card is in a window of its own:
 
 **Got it** puts a notice away. With more than one, the newest is on top and each says which it is, such
 as **1 of 3**. They never take more than a third of the card, and less while an approval or a question
-is open there; a card too small for both shows them again when you have answered. Scroll the strip for
-the rest, or press **Tab** until it is outlined and use the arrow keys.
+is open there. Scroll the strip for the rest, or press **Tab** until it is outlined and use the arrow keys.
+
+On a card too small for them beside the message box, they step aside. A small **ⓘ 3** in the card's
+header then says how many there are. They are back as soon as there is room: when you have answered, or made
+the card taller. Click the mark first, or go to it with **Tab**, and the keyboard is in the strip then.
 
 When the card isn't on screen, because it is behind another tab, folded away or in another project,
 its row in the Sessions list is lit for the first two and the counts include it, so
 `Ctrl+Space` or a click takes you there. The third is not something to act on, so it isn't counted: a banner says it
-instead, until you have had the card in front of you, and again if you close the card without
+instead, until you have had the notice in front of you, and again if you close the card without
 pressing **Got it**.
 
 ### When a session keeps hitting the same failure

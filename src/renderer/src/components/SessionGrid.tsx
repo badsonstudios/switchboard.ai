@@ -3383,12 +3383,14 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const toSessionTab = (): void => setView(DEFAULT_PANEL_ID);
   // what this session has to tell its user beside its conversation, in every
   // state the card has a header in (issue 2334)
+  const [noticeMark, setNoticeMark] = React.useState<HTMLElement | null>(null);
   const cardNotices = cardId ? (
     <CardNotices
       cardId={cardId}
       title={headerTitle}
       visible={visible}
       asking={cardCall === 'needs'}
+      mark={noticeMark}
       showConversation={toSessionTab}
     />
   ) : null;
@@ -3702,6 +3704,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                 chip under the prompt box already shows and sets; Dan removed
                 it so the task label gets the width. The chip is now the one
                 place a never-asks session is flagged in warning ink. */}
+            <span ref={setNoticeMark} style={{ display: 'contents' }} />
             <StatusPill
               status={headerPill.status}
               label={t(headerPill.labelKey)}
@@ -4667,6 +4670,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <AiBadge providerId={headerProvider} status={isPm ? 'closed' : 'suspended'} call={cardCall} spin={false} />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
+            <span ref={setNoticeMark} style={{ display: 'contents' }} />
             <StatusPill status="suspended" label={t(isPm ? 'status.closed' : 'status.suspended')} />
           </div>
           {cardNotices}
@@ -4720,6 +4724,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
+            <span ref={setNoticeMark} style={{ display: 'contents' }} />
             {pill && <StatusPill status={pill.status} label={t(sleeping && cardAsleep?.failed ? 'status.asleepFailed' : pill.labelKey)} />}
           </div>
           {cardNotices}

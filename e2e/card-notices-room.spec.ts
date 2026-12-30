@@ -46,7 +46,7 @@ async function addSession(a: LaunchedApp): Promise<void> {
 }
 
 /** an app of `cards` sessions, each with `HOW_MANY` notices, as after a restart */
-async function withNotices(cards: number): Promise<LaunchedApp> {
+async function withNotices(cards: number, env: Record<string, string> = {}): Promise<LaunchedApp> {
   let a = await launchApp({ seedFolder: tempProjectFolder() });
   await expect(a.window.locator('nav .rail-row')).toHaveCount(1, { timeout: 25_000 });
   for (let i = 1; i < cards; i++) await addSession(a);
@@ -64,7 +64,7 @@ async function withNotices(cards: number): Promise<LaunchedApp> {
     nativeSessionId: `n${i}`,
   }));
   writeWorkspaceFile(a.home, ws);
-  a = await launchApp({ home: a.home });
+  a = await launchApp({ home: a.home, env });
   return a;
 }
 
@@ -180,11 +180,69 @@ test.describe('many notices on one card (issue 2334)', () => {
     // smaller on every runner than what an approval, the message box and one line take
     const { w, bar } = await smallAndAsking(1.12);
     await expect(box(w)).toBeHidden();
+    // the header says so, and where there is no room a click changes nothing
+    const mark = w.locator('[data-testid="card-header"] [data-hidden-notices]');
+    await expect(mark).toHaveText(new RegExp(`${HOW_MANY}$`));
+    expect(await usable(mark, PANE), 'the mark').toBeNull();
+    await mark.click();
+    await expect(box(w)).toBeHidden();
+    await expect(mark).toBeVisible();
     await a!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await bar.getByRole('button', { name: 'Deny', exact: true }).click();
     await expect(bar).toHaveCount(0, { timeout: 15_000 });
     await expect(box(w)).toBeVisible();
+    await expect(mark).toHaveCount(0);
     await keepsItsRoom(w);
+  });
+
+  test('a small window of its own with a message that waits: the mark says it, and leads to them once there is room', async () => {
+    skipPopoutOnLinux();
+    test.setTimeout(180_000);
+    a = await withNotices(2, { SWITCHBOARD_E2E_SIBLING_SEND: '1' });
+    const app = a.app;
+    const w = a.window;
+    await expect(box(w)).toBeVisible({ timeout: 25_000 });
+    await expect(w.getByPlaceholder(/^Message .+…$/)).toHaveCount(2, { timeout: 40_000 });
+    await pane(w).getByTitle('Pop out into its own window').click();
+    const popouts = (): Page[] => app.windows().filter((p) => p.url().includes('popout.html'));
+    await expect.poll(() => popouts().length, { timeout: 15_000 }).toBe(1);
+    const own = popouts()[0];
+    const message = own.getByPlaceholder(/^Message .+…$/);
+    await expect(message).toBeVisible({ timeout: 25_000 });
+    const height = (h: number): Promise<void> =>
+      app.evaluate(({ BrowserWindow }, to) => {
+        const win = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('popout.html'))!;
+        win.setContentSize(520, to);
+      }, h);
+    await height(420);
+    const [to, from] = await w.evaluate(() => window.switchboard.sessions.cards());
+    await app.evaluate(
+      async (_e, [caller, ref, text]) =>
+        (globalThis as unknown as { __switchboardSendToSession: (c: string, r: string, m: string) => Promise<unknown> })
+          .__switchboardSendToSession(caller, ref, text),
+      [from.liveId!, to.liveId!, 'The totals are wrong.\n'.repeat(12)] as const
+    );
+    await expect(own.locator('[data-sibling-message]')).toBeVisible({ timeout: 25_000 });
+    await expect(own.locator(BOX)).toBeHidden();
+    const mark = own.locator('[data-testid="card-header"] [data-hidden-notices]');
+    await expect(mark).toHaveText(new RegExp(`${HOW_MANY}$`));
+    expect(await usable(message, PANE), 'the message box').toBeNull();
+
+    // a taller window has the room, and the keyboard goes from the mark to them
+    await mark.focus();
+    await own.keyboard.press('Enter');
+    await expect(own.locator(BOX)).toBeHidden();
+    await height(760);
+    await expect(own.locator(BOX)).toBeVisible();
+    await expect(own.locator(BOX)).toBeFocused();
+    await expect(mark).toHaveCount(0);
+    await height(420);
+    await expect(mark).toBeVisible();
+    // and so has this one, once the message is put away
+    await own.locator('[data-sibling-dismiss]').click();
+    await expect(own.locator('[data-sibling-message]')).toHaveCount(0);
+    await expect(mark).toHaveCount(0);
+    await keepsItsRoom(own);
   });
 
   test('and in a window of its own', async () => {

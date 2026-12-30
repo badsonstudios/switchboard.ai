@@ -327,6 +327,63 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     await expect(notices.locator('[data-card-notice]')).toHaveCount(8);
   });
 
+  test('a review marked as seen keeps it awake, with "Inject findings" working; Inject and "Got it" let it sleep (issue 2334)', async () => {
+    test.setTimeout(240_000);
+    const { repo, at } = repository(['1', '2']);
+    // by its card: "Code Reviewer of W-1" is a row as well
+    const rowOf = (s: Live): Locator => a!.window.locator('nav .rail-row', { has: a!.window.locator(`[data-rail-open="${s.cardId}"]`) });
+    const reviewed = async (s: Live): Promise<void> => {
+      const w = a!.window;
+      await rowOf(s).locator('[data-rail-title]').click();
+      await w.locator('[data-testid="card-menu-button"]:visible').click();
+      await w.getByTestId('card-menu').getByTestId('card-dispatch').click();
+      await w.getByTestId('dispatch-task').fill('Read the change');
+      await w.getByTestId('dispatch-go').click();
+      await expect(w.getByTestId('dispatch-dialog')).toBeHidden({ timeout: 20_000 });
+    };
+    /** the review that came back to this session, as main has it */
+    const back = async (s: Live): Promise<{ seen?: boolean } | undefined> =>
+      ((await a!.window.evaluate(() => window.switchboard.events.list())) as { sessionId: string; kind: string; seen?: boolean }[]).find(
+        (e) => e.sessionId === s.liveId && e.kind === 'dispatch-result'
+      );
+    for (const n of ['1', '2']) fs.appendFileSync(path.join(at(n), 'README.md'), 'changed\n');
+    let two!: Live;
+    const { one } = await jobWithOneDone(repo, at, false, {
+      before: async () => {
+        two = await cardOf('W-2');
+        for (const s of [await cardOf('W-1'), two]) {
+          await reviewed(s);
+          await expect.poll(async () => !!(await back(s)), { timeout: 60_000 }).toBe(true);
+        }
+        // a review goes straight in here: one that waits in the message box is unsent text
+        await a!.window.evaluate((id) => window.switchboard.sessions.setAcceptFromSiblings(id, true), (await cardOf('W-1')).cardId);
+      },
+    });
+    const w = a!.window;
+    await must('report', two.liveId, { outcome: 'done', summary: 'The second is done' });
+    await toPm(w);
+    for (const s of [one, two]) {
+      await rowOf(s).click({ button: 'right' });
+      await w.getByRole('menuitem', { name: 'Mark as seen', exact: true }).click();
+    }
+    for (const s of [one, two]) await expect.poll(async () => (await back(s))?.seen).toBe(true);
+    // longer than it takes one with nothing to wait for
+    await w.waitForTimeout(4 * AFTER_MS);
+    expect([await isAsleep('W-1'), await isAsleep('W-2')]).toEqual([false, false]);
+
+    const notice = w.locator('[data-card-notice="review"]:visible');
+    await rowOf(one).locator('[data-rail-title]').click();
+    await notice.locator('[data-inject-findings]').click();
+    await expect(notice).toContainText('sent straight', { timeout: 25_000 });
+    await rowOf(two).locator('[data-rail-title]').click();
+    await expect(notice.locator('[data-inject-findings]')).toBeVisible();
+    await notice.locator('[data-notice-got-it="review"]').click();
+    await expect(notice).toHaveCount(0);
+    await toPm(w);
+    await asleep('W-2');
+    await asleep('W-1');
+  });
+
   test('a message that waits is not closed away: "Close finished" leaves it, the question names it, and its PM is told', async () => {
     test.setTimeout(120_000);
     const { repo, at } = repository(['1', '2']);

@@ -9,7 +9,8 @@
 //
 // TWO PLACES, ONE NOTICE. The card says it, for as long as the notice stands.
 // A card nobody has had on screen cannot say anything, so until it has been
-// there once the banner says it too (`met`). And the banner says it for a card
+// there once the banner says it too (`met`), and again when the card had no room
+// for it before it can have been read. And the banner says it for a card
 // that is closed, met or not: there is nowhere else then (`ShellNotices`).
 import React from 'react';
 import { answered } from '../../../shared/ipc/refusal';
@@ -17,7 +18,10 @@ import type { HistoryRepairNotice } from '../../../shared/history-repair';
 
 let list: readonly HistoryRepairNotice[] = [];
 let unmet: readonly HistoryRepairNotice[] = [];
-const met = new Set<string>();
+/** when each was first on screen on its card */
+const met = new Map<string, number>();
+/** a notice that was there for less than this has not been read */
+const READ_MS = 5_000;
 const listeners = new Set<() => void>();
 
 function set(next: readonly HistoryRepairNotice[]): void {
@@ -58,7 +62,19 @@ export function historyRepairRead(id: string): void {
 export function historyRepairsMet(cardId: string): void {
   const news = list.filter((n) => n.cardId === cardId && !met.has(n.id));
   if (news.length === 0) return;
-  for (const n of news) met.add(n.id);
+  for (const n of news) met.set(n.id, Date.now());
+  set(list);
+}
+
+/**
+ * This card has no room for its notices. One that went before it can have been
+ * read is the banner's again: a card starts with room, until its message box, a
+ * message that waits or an approval is there.
+ */
+export function historyRepairsOutOfSight(cardId: string): void {
+  const unread = list.filter((n) => n.cardId === cardId && Date.now() - (met.get(n.id) ?? -Infinity) < READ_MS);
+  if (unread.length === 0) return;
+  for (const n of unread) met.delete(n.id);
   set(list);
 }
 

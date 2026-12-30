@@ -550,7 +550,8 @@ its programs are ended, and its card, its conversation and its worktree stay.
 - **When:** 15 minutes after the last thing that happened in it. It has to have reported, with
   its turn over, nothing running in the background, no question or approval open and nothing
   unsent in its message box. One that is on your screen, or in a window of its own, stays awake.
-  So does one that waits for a review it asked for, or whose review you have not dealt with yet.
+  So does one that waits for a review it asked for, or whose review is still on its card: **Inject
+  findings** or **Got it** ends that, **Mark as seen** does not.
 - **One with a timer or a schedule of its own** stays awake too, until that is over, which can take
   weeks. Point at its row: when nothing else keeps it awake, the hint says **Stays awake: it has set a
   timer or a schedule of its own**.

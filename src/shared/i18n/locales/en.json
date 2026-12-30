@@ -2376,6 +2376,8 @@
     "onCard": "What {session} has to tell you",
     "place": "{at} of {of}",
     "placeHint": "{count, plural, one {# notice} other {# notices}} on this card, newest first",
+    "hidden": "ⓘ {count, number}",
+    "hiddenHint": "{count, plural, one {# notice} other {# notices}} on this card, and no room to show {count, plural, one {it} other {them}}. Answer what it asks or make the card taller, and {count, plural, one {it is} other {they are}} back.",
     "digest": {
       "heading": "{count, plural, one {# notification was held} other {# notifications were held}} while it was quiet",
       "sessions": "{count, plural, one {across # session} other {across # sessions}}",

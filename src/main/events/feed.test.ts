@@ -136,7 +136,7 @@ describe('EventFeed — dispatch results (P2-E13-05)', () => {
     expect(row.dispatch?.reviewer).toBe('reviewer');
   });
 
-  it('is up until it is sent on, put away or marked as seen (issue 2377)', () => {
+  it('is up until it is sent on or put away; marked as seen it is still up (issue 2377)', () => {
     const f = new EventFeed();
     expect(f.resultIsUp('author', 'r')).toBe(false);
     f.dispatchResult('author', result('r'));
@@ -148,7 +148,7 @@ describe('EventFeed — dispatch results (P2-E13-05)', () => {
     expect(f.resultIsUp('author', 'r2')).toBe(false);
     f.dispatchResult('author', result('r3'));
     f.markSeen(f.list().find((e) => e.dispatch?.reviewer === 'r3')!.id);
-    expect(f.resultIsUp('author', 'r3')).toBe(false);
+    expect(f.resultIsUp('author', 'r3')).toBe(true);
   });
 
   // THE ONE THAT MATTERS. Without the STATUS_KINDS scope, the author's very next

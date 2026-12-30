@@ -2921,7 +2921,9 @@ The feed's semantics (owner, 2026-07-22):
 - **The notices never take the card.** They are in one box: newest first, each with its place
   ("2 of 5"), at most a third of the card's height, less while an approval or a question is open
   there, and never less than a line. If even a line would push the message box off the card
-  (measured, `useNoRoom`), they are not drawn until the question is answered, the draft shorter or the card taller. The box scrolls and is a stop for the Tab key. Without a limit
+  (measured, `useNoRoom`), they are not drawn until there is room, whatever took it, and a mark in the
+  card's header says how many there are; focus on it moves to them when they are back. A repair that had
+  to go within five seconds has not been read, and is the banner's again. The box scrolls and is a stop for the Tab key. Without a limit
   five of them left the conversation 12 px in a 700 px window, and six put Allow out of reach.
 - **Going to a session from its line in Needs you is a visit** for `Ctrl+Space`, as a click in the
   panel was. No other way of going to one is.
@@ -2929,7 +2931,8 @@ The feed's semantics (owner, 2026-07-22):
   only in the panel, and then the strip's box went on saying "1 crashed" while no count did.
   Now **Mark as seen** (the menu of a row, a pill and a tab, clicking the word, a button on a crashed
   card) puts `seen` on the row: it stays in the feed and calls nobody, in any count, the same
-  everywhere, and a notice stays on its card. **Got it** on a review's or a loop's notice removes that row.
+  everywhere, and a notice stays on its card, so a review that is only seen keeps a worker session awake
+  (`EventFeed.resultIsUp`): its findings go with the session. **Got it** on a review's or a loop's notice removes that row.
   Main refuses both for an approval and a question (issue 2341), and **Got it** for a crash
   and a finished turn. A new failure or a new review calls again.
 - **The banner of the digest waits for quiet hours to end.** Main has no push for that, so the

@@ -17,11 +17,12 @@
 // limit and scrolls: the message box and an open approval always have their
 // room, on a small card too. Newest first, and each says "2 of 5", so that the
 // first line alone says that there are more. On a card with no room even for
-// that line beside an approval, they wait until it is answered.
+// that line they step aside, and a mark in the card's header says how many.
 //
 // "GOT IT" PUTS A NOTICE AWAY. "Mark as seen" only takes it out of the counts:
 // the notice stays, because the findings may still be wanted.
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../../../shared/error-text';
 import { offersInject, type DispatchResultDto } from '../../../shared/dispatch-result';
@@ -31,7 +32,7 @@ import type { HistoryRepairNotice } from '../../../shared/history-repair';
 import type { EventDto } from '../model/types';
 import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { interruptSession } from '../lib/composer';
-import { historyRepairRead, historyRepairsMet, useHistoryRepairs } from '../lib/history-repairs';
+import { historyRepairRead, historyRepairsMet, historyRepairsOutOfSight, useHistoryRepairs } from '../lib/history-repairs';
 import { LOOK_MS } from '../lib/moved-under';
 import { peekFailureSoon } from '../lib/peek-failure';
 import { openSessionLink } from '../lib/session-link';
@@ -88,6 +89,20 @@ const buttonStyle = (primary: boolean): React.CSSProperties => ({
   fontFamily: 'var(--font-ui)',
   padding: '1px 8px',
 });
+
+/** the header's own field on its wash, as the context chip beside it has (#905) */
+const markStyle: React.CSSProperties = {
+  flexShrink: 0,
+  background: 'var(--panel2)',
+  color: 'var(--text)',
+  border: '1px solid var(--control-edge)',
+  borderRadius: 'var(--radius-chip)',
+  cursor: 'pointer',
+  fontSize: 10,
+  fontFamily: 'var(--font-ui)',
+  lineHeight: 'inherit',
+  padding: '1px 5px',
+};
 
 /** "Got it" on a loop or a returned review: that notice goes, and only that one. */
 const putAway = (eventId: number): void => {
@@ -374,33 +389,37 @@ export interface CardNoticesProps {
   visible: boolean;
   /** an approval or a question is open on this card: it needs the room */
   asking: boolean;
+  /** where in the card's header the mark goes, for as long as there is no room for the notices */
+  mark: HTMLElement | null;
   showConversation: () => void;
 }
 
 const MESSAGE_BOX = '[data-composer-folded] textarea';
+const SETTLED_MS = 1_000;
 
 /**
- * Is there no room for even a line of them: is the message box pushed off the
- * card? Measured, because what the rest of a card takes depends on its width and
- * the fonts. Looked at after every render and at intervals, as an approval's
- * own room is (`lib/approval-room`): a pane that is dragged reports nothing here.
+ * Is there no room for even a line of them: does the message box go off the card
+ * with them there? Measured, because what the rest of a card takes depends on its
+ * width, the fonts and what else is on it just then. Looked at after every render
+ * and at intervals, as an approval's own room is (`lib/approval-room`): a pane
+ * that is dragged reports nothing here.
  *
- * With them gone the box is back on the card, which says nothing about the next
- * time. So they stay away until the card is taller, what is typed is shorter, or
- * the question is over.
+ * While they are away they are put back for the measurement and taken out again in
+ * one go, which is never painted. So they return as soon as there is room, whatever
+ * it was that took it.
  */
-function useNoRoom(box: React.RefObject<HTMLElement | null>, asking: boolean, on: boolean): boolean {
-  const [goneAt, setGoneAt] = React.useState<{ height: number; typed: number; asking: boolean } | null>(null);
+function useNoRoom(box: React.RefObject<HTMLElement | null>, on: boolean): { noRoom: boolean; look: () => void } {
+  const [noRoom, setNoRoom] = React.useState(false);
   const look = (): void => {
-    const card = box.current?.parentElement;
-    if (!card) return;
-    const height = card.clientHeight;
+    const el = box.current;
+    const card = el?.parentElement;
+    // behind another tab a card has no size, and nothing to say
+    if (!el || !card || card.clientHeight === 0) return;
     const message = card.querySelector(MESSAGE_BOX);
-    const typed = message?.clientHeight ?? 0;
-    if (goneAt && goneAt.asking === asking && height <= goneAt.height && typed >= goneAt.typed) return;
-    const out = !!message && message.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 1;
-    if (out) setGoneAt({ height, typed, asking });
-    else if (goneAt) setGoneAt(null);
+    const { display } = el.style;
+    el.style.display = '';
+    setNoRoom(!!message && message.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 1);
+    el.style.display = display;
   };
   // before the paint, so that nothing is seen to jump
   React.useLayoutEffect(look);
@@ -411,7 +430,7 @@ function useNoRoom(box: React.RefObject<HTMLElement | null>, asking: boolean, on
     const timer = setInterval(() => latest.current(), LOOK_MS);
     return () => clearInterval(timer);
   }, [on]);
-  return goneAt !== null;
+  return { noRoom, look };
 }
 
 export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
@@ -422,25 +441,35 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
   // are what that session has had since
   const moved = useHistoryRepairs().filter((n) => n.cardId === cardId);
   const ids = moved.map((n) => n.id).join('\n');
+  const of = rows.length + moved.length;
+  const box = React.useRef<HTMLDivElement | null>(null);
+  const { noRoom, look } = useNoRoom(box, of > 0);
+  // the mark the user pressed goes when the notices are back: they are where it leads
+  const onMark = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (!noRoom && onMark.current) box.current?.focus();
+    onMark.current = false;
+  }, [noRoom]);
   // before the paint, so that a card which is in front from the start never
   // has the banner flash over the workspace as well
   React.useLayoutEffect(() => {
-    if (visible && ids) historyRepairsMet(cardId);
-  }, [visible, ids, cardId]);
+    if (!visible || !ids) return;
+    if (!noRoom) return historyRepairsMet(cardId);
+    // a card that is still being put together can be short of room for a moment
+    const timer = setTimeout(() => historyRepairsOutOfSight(cardId), SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [visible, ids, cardId, noRoom]);
 
   // A new one is at the top, so the top is where the box goes: not under a user
   // who is in it, unless it is the answer to the button they pressed there.
-  const box = React.useRef<HTMLDivElement | null>(null);
   const newest = rows[0];
   React.useLayoutEffect(() => {
     const el = box.current;
     if (el && (newest?.dispatch?.outcome === 'delivered' || !el.matches(':hover, :focus-within'))) el.scrollTop = 0;
   }, [newest?.id]);
 
-  const of = rows.length + moved.length;
-  const noRoom = useNoRoom(box, props.asking, of > 0);
   if (of === 0) return null;
-  return (
+  const list = (
     <div
       ref={box}
       data-testid="card-notices"
@@ -470,5 +499,27 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
         <ConversationChanged key={n.id} notice={n} place={{ at: rows.length + i + 1, of }} />
       ))}
     </div>
+  );
+  return (
+    <>
+      {noRoom &&
+        props.mark &&
+        createPortal(
+          <button
+            type="button"
+            data-hidden-notices={of}
+            title={t('events.hiddenHint', { count: of })}
+            aria-label={t('events.hiddenHint', { count: of })}
+            onFocus={() => (onMark.current = true)}
+            onBlur={() => (onMark.current = false)}
+            onClick={look}
+            style={markStyle}
+          >
+            {t('events.hidden', { count: of })}
+          </button>,
+          props.mark
+        )}
+      {list}
+    </>
   );
 }

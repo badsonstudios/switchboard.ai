@@ -657,7 +657,6 @@ describe('owes, by what the user did with the result (issue 2334)', () => {
 
   it.each<[string, (w: ReturnType<typeof wired>) => unknown]>([
     ['Got it', (w) => w.feed.dismiss(w.row())],
-    ['Mark as seen', (w) => w.feed.markSeen(w.row())],
     ['Inject', (w) => w.results.inject('reviewer')],
   ])('no after %s', async (_name, act) => {
     const w = wired();
@@ -668,12 +667,26 @@ describe('owes, by what the user did with the result (issue 2334)', () => {
     expect(atWork(w)).toBe(false);
   });
 
-  it('a session that stopped, or had nothing to say, is news until it is seen as well', () => {
+  // its notice stays, with "Inject findings", and both go when the session does
+  it('yes after "Mark as seen", and the findings can still be sent on; then no', async () => {
+    const w = wired();
+    w.results.dispatched('reviewer', 'author', about);
+    w.results.completed('reviewer', 'done');
+    w.feed.markSeen(w.row());
+    expect(w.results.owes('author')).toBe(true);
+    expect(atWork(w)).toBe(true);
+    expect(await w.results.inject('reviewer')).toMatchObject({ ok: true });
+    expect(atWork(w)).toBe(false);
+  });
+
+  it('a session that stopped, or had nothing to say, is news until it is put away as well', () => {
     const w = wired('');
     w.results.dispatched('reviewer', 'author', about);
     w.results.completed('reviewer', 'ended');
     expect(w.results.owes('author')).toBe(true);
     w.feed.markSeen(w.row());
+    expect(w.results.owes('author')).toBe(true);
+    w.feed.dismiss(w.row());
     expect(w.results.owes('author')).toBe(false);
   });
 

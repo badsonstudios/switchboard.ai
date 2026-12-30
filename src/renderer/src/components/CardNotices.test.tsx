@@ -28,6 +28,8 @@ declare global {
 
 let root: Root | null = null;
 let host: HTMLElement;
+/** where the card's header has the mark */
+let mark: HTMLElement;
 
 const inject = vi.fn();
 const dismiss = vi.fn();
@@ -79,6 +81,7 @@ async function render(
         title="Alpha"
         visible={opts.visible ?? true}
         asking={opts.asking ?? false}
+        mark={mark}
         showConversation={showConversation}
       />
     );
@@ -115,6 +118,7 @@ beforeEach(async () => {
   document.body.innerHTML = '';
   host = document.createElement('div');
   document.body.appendChild(host);
+  mark = document.body.appendChild(document.createElement('span'));
   root = createRoot(host);
   await initI18nForTests();
 });
@@ -196,18 +200,16 @@ describe('on a card with no room for them', () => {
   // jsdom lays nothing out: the card is 250 high, and a line of notices takes 28
   let card = 250;
   let rest = 230;
-  let typed = 60;
   const shown = (): boolean => q('[data-testid="card-notices"]')!.style.display !== 'none';
   const rect = (bottom: number): DOMRect => ({ bottom }) as DOMRect;
 
-  it('they step aside for the message box, until the card is taller, the draft shorter or the question over', async () => {
+  it('they step aside for the message box, and are back as soon as there is room, whatever took it', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       const composer = document.createElement('div');
       composer.dataset.composerFolded = 'true';
       const message = composer.appendChild(document.createElement('textarea'));
       message.getBoundingClientRect = () => rect(rest + (shown() ? 28 : 0));
-      Object.defineProperty(message, 'clientHeight', { get: () => typed });
       Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => card });
       host.getBoundingClientRect = () => rect(card);
       await render([review()], { asking: true });
@@ -224,8 +226,8 @@ describe('on a card with no room for them', () => {
       card = 250;
       await look();
       expect(shown()).toBe(false);
-      // a long draft was sent
-      [typed, rest] = [20, 190];
+      // nothing about the card changed: a message that waited went in, say
+      rest = 190;
       await look();
       expect(shown()).toBe(true);
       rest = 230;
@@ -238,6 +240,57 @@ describe('on a card with no room for them', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a mark in the header says how many there are, and leads to them once there is room', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const composer = document.createElement('div');
+      composer.dataset.composerFolded = 'true';
+      const message = composer.appendChild(document.createElement('textarea'));
+      let waiting = 100; // a message that waits is above the box
+      message.getBoundingClientRect = () => rect(150 + waiting + (shown() ? 28 : 0));
+      Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => 250 });
+      host.getBoundingClientRect = () => rect(250);
+      const button = (): HTMLElement | null => mark.querySelector('[data-hidden-notices]');
+      const look = (): Promise<void> => act(async () => void vi.advanceTimersByTime(1_000));
+      await render([review(), loop()]);
+      host.appendChild(composer);
+      await look();
+      expect(shown()).toBe(false);
+      expect(button()?.textContent).toContain('2');
+      expect(button()?.getAttribute('aria-label')).toContain('2 notices on this card');
+      // no room yet: they stay away, and the mark stays
+      await click(button());
+      expect(shown()).toBe(false);
+      expect(button()).not.toBeNull();
+      const list = q('[data-testid="card-notices"]');
+      // with the keyboard on it, it goes over to them
+      button()!.focus();
+      waiting = 0;
+      await look();
+      expect(shown()).toBe(true);
+      expect(button()).toBeNull();
+      expect(document.activeElement).toBe(list);
+      // and somebody at work elsewhere keeps their place
+      waiting = 100;
+      await look();
+      expect(button()).not.toBeNull();
+      message.focus();
+      waiting = 0;
+      await look();
+      expect(shown()).toBe(true);
+      expect(document.activeElement).toBe(message);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('with room, or without a notice, there is no mark', async () => {
+    await render([review()]);
+    expect(mark.childElementCount).toBe(0);
+    await render([]);
+    expect(mark.childElementCount).toBe(0);
   });
 });
 

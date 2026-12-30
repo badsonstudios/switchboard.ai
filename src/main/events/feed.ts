@@ -312,15 +312,18 @@ export class EventFeed {
     if (this.drop((e) => e.sessionId === sessionId)) this.notify(null);
   }
 
-  /** Is a review that came back to this session still listed, and neither sent on nor seen (issue 2377)? */
+  /**
+   * Is a review that came back to this session still listed, and not sent on (issue
+   * 2377)? One that is marked as seen is: its notice stays until "Got it", and what
+   * it offers goes with the session (issue 2334).
+   */
   resultIsUp(authorSessionId: string, reviewer: string): boolean {
     return this.events.some(
       (e) =>
         e.kind === 'dispatch-result' &&
         e.sessionId === authorSessionId &&
         e.dispatch?.reviewer === reviewer &&
-        e.dispatch.outcome !== 'delivered' &&
-        !e.seen
+        e.dispatch.outcome !== 'delivered'
     );
   }
 

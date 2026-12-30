@@ -216,7 +216,7 @@ describe('a card that is in another conversation', () => {
     sessionStore.setSessions([{ id: 'card-a', title: 'Alpha' }, { id: 'card-b', title: 'Beta' }]);
     await act(async () => void followHistoryRepairs());
     const at = (visible: boolean): React.ReactNode => (
-      <CardNotices cardId="card-a" title="Alpha" visible={visible} asking={false} showConversation={() => undefined} />
+      <CardNotices cardId="card-a" title="Alpha" visible={visible} asking={false} mark={null} showConversation={() => undefined} />
     );
     // behind another tab: the banner says both
     await render({}, at(false));
@@ -232,13 +232,67 @@ describe('a card that is in another conversation', () => {
     expect(host.querySelectorAll('[data-shell-notice="history"]')).toHaveLength(1);
   });
 
+  // jsdom lays nothing out: the message box is off the card while `room` is false
+  it('is said here again when the card had no room for it before it was read, and not when it was', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] });
+    const after = (ms: number): Promise<void> => act(async () => void vi.advanceTimersByTime(ms));
+    let room = true;
+    const composer = document.createElement('div');
+    composer.dataset.composerFolded = 'true';
+    const message = composer.appendChild(document.createElement('textarea'));
+    message.getBoundingClientRect = () => ({ bottom: room ? 0 : 99 }) as DOMRect;
+    const card = (asking: boolean): React.ReactNode => (
+      <div
+        ref={(el) => {
+          if (!el) return;
+          Object.defineProperty(el, 'clientHeight', { configurable: true, value: 50 });
+          el.appendChild(composer);
+        }}
+      >
+        <CardNotices cardId="card-a" title="Alpha" visible asking={asking} mark={null} showConversation={() => undefined} />
+      </div>
+    );
+    try {
+      repairs = [repair('card-a', 'Alpha')];
+      sessionStore.setSessions([{ id: 'card-a', title: 'Alpha' }]);
+      await act(async () => void followHistoryRepairs());
+      await render({}, card(false));
+      expect(notice('history')).toBeNull();
+      // a message that waits comes a moment later, and pushes it off
+      room = false;
+      await after(200);
+      await after(200);
+      // only for a moment, as while the card is put together: no banner for that
+      expect(notice('history')).toBeNull();
+      room = true;
+      await after(200);
+      room = false;
+      await after(200);
+      await after(1_000);
+      expect(notice('history')?.textContent).toContain('“Alpha”');
+      room = true;
+      await after(200);
+      expect(notice('history')).toBeNull();
+      // it has been there long enough to be read: an approval now is no news
+      await after(60_000);
+      room = false;
+      await render({}, card(true));
+      await after(200);
+      await after(1_000);
+      expect(host.querySelector<HTMLElement>('[data-testid="card-notices"]')?.style.display).toBe('none');
+      expect(notice('history')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is said here again when its card is closed without "Got it"', async () => {
     repairs = [repair('card-a', 'Alpha')];
     sessionStore.setSessions([{ id: 'card-a', title: 'Alpha' }]);
     await act(async () => void followHistoryRepairs());
     await render(
       {},
-      <CardNotices cardId="card-a" title="Alpha" visible asking={false} showConversation={() => undefined} />
+      <CardNotices cardId="card-a" title="Alpha" visible asking={false} mark={null} showConversation={() => undefined} />
     );
     expect(notice('history')).toBeNull();
     await act(async () => sessionStore.setSessions([]));
