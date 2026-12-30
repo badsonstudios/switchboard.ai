@@ -652,8 +652,12 @@ describe('closing the session of an item that has ended (issue 2147)', () => {
     expect(await answer({})).toBe(false);
     expect(await answer({ notClosed: 'gone' })).toBeNull();
     expect(asked[0]).toMatchObject({ cardId: 'c-w1', removeWorktree: false, look: true });
+    const look = w.starts.lookAt('c-w1');
+    w.starts.closeDone({ requestId: asked.at(-1)!.requestId, closed: false, shown: true });
+    expect(await look).toEqual({ unsent: false, shown: true });
     const shut = await withJob({ pushClose: () => false });
     expect(await shut.starts.unsentIn('c-w1')).toBeNull();
+    expect(await shut.starts.lookAt('c-w1')).toBeNull();
   });
 
   it('closes it, and says how its worktree went', async () => {

@@ -657,6 +657,21 @@ describe('a paused job', () => {
     expect(w.to('pm')[0]).toContain('All of it.');
   });
 
+  it('a PM session the user closed holds up what would wake its worker sessions, until it is open again (issue 2377)', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    expect(w.pm.holdOn('one')).toBeUndefined();
+    // one that ends by itself is opened again by the app, as ever
+    w.exit('pm', false);
+    expect(w.pm.holdOn('one')).toBeUndefined();
+    w.open('pm');
+    w.exit('pm', true);
+    expect(w.pm.holdOn('one')).toBe('closed');
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.pm.holdOn('one')).toBeUndefined();
+  });
+
   it('Resume twice after a relaunch is one message', async () => {
     const w = await running();
     await w.worker('one', 'a');

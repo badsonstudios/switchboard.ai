@@ -15,6 +15,7 @@ import {
   type StartedState,
 } from '../../../shared/started-sessions';
 import { currentJobs, itemThatEndsWith, type Job } from '../../../shared/pm';
+import type { CardUnread } from '../../../shared/worker-sleep';
 import { pmRecordFor } from './pm-records';
 import { sessionStore } from '../store/session-store';
 
@@ -97,7 +98,7 @@ const NO_COUNTS: StartedCounts = Object.freeze({
 
 /** Is this card's session running, as the list knows it? */
 function liveCard(s: { status?: string; liveId?: string }): boolean {
-  return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
+  return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'asleep' && s.status !== 'not-started';
 }
 
 /**
@@ -109,17 +110,19 @@ function liveCard(s: { status?: string; liveId?: string }): boolean {
  * Nor is one of a PM's `jobs` that ended without a report while its item
  * is still open (issue 2223): closing that one cancels the item, and tidying up
  * is not deciding that. It can be closed by itself.
+ *
+ * Nor is one with a message it has not read (issue 2377): there is more for it to do.
  */
 export function finishedWorkersOf(
   starterCard: string,
   links: ReadonlyMap<string, StartedBy>,
-  sessions: ReadonlyArray<{ id: string; status?: string; liveId?: string }>,
+  sessions: ReadonlyArray<{ id: string; status?: string; liveId?: string; unread?: CardUnread }>,
   jobs: readonly Job[] = []
 ): string[] {
   const out: string[] = [];
   for (const s of sessions) {
     const link = links.get(s.id);
-    if (!link || link.cardId !== starterCard) continue;
+    if (!link || link.cardId !== starterCard || s.unread) continue;
     if (!link.reported && jobs.some((j) => itemThatEndsWith(j, s.id))) continue;
     if (closeBlockOf(link, s.status, liveCard(s)) === null) out.push(s.id);
   }

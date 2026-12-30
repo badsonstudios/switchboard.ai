@@ -214,6 +214,11 @@ export class JobResume {
     return this.asleep.has(pmCard);
   }
 
+  /** The user closed this PM session, or it was left closed when the app opened: nothing but them opens it. */
+  isLeftClosed(pmCard: string): boolean {
+    return (this.closedByUser.has(pmCard) || this.asleep.has(pmCard)) && this.deps.runningFor(pmCard) === null;
+  }
+
   /** Open its session for a Resume, before the job goes on. */
   async openPm(pmCard: string): Promise<PmOpened> {
     const own = this.deps.card(pmCard)?.folder;

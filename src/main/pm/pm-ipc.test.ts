@@ -65,6 +65,7 @@ const OTHER: PmSettings = {
   qa: { mode: 'self', maxRounds: 1 },
   workerMode: 'ask',
   slowDown: { on: false, percent: 70 },
+  sleepFinished: false,
   boardLayout: 'columns',
   defaultTemplate: 'mine',
   whenDone: 'keep',
@@ -168,7 +169,7 @@ it('the asks go to the PM module as they came, and every channel has a capabilit
 });
 
 describe('two kinds of held start, asked as one', () => {
-  function pair() {
+  function pair(sleep?: Record<string, (...a: never[]) => unknown>, schedules?: Record<string, (...a: never[]) => unknown>) {
     const calls: string[] = [];
     const say = (who: string) => (...a: unknown[]) => void calls.push(`${who} ${a.map(String).join(' ')}`);
     const started = {
@@ -194,10 +195,11 @@ describe('two kinds of held start, asked as one', () => {
       ended: say('pm.ended'),
       cardOpened: say('pm.opened'),
       isIdle: (id: string) => id === 'idle',
+      holdOn: (id: string) => (id === 'held' ? ('paused' as const) : undefined),
       standingFor: (id: string) => (id === 'c' ? 'You are the PM' : undefined),
       phoneNameOfStart: (held: { startId: string }) => (held.startId === 'mine' ? 'PM: Repo' : undefined),
     };
-    return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }) };
+    return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }, sleep as never, schedules as never) };
   }
 
   it('a session that has begun is said to whoever waits for it, and to the PM side', () => {
@@ -210,6 +212,20 @@ describe('two kinds of held start, asked as one', () => {
     const { both } = pair();
     expect([both.isIdlePm?.('idle'), both.isIdlePm?.('c')]).toEqual([true, false]);
     expect([both.pmStanding?.('c'), both.pmStanding?.('x')]).toEqual(['You are the PM', undefined]);
+  });
+
+  it('a sleeping card (issue 2377): what is in its way is the PM side\'s to say, a start that is answered and what it had set go to who keeps them', () => {
+    const calls: unknown[] = [];
+    const say = (what: string) => (...a: unknown[]) => void calls.push([what, ...a]);
+    const { both } = pair({ opened: say('sleep.opened'), ended: say('sleep.ended'), mayStart: () => false, allow: say('sleep.allow'), startAnswered: say('sleep.answered') }, { opened: say('schedules.opened') });
+    expect([both.sleepHold?.('held'), both.sleepHold?.('c')]).toEqual(['paused', undefined]);
+    both.cardAnswered?.('c');
+    both.opened?.('c', 'l', true);
+    expect(calls).toEqual([
+      ['sleep.answered', 'c'],
+      ['schedules.opened', 'l', true],
+      ['sleep.opened', 'c', 'l'],
+    ]);
   });
 
   it('a start that is answered is said to the PM side, which may take the next first message', () => {

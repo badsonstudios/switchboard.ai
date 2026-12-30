@@ -125,6 +125,7 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
   );
   const { qa, slowDown } = settings ?? {};
   const [slowDownOn, pickSlowDown] = useWanted(slowDown?.on === true);
+  const [sleepOn, pickSleep] = useWanted(settings?.sleepFinished === true);
 
   return (
     <div data-pm-settings={settings ? 'ready' : 'loading'}>
@@ -189,6 +190,16 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
             disabled={slowDown?.on !== true}
             onStore={async (percent) => (await save('slowDown', { percent }))?.percent}
           />
+        </PmItem>
+        <PmItem k="sleepFinished" state={state} label={t('pmSettings.sleepFinished.title')} blurb={t('pmSettings.sleepFinished.blurb')}>
+          <SettingCheckbox
+            field="sleepFinished"
+            checked={sleepOn}
+            disabled={!settings}
+            onChange={(on) => pickSleep(on, save('sleepFinished', on))}
+          >
+            {t('pmSettings.sleepFinished.check')}
+          </SettingCheckbox>
         </PmItem>
       </Group>
 

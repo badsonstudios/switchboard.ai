@@ -263,7 +263,7 @@ const isFree = (card: string): boolean => {
 /** Its process is gone, or the card is: there is nobody to tell. */
 const isGone = (card: string): boolean => {
   const status = sessionStore.getCardStatus(card);
-  return status === undefined || status === 'ended' || status === 'crashed' || status === 'suspended';
+  return status === undefined || status === 'ended' || status === 'crashed' || status === 'suspended' || status === 'asleep';
 };
 
 function sendNow(path: string): void {

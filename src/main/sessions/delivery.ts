@@ -55,6 +55,7 @@ import {
   type SiblingMessage,
   type SiblingSender,
 } from '../../shared/sibling-message';
+import { failureWords, holdWords, type WorkerSleep } from './worker-sleep';
 import type { QueryResult, SessionSummary } from './queries';
 
 /**
@@ -130,6 +131,17 @@ export type DeliveryReceipt =
        * resumes it, and is then sent only by the user's Enter (#1634)
        */
       exited?: true;
+      /** the same for a finished worker session that sleeps (issue 2377), from a session that did not start it */
+      asleep?: true;
+    }
+  | {
+      /**
+       * The session slept, and is not open yet, or could not be opened (`failed`
+       * says why). The message is kept, and goes in when it is (issue 2377).
+       */
+      session: SessionSummary;
+      outcome: 'waking';
+      failed?: string;
     }
   | { session: SessionSummary; outcome: 'unconfirmed' };
 
@@ -172,6 +184,8 @@ export interface DeliveryDeps {
   submit(liveId: string, text: string): boolean;
   /** Hand the message to the window. FALSE when there is no window to hold it. */
   push(message: SiblingMessage): boolean;
+  /** a finished worker session that sleeps is woken with the message (issue 2377). Absent = nothing sleeps */
+  sleeper?: Pick<WorkerSleep, 'send'>;
   log: Logger;
   /** Absent = `DELIVERY_ACK_TIMEOUT_MS`. A test seam. */
   ackTimeoutMs?: number;
@@ -253,6 +267,7 @@ export class SiblingDelivery {
     if (target.exited || target.status === 'crashed' || target.suspended) {
       return this.holdForExited(callerId, target, message);
     }
+    if (target.asleep) return this.sendToSleeping(callerId, target, message);
     const cardId = this.deps.cardIdFor(target.id);
     if (!cardId) {
       // Not reachable through the UI — every live session is bound to a card
@@ -358,6 +373,46 @@ export class SiblingDelivery {
       return { ok: true, value: { ...r.value, exited: true } };
     }
     return r;
+  }
+
+  /**
+   * A message to a finished worker session that sleeps (issue 2377), by the rules
+   * of a session that is idle: from the one that started it, it goes in by itself
+   * and wakes it; from any other it waits on the card, and wakes nothing.
+   */
+  private async sendToSleeping(callerId: string, target: SessionSummary, message: string): Promise<QueryResult<DeliveryReceipt>> {
+    const cardId = target.id;
+    const from = this.sender(callerId);
+    const more = this.deps.moreWork?.(callerId, cardId);
+    if (more && 'refused' in more) return { ok: false, reason: more.refused };
+    const verdict = this.autoSubmitVerdict(cardId, target, callerId);
+    if (!this.deps.sleeper || !verdict.go) {
+      const why = !verdict.go && verdict.held ? { held: verdict.held, ...(verdict.limit ? { limit: verdict.limit } : {}) } : {};
+      const r = await this.hold(target, cardId, from, message, why);
+      return r.ok && r.value.outcome === 'held' ? { ok: true, value: { ...r.value, asleep: true } } : r;
+    }
+    const starter = this.deps.startedBy?.(callerId, cardId) === true;
+    // what follows a report is said when the message really goes in: `moreWork` is asked again then
+    const got = await this.deps.sleeper.send(
+      cardId,
+      { ...from, ...(starter ? { starter: true as const } : {}) },
+      message,
+      this.deps.ackTimeoutMs ?? DELIVERY_ACK_TIMEOUT_MS
+    );
+    if (got.got === 'refused') {
+      return {
+        ok: false,
+        reason:
+          got.why === 'full'
+            ? `${label(target)} is asleep and already has as many messages waiting for it as it can keep`
+            : `${label(target)} was closed while your message was on its way, so nobody has it`,
+      };
+    }
+    this.recordAutoAccept(cardId);
+    this.deps.log.info('sibling message for a sleeping session', { from: callerId, to: cardId, became: got.got, chars: message.length });
+    if (got.got === 'in') return { ok: true, value: { session: target, outcome: 'submitted', ...(starter ? { started: true as const } : {}) } };
+    const failed = got.got === 'failed' ? failureWords(got.failed) : got.got === 'held' ? holdWords(got.hold) : undefined;
+    return { ok: true, value: { session: target, outcome: 'waking', ...(failed === undefined ? {} : { failed }) } };
   }
 
   /**

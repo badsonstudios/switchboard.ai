@@ -45,6 +45,11 @@ describe('finishedWorkersOf', () => {
     expect(got).not.toContain('asking');
   });
 
+  it('leaves one with a message that its session has not read (issue 2377)', () => {
+    const read = sessions.map((s) => (s.id === 'reported' ? { ...s, unread: { count: 1 } } : s));
+    expect(finishedWorkersOf('orch', links, read)).toEqual(['blocked-report', 'suspended']);
+  });
+
   it('takes no session of a session it started, though the list draws those under it too (issue 2183)', () => {
     const deep = new Map<string, StartedBy>([
       ['w', by('done')],
@@ -77,6 +82,13 @@ describe('finishedWorkersOf', () => {
 });
 
 describe('the starter’s count after its cards are closed', () => {
+  it('one that sleeps counts by its report, never as ended, and can be closed with the finished ones (issue 2377)', () => {
+    const one = new Map<string, StartedBy>([['a', by('done')]]);
+    const open = [{ id: 'a', status: 'asleep' }];
+    expect(startedCountsFor('orch', one, open)).toMatchObject({ total: 1, done: 1, ended: 0, open: 0 });
+    expect(finishedWorkersOf('orch', one, open)).toEqual(['a']);
+  });
+
   it('"ended, no report" goes when the ended cards are closed', () => {
     const two = new Map<string, StartedBy>([
       ['a', by()],

@@ -67,6 +67,32 @@ const held = (
 
 const about = { reviewerName: 'Review of Alpha', templateName: 'Code Reviewer' };
 
+describe('what is still owed to an author (issue 2377)', () => {
+  const world = () => {
+    const up = new Set<string>(['reviewer']);
+    const results = new DispatchResults({
+      blocks: () => realShape('the findings'),
+      raise: () => undefined,
+      send: () => Promise.resolve({ ok: true, value: { session: { id: 'a', name: 'A' }, outcome: 'held', shown: true } as unknown as DeliveryReceipt }),
+      stillUp: (_author, reviewer) => up.has(reviewer),
+      log,
+    });
+    return { up, results };
+  };
+
+  it('a review that is out, and one that is back until the user has dealt with it', () => {
+    const w = world();
+    expect(w.results.owes('author')).toBe(false);
+    w.results.dispatched('reviewer', 'author', about);
+    expect([w.results.owes('author'), w.results.owes('other')]).toEqual([true, false]);
+    // back, and in front of the user
+    w.results.completed('reviewer', 'done');
+    expect(w.results.owes('author')).toBe(true);
+    w.up.clear();
+    expect(w.results.owes('author')).toBe(false);
+  });
+});
+
 describe('finalReport — the extraction the probe chose (P2-E13-05)', () => {
   it('takes the LAST assistant turn, not the throat-clearing one before the tool call', () => {
     const r = finalReport(realShape('the findings'));

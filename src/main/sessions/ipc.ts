@@ -68,6 +68,7 @@ import {
 } from './started-sessions';
 import { siblingSenderId } from '../../shared/sibling-message';
 import type { StartedByChange, TearDownWhy } from '../../shared/started-sessions';
+import { asleepOf, unreadOf } from '../../shared/worker-sleep';
 import type { StartedCards } from '../pm/card-starts';
 import { hasCommand } from '../pm/start-command';
 import type { StreamSuggestions } from './stream-suggestions';
@@ -525,6 +526,8 @@ export interface SessionIpcDeps {
     ownSessionId: string,
     opts?: { selfWritten?: boolean }
   ) => MentionPrompt | Promise<MentionPrompt>;
+  /** what the composer's `@` offers, when that is more than the running sessions: the sleeping ones (issue 2377) */
+  summaries?: () => ReturnType<typeof summariesFrom>;
   /** stop waiting for the handoffs a session asked for (#1126); how many it was waiting on */
   cancelHandoff?: (ownSessionId: string) => number;
   /**
@@ -556,6 +559,12 @@ export interface SessionIpcHandle {
   liveIdFor: (cardId: string) => string | null;
   /** End the card's session and forget the card with all that is kept for it. For a PM the user removes (issue 2380). */
   closeForGood: (cardId: string) => void;
+  /** end a finished worker session's process, to be opened again later (issue 2377) */
+  putToSleep: (cardId: string) => void;
+  /** would a start of this card go on in the conversation it had? */
+  canResume: (cardId: string) => boolean;
+  /** the user's "allow all", for a session that comes back with the one it had */
+  allowAll: (liveSessionId: string) => void;
   /**
    * The oldest permission this live session is still holding (P2-E14-04) — what
    * an OS toast has to name before it offers to allow it, and the request its
@@ -2705,6 +2714,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       if (opts.cardId === '') {
         return refuse('sessions:create', 'cardId must be non-empty', { folder: opts.folder });
       }
+      // Looking at a finished worker session that sleeps does not wake it (issue
+      // 2377). Before anything is asked about its folder: its own page says so
+      // when that is why it could not be woken.
+      if (deps.startedSessions?.staysAsleep?.(opts.cardId)) return { notStarted: { reason: 'asleep' as const } };
       // The card was moved to its new folder and the window's saved layout still
       // names the old one (issue 2190): the record is right. Only for a folder
       // that is gone, so nothing else can send a card elsewhere.
@@ -4277,9 +4290,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     })();
   };
   broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
-    // a start that did not come about must not keep the next message from being sent (issue 2254)
+    // a start that did not come about must not keep the next message from being sent (issue 2254),
+    // nor leave a sleeping session to be started by being looked at (issue 2377)
     const answered = (): void => {
       if (typeof opts?.startId === 'string') deps.startedSessions?.startAnswered?.(opts.startId);
+      if (typeof opts?.cardId === 'string') deps.startedSessions?.cardAnswered?.(opts.cardId);
     };
     let later = false;
     try {
@@ -4298,7 +4313,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // renderer: `summariesFrom` is the function the bus's `list_sessions` answers
   // from (`main/index.ts`), so the composer and the agents are handed the same
   // names, the same `exited` flag and the same colours — one derivation, not two.
-  broker.handle('sessions:summaries', () => summariesFrom(manager));
+  broker.handle('sessions:summaries', () => deps.summaries?.() ?? summariesFrom(manager));
 
   // The composer's `@Name` at send (P2-E11-08). The draft goes in; the prompt
   // to send — or the reasons it must not go — comes back. The work is
@@ -4919,6 +4934,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       deps.persist.list().map(async (card): Promise<SessionCardWire> => {
         const liveId = liveByCard.get(card.id);
         const rec = liveId ? live.find((r) => r.id === liveId) : undefined;
+        // asleep, whatever became of the process it had (issue 2377)
+        const asleep =
+          card.sleep && !(rec && rec.exitCode === null) ? asleepOf(card.sleep, deps.startedSessions?.sleepHold?.(card.id)) : undefined;
+        const unread = unreadOf(card.sleep);
         return {
           cardId: card.id,
           // the rail shows (and renames) the session title; the task label is a
@@ -4932,9 +4951,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // 'suspended' with no live record, 'ended' once its process has
           // exited cleanly (#1362) — never the leftover `done`, which every
           // surface reads as "waiting for you"
-          status: cardStatusOf(rec),
+          status: asleep ? 'suspended' : cardStatusOf(rec),
+          ...(asleep ? { asleep } : {}),
+          ...(unread ? { unread } : {}),
           ...(!rec && deps.startedSessions?.isIdlePm?.(card.id) ? { notStarted: true as const } : {}),
-          liveId,
+          ...(asleep ? {} : { liveId }),
           // The transport this card's next session will be ASKED for, by the SAME
           // precedence `sessions:create` applies. Read it off `card`, above the
           // await below, so it comes from the same synchronous snapshot as
@@ -5059,9 +5080,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // drop only the live session (restart): keep the record so it can respawn.
   // `restarted`: the user pressed that; a closed pop-out window comes here too,
   // and says nothing (issue 2223)
-  broker.handle('sessions:dropLive', (_e, cardId: string, restarted?: unknown) =>
-    dropLiveForCard(cardId, restarted === true ? 'restarted' : undefined)
-  );
+  broker.handle('sessions:dropLive', (_e, cardId: string, restarted?: unknown) => {
+    dropLiveForCard(cardId, restarted === true ? 'restarted' : undefined);
+    if (restarted === true) deps.startedSessions?.letStart?.(cardId);
+  });
 
   // ── A PAST CONVERSATION, OPENED IN THE CARD THE USER PICKED IT FROM (#1090) ──
   //
@@ -5176,6 +5198,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // Point of no return. The live session goes first, so nothing is still
     // writing the old conversation's id back onto the card while it changes.
     dropLiveForCard(cardId);
+    deps.startedSessions?.letStart?.(cardId);
     // …and if anything below throws, SAY SO rather than rejecting. The session
     // is already gone by here, and since #1127 that can be a session the user
     // agreed to stop for this: an unhandled throw would leave the picker
@@ -5305,6 +5328,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // Point of no return. The live session goes first, so nothing is still
     // writing the old AI's conversation id onto the card while it moves.
     dropLiveForCard(cardId, 'switched-ai');
+    deps.startedSessions?.letStart?.(cardId);
     try {
       const fresh = deps.persist.list().find((s) => s.id === cardId) ?? card;
       const at = new Date().toISOString();
@@ -5552,6 +5576,15 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       return null;
     },
     closeForGood,
+    putToSleep: (cardId: string): void => dropLiveForCard(cardId, 'asleep'),
+    canResume: (cardId: string): boolean => {
+      const card = deps.persist.list().find((s) => s.id === cardId);
+      return !!card && conversationFieldOf(card).conversation !== undefined;
+    },
+    allowAll: (liveId: string): void => {
+      streamPermissions?.setAllowAll(liveId);
+      pushGrants(liveId);
+    },
     // The other two consumers outside the renderer, both P2-E14-04's toast:
     // what is being asked, and the one function that answers it.
     pendingPermissionFor,

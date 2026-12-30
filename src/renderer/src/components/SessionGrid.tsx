@@ -46,6 +46,7 @@ import { firstStartOver, firstStartUnderWay } from '../lib/pm-first';
 import { handToPm, isPmCard, pmHasStarted, pmsToHandTo, setPmKeeper } from '../lib/hand-to-pm';
 import { BOARD_PANEL_ID, PmAwayTabs } from './PmAwayTabs';
 import { PmNotStarted, PausedInClosedPm, UnsentToClosedPm } from './PmNotStarted';
+import { SleepingCard } from './SleepingCard';
 import { sessionExited } from '../lib/session-link';
 import { ContributionBoundary } from '../extensibility/boundary';
 import { FileSymbol } from './FileSymbol';
@@ -545,6 +546,8 @@ export type CardEnded =
       briefingExpired?: BriefingExpired;
       /** a project's PM that nobody has written to (issue 2254): not a failure, and its first message starts it */
       pmIdle?: true;
+      /** a finished worker session that sleeps (issue 2377): its own view (`SleepingCard`) */
+      asleep?: true;
     };
 
 /**
@@ -637,6 +640,7 @@ export function endedCopy(ended: CardEnded): {
   if (ended.kind === 'never-started') {
     // its own view has the box (`PmNotStarted`); these are for the card's live region
     if (ended.pmIdle) return { heading: 'pm.first.title', detail: 'pm.first.body' };
+    if (ended.asleep) return { heading: 'asleep.title', detail: 'asleep.body' };
     // the briefing expired (#1378): say so in plain words, name the AI it was
     // for, and point at the session to dispatch again from — never "Try again",
     // which main would refuse for ever
@@ -748,7 +752,7 @@ export function endedCopy(ended: CardEnded): {
  *     happening"; the word says which nothing.
  */
 export function endedPill(ended: CardEnded): { status: string; labelKey: string } {
-  if (ended.kind === 'never-started') return { status: 'idle', labelKey: 'status.notStarted' };
+  if (ended.kind === 'never-started') return { status: 'idle', labelKey: ended.asleep ? 'status.asleep' : 'status.notStarted' };
   return ended.crashed
     ? { status: 'crashed', labelKey: 'status.crashed' }
     : { status: 'idle', labelKey: 'status.ended' };
@@ -977,7 +981,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         });
         return;
       }
-      if (!nativeConfirm(t('grid.closeConfirm', { title }), tabWindow)) return;
+      if (!nativeConfirm(t('grid.closeConfirm', { title }) + unreadLost(t, [cardId]), tabWindow)) return;
     }
     closeEditors([props.api.id ?? ''], () => props.api.close());
   };
@@ -1776,6 +1780,9 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   );
   // the person's own Claude options its session was started with (issue 1651)
   const cardExtraArgs = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardExtraArgs(cardId));
+  // the row's word on its sleep (issue 2377), which is what it was a moment ago
+  const cardAsleep = React.useSyncExternalStore(subscribeStore, () => sessionStore.getCardAsleep(cardId));
+  const wasAsleep = React.useRef(!!cardAsleep);
   const cardCall = React.useSyncExternalStore(subscribeStore, () =>
     cardId ? sessionStore.getCalls().get(cardId) : undefined
   );
@@ -2308,6 +2315,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       if (closedMeanwhile(cardId)) return;
       // showing it is not a try to start it, so there is nothing to report
       if (named?.reason === 'pm-idle') return setEnded({ kind: 'never-started', pmIdle: true });
+      if (named?.reason === 'asleep') return setEnded({ kind: 'never-started', asleep: true });
       const aiMissing = named?.reason === 'ai-missing' ? named.aiName : undefined;
       // #1378: the briefing expired — remembered in the card's own params so a
       // relaunch shows this again instead of falling through to main's fail-open
@@ -2496,6 +2504,24 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       spawning.current = false;
     });
   }, [cardId, ended, live]);
+
+  // It went to sleep, or woke, while this card was here behind another tab
+  // (issue 2377). Only the CHANGE counts: at the start main says it, in its answer
+  // to `sessions:create`.
+  React.useEffect(() => {
+    const was = wasAsleep.current;
+    wasAsleep.current = !!cardAsleep;
+    if (!cardId || was === !!cardAsleep) return;
+    if (cardAsleep) {
+      if (!live && !ended) return;
+      sessionStore.forgetCardLiveIds(cardId);
+      setLive(null);
+      setEnded({ kind: 'never-started', asleep: true });
+    } else if (ended?.kind === 'never-started' && ended.asleep) {
+      setEnded(null);
+    } else return;
+    spawning.current = false;
+  }, [cardId, cardAsleep, ended, live]);
 
   // The label can fill itself from the CLI's own conversation title (P2-E7-06),
   // and it can do it minutes after this card mounted — observed as late as line
@@ -2969,9 +2995,16 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     return () => d.dispose();
   }, [props.api, cardId]);
 
+  const menuActions = React.useContext(SessionMenuActionsContext);
   const closeSelf = (): void => {
-    const panel = props.containerApi.getPanel(props.api.id);
-    if (panel) props.containerApi.removePanel(panel); // onDidRemovePanel -> closeCard
+    const close = (): void => {
+      const panel = props.containerApi.getPanel(props.api.id);
+      if (panel) props.containerApi.removePanel(panel); // onDidRemovePanel -> closeCard
+    };
+    // nothing runs here, so nothing is asked, unless messages nobody has read go with it (issue 2377)
+    if (!cardId || !menuActions?.askToClose || unreadLost(t, [cardId]) === '') return close();
+    const loc = props.api.location;
+    menuActions.askToClose(cardId, headerTitle, loc.type === 'popout' ? loc.getWindow() : undefined, close);
   };
   // The pop-out toggle is a MODULE function (P2-E15-08): a command may target a
   // card that is not mounted — hidden, or being rearranged by a layout mode —
@@ -3052,7 +3085,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   React.useEffect(() => {
     if (lastFolder.current === folder) return;
     lastFolder.current = folder;
-    if (ended?.kind === 'never-started' && ended.folderMissing) restartSelf();
+    if (ended?.kind === 'never-started' && (ended.folderMissing || (ended.asleep && cardAsleep?.failed))) restartSelf();
   }, [folder]);
   // Its drive did not answer: a disk that was asleep needs some ten seconds
   // (issue 2190). Main looks on, once for every card on it, and each starts
@@ -3330,6 +3363,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // Session tab when there is more to it than one press. Not "Resume": the board
   // has a button of that name, which lets paused work go on.
   const pmIdle = ended?.kind === 'never-started' && !!ended.pmIdle;
+  const sleeping = ended?.kind === 'never-started' && !!ended.asleep;
   const toSessionTab = (): void => setView(DEFAULT_PANEL_ID);
   const pmAway: PmAway | undefined =
     pmItems === undefined || !(ended || (!live && suspended))
@@ -4652,15 +4686,25 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <AiBadge
               providerId={headerProvider}
               // the rail's twin of the pill's never-started word (#687)
-              status={ended?.kind === 'never-started' ? 'not-started' : pill?.status}
+              status={sleeping ? 'asleep' : ended?.kind === 'never-started' ? 'not-started' : pill?.status}
               call={cardCall}
               spin={false}
             />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
-            {pill && <StatusPill status={pill.status} label={t(pill.labelKey)} />}
+            {pill && <StatusPill status={pill.status} label={t(sleeping && cardAsleep?.failed ? 'status.asleepFailed' : pill.labelKey)} />}
           </div>
-          {pmIdle ? besideBoard(
+          {sleeping && cardId ? (
+            <SleepingCard
+              cardId={cardId}
+              name={headerTitle}
+              asleep={cardAsleep}
+              movedFolder={movedFolder}
+              waiting={<WaitingOnClosedCard cardId={cardId} />}
+              onClose={closeSelf}
+              button={overlayBtn}
+            />
+          ) : pmIdle ? besideBoard(
             <div style={{ flex: 1, minBlockSize: 0, overflow: 'auto', background: 'var(--bg)' }}>
               <PmNotStarted
                 cardId={cardId}
@@ -8206,6 +8250,23 @@ export function cardOnScreen(api: DockviewApi | null, cardId: string): boolean {
   return groupInView(panel.group);
 }
 
+/** What the question about closing these cards says of messages their sessions have not read (issue 2377); '' for none. */
+export function unreadLost(t: (key: string, values: { count: number }) => string, cardIds: readonly string[]): string {
+  const ids = new Set(cardIds);
+  const count = sessionStore.getState().sessions.reduce((n, s) => n + (ids.has(s.id) ? (s.unread?.count ?? 0) : 0), 0);
+  return count === 0 ? '' : ` ${t('grid.closeUnread', { count })}`;
+}
+
+/**
+ * Is this card open where the user can look at it (issue 2377)? Unlike
+ * `cardOnScreen`, a window of its own counts whether or not it has the keyboard:
+ * it can stand on a second screen, and the question here is what may be taken
+ * away, not what may come to the front.
+ */
+export function cardShown(api: DockviewApi | null, cardId: string): boolean {
+  return !!sessionStore.getPresentation(cardId).poppedOut || !!api?.getPanel(`session-${cardId}`)?.api.isVisible;
+}
+
 /** Can what this pane has in front be seen? In the main window it can; in a
  *  popped-out one only while that has the keyboard, as above. */
 function groupInView(group: DockviewGroupPanel): boolean {
@@ -8635,6 +8696,8 @@ export interface GridController {
    * card, where dockview cannot know and the window is asked instead.
    */
   isCardOnScreen: (cardId: string) => boolean;
+  /** ...or in a window of its own, whether that has the keyboard or not (issue 2377) */
+  isCardShown: (cardId: string) => boolean;
   /** Would the user see it, if `revealCard` were called now? (issue 2200) */
   wouldCardShow: (cardId: string, focus: boolean) => boolean;
   /**
@@ -8789,7 +8852,7 @@ export function SessionGrid(props: {
       const st = sessionStore.getState();
       const offer = closeWorktreeRef.current ? closeWorktreeOffer(cardId, st.sessions, st.projects) : null;
       if (!offer) {
-        if (nativeConfirm(t('grid.closeConfirm', { title }), inWindow)) close();
+        if (nativeConfirm(t('grid.closeConfirm', { title }) + unreadLost(t, [cardId]), inWindow)) close();
         return;
       }
       // a second ask replaces the first (its window may have gone meanwhile)
@@ -8822,10 +8885,11 @@ export function SessionGrid(props: {
   const askToCloseMany = useCallback(
     (
       cardIds: readonly string[],
-      question: string,
+      sentence: string,
       inWindow: Window | undefined,
       close: () => readonly string[]
     ): void => {
+      const question = sentence + unreadLost(t, cardIds);
       const st = sessionStore.getState();
       const offers = closeWorktreeRef.current ? closeWorktreeOffers(cardIds, st.sessions, st.projects) : [];
       if (offers.length === 0) {
@@ -8837,7 +8901,7 @@ export function SessionGrid(props: {
       // the popped-out window it was asked in went away: so does the question
       inWindow?.addEventListener('pagehide', () => setBulkAsk((now) => (now === ask ? null : now)), { once: true });
     },
-    []
+    [t]
   );
   /**
    * §5.15's dispatch gesture, mid-flight (P2-E13-03).
@@ -9398,6 +9462,7 @@ export function SessionGrid(props: {
         return groupId ? { popoutGroupId: groupId } : null;
       },
       isCardOnScreen: (cardId) => cardOnScreen(apiRef.current, cardId),
+      isCardShown: (cardId) => cardShown(apiRef.current, cardId),
       wouldCardShow: (cardId, focus) => cardWouldShow(apiRef.current, cardId, focus),
       setLadder,
       openElsewhere: (cardId) => joinElsewhere(apiRef.current, cardId),
@@ -10322,6 +10387,7 @@ export function SessionGrid(props: {
             key={`${closeAsk.cardId}|${closeAsk.offer.folder}`}
             title={closeAsk.title}
             offer={closeAsk.offer}
+            lost={unreadLost(t, [closeAsk.cardId]).trim()}
             initialRemove={getCloseRemovesWorktree()}
             load={async (live) =>
               (await closeWorktreeRef.current?.load(closeAsk.offer.projectId, closeAsk.offer.folder, live)) ?? {

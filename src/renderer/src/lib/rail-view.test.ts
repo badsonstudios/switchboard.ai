@@ -31,7 +31,7 @@ describe('presentStatus', () => {
     // already drawing its own overlay with Try again and Close, and a session
     // that never started has made no demand — putting it in the attention queue
     // and the "N need you" count would be us inventing one.
-    const calm = ['starting', 'working', 'idle', 'suspended', 'ended', 'not-started'];
+    const calm = ['starting', 'working', 'idle', 'suspended', 'asleep', 'ended', 'not-started'];
     for (const s of needy) expect(presentStatus(s).needsYou, s).toBe(true);
     for (const s of calm) expect(presentStatus(s).needsYou, s).toBe(false);
   });
@@ -51,6 +51,7 @@ describe('presentStatus', () => {
       'crashed',
       'idle',
       'suspended',
+      'asleep',
       'ended',
       'not-started',
     ]) {
@@ -72,6 +73,8 @@ describe('presentStatus', () => {
     // never ran at all
     expect(presentStatus('not-started').labelKey).not.toBe(presentStatus('suspended').labelKey);
     expect(presentStatus('not-started').labelKey).toBe('railStatus.notStarted');
+    // nor is one that sleeps suspended, ended or calm (issue 2377)
+    expect(presentStatus('asleep')).toMatchObject({ token: 'idle', labelKey: 'railStatus.asleep', shortKey: 'status.asleep' });
   });
 
   it('does not answer not-started through the fail-open path (#687)', () => {

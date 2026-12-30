@@ -107,6 +107,10 @@ import { hasCiConfig } from './pm/ci-config';
 import { withPmStarts } from './pm/card-starts';
 import { lookAtFolder } from './pm/folder-look';
 import { CardWaker } from './sessions/card-waker';
+import { WorkerSleep, withSleeping, type SleepRow } from './sessions/worker-sleep';
+import { isAtWork, keepSleep, windowSaysOf } from './sessions/sleep-facts';
+import { StreamSchedules } from './sessions/stream-schedules';
+import type { WakeAnswer } from '../shared/worker-sleep';
 import { limitReachedUntil } from '../shared/plan-limit';
 import { registerPmIpc } from './pm/pm-ipc';
 import type { WorktreeJob } from '../shared/projects';
@@ -193,7 +197,7 @@ import { GitService } from './git/git-service';
 import { attrPathList } from './git/git-attributes';
 import { isCommitRef, isLogQuery, isRev } from './git/git-log';
 import { type GitWriteResult, asPathList } from './git/git-write';
-import { BusHost, type BusNotes } from './bus/host-channel';
+import { BusHost, type BusNotes, type BusQueries } from './bus/host-channel';
 import { SessionQueries, assistantLabelFor, summariesFrom } from './sessions/queries';
 import { resolveMentionsWithHandoffs } from './sessions/mention-handoff';
 import { HandoffRequests } from './sessions/handoff-request';
@@ -2245,6 +2249,20 @@ app
     let sessionWroteFile: (liveId: string, write: ToolWrite) => void = () => {};
     // late-bound: the PMs are wired far below, and no prompt runs before that
     let pmContext: (cardId: string) => string | undefined = () => undefined;
+    // the schedules a session's AI set itself (issue 2377): they end with its process,
+    // so a worker session with one is not put to sleep. Its card keeps them
+    const streamSchedules = new StreamSchedules({
+      kept: (sessionId) => {
+        const cardId = cardIdForLive(sessionId);
+        return cardId ? workspace.cardSchedules(cardId) : undefined;
+      },
+      keep: (sessionId, list) => {
+        const cardId = cardIdForLive(sessionId);
+        if (cardId) workspace.setCardSchedules(cardId, list);
+      },
+    });
+    manager.onEngineEvent((sessionId, ev) => streamSchedules.ingest(sessionId, ev));
+    manager.onSessionExit((e) => streamSchedules.forgetSession(e.sessionId));
     const hooks = new HookListener({
       stateDir,
       // #1612: exec-form hooks only on a CLI known to understand them
@@ -2280,6 +2298,7 @@ app
       // and a sticky note the AI wrote (issue 1987)
       onPromptStarted: (sessionId) => clearNotesForLive(sessionId, 'prompt-started'),
       onFileWritten: (sessionId, write) => sessionWroteFile(sessionId, write),
+      onSchedulesListed: (sessionId, ids) => streamSchedules.listed(sessionId, ids),
       // NOTHING ABOUT PERMISSIONS (#952). This used to pass `autonomyFor`,
       // `cwdFor`, `transportFor` and `hasLiveWindow` for the hold policy. The
       // listener is a STATUS channel now — `Stop` is the done authority (S-06) —
@@ -3669,12 +3688,26 @@ app
     // A named const since #765, because `SiblingDelivery` resolves session
     // references through the SAME instance the read tools use — so `@Beta`
     // means one session whether you are reading it or writing to it.
+    /** every card, with what runs on it, and whether it is a finished worker session that sleeps (issue 2377) */
+    const cardRows = (): SleepRow[] =>
+      workspace.listSessions().map((c) => ({
+        cardId: c.id,
+        liveId: liveIdForCard(c.id),
+        identity: c.identity,
+        asleep: workerSleep.isAsleep(c.id),
+      }));
+    const sleepingTranscript = (cardId: string): string | null => {
+      const s = workspace.listSessions().find((x) => x.id === cardId);
+      if (!s || !workerSleep.isAsleep(cardId)) return null;
+      const { folder, providerId } = s.identity;
+      return idleTranscriptFor({ id: s.id, folder, providerId, ...(s.nativeSessionId ? { nativeSessionId: s.nativeSessionId } : {}) });
+    };
     const sessionQueries = new SessionQueries({
-      list: () => summariesFrom(manager),
+      list: () => withSleeping(summariesFrom(manager), cardRows()),
       // The HOST's answer, not one re-derived inside the query module — the
       // same rule #432 established for `resume`. The watcher already resolved
       // this path from the provider's own declared root.
-      transcriptFor: (sessionId) => transcripts.transcriptFile(sessionId),
+      transcriptFor: (sessionId) => transcripts.transcriptFile(sessionId) ?? sleepingTranscript(sessionId),
       // `GitService.diff` was written for exactly this (#761), including the
       // `--no-ext-diff` hardening — which matters most here, because #764
       // points it at a folder another agent controls.
@@ -3684,9 +3717,17 @@ app
       // Only `list_sessions` and `send_to_session` read card rows; a card
       // whose session ended before a restart has no live id left, so this is
       // the only way a message can still be addressed to it.
-      cards: () =>
-        workspace.listSessions().map((c) => ({ cardId: c.id, liveId: liveIdForCard(c.id), identity: c.identity })),
+      cards: () => cardRows().map(({ asleep, ...c }) => (asleep ? { ...c, liveId: c.cardId } : c)),
     });
+    // A PM goes on using the id it was given when it started a session. One that
+    // slept has another by now (issue 2377).
+    const busQueries: BusQueries = {
+      listSessions: () => sessionQueries.listSessions(),
+      listTargets: () => sessionQueries.listTargets(),
+      sessionOutput: (ref, ...rest) => sessionQueries.sessionOutput(workerSleep.refOf(ref), ...rest),
+      sessionDiff: (ref) => sessionQueries.sessionDiff(workerSleep.refOf(ref)),
+      sessionContextFor: (ref, level) => sessionQueries.sessionContextFor(workerSleep.refOf(ref), level),
+    };
     // `send_to_session`'s policy (P2-E11-05). Every dependency is a function
     // for the reason `sessions/delivery.ts` gives, and each one is the thing
     // the rest of the app already uses for the same job:
@@ -3701,7 +3742,7 @@ app
     const siblingDelivery = new SiblingDelivery({
       resolve: (ref) => sessionQueries.resolve(ref),
       // the target may be a card with no session running (issue 2002)
-      resolveTarget: (ref) => sessionQueries.resolveTarget(ref),
+      resolveTarget: (ref) => sessionQueries.resolveTarget(workerSleep.refOf(ref)),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       acceptsSiblings: (cardId) => workspace.cardAcceptsSiblings(cardId),
       // a session takes its starter's messages without a keypress (#1800)
@@ -3716,6 +3757,7 @@ app
         return sent;
       },
       push: (message) => pushSiblingMessage(broker, currentWindow, message),
+      sleeper: { send: (cardId, from, text, waitMs) => workerSleep.send(cardId, from, text, waitMs) },
       log: busLog,
     });
     registerDeliveryIpc({
@@ -3891,11 +3933,13 @@ app
     const idleActivity = (liveId: string): void => {
       const cardId = cardIdForLive(liveId);
       if (cardId) idleNotes.activity(cardId);
+      if (cardId) workerSleep.activity(cardId);
     };
     manager.onPromptSent(idleActivity);
     streamPermissions.onPermissionAnswered((a) => idleActivity(a.sessionId));
     manager.onStatusChange((change) => {
       if (statusChangeIsActivity(change.from, change.to)) idleActivity(change.sessionId);
+      workerSleep.statusChanged(change.sessionId, change.from, change.to);
     });
     idleNotes.start();
     // ── SESSIONS STARTED BY SESSIONS (#1800) ─────────────────────────────
@@ -3929,6 +3973,7 @@ app
     // session has is what it said at its last turn; one that has had none is asked.
     const projectCommands = new ProjectCommands({
       live: liveNow,
+      wake: (cardId) => workerSleep.wake(cardId, 'command'),
       userIsIn: (cardId) => pmSessions.userIsIn(cardId),
       unsentIn: (cardId) => startedSessions.unsentIn(cardId),
       isHeld: (liveId) => streamPermissions.pendingRequests().some((r) => r.sessionId === liveId),
@@ -3963,6 +4008,15 @@ app
         settings: () => workspace.getPmSettings(),
       },
       cardIdFor: (liveId) => cardIdForLive(liveId),
+      yours: (cardId, on) => {
+        const link = workspace.cardStartedBy(cardId);
+        if (!link || (link.yours === true) === on) return;
+        const next = { ...link };
+        if (on) next.yours = true;
+        else delete next.yours;
+        const startedBy = workspace.setCardStartedBy(cardId, next);
+        if (startedBy) broker.send(currentWindow, 'sessions:startedByChanged', { cardId, startedBy });
+      },
       runningFor: (cardId) => liveNow(cardId)?.liveId ?? null,
       text: (key) => pmTexts.read(key).text,
       hasCi: async (folder) => hasCiConfig((await gitService.root(folder, 5_000)) ?? folder),
@@ -4029,7 +4083,11 @@ app
         limitedUntil: (liveId) => limitReachedUntil(streamPlanLimit.reportFor(liveId), Date.now()),
       },
       copy: (job, pmName) => jobCopies.write(job, pmName),
-      push: (change) => broker.send(currentWindow, 'pm:changed', change),
+      push: (change) => {
+        broker.send(currentWindow, 'pm:changed', change);
+        // what was held back may go in now, or may not any more (issue 2377)
+        workerSleep.workChanged();
+      },
       spell: longSpelling,
       log: pmLog,
     });
@@ -4105,6 +4163,7 @@ app
       pm: pmSessions,
       inBackground: (liveId) => streamBackground.tasksFor(liveId).length > 0,
       isWaking: (cardId) => cardWaker.isWaking(cardId),
+      unreadFrom: (cardId) => (workspace.cardSleep(cardId)?.mail ?? []).filter((m) => m.from?.starter).map((m) => m.text),
       resolve: (ref) => sessionQueries.resolve(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       liveIdFor: (cardId) => liveIdForCard(cardId),
@@ -4188,6 +4247,67 @@ app
       spell: longSpelling,
       log: busLog,
     });
+    // ── A FINISHED WORKER SESSION SLEEPS (issue 2377) ────────────────────
+    // made below, with the reviews one session asks another for
+    let owedReview: (liveId: string) => boolean = () => false;
+    // What decides is `sessions/worker-sleep.ts`; this is where it finds its facts.
+    const e2eSleepMs = app.isPackaged ? undefined : positiveMs(process.env.SWITCHBOARD_E2E_SLEEP_AFTER_MS);
+    const workerSleep: WorkerSleep = new WorkerSleep({
+      on: () => !workspace.isReadOnly() && workspace.getPmSettings().sleepFinished,
+      started: () => workspace.listSessions().flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy }] : [])),
+      sleepOf: (cardId) => workspace.cardSleep(cardId),
+      setSleep: (cardId, sleep) => keepSleep(workspace, cardId, sleep),
+      cardOf: (liveId) => cardIdForLive(liveId),
+      live: liveNow,
+      isPm: (cardId) => workspace.pmCards().includes(cardId),
+      atWork: (liveId) =>
+        isAtWork(liveId, {
+          background: (id) => streamBackground.tasksFor(id),
+          workers: (id) => streamWorkers.workersFor(id),
+          wakeupDue: (id) => streamWakeups.dueAt(id),
+          scheduled: (id) => streamSchedules.isSet(id),
+          continues: (id) => continueAtReset.pendingFor(id),
+          owedReview: (id) => owedReview(id),
+        }),
+      holdOf: (cardId) => pmSessions.holdOn(cardId, true),
+      isHeld: (liveId) => streamPermissions.holdsRequestFor(liveId),
+      kept: (cardId) => pmSessions.userIsIn(cardId) || pmSessions.isAsking(cardId) || pmSessions.finishing(cardId),
+      underWay: (cardId) => cardWaker.isWaking(cardId) || startedSessions.hasComing(cardId),
+      canResume: (cardId) => sessionIpcRef?.canResume(cardId) === true,
+      window: async (cardId) => windowSaysOf(await startedSessions.lookAt(cardId)),
+      end: (cardId) => sessionIpcRef?.putToSleep(cardId),
+      open: (cardId) => cardWaker.wake(cardId, true),
+      folderThere: (cardId) => {
+        const s = workspace.listSessions().find((x) => x.id === cardId);
+        try {
+          return !!s && fs.statSync(s.identity.folder).isDirectory();
+        } catch {
+          return false;
+        }
+      },
+      limitedUntil: () => streamPlanLimit.reachedUntilAnywhere(Date.now()),
+      submit: (liveId, text, promptId) => manager.submitPrompt(liveId, text, [], promptId),
+      names: (cardId) => workspace.listSessions().find((x) => x.id === cardId)?.identity.providerId === CLAUDE_PROVIDER_ID,
+      allowsAll: (liveId) => streamPermissions.isAllowAll(liveId),
+      allowAll: (liveId) => sessionIpcRef?.allowAll(liveId),
+      moreWork: (starterCard, workerCard) => startedSessions.moreWorkFrom(starterCard, workerCard, true),
+      heard: (cardId, from) => pmSessions.heard(cardId, from),
+      tell: (starterCard, text) => void startedSessions.tell(starterCard, text),
+      nameOf: (cardId) => workspace.listSessions().find((x) => x.id === cardId)?.identity.title ?? '',
+      changed: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
+      log: createLogger(sink, 'worker-sleep'),
+      ...(e2eSleepMs !== undefined ? { afterMs: e2eSleepMs, lookMs: Math.max(100, e2eSleepMs / 4) } : {}),
+    });
+    // the session says which prompts it has taken: only then is a message off the card
+    manager.onEngineEvent((liveId, ev) => {
+      if (ev.type === 'prompt-over') for (const id of ev.ids) workerSleep.taken(liveId, id);
+      else if ('echoId' in ev && ev.echoId !== undefined) workerSleep.taken(liveId, ev.echoId);
+    });
+    manager.onPromptSent((liveId) => workerSleep.promptSent(liveId));
+    manager.onPromptsDropped((liveId, ids, stopped) => workerSleep.dropped(liveId, ids, stopped));
+    broker.handle('sessions:wakeAsleep', (_e, cardId: unknown, text: unknown): Promise<WakeAnswer> | WakeAnswer =>
+      typeof cardId === 'string' ? workerSleep.wakeByUser(cardId, typeof text === 'string' ? text : undefined) : { ok: false }
+    );
     worktreeJobChanged = (job) => startedSessions.jobChanged(job);
     // the window's answer to a close a starter asked for (#1844)
     broker.handle('sessions:closeStartedDone', (_e, result: unknown): void => {
@@ -4197,6 +4317,7 @@ app
     const noMoreNews = (): void => {
       pmSessions.stop();
       startedSessions.stop();
+      workerSleep.stop();
       cardWaker.stop();
     };
     app.once('will-quit', noMoreNews);
@@ -4223,7 +4344,10 @@ app
       const cardId = cause === 'clear' ? cardIdForLive(sessionId) : null;
       if (cardId) pmSessions.cleared(cardId);
     });
-    if (!workspace.isReadOnly()) pmSessions.recover();
+    if (!workspace.isReadOnly()) {
+      pmSessions.recover();
+      workerSleep.start();
+    }
     void projectPms.ensureAll();
     if (!app.isPackaged && process.env.SWITCHBOARD_E2E_SIBLING_SEND) {
       const g = globalThis as {
@@ -4232,7 +4356,7 @@ app
         __switchboardWorkerReport?: StartedSessions['report'];
         __switchboardCloseSession?: StartedSessions['close'];
       };
-      g.__switchboardCloseSession = (callerId, ref, args) => startedSessions.close(callerId, ref, args);
+      g.__switchboardCloseSession = (callerId, ref, args) => startedSessions.close(callerId, workerSleep.refOf(ref), args);
       g.__switchboardStartSession = (callerId, args) => startedSessions.start(callerId, args);
       // A session that was started by a plain one, which version 0.8.167 still let
       // it do (issue 2258): the caller is a PM for the length of the call. What such
@@ -4253,10 +4377,14 @@ app
       g.__switchboardWorkerReport = (callerId, outcome, summary) => startedSessions.report(callerId, outcome, summary);
     }
     const busHost = new BusHost({
-      starts: startedSessions,
+      starts: {
+        start: (callerId, args) => startedSessions.start(callerId, args),
+        report: (callerId, outcome, summary) => startedSessions.report(callerId, outcome, summary),
+        close: (callerId, ref, args) => startedSessions.close(callerId, workerSleep.refOf(ref), args),
+      },
       pm: pmSessions,
       stateDir,
-      queries: sessionQueries,
+      queries: busQueries,
       delivery: siblingDelivery,
       blackboard,
       // a session's AI writes its OWN card's note (#1544); `cardIdForLive` is
@@ -4864,12 +4992,14 @@ app
     const dispatchResults = new DispatchResults({
       blocks: (sessionId) => streamFeed.blocks(sessionId),
       raise: (author, dispatch) => feed.dispatchResult(author, dispatch),
+      stillUp: (author, reviewer) => feed.resultIsUp(author, reviewer),
       send: (from, to, text) => siblingDelivery.send(from, to, text),
       log: createLogger(sink, 'dispatch'),
     });
     // The row's one button. A handle in, a receipt out; everything it can refuse
     // is refused with a reason the row prints, which is #765's "never silently
     // dropped" applied to the same delivery from the other end.
+    owedReview = (liveId) => dispatchResults.owes(liveId);
     broker.handle('dispatch:inject', (_e, reviewer: unknown) => dispatchResults.inject(reviewer));
     // A session writing its own `@Name` handoff (#1126). The same two things
     // Dispatch's round-trip stands on — the manager's `submitPrompt` and the
@@ -4929,7 +5059,7 @@ app
       continueAtReset,
       streamBackground,
       streamWorkers,
-      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker),
+      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker, workerSleep, streamSchedules),
       onUserPrompt: (cardId, from, during) => pmSessions.heard(cardId, from, during),
       noteRepo: (cardId, folder) => movedFolders.noteStarted(cardId, folder),
       streamSuggestions,
@@ -5103,6 +5233,7 @@ app
       // session before asking it, look up git after the wait — is
       // `mention-handoff.ts`, where it has tests. Without the switch it is the
       // plain resolve it always was.
+      summaries: () => withSleeping(summariesFrom(manager), cardRows()),
       resolveMentions: (text, ownSessionId, opts) =>
         resolveMentionsWithHandoffs(
           {

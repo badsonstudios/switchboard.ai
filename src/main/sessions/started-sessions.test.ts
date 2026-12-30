@@ -2492,6 +2492,53 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     expect(w.submitted).toHaveLength(1);
   });
 
+  // Issue 2377: the starter was told that its message is kept, so it hears when it is not.
+  describe('a message that nobody read goes with its card', () => {
+    const UNREAD = 'Fix the two failing checks, please.';
+    const reported = async (over: Partial<StartedSessionsDeps> = {}): Promise<World> => {
+      const w = await withOne({ unreadFrom: (c) => (c === 'card-w1' ? [UNREAD] : []), ...over });
+      w.starts.report('sb-w1', 'done', 'Merged.');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+      w.submitted.length = 0;
+      return w;
+    };
+
+    it('and its starter is told at once, with its words', async () => {
+      const w = await reported();
+      closeCard(w, 'card-w1');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+      expect(w.submitted[0].text).toContain('NOT delivered');
+      expect(w.submitted[0].text).toContain(UNREAD);
+      expect(w.submitted[0].text).toContain('The user closed this worker session after its report');
+    });
+
+    it('one that waits for nothing is closed without a word, as before', async () => {
+      const w = await reported({ unreadFrom: () => [] });
+      closeCard(w, 'card-w1');
+      await quiet();
+      expect(w.submitted).toEqual([]);
+      expect(w.kept.size).toBe(0);
+    });
+
+    it('a starter that is away hears it when it is back', async () => {
+      const w = await reported();
+      starterGone(w);
+      closeCard(w, 'card-w1');
+      expect(w.kept.get('card-orch')?.[0]).toMatchObject({ cardId: 'card-w1', untold: expect.stringContaining(UNREAD) as string });
+      starterBack(w, 'sb-orch-2');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+      expect(w.submitted[0].text).toContain('NOT delivered');
+    });
+
+    it('the last of several is quoted, and their number said', async () => {
+      const w = await reported({ unreadFrom: () => ['first', 'x'.repeat(1000)] });
+      closeCard(w, 'card-w1');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+      expect(w.submitted[0].text).toContain('Your last 2 messages');
+      expect(w.submitted[0].text).toContain(`${'x'.repeat(300)}…`);
+    });
+  });
+
   it('a worker that stopped without reporting and was closed while the starter was away is named once', async () => {
     const w = await withOne();
     starterGone(w);

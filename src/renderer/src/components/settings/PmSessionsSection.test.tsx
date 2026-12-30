@@ -187,6 +187,7 @@ describe('every setting is on the page, stored by itself, and has its own reset'
     ['light', () => type(field('light.effort'), 'low'), { model: 'sonnet', effort: 'low' }],
     ['workerMode', () => click(option('workerMode', 'plan')), 'plan'],
     ['slowDown', () => click(field('slowDown.on')), { on: false, percent: 90 }],
+    ['sleepFinished', () => click(field('sleepFinished')), false],
     ['qa', () => click(option('qa.mode', 'self')), { mode: 'self', maxRounds: 3 }],
     ['mergePolicy', () => click(option('mergePolicy', 'open-pr')), 'open-pr'],
     ['whenDone', () => click(option('whenDone', 'keep')), 'keep'],

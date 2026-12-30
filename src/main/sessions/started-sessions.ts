@@ -461,6 +461,8 @@ export interface StartedSessionsDeps {
   inBackground?(liveId: string): boolean;
   /** is this card's session being opened again after a relaunch? (issue 2148) It has its place already */
   isWaking?(cardId: string): boolean;
+  /** what its starter sent this session and it has not taken yet (issue 2377) */
+  unreadFrom?(cardId: string): readonly string[];
 }
 
 /** A link with one of its optional marks taken off. */
@@ -576,6 +578,22 @@ function closedWords(item: string | undefined): string {
       ? ''
       : ` Its item "${item}" has ended as cancelled, so do not end it yourself. Leave its branch and its worktree as they are, and ` +
         'go on with the other items. If the user asks for this work again, add a new item for it.')
+  );
+}
+
+/** The most of a message nobody read that is quoted back to who sent it. */
+const UNREAD_QUOTE_MAX = 300;
+
+/** What is said of messages that go with a closed card (issue 2377); undefined for none. */
+function unreadWords(texts: readonly string[]): string | undefined {
+  if (texts.length === 0) return undefined;
+  const last = texts[texts.length - 1].replace(/\s+/g, ' ').trim();
+  const quote = last.length > UNREAD_QUOTE_MAX ? `${last.slice(0, UNREAD_QUOTE_MAX)}…` : last;
+  return (
+    (texts.length === 1
+      ? `Your message to it was NOT delivered, and is gone with it: "${quote}".`
+      : `Your last ${texts.length} messages to it were NOT delivered, and are gone with it. The last one: "${quote}".`) +
+    ' Do not count on that work. Ask the user whether it is still wanted before you start it again.'
   );
 }
 
@@ -1900,7 +1918,7 @@ export class StartedSessions {
    * A card stays in the store until the window reports it gone, so a second
    * ask for it would pass every check and close it twice.
    */
-  private beingClosed(cardId: string): boolean {
+  beingClosed(cardId: string): boolean {
     return [...this.closing.values()].some((c) => c.cardId === cardId);
   }
 
@@ -1967,13 +1985,19 @@ export class StartedSessions {
    * there, and not sent? Only the window knows (issue 2145). Null: it did not
    * say, or has no such card.
    */
-  unsentIn(cardId: string): Promise<boolean | null> {
+  async unsentIn(cardId: string): Promise<boolean | null> {
+    const r = await this.lookAt(cardId);
+    return r === null ? null : r.unsent;
+  }
+
+  /** The same, and whether the card is on screen (issue 2377). Null as above. */
+  lookAt(cardId: string): Promise<{ unsent: boolean; shown: boolean } | null> {
     return new Promise((resolve) => {
       const requestId = crypto.randomUUID();
       const settle = (r: CloseCardResult | null): void => {
         clearTimeout(timer);
         this.looks.delete(requestId);
-        resolve(r === null || r.notClosed === 'gone' ? null : r.notClosed === 'draft');
+        resolve(r === null || r.notClosed === 'gone' ? null : { unsent: r.notClosed === 'draft', shown: r.shown === true });
       };
       const timer = setTimeout(() => settle(null), LOOK_WAIT_MS);
       timer.unref?.();
@@ -2113,12 +2137,26 @@ export class StartedSessions {
    */
   moreWork(callerId: string, workerCard: string): { note: string; sent(): void } | { refused: string } | null {
     try {
-      const mine = this.deps.cardIdFor(callerId);
+      return this.moreWorkFrom(this.deps.cardIdFor(callerId), workerCard);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading a link for more work threw', { error: errorText(err) });
+      return null;
+    }
+  }
+
+  /**
+   * The same, by the PM's card. `accepted`: the message was taken for a session
+   * that slept (issue 2377), so a job that is held up since does not turn it back.
+   */
+  moreWorkFrom(mine: string | null, workerCard: string, accepted: true): { note: string; sent(): void } | null;
+  moreWorkFrom(mine: string | null, workerCard: string, accepted?: boolean): { note: string; sent(): void } | { refused: string } | null;
+  moreWorkFrom(mine: string | null, workerCard: string, accepted = false): { note: string; sent(): void } | { refused: string } | null {
+    try {
       const link = this.deps.store.cardStartedBy(workerCard);
       if (!mine || link?.cardId !== mine || !link.reported || link.untold !== undefined || !this.isPm(mine)) return null;
       // more work is new work, and a job that is held up gives out none (issue 2147);
       // a session that was given nothing to do yet is no exception
-      const held = this.deps.pm?.onHold(mine);
+      const held = accepted ? undefined : this.deps.pm?.onHold(mine);
       if (held) return { refused: held };
       if (link.noTask) return null;
       return {
@@ -2275,6 +2313,9 @@ export class StartedSessions {
    * itself: it knows. The idle mark is not news (issue 1864) and goes with the
    * card.
    *
+   * What the starter sent it and it never read goes with the card too (issue
+   * 2377), and the starter was told that it is kept: so it is told of that.
+   *
    * A session that ended by itself, and whose starter has been told so, is only
    * being tidied away: no turn is spent on that. Nor on one that is `left` from
    * an item that has ended or that another session has taken over. `item`: the item of a PM session's job that
@@ -2297,23 +2338,36 @@ export class StartedSessions {
       // told as one of several causes, or as a restart: that the user closed it is still to be said
       const tidied = left || (died && link.toldEnded === true);
       const stopped = !link.reported && !this.askedToClose(cardId) && (!tidied || item !== undefined);
+      const unread = this.askedToClose(cardId) ? undefined : unreadWords(this.deps.unreadFrom?.(cardId) ?? []);
       this.closeUnsure.delete(cardId);
-      if (!report && !stopped) return;
+      if (!report && !stopped && unread === undefined) return;
       const title = this.deps.store.startedCards().find((c) => c.cardId === cardId)?.title ?? '';
       // while its job is being picked up, that one message carries it (issue 2148)
-      if (stopped && !this.deps.pm?.isPickingUp(link.cardId)) {
+      if (!report && !this.deps.pm?.isPickingUp(link.cardId)) {
         let said = false;
-        this.tell(link.cardId, `[switchboard: ${name ?? named({ title })}, which you started, ${closedWords(item)}]`, () => {
+        const words = [
+          stopped ? closedWords(item) : 'is CLOSED. The user closed this worker session after its report.',
+          ...(unread === undefined ? [] : [unread]),
+        ].join(' ');
+        this.tell(link.cardId, `[switchboard: ${name ?? named({ title })}, which you started, ${words}]`, () => {
           said = true;
           this.given(cardId, link.cardId, 'ended');
         });
         if (said) return;
       }
+      // what is said of a message nobody read travels as a report does, in front of the report
+      const untold = [
+        unread === undefined ? undefined : `[switchboard: this session ${stopped ? closedWords(item) : 'was closed by the user.'} ${unread}]`,
+        link.untold,
+      ]
+        .filter((t) => t !== undefined)
+        .join('\n\n');
       const entry: KeptNews = {
         cardId,
         name: title,
         ...(link.reported ? { reported: link.reported } : {}),
-        ...(report ? { untold: link.untold } : { byUser: true as const }),
+        ...(untold !== '' ? { untold } : {}),
+        ...(stopped ? { byUser: true as const } : {}),
       };
       const list = this.deps.store.keptNews(link.cardId).filter((e) => e.cardId !== cardId);
       list.push(entry);
@@ -2977,6 +3031,11 @@ export class StartedSessions {
       if (c.startedBy.cardId === byCard && !c.startedBy.reported && this.running(c.cardId)) n++;
     }
     return n;
+  }
+
+  /** Is a message of switchboard's waiting for this card's session, or is the card being closed? */
+  hasComing(cardId: string): boolean {
+    return this.outbox.has(cardId) || this.beingClosed(cardId);
   }
 
   /** Has this card a process that is running? */

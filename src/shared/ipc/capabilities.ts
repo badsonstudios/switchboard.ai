@@ -624,6 +624,8 @@ export const CHANNEL_CAPABILITIES = {
   // relaunch (issue 2148), and what became of each. The start itself is `sessions:create`
   'sessions:wakeReady': 'sessions.read',
   'sessions:wakeCardDone': 'sessions.write',
+  // the user opens a finished worker session that sleeps, with or without a message (issue 2377)
+  'sessions:wakeAsleep': 'sessions.write',
   // Pure app-side state (#1282): the name `sessions:create` WOULD give a new
   // session, read from the saved records. Reserves nothing, starts nothing.
   'sessions:suggestTitle': 'sessions.read',

@@ -62,8 +62,9 @@ export interface SessionLinkQuery {
 
 type LinkableSession = Pick<RailSession, 'id' | 'title' | 'accent' | 'status' | 'liveId'>;
 
-/** Is this card's session running? (`started-sessions.ts`'s `liveCard`, the same rule.) */
+/** Is this card's session running? (`started-sessions.ts`'s `liveCard`, the same rule, but one that sleeps has not exited: issue 2377.) */
 function isRunning(s: Pick<RailSession, 'status' | 'liveId'>): boolean {
+  if (s.status === 'asleep') return true;
   return s.liveId !== undefined && s.status !== 'ended' && s.status !== 'suspended' && s.status !== 'not-started';
 }
 

@@ -537,6 +537,45 @@ You can read it, type to it and stop it. The differences are few:
 If two sessions work in the same folder they can overwrite each other's changes. The PM is told
 when it starts one where another is at work.
 
+#### Finished ones go to sleep
+
+A worker session that has reported often waits for hours until its item ends, and each one
+holds an AI and its helper programs in your computer's memory. So Switchboard lets it sleep:
+its programs are ended, and its card, its conversation and its worktree stay.
+
+- **When:** 15 minutes after the last thing that happened in it. It has to have reported, with
+  its turn over, nothing running in the background, no question or approval open and nothing
+  unsent in its message box. One that is on your screen, or in a window of its own, stays awake.
+  So does one with a schedule of its own that is still set, and one that waits for a review it
+  asked for, or whose review you have not dealt with yet.
+- **What you see:** its row says **sleeping**. It asks nothing of you, and it isn't counted
+  anywhere. Its report stands, and the board is as it was.
+- **It wakes by itself** when its PM has more for it. The message goes in as soon as it is open
+  again, once, and it goes on in the same conversation, model, effort and mode.
+- **Work you stopped stays stopped.** While you have paused or stopped the work, or have closed
+  the PM, a message that waits wakes nothing, not after a restart either. It stays on the card and
+  goes in when you resume the work, or open the PM again. When its item has ended, or its PM is
+  gone, only you can wake it. Its page says which it is.
+- **You can wake it too.** Click its row: a page says that it sleeps. Write in the box there and
+  press **Enter**, or press **Wake it** to read the conversation first. Only looking at the page
+  wakes nothing. To attach a file or to use **@** and **/**, wake it first.
+- **Your PM, the sessions you start yourself, and a worker session you wrote to last** never
+  go to sleep.
+- **It still sleeps after a restart** of Switchboard, and it is closed with its item like any other.
+- **What a wake costs:** starting it again uses none of your plan. The first message after a
+  long break costs more than usual, because Claude has dropped its
+  [prompt cache](02-sessions.md#is-it-cheap-to-come-back-to-the-prompt-cache-countdown) of the
+  conversation. The same is true of a session that stayed open that long.
+
+If its row says **cannot wake**, open it: the page says why. Its folder is gone, your plan's usage
+limit is reached, or its AI did not start. When a message of its PM waits, the PM is told as well.
+What was sent to it is kept and goes in when it wakes. When it was the limit, Switchboard tries again once the limit resets.
+When it was the folder, put it back or press **Choose its new folder…**, then **Wake it**.
+
+Rather keep them all open? Turn off **Let finished worker sessions sleep** in
+[Settings ▸ PM sessions](32-pm-session-settings.md). Those that sleep already go on sleeping until
+they are woken.
+
 #### Closing finished worker sessions
 
 Switchboard closes most of them itself, [when their item ends](#when-an-item-ends). For the
@@ -549,8 +588,11 @@ worker sessions**. The number after it says how many. It is not there when none 
    box is greyed out and says why.
 3. Press **Close**. The branches are kept, and the conversations stay in History.
 
-One that is still working, has not reported, waits for your answer, or that you pinned, is
-left alone.
+One that is still working, has not reported, waits for your answer, has a message it has not
+read yet, or that you pinned, is left alone.
+
+If you close a session that has a message it has not read, the question says so, because the
+message goes with it. Its PM is told that the message was not delivered.
 
 ### When an item needs you
 

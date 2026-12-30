@@ -1346,6 +1346,12 @@ export class SessionStore {
     return this.state.sessions.find((s) => s.id === cardId)?.providerId;
   }
 
+  /** The STORED object, as `getCardSwitchBack`'s; undefined when it is not asleep (issue 2377). */
+  getCardAsleep(cardId: string | undefined): RailSession['asleep'] {
+    if (!cardId) return undefined;
+    return this.state.sessions.find((s) => s.id === cardId)?.asleep;
+  }
+
   /**
    * The way back after an AI switch (#1294). The STORED object, never a fresh
    * one, so `useSyncExternalStore` settles: it only changes identity when

@@ -802,6 +802,34 @@ describe('the tools', () => {
     expect(w.pushed).toHaveLength(4);
   });
 
+  it('a worker session is the user\'s while they wrote to it last, on an item or not (issue 2377)', async () => {
+    const yours: [string, boolean][] = [];
+    const w = await running({ yours: (cardId, on) => void yours.push([cardId, on]) });
+    worker(w, 'w1', '12');
+    const last = (): [string, boolean] | undefined => yours.at(-1);
+    w.pm.heard('c-w1', 'user');
+    expect(last()).toEqual(['c-w1', true]);
+    w.pm.heard('c-w1', { session: 's-other' });
+    expect(last()).toEqual(['c-w1', true]);
+    w.pm.heard('c-w1', { session: 's-pm' });
+    expect(last()).toEqual(['c-w1', false]);
+    // it is asleep, or was: the PM is named by nothing but having started it
+    w.pm.heard('c-w1', 'user');
+    w.pm.heard('c-w1', 'starter');
+    expect(last()).toEqual(['c-w1', false]);
+    // the user wrote while it worked: its report may not take that in
+    w.pm.heard('c-w1', 'user', true);
+    w.pm.heard('c-w1', { report: 'done' });
+    expect(last()).toEqual(['c-w1', true]);
+    // one on no item is marked too, and a session nobody started is not
+    w.cards.set('c-loose', { ...w.cards.get('c-w1')!, name: 'loose' });
+    w.pm.heard('c-loose', 'user');
+    expect(last()).toEqual(['c-loose', true]);
+    const n = yours.length;
+    w.pm.heard('pm', 'user');
+    expect(yours).toHaveLength(n);
+  });
+
   it('something breaking underneath is an answer, never a throw', async () => {
     const w = await running({
       copy: () => {

@@ -19,6 +19,8 @@ import {
   applyLayout,
   captureSlots,
   cardOnScreen,
+  cardShown,
+  unreadLost,
   cardWouldShow,
   cycleLayoutMode,
   endedCopy,
@@ -868,6 +870,12 @@ describe('overlaySaid', () => {
     expect(spoken).not.toMatch(/\bended\b|\bexited\b|\bcode\b/i);
   });
 
+  it('announces a session that sleeps, and not as one that did not start or ended (issue 2377)', () => {
+    const said = overlaySaid({ live: false, suspended: false, ended: { kind: 'never-started', asleep: true } })!;
+    expect(said).toEqual({ heading: 'asleep.title', detail: 'asleep.body' });
+    expect(copyText(said.heading)).toBe('This session is sleeping');
+  });
+
   it('announces suspension — the other overlay #358 audited', () => {
     expect(overlaySaid({ live: false, suspended: true, ended: null })).toEqual({
       heading: 'grid.suspended',
@@ -1099,6 +1107,40 @@ describe('would the user see this card, brought back now?', () => {
     expect(both(grid.api)).toEqual([true, true]);
     front(other);
     expect(both(grid.api)).toEqual([false, true]);
+  });
+
+  it('may be looked at in a window of its own, whether that has the keyboard or not, and not behind another tab (issue 2377)', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'back', type: 'popout', win: behindWin }, { id: 'main' });
+    place('pm', 'expanded', true);
+    const pm = grid.addPanel('session-pm', 'back');
+    front(pm);
+    expect([cardOnScreen(grid.api, 'pm'), cardShown(grid.api, 'pm')]).toEqual([false, true]);
+    const w = grid.addPanel('session-w', 'main');
+    front(w);
+    expect(cardShown(grid.api, 'w')).toBe(true);
+    front(grid.addPanel('session-x', 'main'));
+    expect(cardShown(grid.api, 'w')).toBe(false);
+    expect(cardShown(grid.api, 'nobody')).toBe(false);
+    expect(cardShown(null, 'w')).toBe(false);
+  });
+
+  it('the question about closing names the messages nobody has read, all of them, and says nothing when there are none', () => {
+    seed([{ id: 'a', unread: { count: 2 } }, { id: 'b', unread: { count: 1, yours: true } }, { id: 'c' }]);
+    const t = (key: string, v: { count: number }): string => `${key} ${v.count}`;
+    expect(unreadLost(t, ['a', 'b', 'c'])).toBe(' grid.closeUnread 3');
+    expect(unreadLost(t, ['c'])).toBe('');
+  });
+
+  it('one in a window of its own counts also behind another tab there: that window may stand on a second screen (issue 2377)', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'own', type: 'popout', win: behindWin });
+    place('w', 'expanded', true);
+    grid.addPanel('session-w', 'own');
+    front(grid.addPanel('session-x', 'own'));
+    expect(cardShown(grid.api, 'w')).toBe(true);
+    place('w', 'expanded', false);
+    expect(cardShown(grid.api, 'w')).toBe(false);
   });
 
   it('put away: behind what is in front of its old pane, and in view when that pane is blank or gone', () => {

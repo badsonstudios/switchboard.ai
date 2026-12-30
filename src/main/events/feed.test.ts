@@ -136,6 +136,22 @@ describe('EventFeed — dispatch results (P2-E13-05)', () => {
     expect(row.dispatch?.reviewer).toBe('reviewer');
   });
 
+  it('is up until it is sent on, put away or marked as seen (issue 2377)', () => {
+    const f = new EventFeed();
+    expect(f.resultIsUp('author', 'r')).toBe(false);
+    f.dispatchResult('author', result('r'));
+    expect([f.resultIsUp('author', 'r'), f.resultIsUp('author', 'other'), f.resultIsUp('other', 'r')]).toEqual([true, false, false]);
+    f.dispatchResult('author', result('r', { outcome: 'delivered' }));
+    expect(f.resultIsUp('author', 'r')).toBe(false);
+    f.dispatchResult('author', result('r2'));
+    f.dismiss(f.list().find((e) => e.dispatch?.reviewer === 'r2')!.id);
+    expect(f.resultIsUp('author', 'r2')).toBe(false);
+    // the mark issue 2334 puts on a row that has been looked at
+    f.dispatchResult('author', result('r3'));
+    (f as unknown as { events: { seen?: boolean }[] }).events.forEach((e) => (e.seen = true));
+    expect(f.resultIsUp('author', 'r3')).toBe(false);
+  });
+
   // THE ONE THAT MATTERS. Without the STATUS_KINDS scope, the author's very next
   // status change silently deletes the finding — and the author typing is
   // exactly what they do after being told a review came back.

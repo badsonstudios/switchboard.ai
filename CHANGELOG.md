@@ -175,6 +175,12 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **Finished worker sessions go to sleep, so a long job no longer fills your computer's memory.** A worker
+  session that has reported and has nothing to do for 15 minutes has its programs ended. Its row says
+  **sleeping**, and its conversation stays. It wakes by itself when its PM sends it more work, or when you
+  open it and write. One that you wrote to last, that is on your screen, that has something unsent or that has a
+  schedule of its own stays awake, and so do your PM and your own sessions. Work you paused or stopped is not
+  started again by a message that waits. Turn it off in **Settings ▸ PM sessions**. (Issue 2377)
 - **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
   sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
   viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and

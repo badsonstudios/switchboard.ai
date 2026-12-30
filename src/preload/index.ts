@@ -30,6 +30,7 @@ import type { BackgroundTask, BackgroundTasksChange } from '../shared/background
 import type { SessionWorker, SessionWorkersChange } from '../shared/session-workers';
 import type { WorktreeClaim, WorktreeClaimsChange } from '../shared/worktree-maker';
 import type { CloseCardRequest, CloseCardResult, StartCardRequest, StartedByChange, WakeCardRequest } from '../shared/started-sessions';
+import type { WakeAnswer } from '../shared/worker-sleep';
 import type {
   FirstMessage,
   HandOver,
@@ -906,6 +907,8 @@ const api = {
     wakeReady: (): Promise<WakeCardRequest[]> => ipcRenderer.invoke('sessions:wakeReady'),
     /** The card main asked for has started, or could not. */
     wakeCardDone: (cardId: string): Promise<void> => ipcRenderer.invoke('sessions:wakeCardDone', cardId),
+    /** The user opens a finished worker session that sleeps; `text`: their message for it (issue 2377). */
+    wakeAsleep: (cardId: string, text?: string): Promise<WakeAnswer> => ipcRenderer.invoke('sessions:wakeAsleep', cardId, text),
     /** Main asks for a card to be closed: its starter called `close_session` (#1844). */
     onCloseStarted: (cb: (r: CloseCardRequest) => void): (() => void) => {
       const h = (_e: unknown, r: CloseCardRequest) => cb(r);

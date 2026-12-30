@@ -24,6 +24,7 @@ async function world(items = ['a', 'b']) {
     /** worker sessions that cannot be told yet, and what waits for them */
     later: new Map<string, { text: string; onSent?: () => void; wanted?: () => boolean }[]>(),
     pmRuns: true,
+    roles: ['pm'],
     pm: undefined as unknown as PmSessions,
   };
   const make = (): PmSessions =>
@@ -35,7 +36,7 @@ async function world(items = ['a', 'b']) {
             : w.cards.has(id)
               ? { providerId: 'claude-code', name: id, folder: w.cards.get(id)!, startedBy: { cardId: 'pm' } }
               : undefined,
-        pmCards: () => ['pm'],
+        pmCards: () => w.roles,
         record: (id) => structuredClone(w.records.get(id)),
         setRecord: (r) => void w.records.set(r.cardId, structuredClone(r)),
         settings: () => w.settings,
@@ -149,6 +150,41 @@ describe('Pause and Resume', () => {
     expect(job(w)).toMatchObject({ state: 'finished' });
     expect(job(w).paused).toBeUndefined();
     expect(w.pm.control('pm', 'pause')).toMatchObject({ reason: 'job-finished' });
+  });
+});
+
+// A sleeping worker session is asked about before anything but the user wakes it.
+describe('holdOn: may a worker session be set going (issue 2377)', () => {
+  it('not while the work is paused or stopped, and again once it is resumed', async () => {
+    const { w } = await world();
+    worker(w, 'w1', 'a', 'done');
+    expect(w.pm.holdOn('w1')).toBeUndefined();
+    w.pm.control('pm', 'pause');
+    expect(w.pm.holdOn('w1')).toBe('paused');
+    w.pm.control('pm', 'stop');
+    expect(w.pm.holdOn('w1')).toBe('paused');
+    void w.pm.control('pm', 'resume');
+    expect(w.pm.holdOn('w1')).toBeUndefined();
+  });
+
+  it('not when this week is used up as far as the user allows, which is looked at when it is asked', async () => {
+    const { w } = await world();
+    worker(w, 'w1', 'a', 'done');
+    w.limits = [week({ used: 0.99 })];
+    expect(w.pm.holdOn('w1')).toBeUndefined(); // the record alone
+    expect(w.pm.holdOn('w1', true)).toBe('paused');
+    expect(why(start(w, 'b'))).not.toBe('');
+  });
+
+  it('not when its item has ended, nor when there is no such PM any more; never asked of the user\'s own', async () => {
+    const { w } = await world();
+    worker(w, 'w1', 'a', 'done');
+    worker(w, 'w2', 'b', 'done');
+    w.pm.endItem('s-pm', { item: 'a', ending: 'cancelled', reason: 'x' });
+    expect([w.pm.holdOn('w1'), w.pm.holdOn('w2')]).toEqual(['over', undefined]);
+    w.roles = [];
+    expect([w.pm.holdOn('w1'), w.pm.holdOn('w2')]).toEqual(['gone', 'gone']);
+    expect([w.pm.holdOn('pm'), w.pm.holdOn('nobody')]).toEqual([undefined, undefined]);
   });
 });
 

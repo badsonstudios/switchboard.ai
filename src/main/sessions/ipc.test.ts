@@ -32,6 +32,7 @@ import type { TransportKind } from '../../shared/transport';
 import { DEFAULT_TASK_LABEL_SIZE, type TaskLabelSize } from '../../shared/task-label-size';
 import type { ExpiredDispatch, PendingDispatch } from './dispatch-ipc';
 import { isSessionNotStarted, type SessionExitWire, type TurnStopped } from '../../shared/sessions';
+import type { SleepHold } from '../../shared/worker-sleep';
 import { BUILT_IN_TEMPLATES, type RoleTemplate } from '../../shared/dispatch';
 import { REPEAT_HEAVY, REVISED, titlesOf } from '../transcripts/fixtures/ai-title';
 import {
@@ -92,6 +93,8 @@ function harness(
   folder: string,
   opts: {
     prior?: PersistedSession;
+    /** what `@` offers beside the running ones (issue 2377); absent = the dep is not wired */
+    summaries?: SessionIpcDeps['summaries'];
     /** other cards already in the workspace, beside the one under test (#484) */
     otherCards?: PersistedSession[];
     registered?: string[];
@@ -882,6 +885,7 @@ function harness(
     phoneName: opts.phoneName,
     streamRemoteControl: opts.streamRemoteControl as never,
     claudeExtraArgs: opts.claudeExtraArgs,
+    summaries: opts.summaries,
   } as unknown as SessionIpcDeps;
 
   const ipc = registerSessionIpc(deps);
@@ -889,6 +893,9 @@ function harness(
     /** what the bootstrap gets back — the toast's route to a card's label */
     labelFor: ipc.labelFor,
     closeForGood: ipc.closeForGood,
+    /** ending and opening a finished worker session (issue 2377) */
+    putToSleep: ipc.putToSleep,
+    canResume: ipc.canResume,
     /** …and the two halves an ACTIONABLE toast needs (P2-E14-04) */
     pendingPermissionFor: ipc.pendingPermissionFor,
     decidePermission: ipc.decidePermission,
@@ -9339,6 +9346,98 @@ describe("a project's PM (issue 2254)", () => {
     const w = world({ id: 'card-2' });
     w.h.call('sessions:closeCard', 'card-2');
     expect(w.h.removedCards).toEqual(['card-2']);
+  });
+});
+
+// Issue 2377: a finished worker session sleeps, and only what wakes it starts it.
+describe('a worker session that sleeps (issue 2377)', () => {
+  let folder: string;
+  tempDirEach('sb-2377-ipc-', (d) => (folder = d));
+  const world = (over: Partial<PersistedSession> = {}) => {
+    const w = { stays: false, let: [] as string[], ended: [] as unknown[], answered: [] as string[], hold: undefined as SleepHold | undefined };
+    const h = harness({ resume: { canResume: () => true } }, folder, {
+      prior: priorCard({ folder, nativeSessionId: 'conv-1', ...over }),
+      startedSessions: {
+        peek: () => undefined,
+        claim: () => undefined,
+        began: () => undefined,
+        statusChanged: () => undefined,
+        ended: (_id: string, why?: unknown) => void w.ended.push(why),
+        staysAsleep: () => w.stays,
+        letStart: (cardId: string) => void w.let.push(cardId),
+        cardAnswered: (cardId: string) => void w.answered.push(cardId),
+        sleepHold: () => w.hold,
+      },
+    });
+    return Object.assign(w, { h, start: () => h.call('sessions:create', { cardId: 'card-1', folder, title: 't' }) });
+  };
+  const row = async (h: { call: (c: string) => unknown }) => ((await h.call('sessions:cards')) as Record<string, unknown>[])[0];
+
+  it('showing its card starts nothing, and the list says that it sleeps and has no session', async () => {
+    const w = world({ sleep: { at: 'T', mail: [{ id: 'm', text: 'x' }], failed: { why: 'folder' } } });
+    w.stays = true;
+    expect(w.start()).toEqual({ notStarted: { reason: 'asleep' } });
+    expect(w.h.created).toHaveLength(0);
+    // nor is it its folder that the card talks about, when that is gone too
+    expect(w.h.call('sessions:create', { cardId: 'card-1', folder: path.join(folder, 'gone'), title: 't' })).toEqual({ notStarted: { reason: 'asleep' } });
+    const r = await row(w.h);
+    expect(r).toMatchObject({ status: 'suspended', asleep: { waiting: 1, failed: { why: 'folder' } } });
+    expect(r).not.toHaveProperty('liveId');
+    w.stays = false;
+    expect(w.start()).toMatchObject({ id: expect.any(String) as string });
+  });
+
+  it('every start of a card is answered to its sleep, the one that failed too: only the next Restart may try again', () => {
+    const w = world();
+    // it may only resume, and has nothing to resume
+    w.h.call('sessions:create', { cardId: 'card-2', folder, title: 't', onlyResume: true });
+    expect(w.h.created).toHaveLength(0);
+    expect(w.answered).toEqual(['card-2']);
+    w.start();
+    expect(w.answered).toEqual(['card-2', 'card-1']);
+  });
+
+  it('lists what is in the way of waking it, and what its session has not read, asleep or awake', async () => {
+    const mail = [{ id: 'm', text: 'x', from: { id: 'l', name: 'PM' } }, { id: 'n', text: 'y' }];
+    const w = world({ sleep: { at: 'T', mail } });
+    w.hold = 'gone';
+    expect(await row(w.h)).toMatchObject({ asleep: { waiting: 2, hold: 'gone' }, unread: { count: 2, yours: true } });
+    const awake = world({ sleep: { mail: [mail[0]] } });
+    awake.start();
+    const r = await row(awake.h);
+    expect(r).toMatchObject({ unread: { count: 1 } });
+    expect(r).not.toHaveProperty('asleep');
+    expect(await row(world().h)).not.toHaveProperty('unread');
+  });
+
+  it('`@` offers it with the running ones', async () => {
+    const list = [{ id: 'card-1', name: 'W', asleep: true }] as never;
+    const h = harness(undefined, folder, { prior: priorCard({ folder }), summaries: () => list });
+    expect(await h.call('sessions:summaries')).toBe(list);
+  });
+
+  it('an awake one with a message still to go in is not listed as asleep', async () => {
+    expect(await row(world({ sleep: { mail: [{ id: 'm', text: 'x' }] } }).h)).not.toHaveProperty('asleep');
+  });
+
+  it('putting it to sleep ends its process the way a card let go does, keeps the card, and is no news of an end', () => {
+    const w = world();
+    const rec = w.start() as { id: string };
+    expect(w.h.canResume('card-1')).toBe(true);
+    w.h.putToSleep('card-1');
+    expect(w.h.removed).toEqual([rec.id]);
+    expect(w.h.removedCards).toEqual([]);
+    // said first, with the reason; the exit that follows has none
+    expect(w.ended[0]).toBe('asleep');
+    expect(world({ nativeSessionId: undefined }).h.canResume('card-1')).toBe(false);
+  });
+
+  it('a Restart by the user may start it; letting the session go for another reason may not', () => {
+    const w = world();
+    w.h.call('sessions:dropLive', 'card-1');
+    expect(w.let).toEqual([]);
+    w.h.call('sessions:dropLive', 'card-1', true);
+    expect(w.let).toEqual(['card-1']);
   });
 });
 

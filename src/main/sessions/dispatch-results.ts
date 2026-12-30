@@ -138,6 +138,11 @@ export interface DispatchResultsDeps {
    * be a second answer to §5.4's one non-negotiable rule.
    */
   send: (from: string, to: string, text: string) => Promise<QueryResult<DeliveryReceipt>>;
+  /**
+   * Is this result still in front of the author's user, or have they put it away
+   * (issue 2377)? Absent = it is, for as long as main holds it.
+   */
+  stillUp?: (authorSessionId: string, reviewer: string) => boolean;
   log: Logger;
   /** Absent = `Date.now`. A test seam. */
   now?: () => number;
@@ -302,6 +307,19 @@ export class DispatchResults {
       });
     }
     this.links.set(reviewer, { author, ...about, at: this.now() });
+  }
+
+  /**
+   * Is a result still owed to this author (issue 2377)? One it is waiting for, or
+   * one that came and that the user has neither sent on nor put away. Its session
+   * is not ended meanwhile: the result is filed under that session, and goes with it.
+   */
+  owes(author: string): boolean {
+    for (const l of this.links.values()) if (l.author === author) return true;
+    for (const [reviewer, h] of this.held) {
+      if (h.author === author && (this.deps.stillUp?.(author, reviewer) ?? true)) return true;
+    }
+    return false;
   }
 
   /**

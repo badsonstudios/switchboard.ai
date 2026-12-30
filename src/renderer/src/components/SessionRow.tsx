@@ -153,6 +153,7 @@ function baseSpokenName(
   ai?: string
 ): string {
   const p = presentStatus(s.status);
+  const status = s.asleep?.failed ? 'railStatus.asleepFailed' : p.labelKey;
   return t(isPinned ? 'rail.rowLabelPinned' : 'rail.rowLabel', {
     title: ai ? t('rail.rowTitleAi', { title: s.title, ai }) : s.title,
     state: ((): string => {
@@ -163,8 +164,8 @@ function baseSpokenName(
       // (`p.labelKey`) still leads, because that is the demand; the
       // label follows as the detail.
       const state = s.taskLabel
-        ? t('rail.rowDetail', { detail: s.taskLabel, state: t(p.labelKey) })
-        : t(p.labelKey);
+        ? t('rail.rowDetail', { detail: s.taskLabel, state: t(status) })
+        : t(status);
       return waiting > 0 ? t('rail.rowWaiting', { state, count: waiting }) : state;
     })(),
   });
@@ -534,7 +535,8 @@ function Row(props: SessionRowProps & { pm?: PmRowFacts }): React.JSX.Element {
   const rowTint = selected ? tint(accent, 10) : 'transparent';
   // the state's word, the same as every other surface's since #1752, and an
   // approval's time left beside it (#1202's clock, said on the row now)
-  const word = t(p.shortKey);
+  // one that could not be woken says so (issue 2377)
+  const word = t(s.asleep?.failed ? 'status.asleepFailed' : p.shortKey);
   const left = approvalLeftWord(t, approval);
   const stateWord = left ? t('rail.stateClock', { state: word, left }) : word;
   // a finished turn nobody has dismissed (#1413): `s` is the SHOWN status, so

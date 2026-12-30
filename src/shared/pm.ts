@@ -230,6 +230,8 @@ export interface PmSettings {
   boardLayout: BoardLayout;
   whenDone: AfterEnding;
   whenFailed: AfterEnding;
+  /** a finished worker session's process ends after a quiet while, and it is woken when it is needed (issue 2377) */
+  sleepFinished: boolean;
 }
 export type PmSettingsKey = keyof PmSettings;
 
@@ -254,6 +256,7 @@ export const PM_SETTINGS_DEFAULTS: PmSettings = {
   boardLayout: 'list',
   whenDone: 'close-remove',
   whenFailed: 'keep',
+  sleepFinished: true,
 };
 
 export const PM_SETTINGS_KEYS = Object.keys(PM_SETTINGS_DEFAULTS) as PmSettingsKey[];
@@ -288,6 +291,7 @@ const READ: { [K in PmSettingsKey]: (v: unknown, base: PmSettings[K]) => PmSetti
   boardLayout: (v) => oneOf(BOARD_LAYOUTS, v),
   whenDone: (v) => oneOf(AFTER_ENDING, v),
   whenFailed: (v) => oneOf(AFTER_ENDING, v),
+  sleepFinished: (v) => (typeof v === 'boolean' ? v : undefined),
 };
 
 /** Settings out of anything: each one that cannot be read keeps what `base` holds. */

@@ -21,6 +21,7 @@ async function render(opts: {
   facts: CloseWorktreeFacts | Promise<CloseWorktreeFacts>;
   initialRemove?: boolean;
   branch?: string | null;
+  lost?: string;
 }): Promise<{ sent: Result[]; cancelled: () => number }> {
   const sent: Result[] = [];
   let cancels = 0;
@@ -34,6 +35,7 @@ async function render(opts: {
         offer={{ projectId: 'p1', folder: '/wt/queue-fix', branch: opts.branch === undefined ? 'fix/queue' : opts.branch }}
         load={() => Promise.resolve(opts.facts)}
         initialRemove={opts.initialRemove ?? false}
+        lost={opts.lost}
         onConfirm={(r) => sent.push(r)}
         onCancel={() => cancels++}
       />
@@ -159,6 +161,14 @@ describe('CloseSessionDialog', () => {
     await render({ facts: { check: check({ branch: null }), dry: ready }, branch: null });
     expect(q('[data-testid="close-session-dialog"]')?.textContent).toContain('Also remove the worktree queue-fix');
     expect(q('[data-close-remove-branch]')).toBeNull();
+  });
+
+  it('says what goes with the card besides, when something does (issue 2377)', async () => {
+    await render({ facts: { check: check(), dry: ready }, lost: 'A message is lost.' });
+    expect(q('[data-close-unread]')?.textContent).toBe('A message is lost.');
+    document.body.innerHTML = '';
+    await render({ facts: { check: check(), dry: ready } });
+    expect(q('[data-close-unread]')).toBeNull();
   });
 
   it('Cancel does nothing but cancel', async () => {
