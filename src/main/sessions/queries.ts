@@ -203,10 +203,12 @@ export interface SessionOutput {
   opening?: true;
   /** the session's AI did not open, and will not by itself: why, in the words its card shows */
   notOpened?: string;
+  /** the session sleeps (issue 2377), and there is no conversation file: it can be read once it is awake */
+  asleep?: true;
 }
 
 /** The Feed of a session with no conversation file, or why there is none to read (`SessionOutput`). */
-interface FeedAnswer extends Pick<SessionOutput, 'opening' | 'notOpened'> {
+interface FeedAnswer extends Pick<SessionOutput, 'opening' | 'notOpened' | 'asleep'> {
   feed: FeedRead | null;
 }
 
@@ -689,8 +691,11 @@ export class SessionQueries {
    * engine that was to send the conversation again and has not yet, or never
    * will because it did not open. The blocks so far would pass a part off as
    * the whole.
+   *
+   * ...and of one that SLEEPS (issue 2377): its Feed went with its process.
    */
-  private feedFor(sessionId: string): FeedAnswer {
+  private feedFor({ id: sessionId, asleep }: SessionSummary): FeedAnswer {
+    if (asleep) return { feed: null, asleep };
     if (!this.deps.feedOf) return { feed: { blocks: [] } };
     const feed = attempt(() => this.deps.feedOf?.(sessionId) ?? null, null);
     const missing = feed?.earlier === 'opening' || feed?.earlier === 'unopened';
@@ -747,7 +752,7 @@ export class SessionQueries {
 
     const file = attempt(() => this.deps.transcriptFor(session.id), null);
     if (!file) {
-      const { feed, ...state } = this.feedFor(session.id);
+      const { feed, ...state } = this.feedFor(session);
       if (!feed) return { ok: true, value: { session, text: '', blocks: 0, truncated: true, unreadable: true, ...state } };
       const { cut, sinceStart } = materialFromFeed(feed);
       return {
@@ -904,8 +909,8 @@ export class SessionQueries {
       // NO FILE: the Feed is the record, when there is one (issue 2347). A
       // session that has said nothing yet STILL GETS A PACKAGE, empty but
       // whole — a card that has just started is a normal state, not an error.
-      const { feed, notOpened }: FeedAnswer = file === undefined ? { feed: null } : this.feedFor(session.id);
-      const about = { session, assistantLabel: this.labelOf(session), oneAi: this.oneAi(session.id), notOpened };
+      const { feed, notOpened, asleep }: FeedAnswer = file === undefined ? { feed: null } : this.feedFor(session);
+      const about = { session, assistantLabel: this.labelOf(session), oneAi: this.oneAi(session.id), notOpened, asleep };
       return {
         ok: true,
         value: buildPackageFrom(
@@ -1054,13 +1059,13 @@ export class SessionQueries {
     if (!found.ok) return found;
     const session = found.value;
     const file = attempt(() => this.deps.transcriptFor(session.id), null);
-    const text = attempt(() => (file ? firstPrompt(file) : this.firstPromptInFeed(session.id)), undefined);
+    const text = attempt(() => (file ? firstPrompt(file) : this.firstPromptInFeed(session)), undefined);
     return { ok: true, value: text === undefined ? { session } : { session, text } };
   }
 
   /** `firstPrompt` for a session with no file. Only of a Feed that has the conversation's start (issue 2347). */
-  private firstPromptInFeed(sessionId: string): string | undefined {
-    const { feed } = this.feedFor(sessionId);
+  private firstPromptInFeed(session: SessionSummary): string | undefined {
+    const { feed } = this.feedFor(session);
     if (!feed) return undefined;
     const { material, cut, sinceStart } = materialFromFeed(feed);
     if (cut || sinceStart || material.compacted) return undefined;

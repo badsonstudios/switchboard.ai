@@ -15,6 +15,7 @@
 import { errorText } from '../../shared/error-text';
 import { DETAIL_ARG, MESSAGE_ARG, NOTE_TEXT_ARG, SESSION_ARG } from './channel';
 import { SESSION_NOTE_MAX } from '../../shared/session-note';
+import { ASLEEP_UNREAD } from '../../shared/worker-sleep';
 // A constant-only module with no imports of its own, so it is safe in the child
 // graph for the reason `sibling-message` is — and the levels an agent is OFFERED
 // must be the levels `SessionQueries` accepts.
@@ -175,7 +176,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
       'listed as exited, including ones that ended before switchboard was restarted: a message ' +
       'to one waits until the user opens it again. A session listed as asleep has finished and its ' +
       'process was ended to free memory: a message from the session that started it wakes it, and ' +
-      'its output can be read as it is.',
+      'its output can be read as it is, or once it is awake when its AI keeps no conversation file.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -954,7 +955,8 @@ export function renderOutput(payload: unknown): string {
     if (p.unreadable === true) {
       return (
         `switchboard could NOT read the conversation of ${name} just now, which says nothing about what that session ` +
-        `did.${p.opening === true ? ' Its AI is still opening the conversation again: ask once more in a moment.' : ''}`
+        `did.${p.opening === true ? ' Its AI is still opening the conversation again: ask once more in a moment.' : ''}` +
+        (p.asleep === true ? ` It is asleep. ${ASLEEP_UNREAD}` : '')
       );
     }
     return p.truncated === true

@@ -69,6 +69,7 @@ import { clipCodeUnits, clipOutput } from '../../shared/clip-text';
 import { toolFiles } from '../../shared/tool-files';
 import { pathKey } from '../../shared/projects';
 import type { ContextCoverage } from '../../shared/context-drop';
+import { ASLEEP_UNREAD } from '../../shared/worker-sleep';
 import { saidWithOtherAi } from '../../shared/ai-switch';
 import { cleanSenderName } from '../../shared/sibling-message';
 import { mentionLabel } from '../../shared/mention-prompt';
@@ -239,6 +240,8 @@ export interface ContextPackage {
   leftOut?: readonly string[];
   /** its AI did not open, and why, in the words its card shows (issue 2347) */
   notOpened?: string;
+  /** it sleeps, and can only be read once it is awake (`SessionOutput.asleep`) */
+  asleep?: true;
   /** The user's own words, uncut: for a document that is sent as theirs (`pm/hand-over.ts`). */
   own?: OwnWords;
   /**
@@ -856,6 +859,8 @@ export interface MaterialSource {
   unreadable?: boolean;
   /** its AI did not open, and why (`FeedRead.notOpened`) */
   notOpened?: string;
+  /** `SessionOutput.asleep` */
+  asleep?: true;
   /** whose prose the recent activity names; absent = `Claude`, as before (#1295) */
   assistantLabel?: string;
 }
@@ -1111,6 +1116,7 @@ export function buildPackageFrom(src: MaterialSource): ContextPackage {
     sections,
     ...(leftOut.length > 0 ? { leftOut } : {}),
     ...(src.notOpened !== undefined ? { notOpened: src.notOpened } : {}),
+    ...(src.asleep ? { asleep: src.asleep } : {}),
     own,
     tokens: sections.reduce((n, s) => n + s.tokens, 0),
   };
@@ -1211,8 +1217,9 @@ export function shortCoverageLine(pkg: ContextPackage): string {
   return pkg.coverage !== 'unreadable' && pkg.leftOut?.includes(WITH_ANOTHER_AI) ? `${line}. Left out here: ${WITH_ANOTHER_AI}` : line;
 }
 
-/** The line of a document that says that the session's AI did not open; none for one that did. */
+/** The line of a document that says why the session's AI has nothing to show: it did not open, or it sleeps. */
 export function notOpenedLines(pkg: ContextPackage): string[] {
+  if (pkg.asleep) return [`- **It is asleep:** ${ASLEEP_UNREAD}`];
   return pkg.notOpened === undefined ? [] : [`- **Its AI did not open:** ${pkg.notOpened}`];
 }
 

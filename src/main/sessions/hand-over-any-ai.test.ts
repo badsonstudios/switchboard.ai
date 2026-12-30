@@ -13,7 +13,9 @@ import fs from 'fs';
 import path from 'path';
 import { cleanupTempDirs, tempDir } from '../../test-temp-dirs';
 import type { AiSwitchMark } from '../../shared/ai-switch';
+import { CONTEXT_FIDELITIES } from '../../shared/context-drop';
 import type { SessionSummary } from '../../shared/sessions';
+import { ASLEEP_UNREAD } from '../../shared/worker-sleep';
 import { ContributionRegistry } from '../../shared/extensibility/registry';
 import { makeCallTool, quoted, renderOutput } from '../bus/bus-tools';
 import type { MainContributions } from '../extensibility/contributions';
@@ -32,6 +34,8 @@ import { resolveMentions } from './mention-resolve';
 import { resolveMentionsWithHandoffs } from './mention-handoff';
 import { feedOf, OUTPUT_CHAR_CAP, SessionQueries } from './queries';
 import { SessionManager } from './session-manager';
+import { TASK_UNKNOWN } from './clean-room';
+import { withSleeping } from './worker-sleep';
 
 type Obj = Record<string, unknown>;
 
@@ -796,6 +800,61 @@ describe('one file is listed once', () => {
 
   it('on Linux those are different files', () => {
     expect(materialFromBlocks(blocks, false).files.size).toBe(3);
+  });
+});
+
+describe('a worker session that sleeps (issue 2377)', () => {
+  /** As `main/index.ts` lists them: the sleeping one is under its card's id, and its Feed went with its process. */
+  const sleeping = (over: { file?: string } = {}): SessionQueries => {
+    const r = run();
+    const identity = { title: 'lamp', folder: dir, providerId: over.file ? 'claude-code' : 'other-ai' };
+    const cardId = over.file ? CLAUDE_ID : 'card-1';
+    const sessions = withSleeping([summary('reader', { name: 'helper' })], [{ cardId, liveId: 'was-live', identity, asleep: true }]);
+    const gone = (id: string) =>
+      feedOf(id, { transportOf: () => undefined, stream: r.feed, terminal: { blocks: () => [] }, keepsFiles: () => false });
+    return queriesOver(sessions, { feed: gone, file: over.file });
+  };
+
+  it('on an AI that keeps no file: it is asleep, and can be read once it is awake', async () => {
+    const q = sleeping();
+    const named = resolveMentions(q, renderOutput, 'Look at @lamp', 'reader', { fence: quoted });
+    const briefed = await buildDispatchContext(
+      { queries: q, experimentalFork: () => false, conversationIdFor: () => null },
+      { from: 'card-1', policy: 'briefed', targetProviderId: 'claude-code' }
+    );
+    const clean = await buildDispatchContext(
+      { queries: q, experimentalFork: () => false, conversationIdFor: () => null },
+      { from: 'card-1', policy: 'clean-room', targetProviderId: 'claude-code' }
+    );
+    const dropped = q.sessionContext('card-1');
+    if (!named.ok || !briefed.ok || !('text' in briefed.value) || !clean.ok || !('text' in clean.value) || !dropped.ok) throw new Error('refused');
+    const offer = buildContextOffer(dropped.value);
+    expect(offer.coverage).toBe('unreadable');
+    const ways: Record<string, string> = {
+      output: await asTool(q, 'get_session_output', { session: 'card-1' }),
+      named: named.prompt,
+      briefed: briefed.value.text,
+    };
+    for (const level of CONTEXT_FIDELITIES) ways[`context ${level}`] = await asTool(q, 'get_session_context', { session: 'card-1', detail_level: level });
+    for (const o of offer.options) ways[`dropped ${o.id}`] = o.text;
+    for (const [way, text] of Object.entries(ways)) {
+      expect(text, way).toMatch(/asleep/);
+      expect(text, way).toContain(ASLEEP_UNREAD);
+      expect(text, way).not.toMatch(/has not said anything|Nothing has been said|not produced any|not been given a prompt/);
+      expect(text, way).not.toContain(COVERAGE_LINE.whole);
+    }
+    // the clean-room one gets no word of the talk: only that its task is not known
+    expect(clean.value.text).toContain(TASK_UNKNOWN);
+    expect(handOver({ queries: q }, 'card-1')).toEqual({ ok: false, reason: 'unreadable' });
+  });
+
+  it('one with a conversation file is read as if it were awake', async () => {
+    const q = sleeping({ file: claudeFile() });
+    const output = await asTool(q, 'get_session_output', { session: CLAUDE_ID });
+    expect(output).toContain(`Claude: ${ANSWER}`);
+    const context = await asTool(q, 'get_session_context', { session: CLAUDE_ID });
+    expect(context).toContain(COVERAGE_LINE.whole);
+    expect(output + context).not.toContain(ASLEEP_UNREAD);
   });
 });
 

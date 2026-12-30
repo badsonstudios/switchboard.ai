@@ -1367,6 +1367,9 @@ answered "the whole conversation" over nothing. Now:
   "Switchboard, not the AI", and is where the session left off until it goes on. When the AI did not open (`open-failed`), the asker gets the words the
   card already shows, and is not told to ask again. A reply read before it is finished says
   that the session is still answering.
+- **A sleeping worker session on such an AI cannot be read** (issue 2377): its Feed went with
+  its process. It is *unreadable*, and every answer says that it is asleep and can be read
+  once it is awake. One with a transcript is read as before.
 - **A Terminal session of an AI without a transcript** has no record the app can read, and is
   unreadable. Adopting a conversation (Level 3) stays Claude to Claude.
 

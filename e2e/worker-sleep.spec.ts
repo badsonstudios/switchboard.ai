@@ -92,8 +92,13 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
    * A job with a worker session on items 1 and 2; the first one has reported.
    * `built`: Switchboard makes the first one's worktree, so that it is Switchboard's to remove.
    */
-  const jobWithOneDone = async (repo: string, at: (n: string) => string, built = false): Promise<{ pm: Live; one: Live; tree: string }> => {
-    a = await launchApp({ seedFolder: repo, env: ENV });
+  const jobWithOneDone = async (
+    repo: string,
+    at: (n: string) => string,
+    built = false,
+    opts: { env?: Record<string, string>; before?: () => Promise<void> } = {}
+  ): Promise<{ pm: Live; one: Live; tree: string }> => {
+    a = await launchApp({ seedFolder: repo, env: { ...ENV, ...opts.env } });
     await expect(a.window.getByText('job-repo').first()).toBeVisible({ timeout: 25_000 });
     const pm = await cardOf('job-repo');
     await makePm(a, pm.cardId);
@@ -104,12 +109,16 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     const { folder } = await begin('1', built ? { branch: 'feat/built' } : { folder: at('1') });
     const tree = typeof folder === 'string' ? folder : at('1');
     await begin('2', { folder: at('2') });
-    const one = await cardOf('W-1');
+    let one = await cardOf('W-1');
     await cardOf('W-2');
     // with a worktree to build first, `start` does not wait until it is tied to its PM
     await expect
       .poll(async () => (await a!.window.evaluate(() => window.switchboard.sessions.startedAll())).map((x) => x.cardId), { timeout: 25_000 })
       .toContain(one.cardId);
+    if (opts.before) {
+      await opts.before();
+      one = await cardOf('W-1');
+    }
     await must('report', one.liveId, { outcome: 'done', summary: 'The first is done' });
     return { pm, one, tree };
   };
@@ -176,6 +185,43 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     await toPm(w);
     await w.waitForTimeout(3 * AFTER_MS);
     expect(await isAsleep('W-1')).toBe(false);
+  });
+
+  test('one that was moved to an AI that keeps no conversation file: asleep it says so, awake it is read again (issue 2347)', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    const { pm, one } = await jobWithOneDone(repo, at, false, {
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'both' },
+      before: async () => {
+        const w = a!.window;
+        await open(w, 'W-1');
+        const chip = w.locator('[data-testid="composer-ai"]:visible');
+        await expect(chip).toBeVisible({ timeout: 25_000 });
+        await chip.click();
+        await w.locator('[data-testid="ai-switch-menu"]').locator('[data-ai-row="fake-acp"]').click();
+        await expect(chip).toHaveAttribute('data-provider', 'fake-acp', { timeout: 25_000 });
+        // it is briefed as it is opened, and that is its first turn
+        await expect(w.getByText('ACP reply to: # Briefed continuation').first()).toBeVisible({ timeout: 25_000 });
+        await toPm(w);
+      },
+    });
+    const w = a!.window;
+    const asked = async (): Promise<string> => {
+      const r = await w.evaluate((id) => window.switchboard.sessions.resolveMentions(id, 'What did @W-1 do?'), pm.liveId);
+      return r?.ok ? r.prompt : '';
+    };
+    expect(await asked()).toContain('ACP reply to:');
+    await asleep('W-1');
+    const text = await asked();
+    expect(text).toContain('It can be read once it is awake');
+    expect(text).not.toMatch(/Nothing has been said|the whole conversation|ACP reply to:/);
+    await must('send', pm.liveId, { to: one.liveId, message: 'And the docs' });
+    await cardOf('W-1');
+    // awake: the message, and what was said before it slept
+    await expect.poll(asked, { timeout: 25_000 }).toContain('And the docs');
+    const awake = await asked();
+    expect(awake).toContain('Fake ACP: ACP reply to: # Briefed continuation');
+    expect(awake).not.toContain('asleep');
   });
 
   /** Its folder is away for a moment, so what the PM sends waits on the card. */
