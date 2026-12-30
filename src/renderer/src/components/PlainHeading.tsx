@@ -43,7 +43,15 @@ export function PlainHeading(props: PlainHeadingProps): React.JSX.Element {
   const need = plain ? hides?.need : undefined;
   const heading = t('rail.plainHeading', { count: props.count });
   const toggle = React.useRef<HTMLButtonElement | null>(null);
+  const byWords = React.useRef(false);
+  const fold = (e: React.MouseEvent): void => {
+    // the rest of a double click on the words: the first click took them away, and this one lands here
+    if (e.detail > 1 && byWords.current) return;
+    byWords.current = false;
+    props.onToggle();
+  };
   const open = (): void => {
+    byWords.current = true;
     // the button that was pressed goes with the words; the keyboard stays here
     const el = toggle.current;
     if (el?.closest('[data-plain-heading]')?.contains(el.ownerDocument.activeElement)) el.focus();
@@ -56,7 +64,7 @@ export function PlainHeading(props: PlainHeadingProps): React.JSX.Element {
       data-flash={hides?.flash ? 'true' : undefined}
       {...approvalAttrs(pulse)}
       title={pulse.active ? approvalHint(t, pulse) : undefined}
-      onClick={props.onToggle}
+      onClick={fold}
       // the beat after a jump to one of them (§5.8), as on a project's heading
       style={hides?.flash ? { boxShadow: 'inset 0 0 0 2px var(--status-working-ink)' } : undefined}
     >
@@ -72,7 +80,7 @@ export function PlainHeading(props: PlainHeadingProps): React.JSX.Element {
           title={t(folded ? 'rail.expand' : 'rail.collapse')}
           onClick={(e) => {
             e.stopPropagation();
-            props.onToggle();
+            fold(e);
           }}
         >
           <span aria-hidden data-plain-chevron>

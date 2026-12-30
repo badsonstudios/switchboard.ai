@@ -197,7 +197,8 @@ sight. You can fold all of it at once instead of one by one.
 - **The ⋯ at the top of the Sessions list** (at the right end of the line
   that says **SESSIONS**, above the **+** buttons) has three choices:
   - **Collapse all projects** folds every project.
-  - **Collapse everything** folds the projects, and what is under other sessions.
+  - **Collapse everything** folds the projects, the **Plain sessions** section,
+    and what is under other sessions.
   - **Expand everything** opens all of them again.
 
   Each choice is dimmed when there is nothing for it to do.
@@ -207,9 +208,9 @@ sight. You can fold all of it at once instead of one by one.
   how many are folded, for example "1 of 2 collapsed". A click from there folds
   the rest.
 
-Folding never hides that a session wants you: a folded
-project still shows how many of its sessions need you, and a session waiting
-for an approval rings its row. Everything you fold, one at a time or
+Folding never hides that a session wants you: a folded project, and the
+**Plain sessions** section when it is folded, still show how many of their
+sessions need you, and a session waiting for an approval rings its row. Everything you fold, one at a time or
 all at once, is kept when you restart.
 
 ### Listing sessions across the top instead

@@ -114,8 +114,9 @@ test.describe('folding the plain sessions (issue 2374)', () => {
     await expect.poll(() => rows(w)).toEqual([]);
     await expect(says(w)).toHaveText('1 needs you', { timeout: 15_000 });
     await expect(rail(w).locator('[data-needs-you-block], [data-testid="needs-you"]').first()).toContainText('Old photos');
-    // the words: to that session, and its row is in sight
-    await says(w).getByText('1 needs you').click();
+    // the words: to that session, and its row is in sight. By a double click: the first
+    // click takes the words away, and the second must not fold the section again
+    await says(w).getByText('1 needs you').dblclick();
     await expect(inFront(w, photos)).toBeVisible({ timeout: 15_000 });
     await expect(toggle(w)).toHaveAttribute('aria-expanded', 'true');
     await expect(says(w)).toHaveCount(0);

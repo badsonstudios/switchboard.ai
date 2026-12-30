@@ -55,6 +55,8 @@ let root: Root;
 const opened: string[] = [];
 const $ = <T extends HTMLElement = HTMLElement>(sel: string): T | null => host.querySelector<T>(sel);
 const click = (el: Element | null): Promise<void> => act(async () => void el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+/** click number `detail` of a row of quick ones, as a mouse sends it */
+const nth = (el: Element | null, detail: number): Promise<void> => act(async () => void el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail })));
 
 interface Given {
   projects?: RailProject[];
@@ -264,8 +266,25 @@ describe('folded, it says what in it calls the user (issue 2374)', () => {
     expect(rows()).toEqual(['a', 'kid', 'b', 'c']);
     // on a project it leaves the fold alone
     await lay({ statuses: { pm: 'needs-input' } });
+    await click($('[data-project-toggle="shop"]'));
     await click($('[data-project-summary] [data-call-count="needs"]'));
-    expect($('[data-project-toggle="shop"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(opened).toEqual(['c', 'pm']);
+    expect($('[data-project-toggle="shop"]')!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it.each(['[data-plain-heading]', '[data-plain-toggle]'])('a double click on the words does not fold it again, and one on %s is two clicks', async (under) => {
+    await lay(CALLING);
+    await click(toggle());
+    await nth($('[data-plain-summary] [data-call-count="crashed"]'), 1);
+    // the words are gone, so the second click lands on what is under them
+    await nth($(under), 2);
+    expect(isOpen()).toBe(true);
+    expect(opened).toEqual(['c']);
+    // the next click is a click
+    await nth($(under), 1);
+    expect(isOpen()).toBe(false);
+    await nth($(under), 2);
+    expect(isOpen()).toBe(true);
   });
 
   it('the keyboard has a button for it, and is not lost when that button goes', async () => {
