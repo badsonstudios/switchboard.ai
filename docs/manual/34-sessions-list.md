@@ -22,7 +22,9 @@ no project.
    [PMs](26-projects.md#the-projects-pm), each with its running work, and then
    [your own sessions](#your-own-sessions-in-a-project) in that project.
 3. **Plain sessions**: the sessions you started yourself that are in no project. Without any
-   projects this heading is not there, and the list is just your sessions.
+   projects this heading is not there, and the list is just your sessions. Click the heading to
+   fold them to one line, and again to open them: see
+   [Folding the plain sessions](#folding-the-plain-sessions).
 
 ## A project's heading
 
@@ -157,6 +159,19 @@ Click it again to see them.
   under it and leave it as it is.
 - **Needs you** can't be folded: an approval in it can have a countdown.
 
+## Folding the plain sessions
+
+Click the **Plain sessions** heading and only that line is left, with how many there are:
+**Plain sessions · 6**. Click it again to see them.
+
+- When one of them calls you, the folded heading says so in the words a folded project uses, such
+  as **1 needs you** or **1 waiting for you**. Click those words to go to that session and open
+  the section. A question or an approval is in **Needs you** as well, as always.
+- It stays folded until you open it, also after a restart. A session you start meanwhile only makes
+  the number go up.
+- **Collapse everything** and **Expand everything**, in the list's **⋯** menu, include it.
+- Folding only tidies the list. The sessions keep running, and their cards stay where they are.
+
 ## Putting things in order
 
 - **A project:** drag its heading up or down, or choose **Move project up** or **Move project
@@ -172,7 +187,8 @@ keep the order of its board. Your order, and what you folded, are still there af
 ## What is on screen now
 
 A small window mark shows what the main window is showing: it is on the heading of the project,
-or on your plain sessions when the sessions in no project are on screen. See
+or on your plain sessions when the sessions in no project are on screen (on their heading, while
+it is folded). See
 [A workspace for each project](07-workspace.md#a-workspace-for-each-project).
 
 ## With the keyboard
@@ -181,8 +197,8 @@ or on your plain sessions when the sessions in no project are on screen. See
   In a project that is its first PM, that PM's work, the next PM with its work, and then your
   own sessions. Pinned sessions come before all of them. What you folded counts too, so the
   numbers don't change when you fold something.
-- `Tab` goes through the rows, their arrows and their menus. `Enter` on a project folds it or
-  opens it, and `Enter` on a PM or a session goes to it.
+- `Tab` goes through the rows, their arrows and their menus. `Enter` on a project, or on
+  **Plain sessions**, folds it or opens it, and `Enter` on a PM or a session goes to it.
 - A screen reader hears the list as a tree: how a project stands, and what is under what.
 
 ## Three looks

@@ -540,6 +540,7 @@ body {
   [role='menuitemcheckbox'],
   .rail-row,
   [data-project-header],
+  [data-plain-heading],
   .dv-tabs-and-actions-container,
   [data-testid='composer-options'],
   [data-select='none']
@@ -3390,10 +3391,10 @@ button.feed-sent-card {
   0%, 100% { opacity: 0.2; }
   50% { opacity: 1; }
 }
-:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true'] {
+:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header], [data-plain-heading])[data-needs-approval='true'] {
   position: relative;
 }
-:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true']::after {
+:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header], [data-plain-heading])[data-needs-approval='true']::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -3402,17 +3403,17 @@ button.feed-sent-card {
   box-shadow: inset 0 0 0 2px var(--status-needs-permission);
   animation: sb-approval-pulse 1.8s ease-in-out infinite;
 }
-:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true'][data-approval-urgent='true']::after {
+:is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header], [data-plain-heading])[data-needs-approval='true'][data-approval-urgent='true']::after {
   animation-duration: 1s;
 }
 /* LESS MOTION: the same prominence, standing still. The loudest frame of the
  * pulse, held. The last minute cannot quicken, so its ring thickens. */
 @media (prefers-reduced-motion: reduce) {
-  :is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true']::after {
+  :is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header], [data-plain-heading])[data-needs-approval='true']::after {
     animation: none;
     opacity: 1;
   }
-  :is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header])[data-needs-approval='true'][data-approval-urgent='true']::after {
+  :is(.rail-row, [data-strip-pill], [data-strip-project], [data-project-header], [data-plain-heading])[data-needs-approval='true'][data-approval-urgent='true']::after {
     box-shadow: inset 0 0 0 3px var(--status-needs-permission);
   }
 }

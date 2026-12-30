@@ -49,10 +49,10 @@ export function wakeCard(r: WakeCardRequest, queue: Queue = restoredStarts): voi
   const { cardId, folder, title } = r;
   const sessions = window.switchboard.sessions;
   inTurn(queue, cardId, async () => {
-    // removed while it waited in line (issue 2380): there is nothing to open, and nobody waits for it
-    if (sessionStore.wasDropped(cardId)) return;
     const wasClosed = sessionStore.getPresentation(cardId).keptClosed;
     try {
+      // removed while it waited in line (issue 2380): there is nothing to open
+      if (sessionStore.wasDropped(cardId)) return;
       const record = answered(
         await sessions.create({
           cardId,

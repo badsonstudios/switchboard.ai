@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { PopoutCloses } from './popout-closes';
 
 /** A window that can be asked to close, or taken away. */
-function popout(closes: PopoutCloses): { close(): void; destroy(): void } {
+function popout(closes: PopoutCloses): { ask(): void; close(): void; destroy(): void } {
   const on: Record<'close' | 'closed', (() => void)[]> = { close: [], closed: [] };
   closes.watch({ on: (e, run) => on[e].push(run) });
   const gone = (): void => on.closed.forEach((r) => r());
-  return { close: () => (on.close.forEach((r) => r()), gone()), destroy: gone };
+  const ask = (): void => on.close.forEach((r) => r());
+  return { ask, close: () => (ask(), gone()), destroy: gone };
 }
 
 describe('who closed a popped-out window (issue 2316)', () => {
@@ -39,6 +40,17 @@ describe('who closed a popped-out window (issue 2316)', () => {
     // the next one is the user's again
     popout(closes).close();
     expect(closes.byExit()).toBe(false);
+  });
+
+  it('an exit, also when the window is only gone after the exit was refused and is over (issue 2423)', () => {
+    const { closes, later } = make();
+    const win = popout(closes);
+    closes.exitAsked();
+    win.ask();
+    closes.exitRefused();
+    later.forEach((run) => run());
+    win.destroy();
+    expect(closes.byExit()).toBe(true);
   });
 
   it('the main window going, which is no exit that was asked for', () => {

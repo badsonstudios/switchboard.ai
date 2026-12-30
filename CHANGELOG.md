@@ -194,6 +194,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   sent or an item that is stuck, and what stays: the conversation, which you can open from the history as a plain session, and every
   file, branch and worktree. A PM with a job open can't be removed, and the question says what to do
   about it. (Issue 2380)
+- **The plain sessions in the Sessions list fold away.** Click the **Plain sessions** heading to fold them to
+  that one line, and again to open them. The line says how many there are, and when one of them calls you, such as
+  **1 needs you**. It stays as you left it, also after a restart. (Issue 2374)
 
 ### Fixed
 

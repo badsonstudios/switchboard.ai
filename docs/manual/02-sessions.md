@@ -433,6 +433,7 @@ the list, the pill in its card's header and its pill on the strip.
 | **ended** | Claude Code closed, without crashing. It is not waiting for anything: click **Restart** on the card to use it again |
 | **crashed** | Ended unexpectedly |
 | **suspended** | Kept, but not currently running |
+| **closed** | A [PM](26-projects.md#the-projects-pm) that is closed. It starts nothing by itself: click its row, then **Open this PM again** on the card |
 | **not started** | Nothing ever ran in this card — see below |
 
 ### A session that is waiting on you

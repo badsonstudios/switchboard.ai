@@ -1,11 +1,11 @@
 // Folding many things at once in the Sessions list (issue 1725): the pure half.
 import { describe, it, expect } from 'vitest';
-import { canFold, foldKeys, foldState, foldedIn, helpersKey, pmFoldKey, projectFoldKey, treeFoldKey } from './rail-collapse';
+import { AWAITING_PRS_KEY, canFold, foldKeys, foldState, foldedIn, helpersKey, PLAIN_KEY, pmFoldKey, projectFoldKey, treeFoldKey } from './rail-collapse';
 
 describe('the fold keys', () => {
   it('names each thing that folds apart', () => {
     expect(projectFoldKey('p1')).toBe('project:p1');
-    const all = [projectFoldKey('x'), pmFoldKey('x'), treeFoldKey('x'), helpersKey('x')];
+    const all = [projectFoldKey('x'), pmFoldKey('x'), treeFoldKey('x'), helpersKey('x'), AWAITING_PRS_KEY, PLAIN_KEY];
     expect(new Set(all).size).toBe(all.length);
   });
 });

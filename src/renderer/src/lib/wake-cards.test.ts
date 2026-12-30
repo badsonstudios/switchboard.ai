@@ -131,7 +131,8 @@ describe('wakeCard', () => {
     expect(create.mock.calls.map((c) => (c[0] as { cardId: string }).cardId)).toEqual(['gone-1']);
     expect(closeCard.mock.calls).toEqual([['gone-1']]);
     expect(sessionStore.cardIdForLive('live-gone-1')).not.toBe('gone-1');
-    expect(done).toHaveBeenCalledWith('gone-1');
+    // main waits for the answer for both, also for the one that was skipped (issue 2423)
+    expect(done.mock.calls).toEqual([['gone-1'], ['gone-2']]);
   });
 
   it('they start a few at a time, however many there are', async () => {

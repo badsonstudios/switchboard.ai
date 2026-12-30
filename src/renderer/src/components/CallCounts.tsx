@@ -72,10 +72,13 @@ export function CallDot(): React.JSX.Element {
   );
 }
 
-/** One word of a summary. One that calls the user says on hover what it counts, and a click goes there. */
-export function CallWord(props: { word: string; text: string; called: readonly Called[] } & Omit<React.HTMLAttributes<HTMLSpanElement>, 'onClick'>): React.JSX.Element {
+/**
+ * One word of a summary. One that calls the user says on hover what it counts, and a click goes there.
+ * `onGo`: what else that click does, first.
+ */
+export function CallWord(props: { word: string; text: string; called: readonly Called[]; onGo?: () => void } & Omit<React.HTMLAttributes<HTMLSpanElement>, 'onClick'>): React.JSX.Element {
   const { t } = useTranslation();
-  const { word, text, called, ...rest } = props;
+  const { word, text, called, onGo, ...rest } = props;
   const mine = isCall(word) ? ofKind(called, word) : [];
   if (mine.length === 0) return <span {...rest}>{text}</span>;
   return (
@@ -86,6 +89,7 @@ export function CallWord(props: { word: string; text: string; called: readonly C
       onClick={(e) => {
         // the row or the heading it stands on has a click of its own
         e.stopPropagation();
+        onGo?.();
         goTo(mine);
       }}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -96,7 +100,7 @@ export function CallWord(props: { word: string; text: string; called: readonly C
 }
 
 /** The same for the keyboard: beside the row's button, and in sight only while the focus is on it. */
-export function CallsPeek(props: { called: readonly Called[]; of: string }): React.JSX.Element {
+export function CallsPeek(props: { called: readonly Called[]; of: string; onGo?: () => void }): React.JSX.Element {
   const { t } = useTranslation();
   return (
     <>
@@ -115,6 +119,7 @@ export function CallsPeek(props: { called: readonly Called[]; of: string }): Rea
             aria-label={t('calls.spoken', { count, of: props.of, lines: lines.map((l) => (/[.!?\u2026]$/.test(l) ? l : `${l}.`)).join(' '), go })}
             onClick={(e) => {
               e.stopPropagation();
+              props.onGo?.();
               goTo(mine);
             }}
             onDoubleClick={(e) => e.stopPropagation()}

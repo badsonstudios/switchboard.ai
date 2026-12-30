@@ -60,6 +60,7 @@ import { setStarterOpener } from '../lib/started-sessions';
 import { type DropSpot, planDrop } from '../lib/rail-order';
 import { LineageMap, MAX_RAIL_DEPTH, NO_LINEAGE } from '../lib/dispatch-lineage';
 import { OtherCalls } from './CallCounts';
+import { PlainHeading } from './PlainHeading';
 import { mostUrgent, needKind, type NeedKind } from './NeedMark';
 import { AwaitingPrs } from './AwaitingPrs';
 import { NeedsYou } from './NeedsYou';
@@ -103,6 +104,7 @@ import { keepKeyboardAt, useKeyboardStays } from '../lib/list-keyboard';
 import { useDragEdgeScroll } from '../lib/drag-edge-scroll';
 import {
   AWAITING_PRS_KEY,
+  PLAIN_KEY,
   canFold,
   foldKeys,
   foldState,
@@ -123,6 +125,9 @@ export type { RailSession } from '../model/types';
  */
 const bodyKey = (key: string): string =>
   key.replace(/[^A-Za-z0-9-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`);
+
+/** the plain sessions' rows, which their heading folds */
+const PLAIN_BODY = 'rail-plain-body';
 
 /** A context-menu row. */
 const menuItemStyle: React.CSSProperties = {
@@ -1126,12 +1131,21 @@ export function SessionsRail(props: {
   const treeKeys = [...new Set([...order.childrenOf.keys(), ...order.bodyOf.keys()])]
     .filter(hasUnder)
     .map(foldKeyOf);
-  const everyKey = [...projectKeys, ...treeKeys];
   const projectsFolded = projectKeys.filter((k) => collapsed.has(k)).length;
   const projectsFold = foldState(projectKeys, collapsed);
   /** how many sessions of the user's own the heading counts; the ones under them are theirs. None without a projects block to tell it from. */
   const plainCount =
     drawnProjects.length === 0 ? 0 : order.plain.filter((m) => !order.parentOf.has(m.id)).length;
+  // only under its heading (issue 2374): without one there is nothing to open it with
+  const plainFolded = plainCount > 0 && collapsed.has(PLAIN_KEY);
+  const everyKey = [...projectKeys, ...treeKeys, ...(plainCount > 0 ? [PLAIN_KEY] : [])];
+  /** what is out of sight while these are folded away, for the heading over them to say */
+  const hidesOf = (members: readonly RailSession[]): ProjectHides => ({
+    approval: approvalOf(waitingOnApproval(members, props.calls)),
+    need: needOf(members),
+    waiting: members.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
+    flash: !!props.urgency && members.some((m) => isLit(props.urgency!, m.id, now)),
+  });
   /** the list ⋯ menu's items: each dimmed when it would do nothing */
   const listMenuItems = (): RailGroupMenuItem[] => {
     // the menu closes as an item runs; the keyboard goes back to its button
@@ -1512,20 +1526,11 @@ export function SessionsRail(props: {
             const key = projectFoldKey(op.id);
             const folded = collapsed.has(key);
             const none = hasNoPm(project);
-            // what is out of sight while it is folded, and is said on its heading
-            const hides: ProjectHides | undefined = folded
-              ? {
-                  approval: approvalOf(waitingOnApproval(op.members, props.calls)),
-                  need: needOf(op.members),
-                  waiting: op.members.reduce((n, m) => n + (waitingCounts.get(m.id) ?? 0), 0),
-                  flash: !!props.urgency && op.members.some((m) => isLit(props.urgency!, m.id, now)),
-                }
-              : undefined;
             return (
               <ProjectCard
                 key={key}
                 project={project}
-                {...(hides ? { hides } : {})}
+                {...(folded ? { hides: hidesOf(op.members) } : {})}
                 noPm={none}
                 {...(actions.addPm ? { onAddPm: () => actions.addPm?.(op.id) } : {})}
                 {...(actions.show ? { onShow: () => actions.show?.(op.id) } : {})}
@@ -1562,11 +1567,18 @@ export function SessionsRail(props: {
         {plainCount > 0 && (
           // under the projects (issue 2256): every session the user started
           // themselves, whichever folder it is in
-          <div data-plain-heading role="heading" aria-level={2}>{t('rail.plainHeading', { count: plainCount })}</div>
+          <PlainHeading
+            count={plainCount}
+            bodyId={PLAIN_BODY}
+            {...(plainFolded ? { hides: hidesOf(order.plain), cards: order.plain.map((m) => m.id) } : {})}
+            onToggle={() => toggleCollapsed(PLAIN_KEY)}
+          />
         )}
         {order.plain.length > 0 && (
           <div
+            id={PLAIN_BODY}
             data-rail-body
+            hidden={plainFolded}
             style={plain ? undefined : {
               background: 'var(--rail-card)',
               border: '1px solid var(--group-frame)',
@@ -1575,7 +1587,7 @@ export function SessionsRail(props: {
               padding: 5,
             }}
           >
-            {ownRows(order.plain, plain ? 'var(--rail-canvas)' : 'var(--rail-card)')}
+            {!plainFolded && ownRows(order.plain, plain ? 'var(--rail-canvas)' : 'var(--rail-card)')}
           </div>
         )}
         {props.sessions.length === 0 && order.projects.length === 0 && (

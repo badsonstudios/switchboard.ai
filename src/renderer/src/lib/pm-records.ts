@@ -227,14 +227,16 @@ interface Facts {
 
 const callingOf = ({ id, call }: CallingSession): CallingSession => ({ id, call });
 
-/** `of`: which sessions that are under none of these PMs are counted too: a project's own, or every one there is. */
-function factsOf(ids: readonly string[], of?: { project: string } | 'all'): Facts {
+/** `of`: which sessions that are under none of these PMs are counted too: a project's own, these cards, or every one there is. */
+function factsOf(ids: readonly string[], of?: { project: string } | { cards: ReadonlySet<string> } | 'all'): Facts {
   const calling = callingNow();
   const mine = new Set(ids);
   const own = calling.filter((n) => !mine.has(n.pm ?? n.id));
+  const counted = (n: (typeof own)[number]): boolean =>
+    of !== undefined && (of === 'all' || ('cards' in of ? of.cards.has(n.id) : sessionStore.workspaceOf(n.pm ?? n.id) === of.project));
   return {
     pms: ids.map((id) => ({ id, busy: isBusy(id), calls: calling.filter((n) => (n.pm ?? n.id) === id).map(callingOf) })),
-    own: (of === undefined ? [] : of === 'all' ? own : own.filter((n) => sessionStore.workspaceOf(n.pm ?? n.id) === of.project)).map(callingOf),
+    own: own.filter(counted).map(callingOf),
   };
 }
 
@@ -298,6 +300,14 @@ function useStanding(read: () => Facts): ProjectStanding {
 /** How a project stands: the sum of its PMs' own counts. */
 export function useProjectStands(projectId: string): ProjectStanding {
   return useStanding(() => factsOf(pmsIn(projectId), { project: projectId }));
+}
+
+/** ...and the plain sessions, for their folded heading (issue 2374). A PM of an older version can stand among them, with its work. */
+export function usePlainStands(): ProjectStanding {
+  return useStanding(() => {
+    const cards = sessionStore.getRailOrder().plain.map((s) => s.id);
+    return factsOf(cards.filter((id) => byCard.has(id)), { cards: new Set(cards) });
+  });
 }
 
 /** ...and everything in the list together, for its foot and the line across the top. */

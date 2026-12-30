@@ -352,6 +352,7 @@ the session is doing, and a word after the name:
 | **ended** in grey | its AI closed, without crashing |
 | **crashed** | it crashed |
 | **suspended** | kept, but not running |
+| **closed** | a PM that is closed, until you open it again |
 
 The full list, and how to dismiss a **waiting** you have seen, is in
 [Sessions › Status at a glance](02-sessions.md#status-at-a-glance).

@@ -530,6 +530,27 @@ describe('the card work is handed to is not started by being shown', () => {
     expect(sessionStore.getPresentation(id)).toMatchObject({ suspended: true, keptClosed: false });
   });
 
+  // main says "the user" there: no exit was asked for, and its own window stays
+  it('its window closed because the page is going, as when it is loaded again: nobody closed the PM (issue 2423)', async () => {
+    const id = `card-${++seq}`;
+    lay(id, { status: 'idle', conversation: true });
+    location = 'popout';
+    await mountCard(id, true);
+    let say = (): void => {};
+    byExit = () => new Promise((yes) => (say = () => yes(false)));
+    location = 'grid';
+    await act(async () => moved!());
+    expect(sessionStore.getPresentation(id).suspended).toBe(true);
+    try {
+      sessionStore.setTearingDown(true);
+      await act(async () => say());
+      await flush();
+      expect(sessionStore.getPresentation(id)).toMatchObject({ suspended: true, keptClosed: false });
+    } finally {
+      sessionStore.setTearingDown(false);
+    }
+  });
+
   // `pmHasStarted` where a start lands (`startLanded`); the function itself is `hand-to-pm.test`'s
   it('only shown closed, then opened: closed after that, a click on its row does not start it', async () => {
     const id = `card-${++seq}`;
