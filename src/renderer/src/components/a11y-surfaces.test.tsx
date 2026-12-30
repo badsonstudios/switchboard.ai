@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The a11y contract of the four surfaces #197 swept, as an executable claim.
+// The a11y contract of the surfaces #197 swept, as an executable claim.
 //
 // The defect was one shape repeated: a `div` with an `onClick`, no role, no
 // accessible name and no way in from the keyboard. #174 fixed it in the feed
@@ -8,11 +8,6 @@
 // only where they are true. What rots is the next edit to any of these files
 // quietly turning a control back into a div, so the assertions below go through
 // the real components and read the contract off the DOM.
-//
-// The events panel's two NOTICES (#314) are here for the same reason under a
-// different defect: not a control that lost its role, but a message that arrives
-// with nobody told about it. Same file because it is the same question — what
-// does this DOM actually promise a screen reader.
 //
 // The tab strip is the one surface not here: it lives inside SessionGrid, whose
 // tree is a live dockview, so its semantics are covered by `tabstrip-keys` (the
@@ -23,10 +18,8 @@ import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import en from '../../../shared/i18n/locales/en.json';
 import { SessionsRail } from './SessionsRail';
-import { EventsPanel } from './EventsPanel';
 import { uiDelete } from '../lib/ui-state';
-import { RailProject, RailSession, EventDto } from '../model/types';
-import { V2 } from './events-panel-test-props';
+import { RailProject, RailSession } from '../model/types';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -99,29 +92,6 @@ function rail(
 
 async function mountRail(selectedId: string | null = 'c1'): Promise<HTMLElement> {
   return mount(rail({ selectedId }));
-}
-
-const events: EventDto[] = [
-  { id: 1, sessionId: 'live-1', kind: 'needs-permission', at: '2026-08-04T10:00:00.000Z' },
-  { id: 2, sessionId: 'live-3', kind: 'done', at: '2026-08-04T10:01:00.000Z' },
-];
-
-async function mountEvents(): Promise<HTMLElement> {
-  return mount(
-    <EventsPanel
-      {...V2}
-      sessions={[
-        { ...sessions[0], liveId: 'live-1' },
-        { ...sessions[2], liveId: 'live-3' },
-      ]}
-      events={events}
-      queueEvents={events}
-      visited={new Set<number>()}
-      onFocus={noop}
-      onVisit={noop}
-      queueBinding="Ctrl+Space"
-    />
-  );
 }
 
 /** every element the DOM says can be focused, in document order */
@@ -306,135 +276,4 @@ describe('the live region of the list (issue 253)', () => {
     expect(live).not.toBeNull();
     expect(live!.textContent).toBe('');
   });
-
 });
-
-describe('events panel rows (issue 197)', () => {
-  it('is a real list of real buttons', async () => {
-    const host = await mountEvents();
-    const list = host.querySelector<HTMLElement>('[role="list"]')!;
-    // labelled BY the panel's own heading, not by a second copy of the word
-    const labelledBy = list.getAttribute('aria-labelledby')!;
-    expect(host.querySelector(`[id="${labelledBy}"]`)?.textContent).toBe(en.events.eyebrow);
-    expect(list.querySelectorAll('[role="listitem"]')).toHaveLength(events.length);
-
-    const opens = Array.from(host.querySelectorAll<HTMLElement>('[data-event-open]'));
-    expect(opens).toHaveLength(events.length);
-    for (const o of opens) expect(o.tagName).toBe('BUTTON');
-  });
-
-  it("names each row with the whole event, not just the session's title", async () => {
-    const host = await mountEvents();
-    const first = host.querySelector<HTMLElement>('[data-event-open]')!;
-    expect(name(first)).toContain('switchboard');
-    expect(name(first)).toContain(en.status['needs-permission']);
-  });
-
-  it('keeps Dismiss reachable — a sibling of the open button, not inside it', async () => {
-    // nested inside, it would have been unreachable by keyboard AND invisible
-    // to a screen reader, since a button takes presentational children
-    const host = await mountEvents();
-    const row = host.querySelector<HTMLElement>('[role="listitem"]')!;
-    const open = row.querySelector<HTMLElement>('[data-event-open]')!;
-    const dismiss = row.querySelector<HTMLElement>('.event-dismiss')!;
-
-    expect(dismiss.tagName).toBe('BUTTON');
-    expect(open.contains(dismiss)).toBe(false);
-    expect(focusables(row).map((f) => f.className)).toEqual(['event-open', 'event-dismiss']);
-  });
-
-  it('opens the session from the keyboard, and counts that as a visit', async () => {
-    // the row's click already did both; the point is that the BUTTON does too,
-    // so Enter is not a lesser gesture than a click
-    const focused: string[] = [];
-    const visited: number[] = [];
-    await mount(
-      <EventsPanel
-        {...V2}
-        sessions={[{ ...sessions[0], liveId: 'live-1' }]}
-        events={[events[0]]}
-        queueEvents={[events[0]]}
-        visited={new Set<number>()}
-        onFocus={(id) => focused.push(id)}
-        onVisit={(id) => visited.push(id)}
-        queueBinding="Ctrl+Space"
-      />
-    );
-    const open = document.querySelector<HTMLElement>('[data-event-open]')!;
-    await act(async () => open.click()); // what Enter on a button does
-
-    expect(focused).toEqual(['c1']);
-    expect(visited).toEqual([1]);
-  });
-});
-
-describe('events panel notices (issue 314)', () => {
-  // Neither notice is reached by navigating anywhere: both are pushed into a
-  // panel already on screen, long after mount — the update one when a dialog
-  // closes or a handshake resolves, the reconnect one when a monitor comes
-  // back. Without a live region a screen-reader user is simply never told.
-  // #260 gave the update notice the pair and left the older reconnect offer
-  // alone; #314 closes that gap, so this block reads the contract off BOTH and
-  // keeps them one idiom rather than two.
-  const live = (host: HTMLElement): HTMLElement[] =>
-    Array.from(host.querySelectorAll<HTMLElement>('[role="status"]'));
-
-  it('announces the reconnect offer, on the message rather than the buttons', async () => {
-    const host = await mount(
-      <EventsPanel
-        {...V2}
-        sessions={[]}
-        events={[]}
-        queueEvents={[]}
-        visited={new Set<number>()}
-        onFocus={noop}
-        onVisit={noop}
-        queueBinding="Ctrl+Space"
-        reconnectOffer
-        onRestoreLayout={noop}
-        onDismissOffer={noop}
-      />
-    );
-    const regions = live(host);
-    expect(regions).toHaveLength(1);
-    const [region] = regions;
-    expect(region.getAttribute('aria-live')).toBe('polite');
-    // the OFFER, not the controls: a region wrapping the buttons would read
-    // "Restore Not now" every time the box changed
-    expect(region.textContent).toBe(en.events.reconnectOffer);
-    expect(region.querySelector('button')).toBeNull();
-  });
-
-  for (const kind of ['installed', 'available'] as const) {
-    it(`gives the ${kind} update notice the same pair`, async () => {
-      const host = await mount(
-        <EventsPanel
-          {...V2}
-          sessions={[]}
-          events={[]}
-          queueEvents={[]}
-          visited={new Set<number>()}
-          onFocus={noop}
-          onVisit={noop}
-          queueBinding="Ctrl+Space"
-          updateNotice={{ kind, version: '0.2.0' }}
-          onUpdateNow={noop}
-          onDismissUpdateNotice={noop}
-        />
-      );
-      const regions = live(host);
-      expect(regions).toHaveLength(1);
-      expect(regions[0].getAttribute('aria-live')).toBe('polite');
-      expect(regions[0].textContent).toContain('0.2.0');
-      expect(regions[0].querySelector('button')).toBeNull();
-    });
-  }
-
-  it('says nothing when there is nothing to say', async () => {
-    // a live region that is always mounted and always empty is noise waiting
-    // to happen; these are conditional, and that is the point
-    const host = await mountEvents();
-    expect(live(host)).toHaveLength(0);
-  });
-});
-

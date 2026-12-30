@@ -692,8 +692,8 @@ walk-through in [Keeping the computer awake](30-keep-awake.md).
 
 **Settings ▸ Notifications.** On unless you turn it off. When a working
 session runs the same command and gets the same error 8 times in a row within
-20 minutes, one quiet entry appears in Events with **Peek** and **Stop**. Pick
-5, 8, 12 or 20 times, or untick the box to turn it off (any entry showing goes
+20 minutes, one quiet notice appears on its card with **Peek** and **Stop**. Pick
+5, 8, 12 or 20 times, or untick the box to turn it off (any notice showing goes
 at once). It makes no sound and no pop-up, and switchboard never stops the
 session itself. Full walk-through in
 [Notifications › When a session keeps hitting the same failure](09-notifications.md#when-a-session-keeps-hitting-the-same-failure).

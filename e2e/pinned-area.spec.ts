@@ -300,11 +300,6 @@ test.describe('pinned cards stay on screen (issue 2253)', () => {
     await covered('the menu of a card', '[data-testid="card-menu"]');
     await w.keyboard.press('Escape');
 
-    await palette(w, 'Show or hide the events drawer');
-    await covered('the Events drawer', '[data-testid="events-drawer"]');
-    await palette(w, 'Show or hide the events drawer');
-    await expect(w.getByTestId('events-drawer')).toHaveCount(0);
-
     // the window with all of a command (issues 2203 and 2216)
     await expect(upper.getByPlaceholder(/^Message .+…$/)).toBeVisible({ timeout: 25_000 });
     await permissionHolderBash(a)('four', Array.from({ length: 120 }, (_, i) => `node step-${i}.js --input part-${i}.json`).join(' && '));

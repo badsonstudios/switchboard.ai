@@ -122,8 +122,8 @@ export interface DispatchResultsDeps {
    * the same reviewer, so "the report has been delivered" is this same call with
    * a `delivered` outcome rather than a second dep — and it has to go through the
    * FEED rather than through the component, because a button whose used-state
-   * lived in one `useState` would still be armed in a popped-out Events window
-   * showing the same list.
+   * lived in one `useState` would still be armed on a card that was drawn anew,
+   * as one that is popped out is.
    */
   raise: (authorSessionId: string, dispatch: DispatchResultDto) => void;
   /**
@@ -425,7 +425,7 @@ export class DispatchResults {
    * awaits a window acknowledgement with an 8-second ceiling, so a second call
    * arriving inside that window would find the entry still there and deliver the
    * report TWICE. The renderer disarms its button, but that guards one component:
-   * the Events drawer and a popped-out Events window can show the same row, and
+   * a card that is drawn anew has a fresh one, and
    * the channel guards nothing at all. Reserved here, released on refusal.
    */
   async inject(reviewer: unknown): Promise<DispatchInjectResult> {
@@ -469,8 +469,7 @@ export class DispatchResults {
     }
     this.held.delete(reviewer);
     // AND THE ROW SAYS SO (#950 review). The button's "already used" state used
-    // to live only in the component, so re-opening the drawer — or looking at the
-    // same row in a popped-out Events window — offered a button that would now
+    // to live only in the component, so a card drawn anew offered a button that would now
     // answer "no longer being held", an error for something that worked.
     //
     // ⚠️ MARKED, NOT REMOVED, and the difference cost a red e2e to learn. Taking

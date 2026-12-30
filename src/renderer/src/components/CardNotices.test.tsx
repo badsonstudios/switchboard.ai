@@ -1,0 +1,331 @@
+// @vitest-environment jsdom
+// What a session says on its own card beside its conversation (issue 2334): a
+// returned review (P2-E13-05), a loop (#1668), a changed conversation (#539).
+// Each was a row or a notice of the Events panel.
+//
+// What a real app cannot produce on demand is here: a delivery that refuses, a
+// report that was cut, a reviewer that finished with nothing to say. The round
+// trip itself is `e2e/dispatch.spec.ts`.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { initI18nForTests } from '../i18n/test-i18n';
+import en from '../../../shared/i18n/locales/en.json';
+import { CardNotices } from './CardNotices';
+import type { EventDto, RailSession } from '../model/types';
+import type { DispatchResultDto } from '../../../shared/dispatch-result';
+import type { LoopingDto } from '../../../shared/repeated-failure';
+import type { HistoryRepairNotice } from '../../../shared/history-repair';
+import { ipcRefusal } from '../../../shared/ipc/refusal';
+import { registerPromptPort } from '../lib/prompt-port';
+import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
+import { followHistoryRepairs, resetHistoryRepairsForTests } from '../lib/history-repairs';
+import { sessionStore } from '../store/session-store';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+
+let root: Root | null = null;
+let host: HTMLElement;
+
+const inject = vi.fn();
+const dismiss = vi.fn();
+const interrupt = vi.fn();
+const opened = vi.fn();
+const showConversation = vi.fn();
+const dismissHistoryRepair = vi.fn();
+let repairs: HistoryRepairNotice[] = [];
+
+const result = (over: Partial<DispatchResultDto> = {}): DispatchResultDto => ({
+  reviewer: 'live-reviewer',
+  reviewerName: 'Review of Alpha',
+  templateName: 'Code Reviewer',
+  outcome: 'reported',
+  headline: 'This change does not work.',
+  chars: 2867,
+  truncated: false,
+  ...over,
+});
+const review = (over: Partial<DispatchResultDto> = {}, id = 7): EventDto => ({
+  id,
+  sessionId: 'live-a',
+  kind: 'dispatch-result',
+  at: '2026-09-26T10:00:00.000Z',
+  dispatch: result(over),
+});
+const loop = (over: Partial<LoopingDto> = {}): EventDto => ({
+  id: 9,
+  sessionId: 'live-a',
+  kind: 'looping',
+  at: '2026-12-14T10:00:00.000Z',
+  looping: { count: 8, windowMinutes: 20, tool: 'Bash', line: 'FAIL src/a.test.ts > adds', seq: 42, ...over },
+});
+
+const card = (id: string, title: string, liveId: string): RailSession => ({ id, title, status: 'idle', liveId });
+const author = card('card-a', 'Alpha', 'live-a');
+const reviewer = card('card-reviewer', 'Review of Alpha', 'live-reviewer');
+
+async function render(
+  events: readonly EventDto[],
+  opts: { sessions?: RailSession[]; visible?: boolean; cardId?: string } = {}
+): Promise<void> {
+  await act(async () => {
+    sessionStore.setSessions(opts.sessions ?? [author]);
+    sessionStore.setEvents([...events]);
+    root!.render(
+      <CardNotices
+        cardId={opts.cardId ?? 'card-a'}
+        title="Alpha"
+        visible={opts.visible ?? true}
+        showConversation={showConversation}
+      />
+    );
+  });
+}
+
+const q = (sel: string): HTMLElement | null => host.querySelector<HTMLElement>(sel);
+async function click(el: Element | null): Promise<void> {
+  if (!el) throw new Error('nothing to click');
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+}
+
+beforeEach(async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  for (const f of [inject, dismiss, interrupt, opened, showConversation, dismissHistoryRepair]) f.mockReset();
+  inject.mockResolvedValue({ ok: true, submitted: false });
+  interrupt.mockResolvedValue(true);
+  repairs = [];
+  (window as unknown as { switchboard: unknown }).switchboard = {
+    dispatch: { inject },
+    events: { dismiss },
+    sessions: {
+      interrupt,
+      dismissHistoryRepair,
+      historyRepairs: () => Promise.resolve(repairs),
+      onHistoryRepair: () => () => undefined,
+    },
+  };
+  sessionStore.mapLiveToCard('live-a', 'card-a');
+  sessionStore.mapLiveToCard('live-b', 'card-b');
+  setSessionOpener(opened);
+  document.body.innerHTML = '';
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await initI18nForTests();
+});
+
+afterEach(async () => {
+  const r = root;
+  root = null;
+  await act(async () => {
+    r?.unmount();
+    sessionStore.setEvents([]);
+    sessionStore.setSessions([]);
+  });
+  resetSessionOpenerForTest();
+  resetHistoryRepairsForTests();
+});
+
+describe('whose notices a card shows', () => {
+  it('its own, and nothing for another card or for a plain status row', async () => {
+    await render([review(), { ...loop(), sessionId: 'live-b' }, { id: 1, sessionId: 'live-a', kind: 'done', at: '' }]);
+    expect([...host.querySelectorAll('[data-card-notice]')].map((n) => n.getAttribute('data-card-notice'))).toEqual([
+      'review',
+    ]);
+  });
+
+  it('stays when it is marked as seen: the findings may still be wanted', async () => {
+    await render([{ ...review(), seen: true }]);
+    expect(q('[data-inject-findings]')).not.toBeNull();
+  });
+});
+
+describe('a session it dispatched has finished', () => {
+  it('names the role and the session that wore it', async () => {
+    await render([review()]);
+    expect(host.textContent).toContain('Code Reviewer');
+    expect(host.textContent).toContain('Review of Alpha');
+    expect(host.textContent).not.toContain(en.status.done);
+  });
+
+  it('shows the first line the reviewer wrote, and no invented count', async () => {
+    await render([review()]);
+    expect(q('[data-testid="review-headline"]')?.textContent).toBe('This change does not work.');
+    expect(host.textContent).not.toMatch(/\d+\s+findings/i);
+  });
+
+  it('injects with the REVIEWER as the handle', async () => {
+    await render([review()]);
+    await click(q('[data-inject-findings]'));
+    expect(inject).toHaveBeenCalledWith('live-reviewer');
+  });
+
+  // both sentences come off the row main files again, never off the click
+  it('says the findings are waiting once they have been handed over', async () => {
+    await render([review({ outcome: 'delivered', chars: 0, submitted: false })]);
+    expect(host.textContent).toContain('findings waiting in this session');
+    expect(q('[data-inject-findings]')).toBeNull();
+    expect(q('[data-testid="review-headline"]')).not.toBeNull();
+  });
+
+  it('...and says so differently when they went straight in', async () => {
+    await render([review({ outcome: 'delivered', chars: 0, submitted: true })]);
+    expect(host.textContent).toContain('findings sent straight into this session');
+    expect(host.textContent).not.toContain('waiting in this session');
+  });
+
+  it('prints the refusal and KEEPS the button', async () => {
+    inject.mockResolvedValue({ ok: false, reasonKey: 'undelivered', detail: 'that card was closed' });
+    await render([review()]);
+    await click(q('[data-inject-findings]'));
+    const refused = q('[data-testid="review-refused"]');
+    expect(refused?.textContent).toBe(en.events.dispatch.refused.undelivered);
+    expect(refused?.getAttribute('title')).toBe('that card was closed');
+    await click(q('[data-inject-findings]'));
+    expect(inject).toHaveBeenCalledTimes(2);
+  });
+
+  it('launders a brokered refusal rather than reading `ok` off it', async () => {
+    inject.mockResolvedValue(ipcRefusal('dispatch:inject', 'capability-not-held'));
+    await render([review()]);
+    await click(q('[data-inject-findings]'));
+    expect(q('[data-testid="review-refused"]')?.textContent).toBe(en.events.dispatch.noAnswer);
+    expect(q('[data-inject-findings]')).not.toBeNull();
+  });
+
+  it('survives the channel itself throwing', async () => {
+    inject.mockRejectedValue(new Error('no such channel'));
+    await render([review()]);
+    await click(q('[data-inject-findings]'));
+    const refused = q('[data-testid="review-refused"]');
+    expect(refused?.textContent).toBe(en.events.dispatch.refused.channel);
+    expect(refused?.getAttribute('title')).toContain('no such channel');
+  });
+
+  it('offers no inject when the session finished with nothing to say, and still says it finished', async () => {
+    await render([review({ outcome: 'silent', chars: 0, headline: undefined })], { sessions: [author, reviewer] });
+    expect(q('[data-inject-findings]')).toBeNull();
+    expect(host.textContent).toContain('Code Reviewer');
+    expect(q('[data-open-reviewer]')).not.toBeNull();
+  });
+
+  it('offers the inject for a session that ENDED after writing something', async () => {
+    await render([review({ outcome: 'ended' })]);
+    expect(q('[data-inject-findings]')).not.toBeNull();
+  });
+
+  it('says when the report was shortened to fit', async () => {
+    await render([review({ truncated: true })]);
+    expect(host.textContent).toContain(en.events.dispatch.truncated);
+  });
+
+  it('"Open it" goes to the REVIEWER', async () => {
+    await render([review()], { sessions: [author, reviewer] });
+    await click(q('[data-open-reviewer]'));
+    expect(opened).toHaveBeenCalledWith('card-reviewer', 'card-notice');
+  });
+
+  it('says the reviewer is gone instead of offering a button that cannot work', async () => {
+    await render([review()]);
+    expect(q('[data-open-reviewer]')).toBeNull();
+    expect(host.textContent).toContain(en.events.dispatch.reviewerGone);
+    expect(q('[data-inject-findings]')).not.toBeNull();
+  });
+
+  it('"Got it" puts THIS notice away, by its own id', async () => {
+    await render([review(), review({ reviewer: 'live-other', reviewerName: 'Second' }, 8)]);
+    await click(host.querySelectorAll('[data-notice-got-it="review"]')[1]);
+    expect(dismiss.mock.calls).toEqual([[8]]);
+  });
+});
+
+describe('a session going in circles', () => {
+  it('says how many times in how long, and quotes the line', async () => {
+    await render([loop()]);
+    expect(host.textContent).toContain('Same failure 8 times in the last 20 minutes');
+    expect(q('[data-testid="looping-line"]')?.textContent).toBe('FAIL src/a.test.ts > adds');
+  });
+
+  it('renders the quoted line as TEXT, never as markup', async () => {
+    await render([loop({ line: '<img src=x onerror=alert(1)><b>bold</b>' })]);
+    const quote = q('[data-testid="looping-line"]')!;
+    expect(quote.querySelector('img, b')).toBeNull();
+    expect(quote.textContent).toBe('<img src=x onerror=alert(1)><b>bold</b>');
+  });
+
+  it('offers Peek, Stop and Got it, named after the session', async () => {
+    await render([loop()]);
+    const buttons = [...q('[data-card-notice="looping"]')!.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Peek', 'Stop', 'Got it']);
+    expect(buttons.slice(0, 2).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Peek at the last failure in Alpha',
+      'Stop Alpha',
+    ]);
+  });
+
+  it('Stop is the session’s ordinary interrupt', async () => {
+    await render([loop()]);
+    await click(q('[data-looping-stop]'));
+    expect(interrupt).toHaveBeenCalledWith('live-a');
+  });
+
+  it('Peek puts the conversation in front and jumps to the last failure’s block', async () => {
+    const jump = vi.fn(() => true);
+    const off = registerPromptPort('live-a', {
+      prompts: () => [],
+      truncated: () => false,
+      jump,
+      jumpToAgent: () => false,
+      recall: () => {},
+    });
+    try {
+      await render([loop({ seq: 77 })]);
+      await click(q('[data-looping-peek]'));
+      expect(showConversation).toHaveBeenCalled();
+      expect(jump).toHaveBeenCalledWith(77);
+      expect(interrupt).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('Stop is greyed, with the reason, when the session’s AI cannot be stopped from here', async () => {
+    (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions.controls = () =>
+      Promise.resolve({ ai: 'Codex', has: [] });
+    await render([loop()]);
+    await act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    });
+    const stop = q('[data-looping-stop]') as HTMLButtonElement;
+    expect(stop.disabled).toBe(true);
+    expect(stop.title).toContain('Codex');
+  });
+
+  it('"Got it" puts it away', async () => {
+    await render([loop()]);
+    await click(q('[data-notice-got-it="looping"]'));
+    expect(dismiss.mock.calls).toEqual([[9]]);
+  });
+});
+
+describe('the app moved it to another conversation', () => {
+  it('says which card and what happened, until it is read', async () => {
+    repairs = [
+      { id: 'adopted:card-a:x', kind: 'adopted', cardId: 'card-a', cardTitle: 'Alpha', nativeSessionId: 'x' },
+      { id: 'adopted:card-b:y', kind: 'adopted', cardId: 'card-b', cardTitle: 'Beta', nativeSessionId: 'y' },
+    ];
+    await act(async () => void followHistoryRepairs());
+    await render([]);
+    const notice = q('[data-card-notice="history"]');
+    expect(notice?.textContent).toContain('“Alpha” had lost track of its conversation');
+    expect(notice?.getAttribute('role')).toBe('status');
+    expect(host.textContent).not.toContain('Beta');
+    await click(q('[data-notice-got-it="history"]'));
+    expect(dismissHistoryRepair).toHaveBeenCalledWith('adopted:card-a:x');
+    expect(q('[data-card-notice="history"]')).toBeNull();
+  });
+});

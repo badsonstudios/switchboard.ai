@@ -174,7 +174,7 @@ export class Notifier {
 
   private localSignal(prefs: NotificationPrefs, replacesBeep = false): void {
     try {
-      // The signal model (Dan 2026-07-22): SOUND always + the Events panel;
+      // The signal model (Dan 2026-07-22): SOUND always + the lit row;
       // taskbar flash when backgrounded. Everything else is a rule.
       //
       // P2-E14-05a: with per-session cues switched on, the cue IS this sound —

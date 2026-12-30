@@ -1,5 +1,5 @@
 // Gated tool calls on the Direct transport, and the attention they must NOT
-// raise: no status / beep / Events row when allow-all answers in main (#319),
+// raise: no status / beep / event when allow-all answers in main (#319),
 // and no hook `Notification` faking a permission the CLI never asked for (#313).
 //
 // Split out of `stream.spec.ts` by #626 (move-only). See that file's header for
@@ -19,19 +19,13 @@ import { tempProjectFolder, teardown } from './fixtures/stream-session';
 /**
  * "No permission request ever reached the attention queue."
  *
- * Read off the events TAB rather than the drawer's rows (P2-E14-01): the drawer
- * is collapsed by default now, so counting rows in it would pass for the wrong
- * reason — there would be nothing in the DOM to count whatever the feed thinks.
- * Opening it is worse here than elsewhere, because it overlays the right edge
- * of the workspace and these tests go on to click buttons underneath it.
- *
- * The tab is always visible and always current, and `data-hottest` answers this
- * exact question: `needs-permission` is the TOP of the queue's priority ladder
+ * Read off the status bar's count, which is always visible and always current;
+ * its `data-hottest` answers this exact question: `needs-permission` is the TOP of the queue's priority ladder
  * (lib/queue.ts), so if one had arrived it would be the hottest thing there —
  * no other kind can outrank it and hide it.
  */
 async function noPermissionInQueue(w: Page): Promise<void> {
-  await expect(w.getByTestId('events-tab')).not.toHaveAttribute(
+  await expect(w.getByTestId('status-attention')).not.toHaveAttribute(
     'data-hottest',
     'needs-permission'
   );
@@ -52,16 +46,16 @@ test.afterAll(async () => teardown());
 //
 // #310 killed the handoff banner and left the rest of the promise unkept. Dan
 // still got a BEEP and a taskbar flash on every gated call of an allow-all
-// Direct session, plus an Events row, because the verdict lived only in the
+// Direct session, plus a row in the event feed, because the verdict lived only in the
 // renderer: `sessions:allowAllSession` told `HookListener` (which passes stream
 // sessions straight through) and nothing else, so every call still travelled
 // main -> renderer -> main, and `streamStatusEvent` mapped it to
 // `permission-held` on the way — `apply` -> `onStatusChange` -> `feed.ingest` ->
-// ATTENTION -> `Notifier.shell.beep()` -> taskbar flash -> an Events row.
+// ATTENTION -> `Notifier.shell.beep()` -> taskbar flash -> a row in the feed.
 //
 // The beep is not observable from here. THE STATUS IT HANGS OFF IS, and it is
 // the same signal: nothing reaches the Notifier that did not first become a
-// status change, and nothing becomes an Events row either. So a turn that never
+// status change, and nothing becomes a row in the feed either. So a turn that never
 // enters `needs-permission` is a turn that cannot have beeped.
 //
 // `!permhang` again, for #310's reason and one more. It models the silence a
@@ -81,7 +75,7 @@ test.describe('allow-all in Direct mode answers at the server (#319)', () => {
 
   const permissionRow = 'nav .rail-row[data-session-status="needs-permission"]';
 
-  test('a gated call raises no attention at all: no status, no Events row', async () => {
+  test('a gated call raises no attention at all: no status, no event', async () => {
     test.setTimeout(90_000);
     const folder = tempProjectFolder();
     a = await launchApp({
@@ -164,7 +158,7 @@ test.describe('allow-all in Direct mode answers at the server (#319)', () => {
 // permission arrives on the control channel, so the hook route is a duplicate at
 // best and a false alarm at worst — the nudge landing after a request was
 // answered, dragging a working card back to "needs permission" with nothing held
-// and no bar to answer. That is the beep, the taskbar flash and the Events row
+// and no bar to answer. That is the beep, the taskbar flash and the event
 // Dan reported, for a question that does not exist.
 //
 // THE FAKE FIRES IT ITSELF (`!notify`), and that is the point of the seam rather

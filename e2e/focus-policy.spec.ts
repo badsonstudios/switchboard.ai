@@ -24,7 +24,8 @@ import {
   persistedUi,
   readWorkspaceFile,
   writeWorkspaceFile,
-  openEventsDrawer,
+  eventKinds,
+  expectQueue,
   permissionHolder,
   setOnFrontCard,
   readOnFrontCard,
@@ -44,8 +45,6 @@ const groups = (w: Page) => w.locator('.dv-groupview');
  *  since the row of lamps was removed (#1164) */
 const listed = (w: Page, title: string) =>
   w.locator('nav .rail-row', { hasText: title }).first();
-const eventRows = (w: Page) => w.locator('[data-event-kind]');
-const nextUp = (w: Page) => w.locator('[data-event-kind][data-next="true"]');
 
 /** The session the workspace is FOCUSED on — the rail marks its row current,
  *  from dockview's own active panel, so this is the app's answer not the
@@ -225,15 +224,12 @@ test.describe('focus-stealing policy (E9-10)', () => {
     await expect(focused(w)).toHaveText(new RegExp(first));
 
     await permissionHolder(a)(second);
-    // the event lands — the log still has it, and so does the rail. The drawer
-    // is collapsed by default (P2-E14-01), and this test reads BOTH a presence
-    // and an absence off its rows, so it has to be open for either to mean
-    // anything.
-    await openEventsDrawer(w);
-    await expect(eventRows(w)).toHaveCount(1, { timeout: 20_000 });
+    // the event lands — the log still has it, and so does the rail
+    await expect.poll(() => eventKinds(w), { timeout: 20_000 }).toEqual(['needs-permission']);
+    await expect(listed(w, second)).toHaveAttribute('data-session-status', 'needs-permission');
     // ...but nothing is next up, so Ctrl+Space has nowhere to go and the count
     // that enables it is zero
-    await expect(nextUp(w)).toHaveCount(0);
+    await expectQueue(w, 0);
     await expect(focused(w)).toHaveText(new RegExp(first));
 
     // the OTHER session is not silenced, and proves the filter is per session
@@ -241,7 +237,7 @@ test.describe('focus-stealing policy (E9-10)', () => {
     // and we have just been clicking, so its finishing would be SEEN at once
     // and never queued, #1219. A permission is never cleared by looking.)
     await permissionHolder(a)(first);
-    await expect(nextUp(w)).toHaveCount(1, { timeout: 20_000 });
+    await expectQueue(w, 1, 'needs-permission');
 
     // and the choice is in the blob, and comes back saying the same thing
     const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{

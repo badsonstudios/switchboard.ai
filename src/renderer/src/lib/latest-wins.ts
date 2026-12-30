@@ -19,10 +19,10 @@
 // in 12 without this guard, 24/24 (and a further 24/24 under load) with it.
 // Full forensics are on issue #251.
 //
-// This is a RELATED but different rule to the one the events list already has
+// This is a RELATED but different rule to the one the feed already has
 // (`App.tsx`, "pushes always win", review P1 #15). That one is push-vs-pull: a
 // value delivered by an event beats a list() answer still in flight. This one
-// is pull-vs-pull: a newer snapshot beats an older one. The events list cannot
+// is pull-vs-pull: a newer snapshot beats an older one. The feed cannot
 // simply adopt `latestWins` — it would lose the push half — so the two guards
 // stay separate.
 //

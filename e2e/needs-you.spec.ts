@@ -4,8 +4,8 @@
 // The rules (what is held back, what is said, what a press too soon does) are
 // unit tests: `NeedsYou.test.tsx`. What only the app can show: the answer
 // arrives in the session that asked, whichever project it is in, and the screen
-// does not move for it; the block, the session's own bar and Events are one
-// request; the five minutes end it here too; and it fits a narrow list in all
+// does not move for it; the block and the session's own bar are one request;
+// the five minutes end it here too; and it fits a narrow list in all
 // three looks. The PM session's strip is in `pm-worker-asks.spec.ts`.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';

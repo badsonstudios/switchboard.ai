@@ -16,9 +16,9 @@
 // PERSISTED UNTIL ACKNOWLEDGED, and that is the whole point rather than a
 // nicety. Both repairs are one-time by construction — after an adoption the
 // card's head IS the adopted id, and after a cede the collision is gone — so
-// nothing would ever re-announce them. A notice held only in memory, behind a
-// drawer that is collapsed by default, is therefore lost for good the first time
-// the user works a session and quits without opening it, and the app has
+// nothing would ever re-announce them. A notice held only in memory
+// is therefore lost for good the first time the user quits without having read
+// it, and the app has
 // silently rewritten which conversation a card is in. That is exactly the state
 // this feature exists to make impossible, so the notice outlives the run and
 // leaves only when it is dismissed.
@@ -55,7 +55,7 @@ export function historyRepairId(
 /**
  * How many of these the app will hold. A hand-edited or badly duplicated
  * workspace can collide a dozen cards on one id, and a notice slot that grew
- * without bound would push the events list off the bottom of the drawer — and
+ * without bound would push the workspace off the screen — and
  * this list is written to the workspace file, so unbounded means unbounded on
  * disk. The rest are still in the log, which is where a case that extreme
  * belongs.

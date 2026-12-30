@@ -4,7 +4,7 @@
 // command: it runs the tests, gets the same error, makes a small edit, and runs
 // them again. The busy ring keeps spinning, so nothing says it is stuck. This
 // module notices that pattern from what the CLI already streams (tool calls
-// and their results) and asks for ONE quiet Events row. Dan, 2026-12-14: "One
+// and their results) and asks for ONE quiet notice on its card. Dan, 2026-12-14: "One
 // quiet Events item when a session hits the same failure many times; Peek and
 // Stop only, it never stops anything by itself."
 //

@@ -297,6 +297,7 @@ export const CHANNEL_CAPABILITIES = {
   // NOT `events.write`: the event is where the button lives, not what it moves.
   'dispatch:inject': 'sessions.write',
   'events:ack': 'events.write',
+  'events:seen': 'events.write',
   'events:dismiss': 'events.write',
   'events:list': 'events.read',
   // read a file's contents — scope-checked, size-capped and refused in MAIN

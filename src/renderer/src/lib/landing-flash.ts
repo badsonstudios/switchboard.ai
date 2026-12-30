@@ -1,7 +1,7 @@
 // "You landed here" — the brief outline on a session you just asked for
 // (#1456).
 //
-// Picking a session from any list (the rail, the tab pills, the Events drawer,
+// Picking a session from any list (the rail, the tab pills,
 // the palette, a toast) moves you to it. In a busy grid, or in a window that has
 // just come forward, the eye still has to find WHICH pane that was, so the pane
 // outlines itself in the app's accent and the outline fades.

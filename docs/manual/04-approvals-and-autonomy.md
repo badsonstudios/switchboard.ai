@@ -92,8 +92,8 @@ Five buttons:
   the request names a file: a shell command has nothing to scope it to.
 - **Allow all (this session)** — stop asking for this session. It means it:
   from that click on, switchboard answers for you the moment Claude asks.
-  Nothing appears on screen, nothing beeps, the taskbar doesn't flash, and no
-  entry lands in the Events drawer. It also keeps working with the window
+  Nothing appears on screen, nothing beeps, the taskbar doesn't flash, and nothing
+  is counted. It also keeps working with the window
   minimised or closed — the answer is given inside switchboard, not by the part
   of it you can see. Resets when the session restarts.
 - **Deny** — refuse. Claude is told you made the call deliberately, and that it
@@ -114,7 +114,6 @@ from the others.
 | **The session itself**, in the bar just above its prompt box | Everything: the full diff, all five buttons, and a reply in words |
 | **[Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place)**, at the top of the Sessions list | **Allow**, **Deny**, and a question's choices, for every project, without leaving where you are |
 | **The project's PM**, above its message box and on its board | What its worker sessions ask. See [When a worker session asks](#when-a-worker-session-asks) |
-| **The Events drawer** | **Allow**, **Allow all** and **Deny**. See [Answering a permission without leaving the drawer](09-notifications.md#answering-a-permission-without-leaving-the-drawer) |
 | **The card above the workspace** | One answer for several sessions that ask the same thing. See [When several sessions ask the same thing](#when-several-sessions-ask-the-same-thing) |
 | **A notification** | **Deny**, and **Allow** when it can show all you would allow. Only if you turned them on. See [Answering a permission from the pop-up itself](09-notifications.md#answering-a-permission-from-the-pop-up-itself) |
 
@@ -199,7 +198,7 @@ not pulse.
 
 **Approve all in this file** and **Allow all (this session)** both set something
 *standing* — the session stops asking, and from then on you see nothing at all:
-no bar, no entry in the Events drawer, no sound. That is the point of them, and
+no bar, no line in **Needs you**, no sound. That is the point of them, and
 it is also why they need a way back.
 
 **The card's ⋯ menu has a STANDING APPROVALS section.** It is always there, and
@@ -270,8 +269,8 @@ one go, and picks up from there.
 - The plain **Deny** is unchanged and still one click. You never have to explain
   yourself.
 
-The same **Deny…** button is on each held request in the Events drawer, so you
-can refuse with a reason without opening the session at all. It is deliberately
+It is on the session's own bar only. **Needs you** has a plain **Deny**, and
+**Open session** to come here. It is also deliberately
 *not* on the shared card when several sessions are asking the same thing: one
 explanation can't honestly stand in for several different requests, so that card
 offers plain Allow and Deny and leaves the explaining to each session's own card.

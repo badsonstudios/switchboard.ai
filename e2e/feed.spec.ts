@@ -162,7 +162,7 @@ test.describe('Feed view (E12-06)', () => {
     // Dockview HIDES a background panel and the browser resets a hidden
     // element's scrollTop to 0, so returning to a session you had scrolled up
     // in dumped you at the very top — the tail-pin only knew how to reach the
-    // bottom. Dan hit it by clicking a finished session's Events row.
+    // bottom. Dan hit it by clicking a finished session's row in the Events panel (since removed).
     const folder = tempProjectFolder();
     const other = tempProjectFolder();
     a = await launchApp({ seedFolder: folder });

@@ -303,7 +303,7 @@ export function notifyWhenDoneFor(rules: readonly Rule[], cardId: string): boole
  * fired for every attention event whenever `osToasts` was on:
  *
  * - **No toast while the window is focused.** A popup over the window the user
- *   is already reading is noise; the Events panel and the sound already told
+ *   is already reading is noise; the Sessions list and the sound already told
  *   them (§5.9 signal model).
  * - **Crashes are excepted.** A session that DIED is not an attention event
  *   competing for the user's evening — it is a thing that is not coming back

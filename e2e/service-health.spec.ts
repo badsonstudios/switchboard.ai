@@ -15,7 +15,6 @@ import { AddressInfo } from 'net';
 import {
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
   openSettingsTab,
   closeSettings,
 } from './fixtures/app';
@@ -26,7 +25,6 @@ const stamp = (w: Page) =>
 
 const dot = (w: Page) => w.locator('[data-testid="service-health"]');
 const banner = (w: Page) => w.locator('[data-testid="service-health-banner"]');
-const incidentNotice = (w: Page) => w.locator('[data-events-notice="incident"]');
 
 /** One Statuspage-shaped page. `indicator`/`incidents` are swapped per launch. */
 class StubStatusPage {
@@ -100,14 +98,9 @@ test.describe('provider service health (E14-07)', () => {
     // and the corroboration strip is up but empty — the live region that has to
     // exist before it ever has anything to say
     await expect(banner(w)).toHaveText('');
-    // opened first: the incidents card lives in the events drawer, which is
-    // collapsed by default (P2-E14-01) — "no incident card" read off a shut
-    // drawer would be true even during an outage
-    await openEventsDrawer(w);
-    await expect(incidentNotice(w)).toHaveCount(0);
   });
 
-  test('an outage colours the dot, says so in words, and lists the incident in Events', async () => {
+  test('an outage colours the dot, says so in words, and names the incident', async () => {
     page.indicator = 'major';
     page.description = 'Partial System Outage';
     page.incidents = [
@@ -126,15 +119,20 @@ test.describe('provider service health (E14-07)', () => {
     await expect(dot(w)).toHaveAttribute('data-state', 'outage');
     await expect(dot(w)).toContainText('provider outage');
     await expect(dot(w)).toHaveAttribute('title', /Elevated API errors/);
-    // §5.14's "incidents become Events entries". The card is in the events
-    // drawer, so before opening it the COLLAPSED tab has to say that something
-    // is behind it — that secondary marker is the whole reason a notice can
-    // live in a surface that is shut by default (P2-E14-01, and the #425
-    // coordination note that put this card here).
-    await expect(w.getByTestId('events-tab')).toHaveAttribute('data-notice', 'true');
-    await openEventsDrawer(w);
-    await expect(incidentNotice(w)).toContainText('Elevated API errors');
-    await expect(incidentNotice(w)).toContainText('investigating');
+    await expect(dot(w)).toHaveAttribute('title', /investigating/);
+  });
+
+  // The status bar is the only place that says an incident (issue 2334), so a
+  // page that is still green over an open one has to be said in words as well.
+  test('an open incident on a page that still says all is well is said in words', async () => {
+    page.incidents = [
+      { id: 'inc-2', name: 'Slow sign-ins', status: 'monitoring', impact: 'none', shortlink: 'https://stspg.io/inc-2' },
+    ];
+    a = await launch();
+    const w = a.window;
+    await expect(stamp(w)).toBeVisible();
+    await expect(dot(w)).toContainText('provider incident');
+    await expect(dot(w)).toHaveAttribute('title', /Slow sign-ins/);
   });
 
   test('a degraded page is its own state, not an outage', async () => {

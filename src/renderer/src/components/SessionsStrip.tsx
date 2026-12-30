@@ -42,7 +42,7 @@ import { DND_TYPE } from '../lib/rail-dnd';
 import { edgeAtX, insertIndex } from '../lib/strip-drag';
 import type { CallingCards } from '../lib/queue';
 import { callTotal, finishedCount, needCount } from '../lib/rail-view';
-import { dismissWaiting, markAllSeen } from '../lib/seen';
+import { canMarkSeen, dismissWaiting, markAllSeen } from '../lib/seen';
 import { sessionStore } from '../store/session-store';
 import { useWaitingCounts } from '../lib/sibling-inbox';
 import { edgesByCall, sameEdgesByCall, type EdgesByCall } from '../lib/strip-overflow';
@@ -443,7 +443,7 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
     // up, the palette) gets its own Escape untouched; taking it would close
     // this list and leave that dialog one that will not close. An Escape with
     // focus stranded on <body> is nobody's, so it may as well put the list
-    // away, without being stopped. EventsDrawer does the same.
+    // away, without being stopped.
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       const at = e.target as Node | null;
@@ -732,7 +732,8 @@ function Strip(props: SessionsStripProps): React.JSX.Element {
           session: s,
           pinned: props.pinned.has(s.id),
           // ...or a "waiting" to dismiss: the same action since #1413
-          finished: (props.finished?.has(s.id) ?? false) || sessionStore.canDismissWait(s.id),
+          // ...and a crash, a loop or a returned review (issue 2334)
+          finished: (props.finished?.has(s.id) ?? false) || canMarkSeen(s.id),
         },
         {
           diff: () => {

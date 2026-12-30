@@ -1,6 +1,5 @@
 // #1668: a "same failure again and again" row in the attention queue. It is
-// queued (Events lists it, Ctrl+Space walks to it, the Needed filter keeps
-// it), in the band of a returned review, and it counts as "needs you" the way
+// queued (Ctrl+Space walks to it), in the band of a returned review, and it counts as "needs you" the way
 // that row does: a row with buttons on it, nothing blocked.
 import { describe, it, expect } from 'vitest';
 import { AttentionEvent, attentionQueue, callOf, callingCards, queueable } from './queue';

@@ -1766,44 +1766,23 @@ export async function clickClosingItsWindow(target: Locator, timeoutMs = 15_000)
 // `SWITCHBOARD_TRANSPORT=pty`; what is gone is the way to LOOK at one.
 
 /**
- * Open the events drawer (P2-E14-01, Shape B).
- *
- * The Events panel is no longer a permanent column: it is a drawer, collapsed
- * by default to a tab on the workspace's right edge. So every spec that asserts
- * anything about the queue's ROWS has to open it first — and, importantly, has
- * to keep doing so for the assertions that count rows DOWN. `toHaveCount(0)`
- * against a shut drawer passes for the wrong reason: there is nothing in the
- * DOM to count, whatever the feed thinks.
- *
- * Idempotent, because several specs open it inside a helper that a test may
- * have already called. Clicking a second time would shut it again.
- */
-/**
  * "The turn completed" — the state machine reporting a `result` message off the
  * stream, i.e. the CLI closed the turn rather than the text merely arriving.
  *
- * This used to be read as the word **"Done."** on the Events panel's row, in
- * both the fake-stream specs and the real-CLI lane. The word is still there,
- * but the panel is a drawer now and shut by default (P2-E14-01), so a page-text
- * match for it fails in the positive case and passes vacuously in the negative
- * one. The same fact is on the collapsed tab, which is always on screen: a
- * `done` event is the only thing a one-session turn queues, so it is both the
- * whole count and the hottest kind.
- *
- * Opening the drawer instead would be worse — these tests go on to type into
- * the composer, and the drawer overlays the workspace.
+ * Read off main's feed, not off the page: a `done` event is the only thing a
+ * one-session turn files.
  *
  * Shared out of `stream.spec.ts` rather than copied because the copy is exactly
  * what went wrong: `real-claude.spec.ts` is opt-in behind `SWITCHBOARD_REAL_E2E`
  * and its two assertions were missed by the first sweep, so nothing caught them.
  */
 export async function expectTurnCompleted(window: Page, timeout = 30_000): Promise<void> {
-  // ASKED OF THE FEED ITSELF since #1219, not read off the tab's count. A turn
-  // that finishes on the card in front of someone who is using the window is
-  // SEEN at once: its `done` becomes `ready` and is never queued, so the tab
-  // would say 0. These tests have always just typed the prompt, which is
-  // exactly that. The fact wanted here is "the turn closed", and both kinds
-  // say it; a session that is still running has neither.
+  // ASKED OF THE FEED ITSELF since #1219, not read off a count. A turn that
+  // finishes on the card in front of someone who is using the window is SEEN at
+  // once: its `done` becomes `ready` and is never queued, so every count would
+  // say 0. These tests have always just typed the prompt, which is exactly that.
+  // The fact wanted here is "the turn closed", and both kinds say it; a session
+  // that is still running has neither.
   await expect
     .poll(
       () => eventKinds(window),
@@ -1813,7 +1792,7 @@ export async function expectTurnCompleted(window: Page, timeout = 30_000): Promi
 }
 
 /** the kinds main's feed is holding, in its own order */
-function eventKinds(page: Page): Promise<string[]> {
+export function eventKinds(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
     const list = (await window.switchboard.events.list()) as Array<{ kind: string }>;
     return list.map((e) => e.kind);
@@ -1824,15 +1803,25 @@ function eventKinds(page: Page): Promise<string[]> {
 export async function expectTurnStillRunning(window: Page): Promise<void> {
   // The FEED, like its sibling above, and for the same reason (#1219): a turn
   // that wrongly completed in front of someone typing would be seen at once
-  // and the tab's count would read 0 either way. A running turn has no row.
+  // and a count would read 0 either way. A running turn has no row.
   expect(await eventKinds(window)).toEqual([]);
 }
 
-export async function openEventsDrawer(window: Page): Promise<void> {
-  const tab = window.getByTestId('events-tab');
-  await tab.waitFor({ state: 'visible', timeout: 25_000 });
-  if ((await tab.getAttribute('aria-expanded')) !== 'true') await tab.click();
-  await window.getByTestId('events-drawer').waitFor({ state: 'visible', timeout: 15_000 });
+/**
+ * What the status bar says of the attention queue, the list Ctrl+Space walks:
+ * how many are waiting, and what kind is first. Read there because it is always
+ * on screen, and beside the rows main files (`eventKinds`), never instead of
+ * them: a row that is in the feed and not in the queue is a fact of its own.
+ */
+export async function expectQueue(
+  window: Page,
+  count: number,
+  first?: string,
+  timeout = 20_000
+): Promise<void> {
+  const bar = window.getByTestId('status-attention');
+  await expect(bar).toHaveAttribute('data-count', String(count), { timeout });
+  if (first) await expect(bar).toHaveAttribute('data-hottest', first, { timeout });
 }
 
 /**
@@ -2332,7 +2321,7 @@ export async function launchDirectToolTurn(prefix: string): Promise<DirectToolTu
  * own prompt, cleaned, so a card is not empty through the whole first turn), and a
  * card's §5.11 IDENTITY is its label when it has one. So a fixture that raises a
  * permission with `!perm held.sh` renames the card to `!perm held.sh`, and every
- * spec that asserts a toast, a digest row, an Events row or a rail row NAMES the
+ * spec that asserts a toast, a digest row or a rail row NAMES the
  * session — by its folder — starts reading the verb back. It cost a red CI run:
  * `quiet-hours.spec.ts` got `"!perm held.sh — needs permission"` where it wanted the
  * folder.
@@ -2507,8 +2496,8 @@ export function permissionHolderEdit(
  * or a toast rather than the bar itself.
  *
  * Goes through `sessions:decidePermission`, which is the SAME path the bar's own
- * button takes (`sessions/ipc.ts` hoists it so the bar, the batch band, the
- * Events row and the OS toast all share one decision path) — so this is not a
+ * button takes (`sessions/ipc.ts` hoists it so the bar, the batch band, "Needs
+ * you" and the OS toast all share one decision path) — so this is not a
  * back door, it is the same door without the pixels.
  *
  * Returns how many it answered, so a caller can assert it really had something
@@ -2604,7 +2593,7 @@ export async function poll<T>(fn: () => T | null, timeoutMs = 25_000): Promise<T
 /**
  * A poster that sends hook events to a card BY TITLE. Waits for the listener
  * to come up and for `expectSessions` tokens to appear, then resolves the
- * live-session-id -> card-title mapping the same way the Events panel does.
+ * live-session-id -> card-title mapping the way the app does.
  */
 export async function hookPoster(
   a: LaunchedApp,

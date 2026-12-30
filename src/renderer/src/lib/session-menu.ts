@@ -51,7 +51,7 @@ export interface SessionMenuFacts {
     conversation?: ConversationHandle;
   };
   pinned: boolean;
-  /** finished, and nobody has looked (#1219) */
+  /** there is something to mark as seen: finished work (#1219), or what `canMarkSeen` adds (issue 2334) */
   finished: boolean;
   /**
    * The popped-out window the menu is drawn in, when it is one (#1844): a

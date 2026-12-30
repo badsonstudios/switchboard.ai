@@ -8,8 +8,7 @@
 // drift the first time one host got a fix.
 //
 // NOT shared: the trigger button, or the decision of where the field goes. The
-// two hosts have genuinely different layout constraints and a component that
-// owned both would have to satisfy the stricter one everywhere:
+// host knows its own layout:
 //
 //   * **The card bar** (`FeedView`'s `ApprovalBar`) is a flex column whose BODY
 //     is the shrinkable part — heading, reason and buttons are `flexShrink: 0`
@@ -17,10 +16,8 @@
 //     Windows CI: `toBeInViewport` on Allow reported a ratio of ZERO). So the
 //     field has to sit ABOVE the button row and has to be able to shrink, or it
 //     becomes a new way to push Allow and Deny off a short window.
-//   * **The Events row** is a compact list item with no height budget at all,
-//     and its buttons go through a double-click disarm the field must respect.
 //
-// So each host places it and this file makes it behave.
+// So the host places it and this file makes it behave.
 //
 // ── WHY THE FIELD IS BOUNDED ON BOTH SIDES OF THE WIRE ──────────────────────
 //
@@ -42,8 +39,7 @@ import { MAX_DENIAL_REASON_CHARS } from '../../../shared/ipc/permissions';
  *
  *  1. **Floor on the root, sized for the textarea alone.** The root also holds
  *     the Send/Cancel row, so at the floor the textarea was handed
- *     `30 - buttons - gap` ≈ 5px — less than its own padding, and compact went
- *     negative. "A field the user cannot see what they are typing in is not a
+ *     `30 - buttons - gap` ≈ 5px — less than its own padding. "A field the user cannot see what they are typing in is not a
  *     field" was the comment on the line that produced exactly that.
  *  2. **Floor moved to the TEXTAREA, root left at `minBlockSize: 0`.** Now the
  *     root could be shrunk below its own content, and a flex item smaller than
@@ -66,19 +62,14 @@ import { MAX_DENIAL_REASON_CHARS } from '../../../shared/ipc/permissions';
  * the button row, and a field with no maximum would put an unbounded term in
  * that sum the moment someone gave the textarea `rows={4}`.
  */
-const FIELD = {
-  roomy: { min: 30, max: 70, chrome: 28 },
-  compact: { min: 24, max: 48, chrome: 23 },
-} as const;
+const FIELD = { min: 30, max: 70, chrome: 28 } as const;
 
 export function DenyFeedbackField(props: {
   /** send the typed objection — the host turns this into a deny carrying it */
   onSend: (reason: string) => void;
   /** close without answering; the request stays held */
   onCancel: () => void;
-  /** the Events row's cramped variant: smaller type, one row instead of two */
-  compact?: boolean;
-  /** disables the whole field — the Events row's double-click disarm */
+  /** disables the whole field — the host's double-click disarm */
   disabled?: boolean;
   /** what the trigger button's `aria-controls` points at */
   id?: string;
@@ -89,9 +80,7 @@ export function DenyFeedbackField(props: {
   // WHERE FOCUS CAME FROM, so cancel can put it back (review). Captured on
   // mount, before the focus below moves it. Without this, Escape unmounts the
   // focused element and focus falls to `document.body` — a keyboard user
-  // mid-answer has to Tab from the top of the document, and in the Events
-  // drawer `body` is the "stranded" branch that makes the NEXT Escape close the
-  // whole drawer.
+  // mid-answer has to Tab from the top of the document.
   const cameFrom = React.useRef<HTMLElement | null>(null);
   // Focus lands in the FIELD (done-when), not on the button that opened it. A
   // control that appears under the cursor with focus left behind is one the
@@ -123,7 +112,7 @@ export function DenyFeedbackField(props: {
   const keys = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Escape') {
       // `stopPropagation`, because Escape is also the app's "get me out of here"
-      // (the palette, the drawer, a popout). Cancelling this field should not
+      // (the palette, a dialog, a popout). Cancelling this field should not
       // also close the surface the held request is being read in.
       e.preventDefault();
       e.stopPropagation();
@@ -144,9 +133,8 @@ export function DenyFeedbackField(props: {
     // a session.
     props.onSend(text);
   };
-  const compact = props.compact === true;
-  const size = compact ? FIELD.compact : FIELD.roomy;
-  const fontSize = compact ? 10.5 : 11.5;
+  const size = FIELD;
+  const fontSize = 11.5;
   return (
     <div
       data-deny-feedback=""
@@ -162,8 +150,7 @@ export function DenyFeedbackField(props: {
            basis is ~4x larger, so the body gives first and nearly all of it.
            THE FLOOR IS HERE AND INCLUDES THE BUTTON ROW (see `FIELD`): a flex
            item shrunk below its own content overflows, and what it overflows
-           onto is Allow and Deny.
-           In the Events row the column is not flex and none of this applies. */
+           onto is Allow and Deny. */
         flexShrink: 1,
         minBlockSize: size.min + size.chrome,
         minInlineSize: 0,
@@ -175,16 +162,16 @@ export function DenyFeedbackField(props: {
         ref={ref}
         data-deny-feedback-input=""
         aria-label={t('denyFeedback.label')}
-        placeholder={t(compact ? 'denyFeedback.placeholderCompact' : 'denyFeedback.placeholder')}
+        placeholder={t('denyFeedback.placeholder')}
         value={text}
         maxLength={MAX_DENIAL_REASON_CHARS}
-        // DISABLED, not merely ignored on send (review). The Events row disarms
+        // DISABLED, not merely ignored on send (review). A host can disarm
         // its buttons for a beat after an answer; a box that still takes
         // keystrokes and swallows Enter looks live and is not.
         disabled={props.disabled}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={keys}
-        rows={compact ? 1 : 2}
+        rows={2}
         style={{
           inlineSize: '100%',
           boxSizing: 'border-box',

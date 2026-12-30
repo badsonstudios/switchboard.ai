@@ -8,7 +8,7 @@
 // `hook-listener.ts:771`) — on this transport a permission is a `can_use_tool`
 // on the control channel, and a debounced hook nudge with nothing held is a
 // false alarm. So not one test anywhere asserted that a Direct hold raises the
-// lamp, the count, the Events row, the attention queue, or obeys the
+// lamp, the count, the event's row, the attention queue, or obeys the
 // focus-stealing policy.
 //
 // The stimulus here is therefore a PROMPT, not a POST: `!perm` makes the fake
@@ -22,7 +22,8 @@ import path from 'path';
 import {
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
+  eventKinds,
+  expectQueue,
   streamPrompter,
   tempProjectFolder,
 } from './fixtures/app';
@@ -37,7 +38,6 @@ const DIRECT = { SWITCHBOARD_FAKE_PROVIDER: 'stream' };
 // always have; it is the list row.
 const lamp = (w: Page, title: string) => w.locator('nav .rail-row', { hasText: title }).first();
 const needCount = (w: Page) => w.locator('nav [data-rail-need]');
-const eventRows = (w: Page) => w.locator('aside [data-event-kind]');
 const activeTab = (w: Page) => w.locator('.dv-active-tab');
 const tabs = (w: Page) => w.locator('.dv-tabs-container .dv-tab');
 const rail = (w: Page) => w.locator('nav');
@@ -79,7 +79,7 @@ test.describe('a Direct hold raises attention (P2-E18-14)', () => {
   let a: LaunchedApp;
   test.afterEach(async () => a?.cleanup());
 
-  test('the lamp, the count, the Events row and the queue head all move', async () => {
+  test('the lamp, the count, the event and the queue head all move', async () => {
     // a launch plus four waits with generous individual budgets: over the 60s
     // default on a cold runner, and a retry costs ten minutes
     test.setTimeout(90_000);
@@ -93,11 +93,7 @@ test.describe('a Direct hold raises attention (P2-E18-14)', () => {
     // assertion below could be satisfied by the app simply doing nothing
     await expect(lamp(w, title)).toHaveAttribute('data-needs-you', 'false');
     await expect(needCount(w)).toHaveCount(0); // nobody waiting: no count at all
-    // read off the TAB, not the rows: the drawer is shut here (it is not opened
-    // until after the hold arrives), and "no rows" in a drawer with no DOM is
-    // true of a full queue too — which would gut the baseline this comment
-    // says is load-bearing
-    await expect(w.getByTestId('events-tab')).toHaveAttribute('data-count', '0');
+    await expectQueue(w, 0);
 
     const box = w.getByPlaceholder(/^Message .+…$/);
     await box.click();
@@ -111,30 +107,20 @@ test.describe('a Direct hold raises attention (P2-E18-14)', () => {
     await expect(lamp(w, title)).toHaveAttribute('data-needs-you', 'true');
     await expect(needCount(w)).toHaveAttribute('data-rail-need', '1');
 
-    // 2. the Events panel, and the attention QUEUE's head marker — the thing
-    //    Ctrl+Space walks. A row with no `data-next` is a log entry, not a
-    //    queue. The drawer is collapsed by default now (P2-E14-01), so it is
-    //    opened to read them and shut again before step 3 goes back to the
-    //    card: it OVERLAYS the right edge of the workspace, and the Allow
-    //    button below is a real click on a surface underneath it.
-    await openEventsDrawer(w);
-    await expect(eventRows(w)).toHaveCount(1, { timeout: 15_000 });
-    await expect(w.locator('aside [data-next="true"]')).toHaveAttribute(
-      'data-event-kind',
-      'needs-permission'
-    );
-    await w.getByTestId('events-tab').click();
-    await expect(w.getByTestId('events-drawer')).toHaveCount(0);
+    // 2. the event feed, and the head of the attention QUEUE — the thing
+    //    Ctrl+Space walks. A row that is in the first and not in the second is a
+    //    log entry, not something to do.
+    await expect.poll(() => eventKinds(w), { timeout: 15_000 }).toEqual(['needs-permission']);
+    await expectQueue(w, 1, 'needs-permission');
 
     // 3. answering it takes the whole apparatus back down, live. The bar
     //    carries the CLI's own prose, which is how we know this question came
     //    off `can_use_tool` and not off a hook payload.
     await expect(w.getByText(/sensitive file/)).toBeVisible();
     await w.getByRole('button', { name: 'Allow', exact: true }).click();
-    // read off the collapsed tab, which is always on screen: `needs-permission`
-    // is the top of the priority ladder, so it would be the hottest thing there
-    // if the hold had survived
-    await expect(w.getByTestId('events-tab')).not.toHaveAttribute(
+    // `needs-permission` is the top of the priority ladder, so it would be the
+    // hottest thing there if the hold had survived
+    await expect(w.getByTestId('status-attention')).not.toHaveAttribute(
       'data-hottest',
       'needs-permission',
       { timeout: 20_000 }

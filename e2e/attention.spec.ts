@@ -10,13 +10,13 @@ import {
   LaunchedApp,
   tempProjectFolder,
   hookPoster,
-  openEventsDrawer,
+  eventKinds,
+  expectQueue,
   permissionHolder,
 } from './fixtures/app';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const activeTab = (w: Page) => w.locator('.dv-active-tab');
-const eventRows = (w: Page) => w.locator('aside [data-event-kind]');
 
 test.describe('attention queue (E9-03)', () => {
   let a: LaunchedApp;
@@ -61,27 +61,16 @@ test.describe('attention queue (E9-03)', () => {
       hook_event_name: 'Notification',
       message: 'Claude needs input to continue',
     });
-    // The drawer is collapsed by default (P2-E14-01) and every assertion in
-    // this file is about what it LISTS — the queue's order, and the marker on
-    // the row the hotkey will take next. So it is opened once here, in the
-    // scene-setting, and stays open: closing chrome is E14-01's business and
-    // EventsDrawer.test.tsx's; this file is still about the queue.
-    await openEventsDrawer(w);
-    await expect(eventRows(w)).toHaveCount(3, { timeout: 15_000 });
+    await expectQueue(w, 3);
     return { w, post, titles };
   }
 
-  test('the panel lists the queue in priority order, not arrival order', async () => {
+  test('the first of the queue is by priority, not by arrival, and the status bar counts all three', async () => {
     const { w } = await threeWaitingSessions();
-    await expect
-      .poll(() => eventRows(w).evaluateAll((els) => els.map((e) => e.getAttribute('data-event-kind'))))
-      .toEqual(['needs-permission', 'needs-input', 'done']);
-    // the head is marked as where the hotkey goes
-    await expect(w.locator('aside [data-next="true"]')).toHaveCount(1);
-    await expect(w.locator('aside [data-next="true"]')).toHaveAttribute(
-      'data-event-kind',
-      'needs-permission',
-    );
+    expect((await eventKinds(w)).sort()).toEqual(['done', 'needs-input', 'needs-permission']);
+    // what is first is what colours the count: the approval, filed second of the three
+    await expectQueue(w, 3, 'needs-permission');
+    await expect(w.getByTestId('status-attention')).toContainText('3 waiting');
   });
 
   test('three sessions in different states clear in priority order under repeated Ctrl+Space', async () => {
@@ -94,16 +83,11 @@ test.describe('attention queue (E9-03)', () => {
     await w.keyboard.press(`${MOD}+3`);
     await expect(activeTab(w)).toContainText(titles.input);
 
-    const marked = w.locator('aside [data-next="true"]');
     await w.keyboard.press(`${MOD}+Space`);
     await expect(activeTab(w)).toContainText(titles.permission);
-    // the panel's marker MOVES with the walk — from press 2 on, a marker that
-    // stayed on the head would be pointing at a row the hotkey has left behind
-    await expect(marked).toHaveAttribute('data-event-kind', 'needs-input');
 
     await w.keyboard.press(`${MOD}+Space`);
     await expect(activeTab(w)).toContainText(titles.input);
-    await expect(marked).toHaveAttribute('data-event-kind', 'done');
 
     await w.keyboard.press(`${MOD}+Space`);
     await expect(activeTab(w)).toContainText(titles.done);
@@ -123,12 +107,12 @@ test.describe('attention queue (E9-03)', () => {
     // the fake then finishes that turn, so wait for it before sending the
     // session back to work, which is not an attention state: the feed drops
     // its item
-    await expect(w.locator('aside [data-event-kind="done"]')).toHaveCount(2, { timeout: 15_000 });
-    await post(titles.permission, { hook_event_name: 'UserPromptSubmit' });
-    await expect(eventRows(w)).toHaveCount(2, { timeout: 15_000 });
     await expect
-      .poll(() => eventRows(w).evaluateAll((els) => els.map((e) => e.getAttribute('data-event-kind'))))
-      .toEqual(['needs-input', 'done']);
+      .poll(async () => (await eventKinds(w)).filter((k) => k === 'done').length, { timeout: 15_000 })
+      .toBe(2);
+    await post(titles.permission, { hook_event_name: 'UserPromptSubmit' });
+    await expectQueue(w, 2, 'needs-input');
+    expect((await eventKinds(w)).sort()).toEqual(['done', 'needs-input']);
 
     // and the hotkey now goes to what is actually still waiting
     await w.keyboard.press(`${MOD}+1`);
@@ -143,16 +127,12 @@ test.describe('attention queue (E9-03)', () => {
     const w = a.window;
     const title = path.basename(folder);
     await expect(w.getByText(title).first()).toBeVisible({ timeout: 25_000 });
-    // opened deliberately, and this is the one test in the file where that is
-    // load-bearing rather than scene-setting: "no rows" read off a SHUT drawer
-    // is true of an empty queue and of a full one alike
-    await openEventsDrawer(w);
-    await expect(eventRows(w)).toHaveCount(0);
+    await expectQueue(w, 0);
 
     await w.keyboard.press(`${MOD}+Space`);
     // nothing moved, nothing broke, and no page error was thrown
     await expect(activeTab(w)).toContainText(title);
-    await expect(eventRows(w)).toHaveCount(0);
+    await expectQueue(w, 0);
   });
 
   // "the RENDERER never claims Ctrl+Space in a terminal (the hard rule)" stood

@@ -211,6 +211,50 @@ describe('EventFeed — dispatch results (P2-E13-05)', () => {
     expect(f.list().map((e) => e.kind)).toEqual(['needs-permission']);
   });
 
+  // issue 2334: an approval, a question, a crash and finished work are a
+  // session's own state, and nothing in the window can put one away
+  it.each(['needs-permission', 'needs-input', 'crashed', 'done'] as const)(
+    'dismiss refuses a %s row',
+    (kind) => {
+      const f = new EventFeed();
+      f.ingest(change('a', kind));
+      f.dismiss(f.list()[0].id);
+      expect(f.list().map((e) => e.kind)).toEqual([kind]);
+    }
+  );
+
+  it('markSeen keeps the row and marks it, once, and says so to the window', () => {
+    const f = new EventFeed();
+    f.ingest(change('a', 'crashed'));
+    const row = f.dispatchResult('a', result('reviewer'));
+    const heard: Array<unknown> = [];
+    f.onEvent((e) => heard.push(e));
+    f.markSeen(row.id);
+    f.markSeen(row.id);
+    expect(f.list().map((e) => [e.kind, e.seen])).toEqual([
+      ['crashed', undefined],
+      ['dispatch-result', true],
+    ]);
+    // null: nothing new to beep, toast or push about
+    expect(heard).toEqual([null]);
+  });
+
+  it.each(['needs-permission', 'needs-input'] as const)('markSeen refuses a %s row', (kind) => {
+    const f = new EventFeed();
+    f.ingest(change('a', kind));
+    f.markSeen(f.list()[0].id);
+    expect(f.list()[0].seen).toBeUndefined();
+  });
+
+  it('a second crash after a seen one is news again', () => {
+    const f = new EventFeed();
+    f.ingest(change('a', 'crashed'));
+    f.markSeen(f.list()[0].id);
+    f.ingest(change('a', 'working'));
+    f.ingest(change('a', 'crashed'));
+    expect(f.list().map((e) => [e.kind, e.seen])).toEqual([['crashed', undefined]]);
+  });
+
   it('dismissing an id nobody holds changes nothing and notifies nobody', () => {
     const f = new EventFeed();
     f.ingest(change('a', 'done'));

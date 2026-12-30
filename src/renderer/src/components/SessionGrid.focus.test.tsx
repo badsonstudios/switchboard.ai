@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Picking a session from a list lands on it (#1456): `focusCardIn`, the body of
 // the grid's `focusSession`, against a stand-in grid. Every list in the app (the
-// rail, the tab pills, the Events drawer, the palette, a toast) reaches it
+// rail, the tab pills, the palette, a toast) reaches it
 // through App's `focusSession`; the e2e covers the docked click end to end,
 // and the cross-window raise is a hand test (a popout is a second document that
 // Playwright cannot measure focus across).

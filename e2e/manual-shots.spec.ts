@@ -25,7 +25,6 @@ import {
   launchApp,
   LaunchedApp,
   onTestDisplay,
-  openEventsDrawer,
   openSettings,
   openSettingsTab,
   registerTempDir,
@@ -375,15 +374,13 @@ async function around(w: Page, targets: Locator[], pad = 28): Promise<Clip> {
   };
 }
 
-/** A PM session's board down to its last line, and up to the Events tab that lies over its right edge. */
+/** A PM session's board down to its last line. */
 async function boardClip(w: Page, board: Locator): Promise<Clip> {
   const c = await around(w, [board], 0);
   const end = await board.evaluate((el) =>
     Math.max(...[...el.querySelectorAll('header, [data-pm-row], [data-pm-left-item], [data-pm-past-job]')].map((x) => x.getBoundingClientRect().bottom))
   );
-  const tab = await w.locator('.events-tab').boundingBox();
-  const right = tab ? Math.min(c.x + c.width, tab.x) : c.x + c.width;
-  return { ...c, width: right - c.x, height: Math.min(c.height, end + 16 - c.y) };
+  return { ...c, height: Math.min(c.height, end + 16 - c.y) };
 }
 
 /** Checks for a project, so "merge on green CI" means something there. */
@@ -877,7 +874,6 @@ test.describe('manual screenshots (#1082)', () => {
     });
     const w = await staged(a, 'acme-storefront');
 
-    const newSession = w.getByRole('button', { name: '+ session' });
     const composer = w.getByPlaceholder(/^Message .+…$/);
     const tabs = w.locator('[data-testid="view-tabs"]');
 
@@ -1065,32 +1061,6 @@ test.describe('manual screenshots (#1082)', () => {
     await w.keyboard.press('Escape');
     await expect(report).toHaveCount(0);
 
-    // ── the Events drawer, with something in it that needs an answer ─────────
-    await a.app.evaluate(({ dialog }, d) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
-    }, billing);
-    await newSession.click();
-    await expect(w.getByText('billing-api').first()).toBeVisible({ timeout: 25_000 });
-    await streamPrompter(a)('billing-api', PROMPT_BUILD);
-    await expect(w.getByRole('button', { name: 'Allow', exact: true }).first()).toBeVisible({ timeout: 30_000 });
-    await openEventsDrawer(w);
-    const drawer = w.getByTestId('events-drawer');
-    await w.waitForTimeout(600);
-    await tidy(w, parent);
-    await shot(w, 'events-drawer', [
-      { target: drawer.locator('[data-testid="events-filters"]'), label: 'Everything, or only what needs you', side: 'left' },
-      { target: drawer.locator('[data-event-held]').first(), label: 'A session waiting on you — answer it right here', side: 'left' },
-      // `done` or `ready`: a turn that finishes in front of someone using the
-      // window is seen at once and filed as looked-at (#1219). Either way the
-      // row is "a session that finished its turn".
-      {
-        target: drawer.locator('.event-row[data-event-kind="done"], .event-row[data-event-kind="ready"]').first(),
-        label: 'A session that finished its turn',
-        side: 'left',
-      },
-    ]);
-    await w.getByTestId('events-close').click();
-
     // ── a reply arriving, LAST: this turn never ends ─────────────────────────
     await w.locator('.dv-tab', { hasText: 'acme-storefront' }).click();
     await streamPrompter(a)('acme-storefront', '!partial-md');
@@ -1221,13 +1191,9 @@ test.describe('manual screenshots (#1082)', () => {
       await expect(w.getByText('Want me to store it?')).toBeVisible({ timeout: 30_000 });
       const dot = w.locator('[data-testid="service-health"]');
       await expect(dot).toHaveAttribute('data-state', 'degraded', { timeout: 30_000 });
-      await openEventsDrawer(w);
-      const incident = w.locator('[data-events-notice="incident"]');
-      await expect(incident).toBeVisible({ timeout: 15_000 });
       await tidy(w, parent);
       await shot(w, 'provider-status', [
         { target: dot, label: 'The provider is having trouble — it is not you', side: 'top' },
-        { target: incident, label: 'What they have said about it', side: 'left' },
       ]);
     } finally {
       await status.stop();
@@ -2101,12 +2067,6 @@ test.describe('README screenshots', () => {
     const options = storeCard.locator('[data-testid="composer-options"]');
     await expect(options).toBeVisible();
     await snap('composer', await around(w, [options, storeCard.getByPlaceholder(/^Message .+…$/)], 10));
-
-    // ── the Events drawer: everything that needs you, answerable in place ────
-    await openEventsDrawer(w);
-    await expect(w.getByTestId('events-drawer').locator('[data-event-held]').first()).toBeVisible({ timeout: 15_000 });
-    await snap('events');
-    await w.getByTestId('events-close').click();
 
     // ── the list across the top instead ──────────────────────────────────────
     await w.locator('[data-placement="top"]').click();

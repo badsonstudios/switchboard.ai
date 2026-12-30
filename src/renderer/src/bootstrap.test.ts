@@ -33,7 +33,6 @@ function noopDeps(): CommandDeps {
     equalizeLayout: () => {},
     toggleRail: () => {},
     toggleActivityView: () => {},
-    toggleEventsDrawer: () => {},
     openPalette: () => {},
     openFind: () => {},
     toggleTabRows: () => {},

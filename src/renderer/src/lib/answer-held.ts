@@ -1,5 +1,5 @@
 // Answering ONE held request from a surface that is not its card: the grouped
-// prompt (P2-E9-11), an Events row (P2-E14-02), and the strip in a PM session
+// prompt (P2-E9-11), "Needs you" in the Sessions list, and the strip in a PM session
 // (issue 2195). One function, so they cannot disagree about what a `false`, a
 // refusal or a rejection means.
 import { sessionStore } from '../store/session-store';

@@ -143,7 +143,7 @@ export function ApprovalBar({
     <div
       ref={bar}
       /* NAMED so a test can say "in the BAR" (#972). The permission's file path is
-         also rendered by the Events panel (`events-v2.ts` → `argumentDetail`), so an
+         also rendered by the Sessions list's "Needs you" (`argumentDetail`), so an
          unscoped text assertion can match there while the bar is still showing the
          PREVIOUS request — which is exactly how `stream-approval.spec.ts`'s queue
          test went red on CI and green everywhere else. */

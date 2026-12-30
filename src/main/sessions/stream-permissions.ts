@@ -339,7 +339,7 @@ interface Pending {
  * A PERSON answered a held request (#1717): what `onPermissionAnswered`
  * carries. Only `decide` sends it, so a deadline, a lost window, the CLI's
  * cancel or a teardown, which nobody answered, never does. `decide`'s callers
- * are the user's clicks (bar, question panel, Events panel, batch band, OS
+ * are the user's clicks (bar, question panel, Sessions list, batch band, OS
  * toast) and one standing answer of theirs: the window answering for them
  * under the Allow-all they chose, when it heard of the request before main
  * applied it.
@@ -650,7 +650,7 @@ export class StreamPermissions {
     //    the same tick either way) and it is not what the rest of this note is
     //    about. For a session with no standing grant, everything below holds. `streamStatusEvent` applies
     //    `permission-held` at the pump, one message before this code runs, so the
-    //    beep and the Events row have already happened by the time we answer;
+    //    beep and the lit row have already happened by the time we answer;
     //    `setPermissionHoldSuppressor` is keyed by SESSION alone, so suppressing
     //    here would also silence the genuine holds this branch deliberately leaves
     //    alone. The gain is DURATION — milliseconds instead of ten minutes — not
@@ -723,7 +723,7 @@ export class StreamPermissions {
     // 1. Allow-all: the user already answered every question this session will
     //    ask. Answer at the server — no pending entry, no listener push, and
     //    therefore no `sessions:permissionRequest`, no review bar, and no
-    //    Events entry (the last one comes from the STATUS, suppressed at
+    //    event (the last one comes from the STATUS, suppressed at
     //    `SessionManager.onMessage`; see `setPermissionHoldSuppressor`).
     //    A QUESTION IS EXEMPT, and this is #563's sharpest edge. "Allow all
     //    tools in this session" is not "answer all questions in this session",
@@ -1708,7 +1708,7 @@ export class StreamPermissions {
    * the half the suppressor owns is not cosmetic. `streamStatusEvent` maps
    * `can_use_tool` to `permission-held` at the pump, one message BEFORE this
    * router sees it, so without this the card would flash `needs-permission`, the
-   * Events row would appear and the beep would sound for a call that is about to
+   * row would light and the beep would sound for a call that is about to
    * be answered in the same tick. The done-when says "never hold, never emit
    * `needs-permission` and never beep"; this is the last two.
    *
@@ -1881,7 +1881,7 @@ export class StreamPermissions {
   /**
    * Is a request from this session still waiting on a person (#1258)?
    *
-   * The one question the status machine and the Events list ask of this
+   * The one question the status machine and the feed ask of this
    * router, and they ask it for the same reason: a held request is the fact,
    * and the session's status is only a report of it. True from the moment
    * `offer` parks a request until `decide`, the deadline, a lost window or a

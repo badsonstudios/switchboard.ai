@@ -1079,7 +1079,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // session that started it (#1800). Here, while the card binding it reads
     // is still in place.
     tearDownStep(liveId, 'startedSessions.ended', () => deps.startedSessions?.ended(liveId, why));
-    // its event leaves the Events panel with it
+    // its rows leave the feed with it, and so its card's notices and the counts
     tearDownStep(liveId, 'feed.forget', () => deps.feed.forget(liveId));
     // ...and anything keyed to it that can no longer happen. AFTER the harvest
     // above, which is what turns a live link into a held report; `forget` is
@@ -1472,7 +1472,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // the hold must go.
   //
   // NOT the whole teardown. See `releaseHeldPermissions`: an exited session
-  // keeps its record, its binding and its Events entry, and the reap in
+  // keeps its record, its binding and its row in the feed, and the reap in
   // `sessions:create` decides what becomes of the corpse.
   //
   // Its transcript WATCH is the one thing that now hears about the death
@@ -1832,20 +1832,15 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   broker.handle('events:ack', (_e, sessionId: string) => {
     if (typeof sessionId === 'string') deps.feed.acknowledge(sessionId);
   });
-  // the ✕ on an event item removes it outright (Dan round 4)
-  //
-  // BY EVENT ID SINCE P2-E13-05, with the session as the fallback. A session can
-  // now own more than one row — its own status, plus a `dispatch-result` for
-  // each session it dispatched — so `forget(sessionId)` would take the lot, and
-  // dismissing "your reviewer finished" would silently also dismiss the author's
-  // own held permission. The session arm is kept for a caller that knows only a
-  // session, which is what this channel used to be.
-  broker.handle('events:dismiss', (_e, sessionId: unknown, eventId?: unknown) => {
-    if (typeof eventId === 'number' && Number.isFinite(eventId)) {
-      deps.feed.dismiss(eventId);
-      return;
-    }
-    if (typeof sessionId === 'string') deps.feed.forget(sessionId);
+  // "Mark as seen" on a crash, a loop or a returned review (issue 2334), and
+  // "Got it" on the notice a card draws for the last two. BY EVENT ID, both: a
+  // session can own more than one row, and the feed refuses an approval or a
+  // question, which leaves only when it is answered.
+  broker.handle('events:seen', (_e, eventId: unknown) => {
+    if (typeof eventId === 'number') deps.feed.markSeen(eventId);
+  });
+  broker.handle('events:dismiss', (_e, eventId: unknown) => {
+    if (typeof eventId === 'number') deps.feed.dismiss(eventId);
   });
 
   // In-flight permissions: stream requests to the renderer, take decisions back.

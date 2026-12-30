@@ -1958,7 +1958,7 @@ app
     // overlong line, stderr byte and dead-pipe write this transport noticed
     // between E18-03 and now was produced and dropped, because nothing ever
     // passed the callback. `transport/diagnostics.ts` records the reasoning for
-    // the log rather than the Events panel, and why deleting the emitter would
+    // the log rather than the user's own list, and why deleting the emitter would
     // have been the wrong half of the choice.
     const streams = new StreamService({
       onDiagnostic: createDiagnosticLogger(createLogger(sink, 'transport')),
@@ -2829,7 +2829,7 @@ app
     firstWindowMade = true;
     const feed = new EventFeed();
     feed.setWakeupProbe((sessionId) => streamWakeups.dueAt(sessionId));
-    // …and the Events list does not drop a demand main is still holding (#1258):
+    // …and the feed does not drop a demand main is still holding (#1258):
     // the same question, asked a second time on purpose. See `EventFeed.ingest`.
     feed.setHeldRequestProbe((sessionId) => streamPermissions.holdsRequestFor(sessionId));
     streamPermissions.onPermissionResolved(() => feed.releaseHeld());
@@ -2875,8 +2875,8 @@ app
       },
       log: rulesLog,
     });
-    // A verdict from ANY surface — the approval bar, the Events panel's inline
-    // buttons, the batch band, a session teardown releasing its holds, or the
+    // A verdict from ANY surface — the approval bar, "Needs you" in the Sessions
+    // list, the batch band, a session teardown releasing its holds, or the
     // toast itself — withdraws the toast. ONE router since #952: it used to be
     // subscribed on both, because a permission rode whichever transport its
     // session was on and the toast could not tell. There is one transport, so

@@ -73,8 +73,8 @@ If you have more than one AI set up — Claude Code and Codex, say — the box h
 The point is a second opinion. A different AI reviewing the work is less likely
 to share the blind spots of the one that wrote it.
 
-**The findings come back the same way.** When the review is done, the row
-appears in **Events** on the card that sent it, and **Inject findings** puts the
+**The findings come back the same way.** When the review is done, a notice
+appears on the card that sent it, and **Inject findings** puts the
 report in that card's message box. Which AI wrote the report makes no
 difference. The other AI is handed exactly what a same-AI review is handed:
 for Code Reviewer, the change, the task line and your criteria, and nothing
@@ -169,7 +169,7 @@ wrote it.
 
 **The review's first line tells you what happened:** *Followed REVIEW.md.*,
 *No REVIEW.md in this project.*, or *REVIEW.md wasn't followed:* followed by
-the reason. The row in **Events** skips that line and shows the next one, so it
+the reason. The notice on the card skips that line and shows the next one, so it
 still tells you what the review found. With no `REVIEW.md`, the review is the
 same as it always was apart from that first line. Roles you wrote yourself are not changed; if you want
 one of them to follow the file, say so in its instructions.
@@ -217,48 +217,51 @@ any other session would.
 
 ## Getting the findings back
 
-When a dispatched session finishes, a row appears in **Events** — on the card
-that *sent* it, not on the new one. Open Events with the tab on the right, or
-press `Ctrl+Space` to jump to whatever is waiting for you.
+When a dispatched session finishes, a notice appears on the card
+that *sent* it, under its title bar, not on the new one. If you're somewhere else, that
+card's row in the Sessions list says **waiting for you** with its name in bold, and
+`Ctrl+Space` takes you there.
 
-<!-- screenshot: an Events row reading "Code Reviewer 'Code Reviewer of my-project' finished and reported back", with Inject findings and Open it -->
+<!-- screenshot: a card's notice reading "Code Reviewer 'Code Reviewer of my-project' finished and reported back", with Inject findings, Open it and Got it -->
 
-The row says which role finished, and shows the first line of what it wrote —
-usually the sentence that tells you whether you want to read the rest. It has two
+The notice says which role finished, and shows the first line of what it wrote —
+usually the sentence that tells you whether you want to read the rest. It has three
 buttons:
 
 - **Inject findings** puts the whole report into the sending session's message
   box, marked as coming from the session that wrote it. **It does not send it.**
   You read it, edit it if you like, and press Enter — exactly as you would with
-  anything one session passes to another. Once you've clicked it the row changes
+  anything one session passes to another. Once you've clicked it the notice changes
   to say where the findings went and the button disappears, so you can't hand the
   same report over twice. (If you've switched that card to accept messages from
-  other sessions automatically, it goes straight in, and the row says that
+  other sessions automatically, it goes straight in, and the notice says that
   instead rather than pretending it is waiting.)
 - **Open it** takes you to the session that wrote the report, so you can read the
-  whole conversation instead. If you've already closed that session, the row says
+  whole conversation instead. If you've already closed that session, the notice says
   so and the Inject button still works — switchboard is holding the report, not
   the card.
+- **Got it** puts the notice away without using the findings. To keep it but take the
+  session out of the counts, [mark it as seen](09-notifications.md#seen-it-and-want-it-out-of-the-counts).
 
 If the hand-over doesn't work — the card was closed, or it already has as many
-messages waiting as it can hold — the row tells you why and **keeps the button**.
+messages waiting as it can hold — the notice tells you why and **keeps the button**.
 A click that landed badly never costs you the findings.
 
 The report is the reviewer's last reply — the findings themselves, not a summary
-switchboard wrote. If it's very long it's shortened, and the row says so. If
+switchboard wrote. If it's very long it's shortened, and the notice says so. If
 Claude Code compacted the reviewer's conversation in the middle of that last
 reply, you still get the whole reply, both halves of it, as one report.
 
-**The row does not count the findings.** A review is prose, and different runs
+**The notice does not count the findings.** A review is prose, and different runs
 number their points in different ways — or don't number them at all — so any
 count printed here would sometimes be wrong. You get the reviewer's own opening
 line instead, which is always true. (A Code Reviewer's line about `REVIEW.md` is
-skipped, and the row shows the line after it; see above.)
+skipped, and the notice shows the line after it; see above.)
 
-You'll get a row even when there is nothing to inject. If the session stopped
-before it finished, or finished without writing anything, the row says that
-rather than leaving you waiting for a review that isn't coming. **Dismiss** on
-the row clears just that row; the sending session's own status is untouched.
+You'll get a notice even when there is nothing to inject. If the session stopped
+before it finished, or finished without writing anything, the notice says that
+rather than leaving you waiting for a review that isn't coming. **Got it**
+clears just that notice; the sending session's own status is untouched.
 
 ### One thing to know about closing cards
 
@@ -357,7 +360,7 @@ read the whole review if you want to.
 
 Five things keep a card open, whatever the setting says:
 
-- **Findings you have not taken yet.** As long as the row in the Events list is
+- **Findings you have not taken yet.** As long as the notice on the sending card is
   still offering you **Inject findings**, the session that wrote them stays.
   Nothing throws away a review you have not read — and that includes findings
   owed to *this* card, if it went on to dispatch a session of its own.
@@ -426,8 +429,8 @@ session-archive work in a later release.
   is now.) A briefing also doesn't survive quitting switchboard: a dispatched
   card that hadn't started yet when you quit (or one showing this message)
   isn't brought back when you open switchboard again, and nothing is started
-  in its place. You are told when that happens: open the **Events** drawer
-  (its tab shows a notice marker) and there is one line per lost card, *"A
+  in its place. You are told when that happens: a banner over your sessions
+  has one line per lost card, *"A
   dispatch to <AI> from "<session>" was lost before it started."* Press
   **Got it** to clear the line; it is only shown for that one relaunch.
   Dispatch again from the session that sent it. In the rare case

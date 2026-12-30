@@ -353,7 +353,7 @@ export function StatusBar(props: {
   attentionCount?: number;
   /** and the accelerator that walks it, for the readout's tooltip */
   attentionBinding?: string;
-  /** the kind at the queue's head, so the bar tints like the drawer's tab */
+  /** the kind at the queue's head, which the bar is tinted by */
   attentionHottest?: EventDto['kind'] | null;
 }): React.JSX.Element {
   // Contributed items (§5.23): the bar owns the strip and the spacer, the

@@ -21,7 +21,7 @@
 //
 // ── the request leaving early ────────────────────────────────────────────────
 //
-// Answered at the bar, from the Events drawer or the pop-up; denied by its own
+// Answered at the bar, from the Sessions list or the pop-up; denied by its own
 // deadline; taken back by the CLI (`control_cancel_request`, measured on
 // #1268 — an interrupt withdraws the held request); or released when its
 // session is torn down. Every one of those ends in the router's

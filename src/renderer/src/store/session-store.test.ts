@@ -457,24 +457,13 @@ describe('the attention walk (the batching behaviour the refs protected)', () =>
   });
 });
 
-describe('the panel and the keyboard share one cursor', () => {
-  let store: SessionStore;
-  beforeEach(() => {
-    store = new SessionStore();
+describe('the walk forgets what has left the queue', () => {
+  it('drops the ids that are gone', () => {
+    const store = new SessionStore();
     store.setEvents([event(1, 'first', 'needs-permission'), event(2, 'second', 'needs-input')]);
-  });
-
-  it('clicking a row in the panel makes the walk SKIP it', () => {
-    // the two entry points write the same visited set — if they did not, the
-    // panel's "next" marker and Ctrl+Space would point at different rows
-    store.visit(1);
-    expect(store.advanceQueue()?.sessionId).toBe('second');
-  });
-
-  it('visiting prunes ids that have left the queue', () => {
-    store.visit(1);
+    store.advanceQueue();
     store.setEvents([event(2, 'second', 'needs-input')]); // event 1 is gone
-    store.visit(2);
+    store.advanceQueue();
     expect(store.getState().visited.has(1)).toBe(false);
   });
 });
@@ -1079,13 +1068,13 @@ describe('SessionStore — focus-stealing policy (P2-E9-10)', () => {
     expect(store.getQueue()).toEqual([]);
   });
 
-  it('leaves the LOG alone — the panel still lists a silenced session', () => {
+  it('leaves the FEED alone — a silenced session is still in it', () => {
     // §5.12: the feed is the log, the queue is the to-do list. `none` takes a
     // session off the list, not out of the history.
     store.setEvents([event(1, 'quiet', 'needs-permission')]);
     store.setFocusPolicies(withFocusGlobal(DEFAULT_FOCUS_BOOK, 'none'));
     expect(store.getState().events.length).toBe(1);
-    expect(store.getAttentionEvents()).toEqual([]);
+    expect(store.getQueue()).toEqual([]);
   });
 });
 
@@ -1964,20 +1953,16 @@ describe('background work (#1752)', () => {
   });
 
   // #1773: main's feed still files the held `done`; the window leaves it out
-  describe('the Events list and the Ctrl+Space queue (#1773)', () => {
+  describe('the Ctrl+Space queue (#1773)', () => {
     const ids = (es: readonly EventDto[]) => es.map((e) => e.id);
 
     it('leave the finished row out while the job runs, and take it back when the list empties', () => {
-      expect(ids(store.getListedEvents())).toEqual([1, 2]);
       expect(ids(store.getQueue())).toEqual([1, 2]);
       store.setBackgroundTasks('a', [task('x')]);
-      expect(ids(store.getListedEvents())).toEqual([2]);
-      expect(ids(store.getAttentionEvents())).toEqual([2]);
       expect(ids(store.getQueue())).toEqual([2]);
       // the raw feed is untouched: main's hold needs that row
       expect(ids(store.getState().events)).toEqual([1, 2]);
       store.setBackgroundTasks('a', []);
-      expect(ids(store.getListedEvents())).toEqual([1, 2]);
       expect(ids(store.getQueue())).toEqual([1, 2]);
     });
 
@@ -1991,42 +1976,27 @@ describe('background work (#1752)', () => {
       expect(store.advanceQueue()).toBeNull();
     });
 
-    it('leaves out a looked-at row too: "calm" is not true of a job still running', () => {
-      store.setEvents([event(3, 'live-a', 'ready'), event(2, 'live-b', 'done')]);
-      store.setBackgroundTasks('a', [task('x')]);
-      expect(ids(store.getListedEvents())).toEqual([2]);
-    });
-
     it('keeps a returned review on the same card: it is about another session', () => {
       store.setEvents([event(1, 'live-a', 'done'), event(4, 'live-a', 'dispatch-result')]);
       store.setBackgroundTasks('a', [task('x')]);
-      expect(ids(store.getListedEvents())).toEqual([4]);
       expect(ids(store.getQueue())).toEqual([4]);
     });
 
     it('follows the status: a card that is not done is not "in the background"', () => {
       store.setBackgroundTasks('a', [task('x')]);
-      expect(ids(store.getListedEvents())).toEqual([2]);
+      expect(ids(store.getQueue())).toEqual([2]);
       // the status moves first (a resumed session's push before the feed's):
       // the row the feed still holds is not hidden by a list that no longer
       // describes a finished turn
       store.setSessions([session('a', { status: 'working' }), session('b', { status: 'done' })]);
-      expect(ids(store.getListedEvents())).toEqual([1, 2]);
+      expect(ids(store.getQueue())).toEqual([1, 2]);
     });
 
-    it('a status push that changes nothing here keeps every list identical', () => {
+    it('a status push that changes nothing here keeps the queue identical', () => {
       store.setBackgroundTasks('a', [task('x')]);
-      const listed = store.getListedEvents();
-      const attention = store.getAttentionEvents();
       const queue = store.getQueue();
       store.setSessions([session('a', { status: 'done', title: 'renamed' }), session('b', { status: 'done' })]);
-      expect(store.getListedEvents()).toBe(listed);
-      expect(store.getAttentionEvents()).toBe(attention);
       expect(store.getQueue()).toBe(queue);
-    });
-
-    it('is the raw feed itself while nothing is in the background', () => {
-      expect(store.getListedEvents()).toBe(store.getState().events);
     });
   });
 });

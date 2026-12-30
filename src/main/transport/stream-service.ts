@@ -6,7 +6,7 @@
 // Diagnostics leave through an optional callback rather than an imported
 // Logger, so the wiring decides where they go. Where they go is
 // `transport/diagnostics.ts` (the main log) - see that file for the #449
-// ruling and why it is not the Events panel.
+// ruling and why it is not the user's own list.
 //
 // Wired into the app since P2-E18-08a (`main/index.ts` constructs it beside
 // PtyService); it is also driven directly by unit tests and `fake-stream-check`.

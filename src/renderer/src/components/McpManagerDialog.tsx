@@ -768,8 +768,8 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
   const [confirmRemove, setConfirmRemove] = React.useState<string | null>(null);
   const [confirmReset, setConfirmReset] = React.useState(false);
   /**
-   * Where focus goes when this closes — the house rule six other overlays keep
-   * (`AboutPanel`, `CommandPalette`, `EventsDrawer`, `FindBar`,
+   * Where focus goes when this closes — the house rule five other overlays keep
+   * (`AboutPanel`, `CommandPalette`, `FindBar`,
    * `settings/PushSection`, `settings/QuietHoursSection`).
    *
    * It matters more here than in any of them, because `/mcp` means focus was in

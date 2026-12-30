@@ -217,8 +217,8 @@ which a [PM](26-projects.md#the-projects-pm) starts for its jobs, are under that
   buttons beside the name stay where you left them. Double-click the row to see
   the whole name in the rename box.
 - **Task label:** click **+ task label** in the card header to note what this
-  session is *for* ("fix the login bug"). It shows up in the sessions list and
-  in Events, which is what makes a wall of sessions readable. If you don't write
+  session is *for* ("fix the login bug"). It shows up in the sessions list,
+  which is what makes a wall of sessions readable. If you don't write
   one, it fills itself in — see below.
 
 ### The label writes itself
@@ -324,8 +324,8 @@ If you run a lot of sessions and would rather have the density back, press
 default), **Medium** (two) and **Compact** (one line, trimmed with an `…` —
 exactly how labels looked before this setting existed).
 
-Nothing is lost at the smaller sizes. The label is still there in full, still
-shown in full in Events, and still read out in full to a screen reader; you are
+Nothing is lost at the smaller sizes. The label is still there in full, and still
+read out in full to a screen reader; you are
 only choosing how many lines of it are drawn. Sessions that are already open
 change as soon as you pick.
 
@@ -519,10 +519,9 @@ itself, says **working** while it reports back, and then **waiting for you**.
   project's box across the top does not count it in **N waiting**; one
   with nothing else going on says **1 in the background**. The **Focus** and
   **Queue** layouts do not hold it up as needing you.
-- **It is not in Events, and Ctrl+Space skips it.** The Events list has no
-  row for it while the job runs, the **N waiting** count beside Events and in
-  the status bar leaves it out, and **Ctrl+Space** goes to the next session
-  that is really waiting (or nowhere). Its row appears when the job is over.
+- **Ctrl+Space skips it.** The **N waiting** count in the status bar leaves it
+  out while the job runs, and **Ctrl+Space** goes to the next session
+  that is really waiting (or nowhere). It counts when the job is over.
 - **No sound or flash for it yet.** No sound, no taskbar flash, no pop-up,
   no "Notify when done", and the window does not jump to it: the turn that
   started the job is not announced. You hear about it once, when the session
@@ -585,7 +584,8 @@ front; that is the app's move, not yours, so it stays counted until you click
 or type in it, or go somewhere else and come back to it.
 
 You can also clear it without going to it: **right-click the session ▸ Mark as
-seen**. And the **N finished** total is a button: click it to mark every
+seen**. (The same works for a session that crashed, keeps failing or has a review back: see
+[Seen it, and want it out of the counts](09-notifications.md#seen-it-and-want-it-out-of-the-counts).) And the **N finished** total is a button: click it to mark every
 finished session as seen at once. Since version 0.8.128 these do exactly what
 clicking the word **waiting** does: the session leaves the count **and** stops
 saying "waiting" until its next turn finishes. There is one kind of "seen",
@@ -595,8 +595,7 @@ not two.
 count when you answer it, and not before: it stays in **N need you** for as
 long as it is waiting, whatever else it writes in the meantime. The
 counts sit side by side, **need you** first, and none takes the place of
-another. Dismissing its entry in **Events** takes it out of Events only: the
-highlight and the count stay, because it is still waiting.
+another. **Mark as seen** isn't offered for it, because it is still waiting.
 
 ### Three looks for the list
 
@@ -1468,7 +1467,7 @@ Two things worth knowing, because they're different from the drag:
 ## Good to know
 
 - **Clicking a session in the list takes you to it, wherever it is.** The same
-  goes for its tab pill, its row in Events and **Go to** *session-name* in the command
+  goes for its tab pill and **Go to** *session-name* in the command
   palette. Its pane becomes the one you're working in and flashes briefly in the
   accent colour, so your eye goes straight to it. If the session is in a pop-out
   window, that window comes to the front (see
@@ -1478,7 +1477,7 @@ Two things worth knowing, because they're different from the drag:
   flash is only for sessions you picked.
 - Quitting the app while sessions are mid-task pops up a warning listing them,
   with **Quit anyway** and **Cancel**. Cancel is the default.
-- Closing a session clears its entries from Events.
+- Closing a session takes it out of every count, also when it was waiting for you.
 
 ---
 

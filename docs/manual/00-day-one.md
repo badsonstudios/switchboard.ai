@@ -110,8 +110,9 @@ PM while they run, each with its stage. The sessions you start yourself in the p
 that. Those in no project are at the bottom, under **Plain sessions**. See
 [The Sessions list](34-sessions-list.md) and [the project's PM](26-projects.md#the-projects-pm).
 
-The **Events** panel on the right lists whatever is waiting on you across all
-your sessions. When it says *"Nothing to deal with right now"*, nothing is.
+**When a session asks for permission or asks you a question**, it also stands in the **Needs you**
+block at the top of the list, and you can answer it there. The bar at the bottom of the window says how
+many sessions wait for you, and `Ctrl+Space` takes you to the next one.
 
 To pick up a conversation you had before — including ones you had in a plain
 terminal — click **🕘** in the card's header.

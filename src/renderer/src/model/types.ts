@@ -69,7 +69,7 @@ export interface RailSession {
   workFolder?: string;
   /** the live session under this card, when running (events map by this) */
   liveId?: string;
-  /** freeform task label (shown under the title in the Events panel) */
+  /** freeform task label (shown under the title) */
   taskLabel?: string;
   /**
    * The transport this card's NEXT session will run on (#397): its own choice,
@@ -115,6 +115,8 @@ export interface EventDto {
   dispatch?: DispatchResultDto;
   /** set on, and only on, `kind === 'looping'`: the same failure again and again (#1668) */
   looping?: LoopingDto;
+  /** the user said "seen" to this crash, loop or returned review: nothing counts it (issue 2334) */
+  seen?: true;
   /** on a `done` only: a wakeup the session's AI set itself is due then, epoch ms (issue 2200) */
   wakeAt?: number;
 }

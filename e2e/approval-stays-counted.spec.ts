@@ -8,7 +8,7 @@
 // His log has it to the second. The approval was held for 35 seconds, and for
 // all but the first instant of them the session said "working": the CLI went on
 // streaming the rest of its message, the next frame walked the status back,
-// the Events list dropped the row, and every "N need you" readout counts from
+// the event feed dropped the row, and every "N need you" readout counts from
 // that list. 13 of 46 held approvals went that way.
 //
 // EVERY EARLIER TEST OF THIS WAS GREEN, because the fake CLI's `!perm` asks and
@@ -25,11 +25,11 @@ import { test, expect, Locator, Page } from '@playwright/test';
 import path from 'path';
 import {
   answerHeldPermissions,
+  eventKinds,
   gridLeafViews,
   hookPoster,
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
   persistedLayout,
   readWorkspaceFile,
   rungOf,
@@ -172,11 +172,8 @@ for (const kind of ['approval', 'question'] as const) {
       expect(statuses.get(other)).toBe('needs-permission');
       expect(statuses.get(here)).not.toBe('needs-permission');
 
-      // the Events list is what every count reads: two rows, both demands
-      await openEventsDrawer(w);
-      await expect(w.locator('aside [data-event-kind="needs-permission"]')).toHaveCount(2);
-      await w.getByTestId('events-tab').click();
-      await expect(w.getByTestId('events-drawer')).toHaveCount(0);
+      // the event feed is what every count reads: two rows, both demands
+      expect((await eventKinds(w)).filter((k) => k === 'needs-permission')).toHaveLength(2);
 
       // ── the strip across the top ──────────────────────────────────────────
       await w.locator('[data-placement="top"]').click();

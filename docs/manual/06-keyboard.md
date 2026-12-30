@@ -56,7 +56,9 @@ It goes in order of how much the session is holding things up:
 1. **Needs permission** — Claude is blocked, waiting for you to allow or deny.
 2. **Needs input** — Claude has asked you something.
 3. **Crashed** — the session died and needs a restart.
-4. **Done** — finished, and you haven't looked at the result yet.
+4. **Keeps failing** (the same error, again and again), or **a review came back** (its
+   findings are waiting to be used).
+5. **Done** — finished, and you haven't looked at the result yet.
 
 Within each of those, the session that's been waiting longest comes first.
 
@@ -67,11 +69,11 @@ session just because you pressed a key.
 
 A session leaves the queue when it stops needing you: answer its permission
 prompt or reply to its question and it's gone from the list. A **Done** session
-leaves as soon as you look at it.
+leaves as soon as you look at it. A crash, a session that keeps failing and a
+review leave when you [mark them as seen](09-notifications.md#seen-it-and-want-it-out-of-the-counts).
 
-The **Events** panel on the right is this same list, in this same order —
-whichever row is marked **next** is exactly where `Ctrl+Space` will take you.
-Clicking a row there counts as visiting it, so the shortcut won't send you
+The bar at the bottom of the window counts this same list (**"3 waiting"**).
+Going to a session yourself counts as visiting it, so the shortcut won't send you
 straight back to it.
 
 It counts every project. When the next session that needs you is in another
@@ -132,7 +134,6 @@ back to the first.
 | `Ctrl+,` | Open Settings — theme, language, quiet hours, phone push |
 | `Ctrl+F` in Settings | Go to its [search box](10-settings.md#find-a-setting) |
 | `Ctrl+Space` | Go to the next session that needs you |
-| `Ctrl+E` | Show or hide the Events drawer |
 | `Ctrl+Shift+E` | Show or hide the [Explorer](21-files.md), the files of the session you're in |
 | `Ctrl+B` | Show or hide the Sessions list |
 | `Ctrl+P` | [Go to file](21-files.md#go-to-file): open a file by typing part of its name. Works while you're typing a prompt or reading a file, but not in a terminal, which keeps `Ctrl+P` for itself |
@@ -390,7 +391,7 @@ greyed out with its reason beside it.
 ## Working the rest of the window with the keyboard
 
 Everything outside the conversation works from the keyboard too — the Sessions
-list, the tabs across the top of a card, and the Events drawer.
+list, the tabs across the top of a card, and the notices on it.
 `Tab` moves forward through them, `Shift+Tab` back, and whatever you're on is
 outlined so you can always see where you are. `Enter` or `Space` does what
 clicking would do.
@@ -465,26 +466,9 @@ is read out when it appears, named after its session, so you learn about it
 without being on that card. See
 [Restarting a dead session](02-sessions.md#restarting-a-dead-session).
 
-### The Events drawer
-
-The drawer is closed until you open it. **`Ctrl+E`** opens and closes it, and
-it's in the command palette as *"Show or hide the events drawer"* — so you never
-need the mouse to reach what's inside. Opening it puts your cursor in the
-drawer, and closing it puts your cursor back where it was — **`Esc`**,
-`Ctrl+E` again, the palette entry, and the **✕** in the drawer's header all do
-that.
-
-It isn't a dialog, so `Tab` walks out of it into the rest of the window as
-normal — nothing is trapped.
-
-The **first `Tab`** from a freshly opened drawer lands on the **✕** that closes
-it, so the way out is the first thing you meet. After that, each row is a
-button: `Enter` opens that session, exactly as clicking the row does, and counts
-as having visited it so `Ctrl+Space` won't send you straight back. One more
-`Tab` reaches that row's **Dismiss** button.
-
-`Ctrl+Space` doesn't need the drawer open at all — it works whether the drawer
-is showing or not.
+**`Ctrl+E` does nothing any more.** It opened the Events panel, which is gone since
+version 0.9.2. What it said is on the sessions themselves and in banners: see
+[Notifications](09-notifications.md).
 
 ## Hiding the Sessions list
 

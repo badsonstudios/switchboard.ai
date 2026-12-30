@@ -6,7 +6,6 @@ import {
   finishedCards,
   callingCards,
   nextInQueue,
-  panelOrder,
   queueable,
   withoutBackground,
   withVisit,
@@ -157,20 +156,20 @@ describe('withVisit — the shared prune rule', () => {
   });
 });
 
-describe('panelOrder — what the Events panel renders', () => {
-  it('puts the queue first and the reviewed tail after it', () => {
-    const events = [ev('ready', 'r', 1), ev('done', 'd', 2), ev('needs-permission', 'p', 3)];
-    expect(panelOrder(events).map((e) => e.sessionId)).toEqual(['p', 'd', 'r']);
+describe('marked as seen (issue 2334)', () => {
+  const kinds: AttentionEvent['kind'][] = ['crashed', 'looping', 'dispatch-result'];
+  it.each(kinds)('a %s the user has seen is counted nowhere and not walked to', (kind) => {
+    const e = ev(kind, 's', 1);
+    expect(callOf(e)).toBeDefined();
+    const seen: AttentionEvent = { ...e, seen: true };
+    expect(callOf(seen)).toBeUndefined();
+    expect(attentionQueue([seen])).toEqual([]);
+    expect(callingCards([seen], () => 'c1').size).toBe(0);
   });
 
-  it('shows the reviewed tail newest first — down there it is a log again', () => {
-    const events = [ev('ready', 'old', 1), ev('ready', 'new', 20)];
-    expect(panelOrder(events).map((e) => e.sessionId)).toEqual(['new', 'old']);
-  });
-
-  it('never drops an event the feed is holding', () => {
-    const events = [ev('ready', 'r', 1), ev('crashed', 'c', 2), ev('done', 'd', 3)];
-    expect(panelOrder(events)).toHaveLength(events.length);
+  it('leaves the other thing the card calls for', () => {
+    const crash: AttentionEvent = { ...ev('crashed', 's', 1), seen: true };
+    expect(callingCards([crash, ev('dispatch-result', 's', 2)], () => 'c1').get('c1')).toBe('waiting');
   });
 });
 
@@ -330,11 +329,6 @@ describe('a DELIVERED dispatch result (P2-E13-05)', () => {
   it('is not a demand any more, and is not queued', () => {
     expect(queueable(delivered(1))).toBe(false);
     expect(attentionQueue([delivered(1)])).toEqual([]);
-  });
-
-  it('still appears in the panel, below the queue', () => {
-    const ordered = panelOrder([delivered(1), ev('done', 'l2', 2)]);
-    expect(ordered.map((e) => e.kind)).toEqual(['done', 'dispatch-result']);
   });
 
   it('stops counting its card', () => {

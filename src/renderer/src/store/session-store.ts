@@ -45,12 +45,12 @@ import {
 import {
   attentionQueue,
   callingCards,
+  callOf,
   finishedCards,
   NO_CALLS,
   type CallingCards,
   nextInQueue,
   withoutBackground,
-  withVisit,
 } from '../lib/queue';
 import {
   CardPresentation,
@@ -365,7 +365,7 @@ export class SessionStore {
   private derivedRail: RailOrderResult<RailSession> = railOrder<RailSession>([]);
   private derivedQueue: EventDto[] = [];
   // The feed minus the finished rows of sessions still running something in
-  // the background (#1773): what the Events panel LISTS, and what the queue
+  // the background (#1773): what the queue
   // below is built from. The raw feed still holds those rows, because main
   // needs them (`BackgroundDoneHold`); a session the rail calls "background" is
   // not "waiting for you" in the list or the walk either.
@@ -377,7 +377,7 @@ export class SessionStore {
   // up disagreeing about which sessions are silenced.
   private derivedAttention: readonly EventDto[] = [];
   // The cards that call the user, and why (#621, issue 2341): one per session
-  // with an outstanding item in the Events window.
+  // with an outstanding row in the feed.
   //
   // Derived from the RAW feed, not from `derivedAttention`: `lib/focus-policy`
   // states in as many words that a `none` session's rail row, lamp and "N need
@@ -445,20 +445,6 @@ export class SessionStore {
     return this.derivedQueue;
   }
 
-  /** The feed events the queue may see — the listed feed minus the `none`
-   *  sessions (E9-10). What the Events panel highlights its next-up row from,
-   *  so the highlight and Ctrl+Space cannot point at different rows. */
-  getAttentionEvents(): readonly EventDto[] {
-    return this.derivedAttention;
-  }
-
-  /** What the Events panel lists (#1773): the feed minus the finished row of a
-   *  card whose turn is over with a background job still running. Identity is
-   *  kept while that leaves the same rows. */
-  getListedEvents(): readonly EventDto[] {
-    return this.derivedListed;
-  }
-
   /**
    * The cards that call the user, and why: what the project summaries, the
    * footer of the list, the strip and the badge all count (#621). Only `needs`
@@ -522,6 +508,21 @@ export class SessionStore {
     const out: string[] = [];
     for (const e of this.state.events) {
       if (e.kind === 'done' && this.cardIdForLive(e.sessionId) === cardId) out.push(e.sessionId);
+    }
+    return out;
+  }
+
+  /**
+   * The rows by which this card calls the user for something that is NOT an
+   * approval or a question: a crash, a loop, a returned review (issue 2334).
+   * What "Mark as seen" takes out of the counts beside finished work.
+   */
+  unseenCallsFor(cardId: string): number[] {
+    if (!this.derivedCalls.has(cardId)) return [];
+    const out: number[] = [];
+    for (const e of this.state.events) {
+      const call = callOf(e);
+      if (call !== undefined && call !== 'needs' && this.cardIdForLive(e.sessionId) === cardId) out.push(e.id);
     }
     return out;
   }
@@ -830,7 +831,7 @@ export class SessionStore {
   }
 
   /**
-   * Recompute what the Events panel lists (#1773): the feed minus the finished
+   * Recompute what the queue is built from (#1773): the feed minus the finished
    * row of a card that is in the background. True when the rows changed; the
    * old array is kept when they did not, since readers compare by identity.
    * Its inputs are the feed, the background lists, the cards' statuses and
@@ -1252,11 +1253,6 @@ export class SessionStore {
   private feedDelivered = false;
   hasFeed(): boolean {
     return this.feedDelivered;
-  }
-
-  /** Mark an event visited by the walk, so the panel's cursor tracks it. */
-  visit(eventId: number): void {
-    this.set({ visited: withVisit(this.state.visited, this.derivedAttention, eventId) });
   }
 
   /**

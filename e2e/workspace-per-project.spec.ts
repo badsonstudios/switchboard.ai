@@ -13,7 +13,6 @@ import {
   expectSaved,
   launchApp,
   type LaunchedApp,
-  openEventsDrawer,
   openSettingsTab,
   permissionHolder,
   persistedLayout,
@@ -215,11 +214,8 @@ test.describe('a workspace for each project (issue 2252)', () => {
     await expect(pane.getByText('said while on screen').first()).toBeAttached({ timeout: 25_000 });
     await expect(pane.getByText('said while off screen').first()).toBeAttached();
 
-    // and so does its line in Events
-    await openEventsDrawer(w);
-    // (its own button: under it are the answers, which do not go anywhere)
-    const line = w.locator('[data-event-kind="needs-permission"]').filter({ hasText: 'three' }).first();
-    await line.locator('[data-event-open]').click();
+    // and so does its row in the list
+    await row(w, 'three').click();
     await expect.poll(async () => (await tabsOn(w)).map((t) => t.replace('*', '')).sort()).toEqual(['four', 'three']);
     await expect(focused(w)).toHaveText(/three/);
   });

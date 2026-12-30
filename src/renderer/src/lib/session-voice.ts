@@ -171,6 +171,12 @@ export function sayWaitDismissed(cardId: string): void {
   if (title) announce(t('rail.announceWaitDismissed', { title }));
 }
 
+/** A crash, a loop or a returned review was marked as seen (issue 2334): say so. */
+export function sayMarkedSeen(cardId: string): void {
+  const title = titleOf(cardId);
+  if (title) announce(t('rail.announceSeen', { title }));
+}
+
 /** `Mod+Alt+Arrow` has landed (also synchronous): say where the row sits now.
  *  `moved` is `sessionStore.reorderSession`'s own answer — its doc comment says
  *  that is what the boolean is for. */

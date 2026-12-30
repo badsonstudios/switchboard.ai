@@ -12,7 +12,7 @@ Two things answer that question, and they're independent.
 
 ## The dot in the bottom bar
 
-![The bottom bar saying provider degraded, and the incident listed at the top of the Events drawer](img/provider-status.png)
+![The bottom bar saying provider degraded, after the dot of the AI new sessions start on](img/provider-status.png)
 
 At the right-hand end of the bottom status bar there's a list of **every AI on
 this computer, with its version**: Claude Code first, then any other AI
@@ -37,6 +37,7 @@ gets a hollow dot, and hovering it says so.
 | **●** green, no words | All systems operational. Nothing to worry about. |
 | **●** blue, *"provider degraded"* | The status page reports degraded performance. |
 | **●** red, *"provider outage"* | The status page reports an outage. |
+| **●** green, *"provider incident"* | The page still says all is well, but lists an incident that isn't resolved yet. |
 | **○** hollow grey | We don't know — see below. |
 
 Hover the dot for the details. The first line says whose page it is and what
@@ -48,12 +49,13 @@ when you're offline, when the status page can't be reached, or when you've
 turned the check off. Nothing in the app behaves differently because of it — no
 warning, no dialog, nothing to dismiss.
 
-## Open incidents show up in Events
+## Open incidents are named at the dot
 
-When the status page is reporting an unresolved incident, a small card appears
-at the top of the **Events** panel naming it and what stage it's at —
-*investigating*, *identified*, *monitoring*. It has no buttons: there's nothing
-for you to decide. It disappears on its own when the incident is resolved.
+When the status page is reporting an unresolved incident, the bottom bar says so in words,
+and hovering the dot names it and what stage it's at —
+*investigating*, *identified*, *monitoring*. There's nothing
+for you to decide. The words go away on their own when the incident is resolved, and a screen
+reader reads them out when they appear.
 
 ## "Several sessions just hit errors"
 

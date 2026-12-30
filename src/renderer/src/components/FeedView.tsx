@@ -988,7 +988,7 @@ export function FeedView(props: {
   // element's scrollTop is reset to 0 by the browser â€” so coming back to a
   // session you had scrolled up in used to dump you at the very top, with
   // nothing to put you back (the tail-pin only ever knew how to reach the
-  // BOTTOM). Dan, 2026-07-26: clicking an Events row scrolled the session to
+  // BOTTOM). Dan, 2026-07-26: clicking a session's row scrolled the session to
   // the top. Probed: read at 7014 â†’ switch away â†’ return at 0, and it stayed
   // there because an unpinned view was never restored.
   const lastTop = React.useRef(0);

@@ -29,7 +29,7 @@ import {
   clickInFeed,
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
+  expectQueue,
   persistedLayout,
   pollAsync,
   readWorkspaceFile,
@@ -299,51 +299,12 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     // ══ THE ROUND-TRIP (P2-E13-05, #950) — Phase 2 exit criterion 5 ═══════
     //
     // WHAT ONLY THIS CAN SEE. The units pin the extraction, the feed's second
-    // family, the inject's refusals and the row — each against stand-ins. None
+    // family, the inject's refusals and the notice — each against stand-ins. None
     // of them can see the join: a status change on a real session reaching the
     // real `DispatchResults`, a real `StreamFeed` answering with the blocks a
     // real card is showing, a real `SiblingDelivery` putting them in a real
     // composer. That join is assembled in `main/index.ts`, the file with no
     // tests of its own, which is the same gap this spec's header is about.
-    await openEventsDrawer(w);
-
-    // The reviewer's turn ends and the row lands on the AUTHOR — which is the
-    // first done-when and the whole point. The handle carries the REVIEWER's
-    // live id, so a row that had been filed on the reviewer's own card, or
-    // built from the wrong session's feed, would not match.
-    const resultRow = w.locator(`[data-event-dispatch="${reviewer!.id}"]`);
-    await expect(resultRow).toBeVisible({ timeout: 90_000 });
-    const authorRow = w.locator(`.event-row[data-event-kind="dispatch-result"]`).first();
-    // ⚠️ THE ROW IS THE AUTHOR'S. The title a row prints is its SESSION's, and
-    // this one's session is the author — so the card named here is the one that
-    // asked for the review, not the one that wrote it.
-    await expect(authorRow).toContainText(author.title);
-    await expect(authorRow).toContainText('Code Reviewer');
-    // §5.15's example row says "3 findings". Four probe runs of one prompt
-    // enumerated four different ways and the one self-reported count in them
-    // pointed at the wrong thing, so the row counts nothing — see
-    // `spike/findings/e13-950-review-last-turn.md`.
-    await expect(authorRow).not.toContainText(/\d+ findings/);
-
-    // ── ONE CLICK, AND IT LANDS IN THE AUTHOR'S COMPOSER ─────────────────
-    await w.locator(`[data-event-inject="${reviewer!.id}"]`).click();
-    // THE ROW ITSELF CARRIES THE OUTCOME, not one surface's component state:
-    // main re-raises it `delivered`, so the button is gone on every Events
-    // surface and the row says where the block went — WAITING, not sent, which
-    // is §5.4's rule read back to the user who just pressed the button.
-    // On the ROW, not on `resultRow` — that handle is the actions box; the
-    // sentence is the row's own status line, one level up.
-    await expect(authorRow).toContainText('waiting in this session', { timeout: 30_000 });
-    await expect(w.locator(`[data-event-inject="${reviewer!.id}"]`)).toHaveCount(0);
-
-    // ⚠️ THE RAIL IS WHERE IT IS VISIBLE FIRST, and that is not a detour. Both
-    // cards are in one folder, so E12-05 auto-groups them into one STACKED
-    // dockview group and only the active tab's panel is mounted — the author's
-    // composer does not exist in the DOM while the reviewer is on top. That is
-    // exactly #765's "a card that is collapsed" case, which is why the ack
-    // carries `shown` at all, and the rail's waiting mark is the app's answer
-    // to it. Asserting it here also makes the next step honest: the block has
-    // to survive being placed on a card nobody is looking at.
     const authorCard = await pollAsync(async () => {
       const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
         cardId: string;
@@ -351,10 +312,49 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
       }>;
       return cards.find((c) => c.liveId === author.id)?.cardId ?? null;
     }, 'the author card never reported a live id');
-    await expect(w.locator(`[data-rail-waiting="${authorCard}"]`)).toHaveText('1', { timeout: 30_000 });
 
-    // Now go and look, which is what the user does next.
-    await w.locator(`[data-rail-open="${authorCard}"]`).click();
+    // THE AUTHOR'S CARD IS BEHIND THE REVIEWER'S, and that is not a detour. Both
+    // are in one folder, so E12-05 auto-groups them into one STACKED dockview
+    // group and only the active tab's panel is mounted: the notice cannot be
+    // seen yet. What says so meanwhile is the author's row in the Sessions list
+    // and the count, and Ctrl+Space goes there (issue 2334).
+    const authorRow = w.locator('nav .rail-row', { has: w.locator(`[data-rail-open="${authorCard}"]`) });
+    await expect(authorRow).toHaveAttribute('data-call', 'waiting', { timeout: 90_000 });
+    const notice = w.locator('[data-card-notice="review"]');
+    await expect(notice).toHaveCount(0);
+    await w.locator(`[data-rail-open="${reviewerCard}"]`).click();
+    // the reviewer's own finished turn is seen now, so one thing is left waiting
+    await expectQueue(w, 1, 'dispatch-result');
+    await w.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Space`);
+    await expect(w.locator('.dv-active-tab')).toContainText(author.title);
+
+    // ⚠️ THE NOTICE IS THE AUTHOR'S: on the card that asked for the review, not
+    // the one that wrote it. The handle carries the REVIEWER's live id, so one
+    // built from the wrong session's feed would not match.
+    await expect(notice).toBeVisible({ timeout: 15_000 });
+    await expect(notice.locator(`[data-inject-findings="${reviewer!.id}"]`)).toBeVisible();
+    await expect(notice).toContainText('Code Reviewer');
+    // §5.15's example row says "3 findings". Four probe runs of one prompt
+    // enumerated four different ways and the one self-reported count in them
+    // pointed at the wrong thing, so the notice counts nothing — see
+    // `spike/findings/e13-950-review-last-turn.md`.
+    await expect(notice).not.toContainText(/\d+ findings/);
+
+    // ── ONE CLICK, AND IT LANDS IN THE AUTHOR'S COMPOSER ─────────────────
+    await w.locator(`[data-inject-findings="${reviewer!.id}"]`).click();
+    // THE FEED CARRIES THE OUTCOME, not the notice's component state: main files
+    // the row again as `delivered`, so the button is gone and the notice says
+    // where the block went — WAITING, not sent, which is §5.4's rule read back
+    // to the user who just pressed the button.
+    await expect(notice).toContainText('waiting in this session', { timeout: 30_000 });
+    await expect(w.locator(`[data-inject-findings="${reviewer!.id}"]`)).toHaveCount(0);
+    // it calls nobody any more; the list says that a message is waiting there
+    await expectQueue(w, 0);
+    await expect(authorRow).not.toHaveAttribute('data-call', /./);
+    await expect(w.locator(`[data-rail-waiting="${authorCard}"]`)).toHaveText('1', { timeout: 30_000 });
+    // "Got it" puts it away, and the findings stay where they are
+    await notice.locator('[data-notice-got-it="review"]').click();
+    await expect(notice).toHaveCount(0);
 
     // §5.4's rule, on the real app: an attributed block WAITING, not a turn that
     // ran. The fake echoes every submitted turn into the feed, so a submit would
@@ -604,25 +604,23 @@ test.describe('dispatching a Code Reviewer (#948, §5.15)', () => {
     const live = await liveSessions(w2);
     expect(live.filter((s) => s.title.includes('Code Reviewer'))).toHaveLength(0);
 
-    // #1417: ...BUT THE LOSS IS SAID. The Events drawer's notice slot names the
-    // AI and the sender, from the card's saved facts — one row, for the one
+    // #1417: ...BUT THE LOSS IS SAID, in a banner: its card is gone, so there is
+    // no card to say it on (issue 2334). It names the AI and the sender, from
+    // the card's saved facts — one row, for the one
     // dispatch (NOT for the plain card dropped beside it), and no briefing
     // anywhere in it.
     expect(typeof facts?.fromName, 'the saved facts name the sender').toBe('string');
-    await openEventsDrawer(w2);
-    const notice = w2.locator('[data-events-notice="lost-dispatch"]');
-    await expect(notice).toBeVisible({ timeout: 15_000 });
-    const rows = notice.locator('[data-lost-dispatch]');
-    await expect(rows).toHaveCount(1);
+    const rows = w2.locator('[data-shell-notice="lost-dispatch"]');
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
     await expect(rows.first()).toHaveAttribute('data-lost-dispatch', cardId);
     await expect(rows.first()).toContainText(
       `A dispatch to ${String(facts?.aiName)} from “${String(facts?.fromName)}” was lost before it started.`
     );
-    await expect(notice).not.toContainText(MARKER);
+    await expect(rows.first()).not.toContainText(MARKER);
     // ...and the plain card was dropped too, silently, with nothing started for it
     expect(live.some((s) => s.id === ghostId)).toBe(false);
-    // dismiss-only: Got it takes the row, and the notice with it
+    // Got it takes it, and the banner with it
     await rows.first().getByRole('button').click();
-    await expect(notice).toHaveCount(0);
+    await expect(rows).toHaveCount(0);
   });
 });

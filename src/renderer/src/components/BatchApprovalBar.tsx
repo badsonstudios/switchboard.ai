@@ -38,7 +38,7 @@
 //
 // DENY WITH FEEDBACK IS NOT HERE EITHER, AND THE DONE-WHEN SAYS SO (#973)
 // -----------------------------------------------------------------------
-// The card bar and the Events row both offer it. This card does not, and the
+// The card bar offers it. This card does not, and the
 // two buttons have different reasons:
 //
 //   * **Deny all.** One objection text cannot honestly speak for N different
@@ -180,7 +180,7 @@ function Card(
       }}
     >
       {/* The card arrives without anyone navigating to it, so the heading is a
-          live region — the EventsPanel notices' idiom (#314), and on the
+          live region (#314), and on the
           message rather than the controls, or every answer would re-announce
           "Allow Deny Allow Deny". */}
       <div
