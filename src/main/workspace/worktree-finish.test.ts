@@ -529,6 +529,7 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
         expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
         expect(fs.existsSync(path.join(pm, 'work.txt'))).toBe(true);
         expect(git(repo, 'log', '--format=%s', '-1', `${NAME}^2`)).toBe('work');
+        expect(git(repo, 'log', '--format=%s', '-1', NAME)).toBe(`Merge branch 'feature/item' into ${NAME}`);
         expect(mainIs()).toBe(before);
         expect(fs.existsSync(path.join(repo, 'work.txt'))).toBe(false);
       });
@@ -584,9 +585,18 @@ describe('WorktreeFinisher', { timeout: 240_000 }, () => {
         fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'new/local.cfg\n');
         fs.writeFileSync(path.join(pm, 'new', 'local.cfg'), 'mine\n');
         if (setting) git(repo, 'config', 'merge.directoryRenames', setting);
-        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME, files: ['old/local.cfg'] });
         expect(fs.readFileSync(path.join(pm, 'new', 'local.cfg'), 'utf8')).toBe('mine\n');
         expect(fs.readFileSync(path.join(pm, 'old', 'local.cfg'), 'utf8')).toBe('theirs\n');
+      });
+
+      it('what only the PM’s branch did since is no reason to refuse: a file it stopped tracking and ignores now', async () => {
+        git(pm, 'rm', '-q', '--cached', 'a.txt');
+        git(pm, 'commit', '-q', '-m', 'not kept');
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'a.txt\n');
+        fs.writeFileSync(path.join(pm, 'a.txt'), 'mine\n');
+        expect(await on().mergeLocal('p1', item)).toEqual({ kind: 'merged', base: NAME });
+        expect(fs.readFileSync(path.join(pm, 'a.txt'), 'utf8')).toBe('mine\n');
       });
 
       it('nor over a file in a repository of its own, in a folder git ignores: of those git says nothing', async () => {

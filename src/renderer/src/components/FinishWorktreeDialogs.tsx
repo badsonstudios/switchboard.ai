@@ -16,6 +16,7 @@ import type {
   FinishRefusal,
   PullRequestContext,
   RemoveCheck,
+  LocalMergeOutcome,
   UpdateOutcome,
 } from '../../../shared/projects';
 import { PR_BODY_MAX, PR_TITLE_MAX } from '../../../shared/projects';
@@ -367,9 +368,9 @@ export function PullRequestDialog(props: PullRequestDialogProps): React.JSX.Elem
 
 export interface UpdateStoppedDialogProps {
   branch: string;
-  /** what stopped: an update from main, or a local merge into main */
+  /** what stopped: an update from main, or a local merge into main (which can also be done, with files to look at) */
   action?: 'update' | 'merge';
-  outcome: Extract<UpdateOutcome, { kind: 'conflicts' | 'refused' }>;
+  outcome: Extract<UpdateOutcome, { kind: 'conflicts' | 'refused' }> | Extract<LocalMergeOutcome, { kind: 'merged' }>;
   /** the worktree's open session, when there is one to hand the conflicts to */
   sessionName: string | null;
   onAskSession: () => void;
@@ -385,13 +386,17 @@ export function UpdateStoppedDialog(props: UpdateStoppedDialogProps): React.JSX.
   const title =
     o.kind === 'conflicts'
       ? t('worktrees.finish.update.conflictsTitle')
-      : props.action === 'merge'
+      : o.kind === 'merged'
+        ? t('worktrees.finish.merge.merged', { branch: props.branch, base: o.base })
+        : props.action === 'merge'
         ? t('worktrees.finish.merge.refusedTitle', { branch: props.branch })
         : t('worktrees.finish.update.refusedTitle', { branch: props.branch });
   const words =
     o.kind === 'conflicts'
       ? t('worktrees.finish.update.conflictsBody', { base: o.base, branch: props.branch })
-      : refusalWords(t, o.code, o.detail);
+      : o.kind === 'merged'
+        ? t('worktrees.finish.merge.strays', { base: o.base })
+        : refusalWords(t, o.code, o.detail);
   return (
     <ProjectDialogFrame
       testId="update-stopped-dialog"
@@ -435,6 +440,9 @@ export function UpdateStoppedDialog(props: UpdateStoppedDialogProps): React.JSX.
               <li key={f}>{f}</li>
             ))}
           </ul>
+        )}
+        {o.kind !== 'conflicts' && !!o.more && (
+          <span data-update-more>{t('worktrees.finish.update.moreFiles', { n: o.more })}</span>
         )}
       </div>
     </ProjectDialogFrame>

@@ -153,8 +153,8 @@ export type UpdateOutcome =
   | { kind: 'merged'; base: string; commits: number }
   /** git stopped mid-merge: the folder is LEFT that way, these files need resolving */
   | { kind: 'conflicts'; base: string; files: string[] }
-  /** nothing was changed; `files` when the reason is uncommitted changes */
-  | { kind: 'refused'; code: FinishRefusal; detail?: string; files?: string[] };
+  /** nothing was changed; `files` when the reason is files, and `more` how many are not in it */
+  | { kind: 'refused'; code: FinishRefusal; detail?: string; files?: string[]; more?: number };
 
 export type FinishRefusal =
   | 'no-worktree'
@@ -170,6 +170,14 @@ export type FinishRefusal =
   | 'has-remote'
   | 'primary-not-on-base'
   | 'primary-dirty'
+  /** a merge would write over files git ignores in the main folder (issue 2364) */
+  | 'primary-overwrites'
+  /** ...or changes files the user changed there and told git not to look at */
+  | 'primary-hidden'
+  /** no copy could be made first of files that a merge which fails would cost the user */
+  | 'not-kept'
+  /** it failed, and they could not be put back; `detail` is the folder with the copies */
+  | 'kept-copy'
   /** the branch of the PM it belongs on (issue 2355) is not there any more; `detail` is its name, in all of these */
   | 'target-gone'
   /** ...has a name switchboard cannot give to git */
@@ -320,8 +328,9 @@ export type PullRequestOutcome =
   | { kind: 'refused'; code: FinishRefusal; detail?: string };
 
 export type LocalMergeOutcome =
-  | { kind: 'merged'; base: string }
-  | { kind: 'refused'; code: FinishRefusal; detail?: string; files?: string[] };
+  /** `files`: they are under the old name of a folder that the branch merged into has renamed */
+  | { kind: 'merged'; base: string; files?: string[]; more?: number }
+  | { kind: 'refused'; code: FinishRefusal; detail?: string; files?: string[]; more?: number };
 
 /** What the Remove worktree dialog shows before anyone confirms (`projects:removeCheck`). */
 export interface RemoveCheck {

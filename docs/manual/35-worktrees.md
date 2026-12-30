@@ -295,8 +295,26 @@ confirm. The main folder has to be on main with nothing uncommitted. If the two
 branches conflict, nothing is merged and the main folder is left as it was;
 update the worktree from main, resolve it there, then try again.
 
+**Files that Git ignores are safe.** If the branch brings a file where you have one that Git
+ignores, such as a local settings file, Git would write over yours without a word. Switchboard
+looks first, merges nothing, and lists the files (the first 50, and how many more there are).
+Move or rename yours, then merge again. A file with the same text as the one that comes (up to
+32 MB) is no reason to stop. It also stops when the branch changes a file that you changed too and
+told Git not to look at (`git update-index --assume-unchanged` or `--skip-worktree`). With a Git older
+than 2.38 it stops more often than it has to: also for a file that only main removed or changed since the
+branch was made.
+
+If a merge fails, Git can reset files you told it not to look at. Switchboard copies those first,
+into `switchboard-kept` in the repository's `.git` folder, and puts them back. The copies are gone afterwards. If one can't be
+put back, because another program has the file open, the message says where the copy is.
+Look there too if Switchboard or the computer stopped in the middle of a merge.
+
+If main renamed a folder and the branch added a file to it under the old name, the merge goes
+through and the file stays under the old name. A box lists such files, but not when
+main split the folder over two or more others. Move them if they belong in the new folder.
+
 Work of a [PM on a branch of its own](26-projects.md#a-pm-on-a-branch-of-its-own) is merged into that
-branch, in the folder that has it checked out.
+branch, in the folder that has it checked out. The same check is made there.
 
 ### Remove worktree…
 

@@ -208,6 +208,13 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   web page or search, or a file read is shown whole, with **Allow** and **Deny**. For anything else, such
   as a file change, a plan, a connected server's tool or a long command, it has **Open session**, which
   takes you to the question, and **Deny**. (Issue 2397)
+- **Merge into main locally no longer writes over your files that Git ignores.** If the branch brings a
+  file where you have an ignored one, such as a local settings file, nothing is merged and the message
+  lists the files. The same goes for a file you changed and told Git not to look at. A merge you
+  stopped half way in the main folder yourself is left alone too. (Issue 2364)
+- **A local merge no longer stops because main renamed a folder.** A file the branch added under the
+  folder's old name stays there, and a box lists such files so that you can move them. Until now the
+  merge stopped as a conflict, or moved the file if Git was set to do that. (Issue 2364)
 
 ### Internal
 
