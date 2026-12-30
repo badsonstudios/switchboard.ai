@@ -10,7 +10,8 @@ import path from 'path';
 import { createAcpProvider } from './acp-provider';
 import type { DetectCapability } from '../../extensibility/contributions';
 import { defaultAcpDetect } from './acp-provider';
-import { FAKE_ACP_MODE_MAP, FAKE_ACP_VERSION } from './fake-acp-agent';
+import { FAKE_ACP_MODE_MAP, FAKE_ACP_STARTED_MODE_MAP, FAKE_ACP_VERSION } from './fake-acp-agent';
+import { codexConfig } from '../codex/codex-provider';
 
 export const FAKE_ACP_PROVIDER_ID = 'fake-acp';
 
@@ -56,7 +57,12 @@ export function fakeAcpAdapterAs(id: string, displayName: string): ReturnType<ty
     displayName,
     // `process.execPath` in main IS the Electron binary; run as plain Node.
     ...fakeLaunch,
+    // it stands in for Codex, so it is started with Codex's config (issue 2430):
+    // our tools approved in advance, under this start's private name
+    env: (ourServer) => ({ ...fakeLaunch.env, CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer) }),
+    privateServerName: true,
     modeMap: FAKE_ACP_MODE_MAP,
+    startedModeMap: FAKE_ACP_STARTED_MODE_MAP,
     authMethodId: 'fake-login',
     // it stands in for Codex in the e2e, so it declares Codex's convention (#1295)
     instructionFiles: ['AGENTS.md'],

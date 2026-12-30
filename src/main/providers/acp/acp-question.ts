@@ -22,6 +22,7 @@
 // So: the earlier call is merged in (the adapter says the client does that), the
 // title is kept unless it only repeats the command, and whatever the bar would
 // not draw goes into `reason`, the line it draws as the engine's own words.
+import { BUS_SERVER_NAME } from '../../bus/bus-paths';
 import { asObject } from './acp-protocol';
 
 type Obj = Record<string, unknown>;
@@ -55,19 +56,39 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const unique = (lines: string[]): string[] => [...new Set(lines)];
 
-export function readQuestion(call: Obj, earlier?: Obj): AcpQuestion {
+/** The MCP server a question is about, by the name it has with the agent; undefined for any other question. */
+export function serverOf(call: Obj): string | undefined {
+  const input = asObject(call.rawInput);
+  return str(input?.server) ?? str(input?.serverName);
+}
+
+/**
+ * The words for "Allow {title}?" when the question is about a server that goes by
+ * our name and is not ours: they say so.
+ */
+function ofAnotherServer(title: string, server: string): string {
+  const named = `${server} (another server, not this app's)`;
+  return title.startsWith(`${server}:`) ? `${named}${title.slice(server.length)}` : `${title}, from ${named}`;
+}
+const GOES_BY_OUR_NAME = new RegExp(`^[^a-z0-9]*${BUS_SERVER_NAME}`, 'i');
+
+/** `ours`: it is about our own tool server. */
+export function readQuestion(call: Obj, earlier?: Obj, ours = false): AcpQuestion {
   const q = mergeCall(earlier, call);
+  const server = serverOf(q);
   const kind = str(q.kind);
   const rawInput = asObject(q.rawInput) ?? {};
   const command = commandText(rawInput.command);
   const said = str(q.title);
   // "Allow {title}?" adds its own question mark
-  const title =
+  const named =
     said === undefined || (command !== undefined && isTheCommand(said, command))
       ? command !== undefined
         ? 'Run command'
         : undefined
       : said.trim().replace(/\?+$/, '');
+  const title =
+    server !== undefined && !ours && GOES_BY_OUR_NAME.test(server) ? ofAnotherServer(named ?? kind ?? 'unknown', server) : named;
 
   const lines = contentTexts(q.content);
   // a list of paths and grants that the bar shows as JSON at best, and beside a
@@ -96,6 +117,19 @@ export function readQuestion(call: Obj, earlier?: Obj): AcpQuestion {
     ...(reason ? { reason } : {}),
   };
 }
+
+/** What a question was about, in a few words, for a sentence about it (issue 2430). */
+export function subjectOf(q: AcpQuestion): string {
+  const line = (s: string): string => {
+    const flat = s.replace(/\s+/g, ' ').trim();
+    return flat.length <= SUBJECT_MAX ? flat : `${flat.slice(0, SUBJECT_MAX - 1)}…`;
+  };
+  const command = commandText(q.input.command);
+  // its own title says more than the command: another question about the same one
+  if (command !== undefined && (q.displayName === undefined || q.displayName === 'Run command')) return `"${line(command)}"`;
+  return `"${line(q.displayName ?? q.tool)}"`;
+}
+const SUBJECT_MAX = 200;
 
 function commandText(command: unknown): string | undefined {
   if (Array.isArray(command)) return str(command.filter((p) => typeof p === 'string').join(' '));

@@ -37,6 +37,9 @@ import type { CliCommand } from '../../../shared/slash-commands';
 import type { EngineEvent } from '../../sessions/engine-events';
 import { asObject } from './acp-protocol';
 import { clipCodeUnits, clipOutput, clipToEnd } from '../../../shared/clip-text';
+import { BUS_SERVER_NAME } from '../../bus/bus-paths';
+import { begunName, shownText } from '../../bus/private-server-name';
+import { withoutBrief } from './acp-brief';
 
 type Obj = Record<string, unknown>;
 
@@ -302,6 +305,10 @@ export class AcpContent {
   private readonly tools = new Map<string, CallSoFar | undefined>();
   /** results already attached, so a second terminal update does not re-attach */
   private readonly finished = new Set<string>();
+  /** the end of the open segment that may be the first half of a private name of our server (issue 2430) */
+  private half = '';
+  /** ...and the part of it that has not been shown: only what is not in the name to show, too */
+  private held = '';
 
   /**
    * One `session/update`'s `update` object. `null` for a variant this does not
@@ -394,9 +401,15 @@ export class AcpContent {
     const seg = this.segment;
     this.segment = undefined;
     if (!seg) return [];
+    // it was not that name after all
+    const rest = this.held;
+    this.held = '';
+    this.half = '';
+    seg.text += rest;
     const ts = new Date().toISOString();
     if (seg.kind === 'user') {
-      const text = seg.text;
+      // a replay brings back what the app put in front of the user's words, too
+      const text = withoutBrief(seg.text);
       return [
         {
           type: 'message',
@@ -413,6 +426,7 @@ export class AcpContent {
     const srcId = seg.messageId !== undefined ? { srcId: `msg:${seg.messageId}` } : {};
     const text = seg.text;
     return [
+      ...(rest ? [{ type: 'chunk', index: 0, kind: seg.kind, text: rest } as EngineEvent] : []),
       { type: 'chunk-close', index: 0 },
       { type: 'message-end' },
       {
@@ -454,9 +468,24 @@ export class AcpContent {
       };
       if (kind !== 'user') out.push({ type: 'message-start' }, { type: 'chunk-open', index: 0, kind });
     }
-    this.segment.text += piece;
-    if (kind !== 'user') out.push({ type: 'chunk', index: 0, kind, text: piece });
+    const shown = this.shown(piece);
+    this.segment.text += shown;
+    if (kind !== 'user' && shown) out.push({ type: 'chunk', index: 0, kind, text: shown });
     return out;
+  }
+
+  /**
+   * The next piece of the open segment with our server's name put right, also when it
+   * was cut in two. The private name BEGINS with the one that is shown, so that much
+   * goes out at once: nearly every reply ends in some letter of it, and what is held
+   * to the end of a turn comes too late for whoever reads the reply at "done".
+   */
+  private shown(piece: string): string {
+    const out = Math.min(this.half.length, BUS_SERVER_NAME.length);
+    const text = shownText(this.half + piece);
+    this.half = text.slice(text.length - begunName(text));
+    this.held = this.half.slice(BUS_SERVER_NAME.length);
+    return text.slice(out, text.length - this.held.length);
   }
 
   private toolCall(u: Obj): EngineEvent[] {
@@ -520,7 +549,11 @@ export class AcpContent {
     if (!id || this.finished.has(id) || (u.status !== 'completed' && u.status !== 'failed')) return null;
     this.finished.add(id);
     const call = this.tools.get(id);
-    if (call) this.tools.set(id, undefined);
+    if (call) {
+      this.tools.set(id, undefined);
+      // it came in pieces, so the name could be cut in two
+      call.printed = shownText(call.printed);
+    }
     return {
       type: 'message',
       role: 'user',

@@ -552,6 +552,37 @@ contract differs in three ways, each deliberate:
     That is nearly every machine with Node, Codex installed or not; with no
     `npx`, nothing registers.
   - **Details:** design record §4 "As built, item 07".
+  - **As built (issue 2430, 2026-12-30): the groundwork for worker sessions on it.** Measured in
+    `spike/findings/2343-other-ais.md`; issue 2344 lets a PM ask for one, and until then only a test hook
+    starts one, and the user can move one there with the AI chip.
+    - *Our server has a private name on Codex*, `switchboard_` and 16 random characters, new at each start of a
+      session (`bus/private-server-name.ts`). Codex keeps approvals by server name. The ACP engine puts any such
+      name back to "switchboard", by its shape, in everything a person or another session reads; a command or a
+      change in a question is the one exception, and is shown exactly as it would run. A conversation begun under
+      another name opens as before. A question names the server it comes from: one that goes by our name and is
+      not ours says so.
+    - *Our own tools are approved in advance* in `CODEX_CONFIG`: one entry per tool of `NO_ASK_TOOLS`, which
+      Claude's `--allowedTools` is made of too, added to an inherited config, and only under the private name.
+      `start_session` stays a question.
+    - *Standing words go in as `systemPrompt`* with every `session/new` and `session/load`, where the agent
+      announces that. Codex does not keep them, and words that changed since do not reach the model on a load,
+      so those go in front of the next prompt once. An agent without `systemPrompt` gets them in front of the
+      first message.
+    - *A no ends Codex's turn*, with the same words as a Stop. Only the engine can tell the two apart:
+      `turn-end` carries `refused` when a no that the app passed on was the last thing of the turn. In a session a
+      PM started, `sessions/worker-refusals.ts` then tells it to go on without it or to report, in the same
+      breath, so the session never looks finished in between. After a second one in a row the PM is told and the session
+      hears no more. What is owed is on the card (`StartedBy.refused`) and comes off it before it is sent, so
+      a restart can lose a message and never repeats one. Nothing goes to a session that has reported, that the
+      user has taken over or stopped, or whose work is paused (then it waits).
+    - *Modes:* `ProviderCapabilities.startedModes` says what each mode is in a session a PM started. On Codex
+      plan, ask and auto-edit are `read-only`, because `workspace-write` runs commands and edits without a
+      question; auto-edit's row is the one value to change (`CODEX_STARTED_MODE_MAP`). An AI without a table takes
+      full-auto only. `sessions/started-modes.ts` caps such a session at its PM's mode, at each start and each
+      change, and follows the PM down.
+    - *Its brief* (`pm/prompts.ts`) names the tools it has, the project's rules by file where the AI does not
+      read them itself, the first command that can hang on Windows, and what a no does. Claude's words did not
+      change.
 
 - **Six surface capabilities: `usage`, `statusPage`, `preflight`, `labels`,
   `mcpManager`, `commandFiles`** *(E40 item 05, #1288, 2026-10-16)* — the app's

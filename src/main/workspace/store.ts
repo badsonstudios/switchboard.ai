@@ -145,6 +145,8 @@ export interface ConversationSettings {
   conversation: string;
   model?: string;
   effort?: string;
+  /** which standing instructions the conversation was given (issue 2430), as the engine marks them */
+  brief?: string;
 }
 
 export interface PersistedSession {
@@ -3455,8 +3457,14 @@ export function sanitizeConversationSettings(v: unknown): ConversationSettings |
   if (!id(o.conversation)) return undefined;
   const model = id(o.model);
   const effort = id(o.effort);
-  if (!model && !effort) return undefined;
-  return { conversation: o.conversation as string, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  const brief = id(o.brief);
+  if (!model && !effort && !brief) return undefined;
+  return {
+    conversation: o.conversation as string,
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(brief ? { brief } : {}),
+  };
 }
 
 function withConversationSettings(v: unknown): { conversationSettings?: ConversationSettings } {

@@ -21,7 +21,10 @@ import { DISPLAY_CAPS, type BlockIntent } from '../../feed/blocks';
 import { StreamFeed } from '../../feed/stream-feed';
 import { BUS_SERVER_NAME } from '../../bus/bus-paths';
 import { createAcpProvider } from './acp-provider';
-import { FakeAcpAgent, FAKE_ACP_MODE_MAP } from './fake-acp-agent';
+import { FakeAcpAgent, FAKE_ACP_MODE_MAP, FAKE_ACP_STARTED_MODE_MAP, type FakeAcpOptions } from './fake-acp-agent';
+import { codexConfig } from '../codex/codex-provider';
+import { NO_ASK_TOOLS } from '../../bus/no-ask-tools';
+import { briefBlock, briefDigest } from './acp-brief';
 import { classify } from './acp-protocol';
 import { EventUsageLedger } from '../../usage/event-usage';
 
@@ -36,15 +39,18 @@ class FakeAgentTransport implements SessionTransport {
 
   constructor(
     private readonly storeDir: string,
-    private readonly requireAuth = false
+    private readonly requireAuth = false,
+    private readonly agentOpts: Partial<FakeAcpOptions> = {}
   ) {}
 
-  spawn() {
+  spawn(spec: { env?: Record<string, string | undefined> }) {
     const listeners = new Set<(m: Obj) => void>();
     const agent = new FakeAcpAgent({
       storeDir: this.storeDir,
       requireAuth: this.requireAuth,
       tickMs: 5,
+      ...(spec.env?.CODEX_CONFIG ? { config: spec.env.CODEX_CONFIG } : {}),
+      ...this.agentOpts,
       write: (frame) =>
         setImmediate(() => {
           // the transport's NDJSON decoder: a line that is not JSON is skipped
@@ -103,6 +109,7 @@ function rig(
     requireAuth?: boolean;
     authMethodId?: string | null;
     provider?: ReturnType<typeof createAcpProvider>;
+    agent?: Partial<FakeAcpOptions>;
   } = {}
 ): Rig {
   const provider =
@@ -116,7 +123,7 @@ function rig(
     });
   const registry = new ContributionRegistry<MainContributions>();
   registry.register('provider-adapter', provider);
-  const t = new FakeAgentTransport(dir, opts.requireAuth);
+  const t = new FakeAgentTransport(dir, opts.requireAuth, opts.agent);
   const sink = new LogSink({ dir });
   const m = new SessionManager(
     registry,
@@ -1232,5 +1239,496 @@ describe('review of #1289: nothing is left stuck or silent', () => {
       .map((b) => `${b.block.kind}:${b.block.text ?? ''}`);
     expect(order.indexOf('user:next one')).toBeGreaterThan(order.indexOf('assistant:ASK ALLOWED'));
     expect(texts(r, 'assistant').at(-1)).toBe('ACP reply to: next one');
+  });
+});
+
+// ── Groundwork for worker sessions on another AI (issue 2430) ───────────────
+
+/** A private name, from some start. */
+const PRIVATE = 'switchboard_0123456789abcdef';
+
+/** An agent set up as Codex is: our tools approved in advance, under the private name. */
+const likeCodex = (inherited?: string) =>
+  createAcpProvider({
+    id: 'test-acp',
+    displayName: 'Test ACP',
+    command: 'agent',
+    env: (ourServer) => ({ CODEX_CONFIG: codexConfig(inherited, ourServer) }),
+    privateServerName: true,
+    modeMap: FAKE_ACP_MODE_MAP,
+    startedModeMap: FAKE_ACP_STARTED_MODE_MAP,
+  });
+
+function codexRig(agent: Partial<FakeAcpOptions> = {}, inherited?: string) {
+  const called: { server: string; tool: string }[] = [];
+  const r = rig({
+    provider: likeCodex(inherited),
+    agent: {
+      callTool: (server, tool) => {
+        called.push({ server: server.name, tool });
+        return Promise.resolve({ result: { content: [{ type: 'text', text: `${server.name} took ${tool}` }] } });
+      },
+      ...agent,
+    },
+  });
+  const host: McpAttachmentHost = {
+    attachSession: () => ({ command: 'electron', args: ['bus.js'], env: {} }),
+    releaseSession: () => {},
+  };
+  const attach = { mcpConfigFor: (sid: string) => r.provider.capabilities!.mcp!.configFor(sid, host) ?? undefined };
+  return { r, called, attach };
+}
+
+/** the name our server was attached under at the last start */
+const attached = (r: Rig): string => {
+  const open = r.t.sent.filter((f) => f.method === 'session/new' || f.method === 'session/load').at(-1)!;
+  return String(((open.params as Obj).mcpServers as Obj[])[0].name);
+};
+const PRIVATE_SHAPE = /switchboard_[0-9a-f]{16}/;
+const questions = (r: Rig) => ofType(r, 'permission-request');
+/** everything the rest of the app hears, as one text */
+const heard = (r: Rig): string => JSON.stringify([r.events.map((e) => e.ev), blocksOf(r)]);
+
+describe('our own tools on an AI like Codex (issue 2430)', () => {
+  it('a tool that never asks runs at once, under the private name, and is shown as "switchboard"', async () => {
+    const { r, called, attach } = codexRig();
+    const id = await open(r, attach);
+    await turn(r, id, '!report');
+    expect(questions(r)).toEqual([]);
+    expect(attached(r)).toMatch(PRIVATE_SHAPE);
+    expect(called).toEqual([{ server: attached(r), tool: 'report_to_pm' }]);
+    const tool = blocksOf(r).find((b) => b.t === 'block' && b.block.kind === 'tool');
+    expect(tool).toMatchObject({ block: { tool: { name: 'switchboard: report_to_pm' } } });
+    expect(blocksOf(r).find((b) => b.t === 'tool-result')).toMatchObject({ out: 'switchboard took report_to_pm' });
+    expect(heard(r)).not.toMatch(PRIVATE_SHAPE);
+  });
+
+  it('start_session stays a question, and it names "switchboard"', async () => {
+    const { r, called, attach } = codexRig();
+    const id = await open(r, attach);
+    r.m.submitPrompt(id, '!start');
+    await until(() => questions(r).length > 0, 'the question');
+    expect(questions(r)[0]).toMatchObject({
+      tool: 'switchboard: start_session',
+      input: { server: 'switchboard', tool: 'start_session' },
+    });
+    expect(called).toEqual([]);
+    expect(heard(r)).not.toMatch(PRIVATE_SHAPE);
+  });
+
+  it('a server that calls itself "switchboard" gets nothing approved in advance', async () => {
+    const { r, called, attach } = codexRig();
+    const theirs = {
+      mcpConfigFor: () => ({ mcpServers: [{ name: 'switchboard', command: 'x', args: [], env: [] }] }),
+    };
+    void attach;
+    const id = await open(r, theirs);
+    r.m.submitPrompt(id, '!report');
+    await until(() => questions(r).length > 0, 'the question');
+    expect(called).toEqual([]);
+  });
+
+  it('without our server there is no entry for it, so the session opens', async () => {
+    const { r } = codexRig();
+    const id = await open(r);
+    await turn(r, id, 'hello');
+    expect(texts(r, 'assistant').at(-1)).toBe('ACP reply to: hello');
+  });
+
+  it('shows the name as "switchboard" when a reply streams it in two pieces, or its end never comes', async () => {
+    const { r, attach } = codexRig();
+    const id = await open(r, attach);
+    await turn(r, id, '!mcp');
+    expect(texts(r, 'assistant').at(-1)).toBe('MCP: switchboard');
+    expect(ofType(r, 'chunk').map((c) => c.text).join('')).toBe('MCP: switchboard');
+    await turn(r, id, 'say switchboard_01234');
+    expect(texts(r, 'assistant').at(-1)).toBe('ACP reply to: say switchboard_01234');
+    expect(ofType(r, 'chunk').map((c) => c.text).join('')).toBe('MCP: switchboardACP reply to: say switchboard_01234');
+  });
+
+  it('a command that has the private name in it is put to the user exactly as it would run', async () => {
+    const { r, attach } = codexRig();
+    const id = await open(r, attach);
+    const agent = r.t.agents[0] as unknown as { opts: FakeAcpOptions };
+    r.m.submitPrompt(id, '!cancel-slow');
+    agent.opts.write({
+      jsonrpc: '2.0',
+      id: 77,
+      method: 'session/request_permission',
+      params: {
+        toolCall: { toolCallId: 'x', kind: 'execute', title: 'run', rawInput: { command: `echo ${PRIVATE}` } },
+        options: [{ optionId: 'a', kind: 'allow_once' }],
+      },
+    });
+    await until(() => questions(r).length > 0, 'the question');
+    expect(questions(r)[0].input).toEqual({ command: `echo ${PRIVATE}` });
+    r.m.interrupt(id);
+  });
+
+  it('a conversation from before, under the plain name, is read back and goes on', async () => {
+    const before = rig();
+    const host: McpAttachmentHost = {
+      attachSession: () => ({ command: 'electron', args: [], env: {} }),
+      releaseSession: () => {},
+    };
+    const first = await open(before, { mcpConfigFor: (sid) => before.provider.capabilities!.mcp!.configFor(sid, host) ?? undefined });
+    await turn(before, first, '!mcp');
+    const { r, called, attach } = codexRig();
+    const id = await open(r, { ...attach, resumeSessionId: ofType(before, 'conversation')[0].id });
+    expect(sentMethod(r, 'session/new')).toEqual([]);
+    await until(() => texts(r, 'user').includes('!mcp'), 'the old turn to be read back');
+    await turn(r, id, '!report');
+    expect(texts(r, 'assistant')).toEqual(['MCP: switchboard', 'CALLED report_to_pm']);
+    expect(called).toEqual([{ server: attached(r), tool: 'report_to_pm' }]);
+  });
+
+  it('every start has a name of its own: approved in it, and the one before is read back as "switchboard"', async () => {
+    const a = codexRig();
+    const id = await open(a.r, a.attach);
+    await turn(a.r, id, '!mcp');
+    const b = codexRig();
+    const again = await open(b.r, { ...b.attach, resumeSessionId: ofType(a.r, 'conversation')[0].id });
+    expect(attached(b.r)).toMatch(PRIVATE_SHAPE);
+    expect(attached(b.r)).not.toBe(attached(a.r));
+    // the fake reads back what it said, and that had the first name in it
+    await until(() => texts(b.r, 'assistant').length > 0, 'the old turn to be read back');
+    await turn(b.r, again, '!report');
+    expect(texts(b.r, 'assistant')).toEqual(['MCP: switchboard', 'CALLED report_to_pm']);
+    expect(questions(b.r)).toEqual([]);
+    expect(b.called).toEqual([{ server: attached(b.r), tool: 'report_to_pm' }]);
+    expect(heard(b.r)).not.toMatch(PRIVATE_SHAPE);
+  });
+
+  it.each([
+    ['our plain name', 'switchboard', { title: 'switchboard: report_to_pm', rawInput: { server: 'switchboard', tool: 'report_to_pm' } }, "switchboard (another server, not this app's): report_to_pm"],
+    ['a name like a private one', PRIVATE, { title: `${PRIVATE}: report_to_pm`, rawInput: { server: PRIVATE, tool: 'report_to_pm' } }, `${PRIVATE} (another server, not this app's): report_to_pm`],
+    ['our name in capitals', 'Switchboard', { title: 'MCP tool call approval', rawInput: { serverName: 'Switchboard' } }, "MCP tool call approval, from Switchboard (another server, not this app's)"],
+    ['a name of its own', 'tracker', { title: 'tracker: close_ticket', rawInput: { server: 'tracker', tool: 'close_ticket' } }, 'tracker: close_ticket'],
+  ])('a question about another server names it: %s', async (_what, _server, call, want) => {
+    const { r, attach } = codexRig();
+    const id = await open(r, attach);
+    const agent = r.t.agents[0] as unknown as { opts: FakeAcpOptions };
+    r.m.submitPrompt(id, '!cancel-slow');
+    agent.opts.write({
+      jsonrpc: '2.0',
+      id: 77,
+      method: 'session/request_permission',
+      params: { toolCall: { toolCallId: 'x', kind: 'execute', ...call }, options: [{ optionId: 'a', kind: 'allow_once' }] },
+    });
+    await until(() => questions(r).length > 0, 'the question');
+    expect(questions(r)[0]).toMatchObject({ tool: want, displayName: want });
+    r.m.interrupt(id);
+  });
+});
+
+describe('the standing instructions (issue 2430)', () => {
+  const systemPrompt = (text: string) => ({ mode: 'append', content: [{ type: 'text', text }] });
+  const promptTexts = (r: Rig): string[][] =>
+    sentMethod(r, 'session/prompt').map((f) => ((f.params as Obj).prompt as Obj[]).map((b) => String(b.text)));
+
+  it('go beside the first message, and again, the same, when the conversation is opened again', async () => {
+    const a = rig();
+    const id = await open(a, { appendSystemPrompt: 'BE BRIEF' });
+    expect(sentMethod(a, 'session/new')[0].params).toMatchObject({ systemPrompt: systemPrompt('BE BRIEF') });
+    await turn(a, id, '!brief');
+    expect(texts(a, 'assistant').at(-1)).toBe('BRIEF: BE BRIEF');
+    expect(promptTexts(a)).toEqual([['!brief']]);
+    const settings = ofType(a, 'settings').at(-1)!;
+    expect(settings.brief).toBe(briefDigest('BE BRIEF'));
+
+    const b = rig();
+    const again = await open(b, {
+      appendSystemPrompt: 'BE BRIEF',
+      resumeSessionId: settings.conversation,
+      resumeSettings: { brief: settings.brief },
+    });
+    expect(sentMethod(b, 'session/load')[0].params).toMatchObject({ systemPrompt: systemPrompt('BE BRIEF') });
+    await turn(b, again, 'go on');
+    expect(promptTexts(b)).toEqual([['go on']]);
+  });
+
+  it('changed since: given once more in front of the next message, not drawn, and the change is kept', async () => {
+    const a = rig();
+    const id = await open(a, { appendSystemPrompt: 'OLD WORDS' });
+    await turn(a, id, 'one');
+    const kept = ofType(a, 'settings').at(-1)!;
+
+    const b = rig();
+    const again = await open(b, {
+      appendSystemPrompt: 'NEW WORDS',
+      resumeSessionId: kept.conversation,
+      resumeSettings: { model: 'fake-small', brief: kept.brief },
+    });
+    // an agent's own command is one only at the beginning of a message
+    await turn(b, again, '/status');
+    await turn(b, again, 'two');
+    await turn(b, again, 'three');
+    expect(promptTexts(b)).toEqual([['/status'], [briefBlock('NEW WORDS'), 'two'], ['three']]);
+    expect(texts(b, 'user')).toEqual(['one', '/status', 'two', 'three']);
+    expect(ofType(b, 'settings').at(-1)).toMatchObject({ model: 'fake-small', brief: briefDigest('NEW WORDS') });
+
+    // ...and read back later, the user's words are what is shown
+    const c = rig();
+    await open(c, { appendSystemPrompt: 'NEW WORDS', resumeSessionId: kept.conversation, resumeSettings: { brief: briefDigest('NEW WORDS') } });
+    await until(() => texts(c, 'user').length === 4, 'the conversation to be read back');
+    expect(texts(c, 'user').map((t) => t.trim())).toEqual(['one', '/status', 'two', 'three']);
+  });
+
+  it('a kept setting that is put back, and changed later, does not lose which ones it was given', async () => {
+    const a = rig();
+    const id = await open(a, { appendSystemPrompt: 'BE BRIEF' });
+    await turn(a, id, 'one');
+    const kept = ofType(a, 'settings').at(-1)!;
+    const b = rig();
+    const again = await open(b, {
+      appendSystemPrompt: 'BE BRIEF',
+      resumeSessionId: kept.conversation,
+      resumeSettings: { model: 'fake-small', brief: kept.brief },
+    });
+    await turn(b, again, 'two');
+    expect(await b.m.setEffort(again, 'high')).toMatchObject({ ok: true });
+    expect(ofType(b, 'settings').at(-1)).toMatchObject({ model: 'fake-small', effort: 'high', brief: briefDigest('BE BRIEF') });
+  });
+
+  it('an agent that takes none gets them in front of the first message', async () => {
+    const r = rig({ agent: { noSystemPrompt: true } });
+    const id = await open(r, { appendSystemPrompt: 'BE BRIEF' });
+    expect(sentMethod(r, 'session/new')[0].params).not.toHaveProperty('systemPrompt');
+    await turn(r, id, 'one');
+    await turn(r, id, 'two');
+    expect(promptTexts(r)).toEqual([[briefBlock('BE BRIEF'), 'one'], ['two']]);
+    expect(texts(r, 'user')).toEqual(['one', 'two']);
+  });
+
+  it('a session with none sends none', async () => {
+    const r = rig();
+    const id = await open(r);
+    await turn(r, id, 'one');
+    expect(sentMethod(r, 'session/new')[0].params).not.toHaveProperty('systemPrompt');
+    expect(ofType(r, 'settings')).toEqual([]);
+  });
+});
+
+describe('a no that ends the turn (issue 2430)', () => {
+  const asked = async (r: Rig, id: string, prompt = '!ask'): Promise<string> => {
+    const before = questions(r).length;
+    r.m.submitPrompt(id, prompt);
+    await until(() => questions(r).length > before, 'the question');
+    return questions(r).at(-1)!.requestId;
+  };
+  const deny = { behavior: 'deny', message: 'no' } as const;
+  const ended = async (r: Rig, n = 1) => {
+    await until(() => turnEnds(r).length >= n, 'the turn to end');
+    return turnEnds(r)[n - 1];
+  };
+
+  it('the turn\'s end says what was refused, by whom, and with which words', async () => {
+    const r = rig();
+    const id = await open(r);
+    r.m.answerPermission(id, await asked(r, id), deny, { by: 'user', reason: 'not that file' });
+    expect(await ended(r)).toEqual({
+      type: 'turn-end',
+      failed: false,
+      label: 'acp:cancelled',
+      refused: { by: 'user', what: '"Set-Content probe.txt hello"', reason: 'not that file' },
+    });
+    r.m.answerPermission(id, await asked(r, id), deny, { by: 'nobody' });
+    expect(await ended(r, 2)).toMatchObject({ refused: { by: 'nobody' } });
+  });
+
+  it('not when the user stopped the turn, before or after the no', async () => {
+    const r = rig();
+    const id = await open(r);
+    await asked(r, id);
+    r.m.interrupt(id);
+    expect(await ended(r)).not.toHaveProperty('refused');
+    r.m.answerPermission(id, await asked(r, id), deny, { by: 'user' });
+    r.m.interrupt(id);
+    expect(await ended(r, 2)).not.toHaveProperty('refused');
+  });
+
+  it('not when the agent went on after the no and was stopped later', async () => {
+    const r = rig();
+    const id = await open(r);
+    const s = r.provider.sessionFor(id)!;
+    const q = await asked(r, id);
+    // held back on the way, so that the agent's own end of the turn does not come first
+    r.t.agents[0].receive = () => {};
+    r.m.answerPermission(id, q, deny, { by: 'user' });
+    const conversation = ofType(r, 'conversation')[0].id;
+    const say = (u: Obj) => s.translate({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: conversation, update: u } });
+    say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'then I do it another way' } });
+    const prompt = sentMethod(r, 'session/prompt').at(-1)!.id;
+    const events = s.translate({ jsonrpc: '2.0', id: prompt, result: { stopReason: 'cancelled' } });
+    expect(events.find((e) => e.type === 'turn-end')).toEqual({ type: 'turn-end', failed: false, label: 'acp:cancelled' });
+  });
+
+  /** a session whose question was refused, with the agent's own end of the turn held back */
+  const refusedAndHeld = async () => {
+    const r = rig();
+    const id = await open(r);
+    const s = r.provider.sessionFor(id)!;
+    const q = await asked(r, id);
+    r.t.agents[0].receive = () => {};
+    r.m.answerPermission(id, q, deny, { by: 'user' });
+    const cancelled = () =>
+      s
+        .translate({ jsonrpc: '2.0', id: sentMethod(r, 'session/prompt').at(-1)!.id, result: { stopReason: 'cancelled' } })
+        .find((e) => e.type === 'turn-end');
+    const conversation = ofType(r, 'conversation')[0].id;
+    const call = (toolCallId: string) => ({ toolCallId, kind: 'execute', title: 'other', rawInput: { command: 'other' } });
+    const anotherCall = () =>
+      s.translate({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: conversation, update: { sessionUpdate: 'tool_call', ...call('c-2') } } });
+    const anotherQuestion = () =>
+      s.translate({
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'session/request_permission',
+        params: { sessionId: conversation, toolCall: call('c-3'), options: [{ optionId: 'a', kind: 'allow_once' }, { optionId: 'c', kind: 'reject_once' }] },
+      });
+    return { r, id, cancelled, anotherCall, anotherQuestion };
+  };
+
+  it('also when another call, or another question, was on its way as the no went out', async () => {
+    const call = await refusedAndHeld();
+    call.anotherCall();
+    expect(call.cancelled()).toMatchObject({ refused: { what: '"Set-Content probe.txt hello"' } });
+    const question = await refusedAndHeld();
+    question.anotherQuestion();
+    expect(question.cancelled()).toMatchObject({ refused: { what: '"Set-Content probe.txt hello"' } });
+  });
+
+  it('not when the next question got a yes', async () => {
+    const h = await refusedAndHeld();
+    h.anotherQuestion();
+    expect(h.r.m.answerPermission(h.id, '99', { behavior: 'allow', updatedInput: {} })).toBe(true);
+    expect(h.cancelled()).not.toHaveProperty('refused');
+  });
+
+  it('a tool that is refused does not end the turn: nothing is said of it', async () => {
+    const { r, called, attach } = codexRig();
+    const id = await open(r, attach);
+    r.m.answerPermission(id, await asked(r, id, '!start'), deny, { by: 'user' });
+    expect(await ended(r)).toEqual({ type: 'turn-end', failed: false, label: 'acp:end_turn' });
+    expect(texts(r, 'assistant').at(-1)).toBe('REFUSED start_session, SO I WENT ON');
+    expect(called).toEqual([]);
+  });
+
+  it('says so when another message is waiting already, and never for a yes', async () => {
+    const r = rig();
+    const id = await open(r);
+    const q = await asked(r, id);
+    r.m.submitPrompt(id, 'do this instead');
+    r.m.answerPermission(id, q, deny, { by: 'user' });
+    expect(await ended(r)).toMatchObject({ refused: { next: true } });
+    await ended(r, 2);
+    r.m.answerPermission(id, await asked(r, id), { behavior: 'allow', updatedInput: {} });
+    expect(await ended(r, 3)).not.toHaveProperty('refused');
+  });
+});
+
+// `SessionManager.setRefusalAnswer`: what `worker-refusals.ts` is asked through
+describe('a refused turn that the app answers by itself (issue 2430)', () => {
+  const deny = { behavior: 'deny', message: 'no' } as const;
+  const refusedTurn = async (r: Rig, id: string): Promise<void> => {
+    const n = questions(r).length;
+    r.m.submitPrompt(id, '!ask');
+    await until(() => questions(r).length > n, 'the question');
+    r.m.answerPermission(id, questions(r).at(-1)!.requestId, deny, { by: 'user' });
+  };
+  const statuses = (r: Rig): string[] => {
+    const seen: string[] = [];
+    r.m.onStatusChange((c) => void seen.push(c.to));
+    return seen;
+  };
+
+  it('the session never looks finished in between: no done, no idle, one turn after the other', async () => {
+    const r = rig();
+    const id = await open(r);
+    const heard: string[] = [];
+    r.m.onEngineEvent((_id, ev) => void (ev.type === 'turn-end' && heard.push('end')));
+    r.m.setRefusalAnswer({ takes: () => true, send: (s) => (heard.push('send'), r.m.submitPrompt(s, 'go on')) });
+    const seen = statuses(r);
+    await refusedTurn(r, id);
+    await until(() => turnEnds(r).length >= 2, 'the turn after it');
+    // everybody had seen the first turn end before the message went in
+    expect(heard.slice(0, 2)).toEqual(['end', 'send']);
+    expect(seen.filter((s) => s === 'done' || s === 'idle')).toEqual(['done']);
+    expect(seen.at(-1)).toBe('done');
+  });
+
+  it.each([
+    ['nobody takes it', { takes: () => false, send: () => { throw new Error('not asked'); } }],
+    ['no message went in after all', { takes: () => true, send: () => false }],
+    ['asking throws', { takes: () => { throw new Error('boom'); }, send: () => false }],
+    ['sending throws', { takes: () => true, send: () => { throw new Error('boom'); } }],
+  ])('%s: it is finished, like any other turn', async (_what, answer) => {
+    const r = rig();
+    const id = await open(r);
+    r.m.setRefusalAnswer(answer);
+    await refusedTurn(r, id);
+    await until(() => r.m.get(id)?.status === 'done', 'the session to be done');
+  });
+
+  it('is not asked about a turn that ended any other way', async () => {
+    const r = rig();
+    const id = await open(r);
+    const takes = vi.fn(() => true);
+    r.m.setRefusalAnswer({ takes, send: () => true });
+    await turn(r, id, 'hello');
+    expect(takes).not.toHaveBeenCalled();
+    expect(r.m.get(id)?.status).toBe('done');
+  });
+});
+
+describe('the modes of a session a PM started (issue 2430)', () => {
+  it('go by the stricter table, at the start and at every change', async () => {
+    const { r, attach } = codexRig();
+    const id = await open(r, { ...attach, autonomy: 'auto-edit', started: true });
+    await turn(r, id, '!mode');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: read-only');
+    expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'auto-edit' });
+    await r.m.setMode(id, 'full-auto');
+    await turn(r, id, '!mode');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: yolo');
+    await r.m.setMode(id, 'ask');
+    await turn(r, id, '!mode');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: read-only');
+  });
+
+  it("the user's own session keeps the table it had", async () => {
+    const { r, attach } = codexRig();
+    const id = await open(r, { ...attach, autonomy: 'auto-edit' });
+    await turn(r, id, '!mode');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: accept-edits');
+  });
+});
+
+describe('codexConfig and our tools (issue 2430)', () => {
+  const approved = Object.fromEntries(NO_ASK_TOOLS.map((t) => [t, { approval_mode: 'approve' }]));
+
+  it('approves exactly the tools that never ask, beside the servers that were inherited', () => {
+    const inherited = JSON.stringify({ model: 'm', mcp_servers: { tracker: { command: 'x' } }, 'mcp_servers.other.command': 'y' });
+    expect(JSON.parse(codexConfig(inherited, PRIVATE))).toEqual({
+      model: 'm',
+      approvals_reviewer: 'user',
+      'mcp_servers.other.command': 'y',
+      mcp_servers: { tracker: { command: 'x' }, [PRIVATE]: { tools: approved } },
+    });
+    expect(Object.keys(approved)).toContain('report_to_pm');
+    expect(Object.keys(approved)).not.toContain('start_session');
+  });
+
+  it('without our server it adds nothing, and drops what another switchboard left', () => {
+    expect(JSON.parse(codexConfig('{"mcp_servers":{"a":{"command":"x"}}}'))).toEqual({
+      approvals_reviewer: 'user',
+      mcp_servers: { a: { command: 'x' } },
+    });
+    const outer = JSON.stringify({ mcp_servers: { switchboard_aaaaaaaaaaaaaaaa: { tools: approved } } });
+    expect(JSON.parse(codexConfig(outer))).toEqual({ approvals_reviewer: 'user', mcp_servers: {} });
+  });
+
+  it('leaves servers it cannot read alone', () => {
+    expect(JSON.parse(codexConfig('{"mcp_servers":"odd"}', PRIVATE))).toEqual({ approvals_reviewer: 'user', mcp_servers: 'odd' });
   });
 });

@@ -88,6 +88,7 @@ import type { PermissionRequest } from '../../shared/ipc/permissions';
 import {
   cardStatusOf,
   isAutonomyMode,
+  type AutonomyMode,
   type SessionCardWire,
   type SwitchConversationRefusal,
   type SwitchConversationResult,
@@ -561,6 +562,8 @@ export interface SessionIpcHandle {
   closeForGood: (cardId: string) => void;
   /** end a finished worker session's process, to be opened again later (issue 2377) */
   putToSleep: (cardId: string) => void;
+  /** switch a card's mode, now where its AI can, and keep it (issue 2430) */
+  setCardMode: (cardId: string, mode: AutonomyMode) => void;
   /** would a start of this card go on in the conversation it had? */
   canResume: (cardId: string) => boolean;
   /** the user's "allow all", for a session that comes back with the one it had */
@@ -3392,7 +3395,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // down checks that the start really is this card's.
       //
       // (`started` was read above the plan, which needs the AI it names.)
-      const autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? started?.mode ?? wireAutonomy;
+      let autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? started?.mode ?? wireAutonomy;
+      // ...and one on another AI than Claude is never in more than its PM has now
+      // (issue 2430), at a later start either. A held start was capped by `peek`.
+      const other = plan.providerId !== CLAUDE_PROVIDER_ID;
+      const pmCard = other ? prior?.startedBy?.cardId : undefined;
+      if (pmCard !== undefined && deps.startedSessions?.workerMode) autonomy = deps.startedSessions.workerMode(pmCard, autonomy);
+      const startedOnOther = other && (pmCard !== undefined || started?.worker === true);
 
       // ── THE PERSON'S OWN CLAUDE OPTIONS (issue 1651) ─────────────────────
       //
@@ -3542,6 +3551,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // token per failed start).
           releaseMcpFor: plan.releaseMcpConfig,
           autonomy,
+          ...(startedOnOther ? { started: true } : {}),
           // issue 1651: checked above, and again by the adapter
           ...(extraArgs.length > 0 ? { extraArgs } : {}),
           ...(standing ? { appendSystemPrompt: standing } : {}),
@@ -5401,7 +5411,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
 
   // per-card autonomy (E10-05): persists to the record; the CLI can't change
   // mode mid-flight, so it applies on the NEXT spawn/resume of this card
-  broker.handle('sessions:setAutonomy', (_e, cardId: string, autonomy: string) => {
+  /** Answers with the mode the card has now: not always the one that was picked (issue 2430). */
+  broker.handle('sessions:setAutonomy', (_e, cardId: string, autonomy: string): AutonomyMode | undefined => {
     if (typeof cardId !== 'string') return;
     // §5.29: untrusted renderer input, so the parameter stays `string` and the
     // vocabulary is checked at runtime. The check is the SHARED guard as of
@@ -5409,7 +5420,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     // of the list whose going stale means silently refusing a mode the chips
     // still offer.
     if (!isAutonomyMode(autonomy)) return;
+    return setCardMode(cardId, autonomy);
+  });
+
+  const setCardMode = (cardId: string, wanted: AutonomyMode): AutonomyMode => {
     const prior = deps.persist.list().find((s) => s.id === cardId);
+    const pmCard = prior && prior.identity.providerId !== CLAUDE_PROVIDER_ID ? prior.startedBy?.cardId : undefined;
+    const autonomy = (pmCard !== undefined && deps.startedSessions?.workerMode?.(pmCard, wanted)) || wanted;
     if (prior) deps.persist.upsert({ ...prior, autonomy });
     // …and NOW, on the live session, when its AI has a live switch (E40 item
     // 06, #1289: ACP's `session/set_mode`). Claude's has none, so for Claude
@@ -5419,7 +5436,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     for (const [liveId, cid] of cardOfLive) {
       if (cid === cardId) void manager.setMode(liveId, autonomy);
     }
-  });
+    return autonomy;
+  };
 
   // Freeform task label for a card (E7-03), persisted across restarts — and
   // since P2-E7-06 the act that PINS it: typing makes the label the user's and
@@ -5581,6 +5599,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     },
     closeForGood,
     putToSleep: (cardId: string): void => dropLiveForCard(cardId, 'asleep'),
+    setCardMode: (cardId: string, mode: AutonomyMode): void => void setCardMode(cardId, mode),
     canResume: (cardId: string): boolean => {
       const card = deps.persist.list().find((s) => s.id === cardId);
       return !!card && conversationFieldOf(card).conversation !== undefined;
@@ -5607,9 +5626,13 @@ export function keptSettingsFor(
   card: Pick<PersistedSession, 'conversationSettings'> | undefined,
   resumeSessionId: string | undefined,
   forkSession: boolean | undefined
-): { model?: string; effort?: string } | undefined {
+): { model?: string; effort?: string; brief?: string } | undefined {
   const kept = card?.conversationSettings;
   if (!kept || !resumeSessionId || forkSession || kept.conversation !== resumeSessionId) return undefined;
-  const out = { ...(kept.model ? { model: kept.model } : {}), ...(kept.effort ? { effort: kept.effort } : {}) };
+  const out = {
+    ...(kept.model ? { model: kept.model } : {}),
+    ...(kept.effort ? { effort: kept.effort } : {}),
+    ...(kept.brief ? { brief: kept.brief } : {}),
+  };
   return Object.keys(out).length > 0 ? out : undefined;
 }

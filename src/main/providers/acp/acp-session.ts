@@ -41,7 +41,9 @@ import type { AutonomyMode } from '../../../shared/sessions';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
 import type { PromptAttachment } from '../../../shared/prompt-attachments';
 import type { ControlSession, PermissionDecision, SessionControls } from '../../sessions/engine-controls';
-import type { EngineEvent, TranslatorHooks } from '../../sessions/engine-events';
+import type { EngineEvent, Refusal, TranslatorHooks } from '../../sessions/engine-events';
+import { shownText, shownValue } from '../../bus/private-server-name';
+import { briefBlock, briefDigest } from './acp-brief';
 import { AcpContent } from './acp-events';
 import {
   AUTH_REQUIRED,
@@ -67,8 +69,10 @@ import {
   readPermissionOptions,
   request,
   response,
+  systemPromptParam,
+  type Inbound,
 } from './acp-protocol';
-import { mergeCall, readQuestion } from './acp-question';
+import { mergeCall, readQuestion, serverOf, subjectOf } from './acp-question';
 
 /** How long a control waits for the session to be open before refusing. */
 export const READY_WAIT_MS = 60_000;
@@ -103,6 +107,12 @@ export interface AcpStart {
   resumeSettings?: Remembered;
   autonomy?: AutonomyMode;
   mcpServers: AcpMcpServer[];
+  /** the name our own server has in there, exactly: a private one is new at each start (issue 2430) */
+  ourServer?: string;
+  /** `SpawnOptions.appendSystemPrompt` */
+  brief?: string;
+  /** a PM started it: its modes are `startedModeMap`'s */
+  started?: boolean;
   /** the provider never saw this session's start: refuse to open (no folder) */
   lost?: boolean;
 }
@@ -112,6 +122,8 @@ export interface AcpSessionConfig {
   displayName: string;
   /** host autonomy -> this agent's mode id. Absent: no live mode switch. */
   modeMap?: Partial<Record<AutonomyMode, string>>;
+  /** the same for a session a PM started (issue 2430). Absent: `modeMap`. */
+  startedModeMap?: Partial<Record<AutonomyMode, string>>;
   /** which `authMethods` id to try on "Authentication required". Absent: none. */
   authMethodId?: string;
   /** reported to the agent as `clientInfo.version` */
@@ -143,6 +155,8 @@ export interface AcpFirstRun {
 export interface Remembered {
   model?: string;
   effort?: string;
+  /** `briefDigest` of the standing instructions this conversation was given last */
+  brief?: string;
 }
 
 type Purpose = 'init' | 'auth' | 'new' | 'load' | 'prompt' | 'set-config' | 'set-mode' | 'set-model';
@@ -166,6 +180,12 @@ interface Minted {
 
 const THOUGHT_LEVEL = 'thought_level';
 
+/**
+ * Updates that say the agent is at work again. Not `tool_call`: a call, like a
+ * question, may have been on its way already when the no went out.
+ */
+const GOES_ON = new Set(['agent_message_chunk', 'agent_thought_chunk', 'plan']);
+
 export class AcpSession {
   private control: ControlSession | undefined;
   private hooks: TranslatorHooks | undefined;
@@ -186,7 +206,15 @@ export class AcpSession {
     attachments: readonly PromptAttachment[];
   }> = [];
   /** held `session/request_permission`s, by the id the event carried */
-  private readonly permissions = new Map<string, { rawId: RpcId; options: PermissionOption[] }>();
+  private readonly permissions = new Map<string, { rawId: RpcId; options: PermissionOption[]; what: string }>();
+  /**
+   * The last question the app answered with a no in this turn, until the agent
+   * goes on or another one gets a yes (issue 2430). A turn that then ends `cancelled` ended because of it:
+   * Codex answers a declined command that way (measured, #1285), the same as a Stop.
+   */
+  private refused: (Refusal & { what: string }) | undefined;
+  /** standing instructions to put in front of the next message (`acp-brief.ts`) */
+  private owedBrief: { text: string; digest: string } | undefined;
   /** tool calls that have not ended, as reported so far: a question about one
    *  may carry nothing but its id (`acp-question.ts`). Every session's: a
    *  subagent asks on the parent's behalf. */
@@ -222,6 +250,11 @@ export class AcpSession {
   ) {
     this.hostMode = start.autonomy;
     this.openMode = start.autonomy;
+  }
+
+  /** Host mode -> this agent's, for this session: a started one has a stricter table where the AI has one. */
+  private get modeMap(): Partial<Record<AutonomyMode, string>> | undefined {
+    return (this.start.started ? this.cfg.startedModeMap : undefined) ?? this.cfg.modeMap;
   }
 
   // ── wiring ──────────────────────────────────────────────────────────────
@@ -333,7 +366,7 @@ export class AcpSession {
   controls(): SessionControls {
     const controls: SessionControls = {
       approvals: {
-        answer: (requestId, decision) => this.answer(requestId, decision),
+        answer: (requestId, decision, no) => this.answer(requestId, decision, no),
       },
       interrupt: { interrupt: () => this.interrupt() },
       models: {
@@ -349,7 +382,7 @@ export class AcpSession {
       // Claude's. Only declared when the provider says how the host's modes
       // map onto its agent's: guessing that "plan" means some agent's
       // "read-only" is exactly the kind of guess the standing rule forbids.
-      modes: this.cfg.modeMap ? { set: (mode) => this.setMode(mode) } : {},
+      modes: this.modeMap ? { set: (mode) => this.setMode(mode) } : {},
       slashCommands: {},
       prompt: (text, attachments) => this.prompt(text, attachments),
       receive: (frame) => this.receive(frame),
@@ -393,15 +426,25 @@ export class AcpSession {
     }
     this.loopback(events);
     if (text) blocks.push({ type: 'text', text });
+    // an agent's own `/command` is one only at the very beginning: it waits for the next message
+    const brief = text.trimStart().startsWith('/') ? undefined : this.owedBrief;
+    if (brief) blocks.unshift({ type: 'text', text: briefBlock(brief.text) });
+    this.refused = undefined;
     this.turn = this.ask('prompt', 'session/prompt', {
       sessionId: this.acpSessionId,
       prompt: blocks,
     });
+    if (brief && this.turn !== undefined) {
+      this.owedBrief = undefined;
+      this.loopback(this.keep({ brief: brief.digest }));
+    }
   }
 
   /** Stop. Also while the session is still opening: the prompts that wait for it must not go out later. */
   private interrupt(): boolean {
     if (!this.control) return false;
+    // from here the turn ends because of the user
+    this.refused = undefined;
     const unsent = this.dropQueued();
     if (this.turn === undefined) {
       // Nothing running, but a queued prompt already moved the card to
@@ -426,7 +469,7 @@ export class AcpSession {
     return this.queue.splice(0).flatMap((p) => this.content.notSent(p.text, p.attachments));
   }
 
-  private answer(requestId: string, decision: PermissionDecision): boolean {
+  private answer(requestId: string, decision: PermissionDecision, no?: Refusal): boolean {
     const held = this.permissions.get(requestId);
     if (!held || !this.control) return false;
     const outcome = permissionOutcome(held.options, decision.behavior);
@@ -442,7 +485,10 @@ export class AcpSession {
       return false;
     }
     this.permissions.delete(requestId);
-    return this.control.send(response(held.rawId, outcome));
+    const sent = this.control.send(response(held.rawId, outcome));
+    if (decision.behavior !== 'deny') this.refused = undefined;
+    else if (no && sent) this.refused = { ...no, what: held.what };
+    return sent;
   }
 
   private async listModels(): Promise<ControlVerdict> {
@@ -500,7 +546,7 @@ export class AcpSession {
   }
 
   private async setMode(mode: AutonomyMode): Promise<ControlVerdict> {
-    const want = this.cfg.modeMap?.[mode];
+    const want = this.modeMap?.[mode];
     if (!want)
       return {
         ok: false,
@@ -570,7 +616,7 @@ export class AcpSession {
 
   /** Does the agent's mode let more through than `wanted`? One we cannot place does. */
   private isLooser(agentMode: string | undefined, wanted: AutonomyMode): boolean {
-    const map = this.cfg.modeMap ?? {};
+    const map = this.modeMap ?? {};
     if (wanted === 'full-auto' || agentMode === map[wanted]) return false;
     const hosts = (Object.keys(map) as AutonomyMode[]).filter((k) => map[k] === agentMode);
     return hosts.length === 0 || Math.max(...hosts.map((k) => LOOSENESS[k])) > LOOSENESS[wanted];
@@ -633,7 +679,7 @@ export class AcpSession {
 
   private onFrame(frame: Record<string, unknown>): EngineEvent[] {
     if (this.phase === 'gone') return [];
-    const c = classify(frame);
+    const c = this.shown(classify(frame));
     switch (c.kind) {
       case 'malformed':
         this.report('malformed frame');
@@ -669,6 +715,16 @@ export class AcpSession {
     }
   }
 
+  /**
+   * What came in, with our server under the name the user knows it by. The calls
+   * are kept as they came, for the question that may be asked about one, and so
+   * is the question itself: it decides for itself what of it is ours.
+   */
+  private shown(c: Inbound): Inbound {
+    if (c.kind === 'notification' && c.method === 'session/update') this.rememberCall(asObject(c.params.update));
+    return c.kind === 'request' && c.method === 'session/request_permission' ? c : shownValue(c);
+  }
+
   /** Keep what is known of a running tool call (see `calls`). */
   private rememberCall(u: Record<string, unknown> | undefined): void {
     if (u?.sessionUpdate !== 'tool_call' && u?.sessionUpdate !== 'tool_call_update') return;
@@ -685,7 +741,6 @@ export class AcpSession {
   }
 
   private onUpdate(params: Record<string, unknown>): EngineEvent[] {
-    this.rememberCall(asObject(params.update));
     if (this.acpSessionId && typeof params.sessionId === 'string' && params.sessionId !== this.acpSessionId) {
       this.report('update for another session');
       return [];
@@ -710,6 +765,8 @@ export class AcpSession {
         extra.push(...this.settingEvents());
       }
     }
+    // the agent went on after the no: whatever ends the turn now, it is not that
+    if (GOES_ON.has(variant)) this.refused = undefined;
     const events = this.content.update(u);
     if (events === null) {
       this.report(`session/update:${variant}`);
@@ -725,13 +782,25 @@ export class AcpSession {
 
   private onPermission(rawId: RpcId, params: Record<string, unknown>): EngineEvent[] {
     const requestId = String(rawId);
-    const call = asObject(params.toolCall) ?? {};
+    let call = asObject(params.toolCall) ?? {};
+    let earlier = typeof call.toolCallId === 'string' ? this.calls.get(call.toolCallId) : undefined;
+    // A question about one of OUR tools gets our name back. Every other one stays
+    // as it came: what the user says yes to must be what will really run, also
+    // when a command has that name in it. One about a server that only goes by our
+    // name says that it is another one.
+    const server = serverOf(mergeCall(earlier, call));
+    const ours = server !== undefined && server === this.start.ourServer;
+    if (ours) {
+      call = shownValue(call);
+      earlier = shownValue(earlier);
+    }
+    const question = readQuestion(call, earlier, ours);
     this.permissions.set(requestId, {
       rawId,
       options: readPermissionOptions(params.options),
+      what: shownText(subjectOf(question)),
     });
-    const earlier = typeof call.toolCallId === 'string' ? this.calls.get(call.toolCallId) : undefined;
-    return [...this.content.flush(), { type: 'permission-request', requestId, ...readQuestion(call, earlier) }];
+    return [...this.content.flush(), { type: 'permission-request', requestId, ...question }];
   }
 
   private onResult(id: RpcId, o: Outstanding, result: Record<string, unknown>): EngineEvent[] {
@@ -751,10 +820,7 @@ export class AcpSession {
         return this.open();
       }
       case 'auth':
-        this.ask('new', 'session/new', {
-          cwd: this.start.cwd,
-          mcpServers: this.start.mcpServers,
-        });
+        this.ask('new', 'session/new', this.openParams());
         return [];
       case 'new':
       case 'load': {
@@ -767,6 +833,7 @@ export class AcpSession {
         const events: EngineEvent[] = [
           ...this.content.flush(),
           { type: 'conversation', id: sid },
+          ...this.briefed(o.purpose === 'load'),
           ...this.settingEvents(),
         ];
         this.reapply(o.purpose === 'load');
@@ -810,10 +877,7 @@ export class AcpSession {
         this.note('acp session/load failed; starting a new conversation', {
           error: message,
         });
-        this.ask('new', 'session/new', {
-          cwd: this.start.cwd,
-          mcpServers: this.start.mcpServers,
-        });
+        this.ask('new', 'session/new', this.openParams());
         // Said on screen: the card is about to move to a NEW conversation, and a
         // history that silently vanished reads as data loss (review of #1289).
         return this.content.notice(
@@ -836,20 +900,41 @@ export class AcpSession {
 
   // ── lifecycle steps ─────────────────────────────────────────────────────
 
+  /** What `session/new` and `session/load` have in common. */
+  private openParams(): Record<string, unknown> {
+    const brief = this.start.brief;
+    return {
+      cwd: this.start.cwd,
+      mcpServers: this.start.mcpServers,
+      ...(brief && this.agent?.systemPrompt ? { systemPrompt: systemPromptParam(brief) } : {}),
+    };
+  }
+
+  /**
+   * The conversation is open: has it got the standing instructions it was started
+   * with? A new one has, when the agent took them. One that was opened again has
+   * the ones it was given then, which are not always these (`acp-brief.ts`).
+   */
+  private briefed(loaded: boolean): EngineEvent[] {
+    const text = this.start.brief;
+    const id = this.acpSessionId;
+    if (!text || !id) return [];
+    const digest = briefDigest(text);
+    const kept = id === this.start.resumeSessionId ? this.start.resumeSettings : undefined;
+    const had = loaded ? (this.memory.get(id)?.brief ?? kept?.brief) : undefined;
+    if (had === digest) return [];
+    if (!loaded && this.agent?.systemPrompt) return this.keep({ brief: digest });
+    this.owedBrief = { text, digest };
+    return [];
+  }
+
   private open(): EngineEvent[] {
     this.phase = 'opening';
     if (this.start.resumeSessionId && this.agent?.loadSession) {
-      this.ask('load', 'session/load', {
-        sessionId: this.start.resumeSessionId,
-        cwd: this.start.cwd,
-        mcpServers: this.start.mcpServers,
-      });
+      this.ask('load', 'session/load', { sessionId: this.start.resumeSessionId, ...this.openParams() });
       return [];
     }
-    this.ask('new', 'session/new', {
-      cwd: this.start.cwd,
-      mcpServers: this.start.mcpServers,
-    });
+    this.ask('new', 'session/new', this.openParams());
     return this.start.resumeSessionId
       ? this.content.notice(`${this.cfg.displayName} cannot reopen a previous conversation; this is a new one.`)
       : [];
@@ -894,6 +979,8 @@ export class AcpSession {
       else if (category === THOUGHT_LEVEL) entry.effort = value;
       this.memory.set(id, entry);
     };
+    // which instructions it had: the next thing kept for it must not lose that
+    if (id && !inMemory && kept?.brief) this.memory.set(id, { brief: kept.brief });
     let modeRefused: string | undefined;
     const wantMode = this.startMode();
     const wants: Array<[string, string | undefined]> = [
@@ -990,10 +1077,13 @@ export class AcpSession {
     const stop = typeof result?.stopReason === 'string' ? result.stopReason : 'error';
     // `cancelled` (a Stop, or a reject — measured: a reject ends the whole
     // turn) is a finished turn, not a failed one.
+    const refused = stop === 'cancelled' ? this.refused : undefined;
+    this.refused = undefined;
     events.push({
       type: 'turn-end',
       failed: result === null,
       label: `acp:${stop}`,
+      ...(refused ? { refused: { ...refused, ...(this.queue.length > 0 ? { next: true as const } : {}) } } : {}),
     });
     const usage = asObject(result?.usage);
     if (usage) {
@@ -1108,10 +1198,14 @@ export class AcpSession {
   }
 
   private rememberSetting(category: string, value: string): void {
-    if (!this.acpSessionId || category === 'mode') return;
-    const entry = this.memory.get(this.acpSessionId) ?? {};
-    if (category === 'model') entry.model = value;
-    else if (category === THOUGHT_LEVEL) entry.effort = value;
+    if (category === 'model') this.loopback(this.keep({ model: value }));
+    else if (category === THOUGHT_LEVEL) this.loopback(this.keep({ effort: value }));
+  }
+
+  /** Keep this with the conversation, here and on the card. The event that asks for the latter. */
+  private keep(change: Remembered): EngineEvent[] {
+    if (!this.acpSessionId) return [];
+    const entry = { ...this.memory.get(this.acpSessionId), ...change };
     // re-inserted so the Map's order is least-recently-set first, then capped
     this.memory.delete(this.acpSessionId);
     this.memory.set(this.acpSessionId, entry);
@@ -1122,14 +1216,15 @@ export class AcpSession {
     // ...and the host is asked to keep it with the conversation, which is what
     // survives a restart (#1317). The whole entry, so the host's copy is never
     // half of what this one holds.
-    this.loopback([
+    return [
       {
         type: 'settings',
         conversation: this.acpSessionId,
         ...(entry.model ? { model: entry.model } : {}),
         ...(entry.effort ? { effort: entry.effort } : {}),
+        ...(entry.brief ? { brief: entry.brief } : {}),
       },
-    ]);
+    ];
   }
 
   /** `model` and `mode` events for the current settings. */
@@ -1144,12 +1239,12 @@ export class AcpSession {
 
   /** The agent mode the session is to open in, when the provider maps it. */
   private startMode(): string | undefined {
-    return this.openMode ? this.cfg.modeMap?.[this.openMode] : undefined;
+    return this.openMode ? this.modeMap?.[this.openMode] : undefined;
   }
 
   /** An agent mode id in the host's words, or nothing (a stale chip beats a wrong one). */
   private modeEvent(agentMode: string): EngineEvent[] {
-    const map = this.cfg.modeMap;
+    const map = this.modeMap;
     if (!map) return [];
     // The mode an agent opens in is not the card's: the card's own is on its
     // way (`reapply`). Reporting it would turn a plan card into an ask one,

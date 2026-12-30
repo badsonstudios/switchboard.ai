@@ -39,6 +39,8 @@ import type { AcpFirstRun } from '../acp/acp-session';
 import type { DetectCapability, UsageCapability } from '../../extensibility/contributions';
 import { detectCodex, npxPath } from './codex-detect';
 import { createLimitsReader } from './codex-limits';
+import { NO_ASK_TOOLS } from '../../bus/no-ask-tools';
+import { isPrivateServerName } from '../../bus/private-server-name';
 
 export const CODEX_PROVIDER_ID = 'codex';
 export const CODEX_ACP_VERSION = '2.18.0';
@@ -52,17 +54,39 @@ export const CODEX_PACKAGE = `@openai/codex@${CODEX_RUNS_VERSION}`;
  * session's config". Names the USER as the reviewer of approvals, over whatever
  * Codex's default, the user's `config.toml` or an inherited `CODEX_CONFIG` says;
  * the rest of an inherited one is kept.
+ *
+ * `attached`: the name our own tool server is attached under in this session.
+ * Its tools that never ask (`NO_ASK_TOOLS`) are approved in advance, one entry per
+ * tool, so a tool of ours that is not on that list still asks. Given ONLY when
+ * the server really is attached: the adapter merges the entry into the server of
+ * that name, and an entry without one is a server Codex cannot start.
+ *
+ * And only under a private name (`bus/private-server-name.ts`).
+ *
+ * An entry under such a name that was inherited belongs to a switchboard this one
+ * was started from. Its server is not here, so it goes.
  */
-export function codexConfig(inherited: string | undefined): string {
+export function codexConfig(inherited: string | undefined, attached?: string): string {
+  const ourServer = attached !== undefined && isPrivateServerName(attached) ? attached : undefined;
   let base: unknown;
   try {
     base = inherited ? JSON.parse(inherited) : undefined;
   } catch {
     /* not JSON: nothing in it to keep */
   }
-  const keep = typeof base === 'object' && base !== null && !Array.isArray(base) ? base : {};
+  const keep: Record<string, unknown> = isObject(base) ? { ...base } : {};
+  // something that is no table of servers is the user's to sort out: untouched, and our tools ask
+  if (keep.mcp_servers === undefined ? ourServer !== undefined : isObject(keep.mcp_servers)) {
+    const servers = Object.entries((keep.mcp_servers ?? {}) as Record<string, unknown>).filter(([name]) => !isPrivateServerName(name));
+    if (ourServer !== undefined) {
+      servers.push([ourServer, { tools: Object.fromEntries(NO_ASK_TOOLS.map((t) => [t, { approval_mode: 'approve' }])) }]);
+    }
+    keep.mcp_servers = Object.fromEntries(servers);
+  }
   return JSON.stringify({ ...keep, approvals_reviewer: 'user' });
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * The card's autonomy modes in Codex's `mode` ids (the same four in 2.2.2 and 2.18.0):
@@ -90,6 +114,26 @@ export const CODEX_MODE_MAP: Record<AutonomyMode, string> = {
   ask: 'workspace-write',
   plan: 'read-only',
   'auto-edit': 'workspace-write',
+  'full-auto': 'agent-full-access',
+};
+
+/**
+ * ...and for a session a PM started (issue 2430): BY WHAT A MODE LETS THROUGH, since
+ * nobody sits in front of one. What Claude does in these modes without asking is
+ * the measure: read-only commands in all, and file edits in auto-edit.
+ *
+ * `workspace-write` lets every command run that stays inside the folder and off
+ * the network, which is more than any of the three. So all three are
+ * `read-only`, where Codex asks before it writes. Measured in
+ * `spike/findings/2343-other-ais.md`.
+ *
+ * AUTO-EDIT IS THE STRICT READING, and this line is the whole choice: with
+ * `workspace-write` it would ask less, and allow more than the word says.
+ */
+export const CODEX_STARTED_MODE_MAP: Record<AutonomyMode, string> = {
+  plan: 'read-only',
+  ask: 'read-only',
+  'auto-edit': 'read-only',
   'full-auto': 'agent-full-access',
 };
 
@@ -145,8 +189,10 @@ const createEngine = () => createAcpProvider({
   displayName: 'Codex',
   command: codexCommand,
   args: ['-y', '-p', CODEX_ACP_PACKAGE, '-p', CODEX_PACKAGE, 'codex-acp'],
-  env: { CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG), CODEX_PATH: undefined },
+  env: (ourServer) => ({ CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer), CODEX_PATH: undefined }),
+  privateServerName: true,
   modeMap: CODEX_MODE_MAP,
+  startedModeMap: CODEX_STARTED_MODE_MAP,
   firstRun: CODEX_FIRST_RUN,
   authMethodId: 'chat-gpt',
   version: CODEX_ACP_VERSION,

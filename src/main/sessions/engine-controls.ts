@@ -48,6 +48,7 @@ import { ENGINE_CONTROLS, type EngineControl } from '../../shared/engine-control
 import type { ControlVerdict } from '../../shared/control';
 import type { AutonomyMode } from '../../shared/sessions';
 import type { PromptAttachment } from '../../shared/prompt-attachments';
+import type { Refusal } from './engine-events';
 
 /**
  * How a person answered a permission request, in the host's words.
@@ -66,9 +67,10 @@ export interface ApprovalControl {
   /**
    * Send the answer to request `requestId` (the engine's own id, as the
    * `permission-request` event carried it). `false` when it could not be
-   * written — the session's transport has gone.
+   * written — the session's transport has gone. `no`: whose no it is, for an engine
+   * whose turn a no ends (`TurnEndEvent.refused`). Never on the wire.
    */
-  answer(requestId: string, decision: PermissionDecision): boolean;
+  answer(requestId: string, decision: PermissionDecision, no?: Refusal): boolean;
 }
 
 /** Stop the running turn. */

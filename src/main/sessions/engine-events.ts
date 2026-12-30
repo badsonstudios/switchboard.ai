@@ -177,6 +177,21 @@ export interface TurnEndEvent {
   type: 'turn-end';
   failed: boolean;
   label: string;
+  /**
+   * The turn ended BECAUSE the app passed on a no to one of its questions (issue
+   * 2430), which some AIs do where others go on without it. Never for a Stop, and
+   * only the engine can tell the two apart. `what`: what was refused, ready for a
+   * sentence. `next`: the engine has another prompt waiting and goes on by itself.
+   */
+  refused?: Refusal & { what: string; next?: true };
+}
+
+/** A no the app passed on. */
+export interface Refusal {
+  /** the user said it, or nobody was there to and the question ran out of time */
+  by: 'user' | 'nobody';
+  /** what the user wrote with it */
+  reason?: string;
 }
 
 /**
@@ -432,6 +447,8 @@ export interface SettingsEvent {
   conversation: string;
   model?: string;
   effort?: string;
+  /** a mark for the standing instructions the conversation was given (`acp-brief.ts`) */
+  brief?: string;
 }
 
 /**

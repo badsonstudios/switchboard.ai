@@ -16,6 +16,7 @@
 import type { AutonomyMode } from '../../../shared/sessions';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
 import { BUS_SERVER_NAME } from '../../bus/bus-paths';
+import { newPrivateServerName } from '../../bus/private-server-name';
 import { errorText } from '../../../shared/error-text';
 import type { AiLoginResult } from '../../../shared/ais';
 import { aiReason, reasonOfError } from '../../../shared/ai-reason';
@@ -35,14 +36,29 @@ export interface AcpProviderOptions {
   /** the program to run; a Windows `.cmd` is launched through `cmd.exe /c` */
   command: string | (() => string);
   args?: string[] | (() => string[]);
-  /** env deltas over the scrubbed process env (`transport/env.ts`) */
-  env?: Record<string, string | undefined>;
+  /**
+   * env deltas over the scrubbed process env (`transport/env.ts`). A function is
+   * asked at each start; `ourServer` is the name our tool server is attached
+   * under, and absent when none is.
+   */
+  env?: Record<string, string | undefined> | ((ourServer?: string) => Record<string, string | undefined>);
+  /**
+   * Our tool server gets a private name, new at each start (issue 2430). For an AI
+   * whose `env` approves our tools in advance: it knows a server by its name only.
+   */
+  privateServerName?: boolean;
   /**
    * The host's autonomy modes in this agent's mode ids. ABSENT: the session
    * declares `modes` with no live `set`, and no mode is ever sent — a guess at
    * what an unknown agent's modes mean is not ours to make.
    */
   modeMap?: Partial<Record<AutonomyMode, string>>;
+  /**
+   * The same for a session a PM started, by what the agent's mode really lets
+   * through (issue 2430). ABSENT: nobody has checked this agent, and a PM can
+   * start a session on it in full-auto only.
+   */
+  startedModeMap?: Partial<Record<AutonomyMode, string>>;
   /**
    * Which of the agent's `authMethods` to run when `session/new` answers
    * "Authentication required" (-32000). ABSENT: none is run and the error is
@@ -154,10 +170,15 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
   const memory = new Map<string, Remembered>();
   const resolve = <T>(v: T | (() => T)): T => (typeof v === 'function' ? (v as () => T)() : v);
 
+  const envFor = (ourServer?: string): Record<string, string | undefined> => ({
+    ...(typeof opts.env === 'function' ? opts.env(ourServer) : opts.env),
+  });
+
   const sessionConfig = {
     displayName: opts.displayName,
     clientVersion: opts.clientVersion ?? '0.0.0',
     ...(opts.modeMap ? { modeMap: opts.modeMap } : {}),
+    ...(opts.startedModeMap ? { startedModeMap: opts.startedModeMap } : {}),
     ...(opts.authMethodId ? { authMethodId: opts.authMethodId } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.firstRun ? { firstRun: opts.firstRun } : {}),
@@ -191,6 +212,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
 
     capabilities: {
       ...(opts.instructionFiles ? { instructionFiles: opts.instructionFiles } : {}),
+      ...(opts.startedModeMap ? { startedModes: opts.startedModeMap } : {}),
       events: {
         createTranslator(hooks: TranslatorHooks, session?: { id: string }): EngineTranslator {
           if (!session) return () => [];
@@ -228,7 +250,9 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       mcp: {
         configFor: (sessionId, host) => {
           const launch = host.attachSession(sessionId);
-          return launch ? { mcpServers: [stdioMcpServer(BUS_SERVER_NAME, launch)] } : null;
+          if (!launch) return null;
+          const name = opts.privateServerName ? newPrivateServerName() : BUS_SERVER_NAME;
+          return { mcpServers: [stdioMcpServer(name, launch)] };
         },
       },
       detect:
@@ -236,7 +260,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
         defaultAcpDetect({
           command: () => resolve(opts.command),
           args: () => [...(opts.args ? resolve(opts.args) : [])],
-          ...(opts.env ? { env: opts.env } : {}),
+          ...(opts.env ? { env: envFor() } : {}),
           ...(opts.authMethodId ? { authMethodId: opts.authMethodId } : {}),
           ...(opts.clientVersion ? { clientVersion: opts.clientVersion } : {}),
         }),
@@ -245,11 +269,17 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
     buildSpawn(options: SpawnOptions): SpawnRecipe {
       const command = resolve(opts.command);
       const args = [...(opts.args ? resolve(opts.args) : [])];
+      const mcpServers = readMcpServers(options.mcpConfig);
+      // the one server we ever attach is our own (`configFor`, above)
+      const ourServer = mcpServers[0]?.name;
       const s = new AcpSession(
         options.sessionId,
         {
           cwd: options.cwd,
-          mcpServers: readMcpServers(options.mcpConfig),
+          mcpServers,
+          ...(ourServer !== undefined ? { ourServer } : {}),
+          ...(options.appendSystemPrompt?.trim() ? { brief: options.appendSystemPrompt } : {}),
+          ...(options.started ? { started: true } : {}),
           ...(options.resumeSessionId ? { resumeSessionId: options.resumeSessionId } : {}),
           ...(options.resumeSessionId && options.resumeSettings ? { resumeSettings: options.resumeSettings } : {}),
           ...(options.autonomy ? { autonomy: options.autonomy } : {}),
@@ -260,7 +290,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       sessions.set(options.sessionId, s);
       unadopted.push(options.sessionId);
       while (unadopted.length > MAX_UNADOPTED) sessions.delete(unadopted.shift()!);
-      return { command, args, env: { ...opts.env }, transport: 'stream' };
+      return { command, args, env: envFor(ourServer), transport: 'stream' };
     },
 
     sessionFor: (id) => sessions.get(id),

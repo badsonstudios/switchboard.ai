@@ -92,7 +92,10 @@ import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
 import { defaultWorktreeRoot, longSpelling, reopenFolderIn, WorktreeJobs } from './workspace/worktree-jobs';
 import { startOffersOf } from '../shared/models';
+import { LastTurnFailed } from './sessions/last-turn';
+import { StartedModes } from './sessions/started-modes';
 import { StartedSessions } from './sessions/started-sessions';
+import { WorkerRefusals } from './sessions/worker-refusals';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { pmInTurn } from './pm/job-ends';
 import { PmSessions } from './pm/pm-sessions';
@@ -225,7 +228,7 @@ import type { OneShotUsage, ProviderCapabilities } from './extensibility/contrib
 import { priceUsage } from './usage/price';
 import { conversationFile } from './transcripts/paths';
 import { runUpgrade } from './upgrade/run';
-import { cardStatusOf, isMidTurn } from '../shared/sessions';
+import { cardStatusOf, isMidTurn, type AutonomyMode } from '../shared/sessions';
 import type { SessionNoteChange } from '../shared/session-note';
 import { DispatchResults } from './sessions/dispatch-results';
 import { runPreflight } from './preflight';
@@ -2037,8 +2040,8 @@ app
     // through the session's provider (its `approvals` control, #1287), which
     // only the manager can reach.
     const streamPermissions = new StreamPermissions(
-      (sessionId, requestId, decision) => {
-        const sent = manager.answerPermission(sessionId, requestId, decision);
+      (sessionId, requestId, decision, no) => {
+        const sent = manager.answerPermission(sessionId, requestId, decision, no);
         if (sent) fileEdits.answered(sessionId, requestId, decision.behavior === 'allow');
         return sent;
       },
@@ -4173,6 +4176,32 @@ app
     // the two files exist before the first job, so they can be found and edited;
     // after this stretch, so writing them cannot hold the window up
     if (!workspace.isReadOnly()) setImmediate(() => pmTexts.ensure());
+    const modeNowOf = (liveId: string): AutonomyMode | null => {
+      const said = streamMode.modeFor(liveId);
+      if (said) return said;
+      const live = manager.get(liveId);
+      return live ? (live.autonomy ?? 'ask') : null;
+    };
+    // the modes of a PM's sessions on other AIs than Claude (issue 2430)
+    const startedModes = new StartedModes({
+      cards: () =>
+        workspace
+          .listSessions()
+          .flatMap((s) =>
+            s.startedBy && s.identity.providerId !== CLAUDE_PROVIDER_ID ? [{ cardId: s.id, pmCard: s.startedBy.cardId }] : []
+          ),
+      liveIdFor: (cardId) => liveIdForCard(cardId),
+      modeOf: modeNowOf,
+      storedMode: (cardId) => workspace.listSessions().find((s) => s.id === cardId)?.autonomy,
+      set: (cardId, mode) => sessionIpcRef?.setCardMode(cardId, mode),
+      table: (ai) => registry.resolve('provider-adapter', ai)?.capabilities?.startedModes,
+      log: busLog,
+    });
+    streamMode.onChange((liveId) => {
+      const cardId = cardIdForLive(liveId);
+      if (cardId) startedModes.moved(cardId);
+    });
+    const lastTurnFailed = new LastTurnFailed();
     const startedSessions: StartedSessions = new StartedSessions({
       pm: pmSessions,
       inBackground: (liveId) => streamBackground.tasksFor(liveId).length > 0,
@@ -4220,17 +4249,12 @@ app
         return true;
       },
       submit: (liveId, text) => manager.submitPrompt(liveId, text),
-      // Issue 1824: the mode a starter is in NOW. What it last said (the CLI
+      // Issue 1824: the mode a starter is in NOW (`modeNowOf`). What it last said (the CLI
       // leaves plan mode by itself), else what this run of it was started at;
       // one started with no mode runs at the default, which is ask. NOT the
       // card's stored mode: for Claude a mode picked on the chip waits for the
       // next start, so the card can name a looser mode than the one running.
-      modeOf: (liveId) => {
-        const said = streamMode.modeFor(liveId);
-        if (said) return said;
-        const live = manager.get(liveId);
-        return live ? (live.autonomy ?? 'ask') : null;
-      },
+      modeOf: modeNowOf,
       allowAllOf: (liveId) => streamPermissions.isAllowAll(liveId),
       // issue 1821: who is already running in a folder a session is started in
       list: () => {
@@ -4241,6 +4265,16 @@ app
         const held = streamPermissions.pendingRequests().find((r) => r.sessionId === liveId);
         return held ? { tool: held.tool, question: held.deadline === undefined, id: held.requestId } : null;
       },
+      // ── a session on another AI (issue 2430) ──
+      otherAi: (ai) => {
+        const adapter = registry.resolve('provider-adapter', ai);
+        if (!adapter) return undefined;
+        const reads = adapter.capabilities?.instructionFiles;
+        return { name: adapter.manifest.displayName, ...(reads ? { reads } : {}) };
+      },
+      modeAllowed: (ai, mode) => startedModes.allows(ai, mode),
+      noEndsTurn: (liveId) => (manager.get(liveId)?.identity.providerId ?? CLAUDE_PROVIDER_ID) !== CLAUDE_PROVIDER_ID,
+      lastTurnFailed: (liveId) => lastTurnFailed.has(liveId),
       // #1844: the window owns cards, so it is the window that closes one
       pushClose: (req) => {
         const win = currentWindow;
@@ -4261,6 +4295,34 @@ app
       spell: longSpelling,
       log: busLog,
     });
+    // ── A NO THAT ENDS A WORKER'S TURN (issue 2430) ──────────────────────
+    const workerRefusals = new WorkerRefusals({
+      cardIdFor: (liveId) => cardIdForLive(liveId),
+      liveIdFor: (cardId) => liveIdForCard(cardId),
+      statusOf: (liveId) => manager.get(liveId)?.status,
+      wasStopped: (liveId) => manager.get(liveId)?.stoppedBy !== undefined,
+      linkOf: (cardId) => workspace.cardStartedBy(cardId),
+      setLink: (cardId, link) => {
+        const kept = workspace.setCardStartedBy(cardId, link);
+        if (kept) broker.send(currentWindow, 'sessions:startedByChanged', { cardId, startedBy: kept } satisfies StartedByChange);
+      },
+      startedCards: () =>
+        workspace.listSessions().flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy, title: s.identity.title }] : [])),
+      onHold: (pmCard) => pmSessions.onHold(pmCard),
+      isPickingUp: (pmCard) => pmSessions.isPickingUp(pmCard),
+      hasComing: (cardId) => startedSessions.hasComing(cardId),
+      submit: (liveId, text) => manager.submitPrompt(liveId, text),
+      tell: (pmCard, text, onSent, onLost, wanted) => startedSessions.tell(pmCard, text, onSent, onLost, wanted),
+      log: busLog,
+    });
+    manager.setRefusalAnswer(workerRefusals);
+    manager.onEngineEvent((liveId, ev) => {
+      if (ev.type !== 'turn-end') return;
+      lastTurnFailed.turnEnded(liveId, ev, manager.get(liveId)?.stoppedBy !== undefined);
+      workerRefusals.turnEnded(liveId, ev);
+    });
+    manager.onPromptSent((liveId) => workerRefusals.promptSent(liveId));
+    manager.onSessionExit((e) => lastTurnFailed.ended(e.sessionId));
     // ── A FINISHED WORKER SESSION SLEEPS (issue 2377) ────────────────────
     // made below, with the reviews one session asks another for
     let owedReview: (liveId: string) => boolean = () => false;
@@ -4332,6 +4394,7 @@ app
     const noMoreNews = (): void => {
       pmSessions.stop();
       startedSessions.stop();
+      workerRefusals.stop();
       workerSleep.stop();
       cardWaker.stop();
     };
@@ -4372,7 +4435,8 @@ app
         __switchboardCloseSession?: StartedSessions['close'];
       };
       g.__switchboardCloseSession = (callerId, ref, args) => startedSessions.close(callerId, workerSleep.refOf(ref), args);
-      g.__switchboardStartSession = (callerId, args) => startedSessions.start(callerId, args);
+      // `on.ai`: on another AI, which no tool can ask for yet (issue 2430)
+      g.__switchboardStartSession = (callerId, args, on) => startedSessions.start(callerId, args, on);
       // A session that was started by a plain one, which version 0.8.167 still let
       // it do (issue 2258): the caller is a PM for the length of the call. What such
       // a session looks like, and how it reports, has to go on working.
@@ -5074,7 +5138,10 @@ app
       continueAtReset,
       streamBackground,
       streamWorkers,
-      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker, workerSleep, streamSchedules),
+      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker, workerSleep, streamSchedules, {
+        refusals: workerRefusals,
+        modes: startedModes,
+      }),
       onUserPrompt: (cardId, from, during) => pmSessions.heard(cardId, from, during),
       noteRepo: (cardId, folder) => movedFolders.noteStarted(cardId, folder),
       streamSuggestions,

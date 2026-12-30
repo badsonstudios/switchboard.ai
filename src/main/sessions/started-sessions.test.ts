@@ -23,7 +23,7 @@ import type {
   StartedBy,
   StartedByChange,
 } from '../../shared/started-sessions';
-import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf, startPrompt } from '../../shared/started-sessions';
+import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf, startPrompt, startedByOf } from '../../shared/started-sessions';
 import en from '../../shared/i18n/locales/en.json';
 import type { PmGate } from '../pm/pm-sessions';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
@@ -898,6 +898,27 @@ describe('what switchboard tells the starter itself', () => {
     expect(w.submitted[0].text).toContain('has NOT reported');
   });
 
+  it('the idle notice says that the last turn failed, when it did (issue 2430)', async () => {
+    const w = await withWorker({ lastTurnFailed: (id) => id === 'sb-w1' });
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+    expect(w.submitted[0].text).toContain('had its last turn FAIL a while ago and has NOT reported');
+    expect(w.submitted[0].text).not.toContain('finished a turn');
+  });
+
+  it('no idle notice while a refusal is still to be told (issue 2430)', async () => {
+    const w = await withWorker();
+    const link = w.links.get('card-w1')!;
+    w.links.set('card-w1', { ...link, refused: { n: 1, what: 'x', by: 'user', owed: 'worker' } });
+    w.sessions.set('sb-w1', session('sb-w1', 'T-1', 'done'));
+    w.starts.statusChanged('sb-w1', 'done');
+    await new Promise((r) => setTimeout(r, 70));
+    expect(w.submitted).toHaveLength(0);
+    w.links.set('card-w1', { ...link, refused: { n: 1, what: 'x', by: 'user' } });
+    await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+  });
+
   it('a worker the user restarted that ends again is announced again', async () => {
     const w = await withWorker();
     w.starts.ended('sb-w1');
@@ -1521,6 +1542,17 @@ describe('a started session waiting on the user (issue 1824)', () => {
     to(w, 'working');
     await new Promise((r) => setTimeout(r, 60));
     expect(w.submitted).toHaveLength(0);
+  });
+
+  it('on an AI where a no ends the turn, it does not say that the session carries on (issue 2430)', async () => {
+    for (const [ends, says] of [[false, 'and the session carries on without it'], [true, 'if that ends its turn, switchboard tells it to go on without it, or to report']] as const) {
+      const w = await worker({ ...waiting({ tool: 'Bash', question: false }), noEndsTurn: () => ends });
+      to(w, 'needs-permission');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(1));
+      expect(w.submitted[0].text).toContain(says);
+      expect(w.submitted[0].text.includes('carries on')).toBe(!ends);
+      w.starts.stop();
+    }
   });
 
   it('a second wait, after the first was answered or declined, is told again', async () => {
@@ -2853,5 +2885,76 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
     expect(w.kept.get('card-orch')).toEqual([{ cardId: 'card-w1', name: 'T-1', byUser: true }]);
     // read back from disk as it was written
     expect(keptNewsOf(w.kept.get('card-orch'))).toEqual(w.kept.get('card-orch'));
+  });
+});
+
+describe('a session on another AI (issue 2430)', () => {
+  const on = { ai: 'codex' };
+  const codex: Partial<StartedSessionsDeps> = {
+    otherAi: (ai) => (ai === 'codex' ? { name: 'Codex', reads: ['AGENTS.md'] } : undefined),
+    modeAllowed: () => true,
+    modeOf: () => 'ask',
+  };
+
+  it('starts on that AI, on its own model, whatever the worker default for Claude is', async () => {
+    const offers = vi.fn(() => Promise.resolve(null));
+    const w = world({ ...codex, offers });
+    expect(await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it' }, on)).toMatchObject({ ok: true });
+    const held = w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1');
+    expect(held).toMatchObject({ ai: 'codex', worker: true, mode: 'ask' });
+    expect(held?.settings).toBeUndefined();
+    expect(offers).not.toHaveBeenCalled();
+  });
+
+  it('without a word about it a session starts on Claude, as ever', async () => {
+    const w = world(codex);
+    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it' });
+    expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')?.ai).toBe('claude-code');
+  });
+
+  it('refuses an AI that is not set up, a model of Claude’s, and a job with a start command', async () => {
+    const w = world(codex);
+    const start = (args: object, ai = on) => w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', ...args }, ai);
+    expect(await start({}, { ai: 'nobody' })).toMatchObject({ ok: false, reason: expect.stringContaining('no such AI') as string });
+    expect(await start({ model: 'opus' })).toMatchObject({ ok: false, reason: expect.stringContaining('Leave "model" and "effort" out') as string });
+    const pms = new Set(['card-orch']);
+    const any = { model: '', effort: '' };
+    const gate: PmGate = { ...anyPm(pms), admit: () => ({ ok: true, value: { atOnce: 9, worker: any, light: any, mode: 'same', command: '/do 1' } }) };
+    const c = world({ ...codex, pm: gate });
+    expect(await c.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' }, on)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("a command of Claude's") as string,
+    });
+    expect([w.pushed, c.pushed]).toEqual([[], []]);
+  });
+
+  it('an AI whose modes nobody knows: full-auto, or not at all', async () => {
+    let mode: AutonomyMode = 'ask';
+    const w = world({ ...codex, modeOf: () => mode, modeAllowed: (_ai, m) => m === 'full-auto' });
+    const start = () => w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' }, on);
+    expect(await start()).toMatchObject({ ok: false, reason: expect.stringContaining('does not know what ask mode is on Codex') as string });
+    mode = 'full-auto';
+    expect(await start()).toMatchObject({ ok: true });
+    // the PM got stricter before the card opened: no session with this task, and the PM hears it
+    mode = 'ask';
+    expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')).toBeUndefined();
+    expect(w.submitted.at(-1)).toMatchObject({ liveId: 'sb-orch', text: expect.stringContaining("was NOT given its task") as string });
+    expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')).toBeUndefined();
+    expect(w.submitted).toHaveLength(1);
+  });
+});
+
+describe('a refusal on a card, read back from disk (issue 2430)', () => {
+  const link = { cardId: 'pm', name: 'PM', at: 'x' };
+  it('a whole one survives, a ragged one goes, and a link of an older version is as it was', () => {
+    const refused = { n: 2, what: 'b', by: 'nobody', reason: 'r', before: { what: 'a', by: 'user' }, owed: 'pm' };
+    expect(startedByOf({ ...link, refused })).toEqual({ ...link, refused });
+    expect(startedByOf(link)).toEqual(link);
+    for (const bad of [null, 'x', [], {}, { what: '' }, { what: 7 }]) expect(startedByOf({ ...link, refused: bad })).toEqual(link);
+    expect(startedByOf({ ...link, refused: { what: 'x'.repeat(5000), n: 'many', by: 'me', owed: 'all' } })?.refused).toEqual({
+      n: 2,
+      what: 'x'.repeat(300),
+      by: 'nobody',
+    });
   });
 });

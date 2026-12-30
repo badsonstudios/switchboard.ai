@@ -28,7 +28,7 @@ import { FakeAcpAgent, FAKE_ACP_MODE_MAP, FAKE_LONG_COMMAND } from '../providers
 import type { SessionTransport } from '../transport/transport';
 import { createBriefingHost } from './ai-briefing-host';
 import { buildContextOffer } from './context-drop';
-import { BRIEFING_HEADING, BRIEFING_IN_ACTIVITY, COVERAGE_LINE, materialFromBlocks } from './context-package';
+import { BRIEFING_HEADING, BRIEFING_IN_ACTIVITY, COVERAGE_LINE, FAILURE_MAX, materialFromBlocks, renderForReader } from './context-package';
 import { buildDispatchContext } from './dispatch-context';
 import { resolveMentions } from './mention-resolve';
 import { resolveMentionsWithHandoffs } from './mention-handoff';
@@ -733,6 +733,14 @@ describe('a turn that failed is handed over, as the words of the app', () => {
     if (!got.ok) throw new Error(got.reason);
     return got.value.sections.find((s) => s.id === 'state')?.text ?? '';
   };
+
+  // issue 2430: one can hold the whole command that failed, and pushed the task out of the budget
+  it('a very long error is cut, and says so', () => {
+    const block = { id: 'b', kind: 'assistant', text: `could not run ${'x'.repeat(50_000)}`, fromApp: 'turn-failed' } as unknown as FeedBlock;
+    const out = renderForReader(block, 'Other AI');
+    expect(out).toMatch(/^\[Switchboard, not the AI: a turn failed\] could not run x+ …\[the rest of the error is left out\]$/);
+    expect(out.length).toBeLessThan(FAILURE_MAX + 100);
+  });
 
   it('after a reply: that is where it left off, and the reply is from before it', async () => {
     const r = run();

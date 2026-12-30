@@ -4,9 +4,12 @@
 // and effort, the mode) and must not know which it is.
 import type { TearDownWhy } from '../../shared/started-sessions';
 import type { SleepHold } from '../../shared/worker-sleep';
+import type { AutonomyMode } from '../../shared/sessions';
 import type { CardWaker } from '../sessions/card-waker';
+import type { StartedModes } from '../sessions/started-modes';
 import type { StartedSessions } from '../sessions/started-sessions';
 import type { StreamSchedules } from '../sessions/stream-schedules';
+import type { WorkerRefusals } from '../sessions/worker-refusals';
 import type { WorkerSleep } from '../sessions/worker-sleep';
 import type { CardStart, PmSessions } from './pm-sessions';
 
@@ -33,6 +36,8 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   cardAnswered?(cardId: string): void;
   /** what is in the way of waking a sleeping one for a message, for its page */
   sleepHold?(cardId: string): SleepHold | undefined;
+  /** the mode a session on another AI than Claude gets, that this PM started, when `want` is asked for (issue 2430) */
+  workerMode?(pmCard: string, want: AutonomyMode | undefined): AutonomyMode;
   /** what a PM is told in its system prompt, at every start of it */
   pmStanding?(cardId: string): string | undefined;
 }
@@ -44,14 +49,19 @@ export function withPmStarts(
   pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor' | 'holdOn' | 'waitsFor'>,
   waker?: Pick<CardWaker, 'started'>,
   sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow' | 'startAnswered' | 'awakeForSchedule'>,
-  schedules?: Pick<StreamSchedules, 'opened'>
+  schedules?: Pick<StreamSchedules, 'opened'>,
+  /** what a no and a mode mean for a worker on another AI (issue 2430) */
+  other?: { refusals: Pick<WorkerRefusals, 'opened'>; modes: Pick<StartedModes, 'cap' | 'moved'> }
 ): Started {
   return {
+    ...(other ? { workerMode: (pmCard: string, want: AutonomyMode | undefined) => other.modes.cap(pmCard, want) } : {}),
     opened: (cardId, liveId, resumed) => {
       waker?.started(cardId, liveId, resumed);
       schedules?.opened(liveId, resumed);
       started.opened(cardId, liveId);
       pm.cardOpened(cardId, resumed);
+      other?.refusals.opened(cardId, resumed);
+      other?.modes.moved(cardId);
       // last: what it was woken for goes in here
       sleep?.opened(cardId, liveId);
     },

@@ -80,6 +80,7 @@ import type { ItemClose } from '../pm/item-close';
 import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import type { CardStart, PmGate, PmStart, WorkerWords } from '../pm/pm-sessions';
+import type { WorkerAi } from '../pm/prompts';
 import { refOfBranch, remoteRefOf, spelledAs, type ItemFrom } from '../../shared/pm-branch';
 import { isRev } from '../git/git-log';
 import { prTarget } from '../workspace/worktree-finish';
@@ -443,6 +444,14 @@ export interface StartedSessionsDeps {
    */
   heldFor?(liveId: string): { tool: string; question: boolean; id?: string } | null;
   heldNoticeMs?: number;
+  /** another AI than Claude, when it is set up (issue 2430). Absent: sessions start on Claude only */
+  otherAi?(ai: string): WorkerAi | undefined;
+  /** is this mode known on that AI? (`StartedModes`) Absent: no */
+  modeAllowed?(ai: string, mode: AutonomyMode): boolean;
+  /** can a no end the turn of this session, instead of being told to its AI? (issue 2430) Absent: no, as on Claude */
+  noEndsTurn?(liveId: string): boolean;
+  /** did its last turn fail? (issue 2430) Absent: not known, and not said */
+  lastTurnFailed?(liveId: string): boolean;
   /**
    * Every session there is (issue 1821), to say in a start's receipt that
    * the folder already had one running in it. Absent: nothing is said.
@@ -708,16 +717,17 @@ export class StartedSessions {
 
   // ── start_session ─────────────────────────────────────────────────────────
 
-  async start(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
+  /** `on.ai`: another AI than Claude (issue 2430). No tool has it yet: issue 2344 gives it to the PM. */
+  async start(callerId: string, args: Record<string, unknown>, on: { ai?: string } = {}): Promise<QueryResult<StartReceipt & PmReceipt>> {
     try {
-      return await this.startInner(callerId, args);
+      return await this.startInner(callerId, args, on.ai ?? CLAUDE_PROVIDER_ID);
     } catch (err) {
       this.deps.log.error('start_session threw', { sessionId: callerId, error: errorText(err) });
       return { ok: false, reason: 'switchboard could not start the session' };
     }
   }
 
-  private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
+  private async startInner(callerId: string, args: Record<string, unknown>, ai: string): Promise<QueryResult<StartReceipt & PmReceipt>> {
     const me = this.deps.resolve(callerId);
     const byCard = this.deps.cardIdFor(callerId);
     if (!me.ok || me.value.id !== callerId || !byCard) {
@@ -766,6 +776,14 @@ export class StartedSessions {
       }
     }
 
+    const other = ai === CLAUDE_PROVIDER_ID ? undefined : this.otherAi(ai);
+    if (ai !== CLAUDE_PROVIDER_ID) {
+      if (!other) return { ok: false, reason: 'switchboard has no such AI set up to start a session on' };
+      if (args.model || args.effort) {
+        return { ok: false, reason: `the models and efforts you can name are Claude's. Leave "model" and "effort" out for a session on ${other.name}` };
+      }
+    }
+
     this.sweep();
     if (this.pending.size >= MAX_PENDING_STARTS) {
       return { ok: false, reason: 'too many sessions are being started at once; try again shortly' };
@@ -794,10 +812,14 @@ export class StartedSessions {
       };
     }
 
+    if (other && pm.command) {
+      return { ok: false, reason: `the start command of this job is a command of Claude's, so ${other.name} cannot do its items` };
+    }
+
     const byName = cleanSenderName(caller.name);
     const named = typeof args.name === 'string' ? cleanSenderName(args.name.trim()).slice(0, START_NAME_MAX) : '';
     const startId = crypto.randomUUID();
-    const words = this.workerWords(byCard, pm, byName, task);
+    const words = this.workerWords(byCard, pm, byName, task, other);
     if (!words) return { ok: false, reason: 'switchboard could not put the start command of this job together' };
 
     // The slot is taken HERE, before the first await. An AI starts its workers
@@ -815,7 +837,8 @@ export class StartedSessions {
       at: this.now(),
       pm,
       // worker sessions run where the PM does, whatever the user's default AI is
-      ai: CLAUDE_PROVIDER_ID,
+      ai,
+      worker: true,
     };
     this.pending.set(startId, held);
     // said at once, and again with its folder: another PM of the project that asks
@@ -877,9 +900,9 @@ export class StartedSessions {
   }
 
   /** A PM session's worker gets the brief and its item too; without them it still gets its task. */
-  private workerWords(byCard: string, pm: PmStart, byName: string, task: string): WorkerWords | null {
+  private workerWords(byCard: string, pm: PmStart, byName: string, task: string, other?: WorkerAi): WorkerWords | null {
     try {
-      const words = this.deps.pm?.workerPromptFor(byCard, pm, byName, task);
+      const words = this.deps.pm?.workerPromptFor(byCard, pm, byName, task, ...(other ? [other] : []));
       if (words) return words;
     } catch (err) {
       this.deps.log.error('started-sessions: a worker brief could not be put together', { error: errorText(err) });
@@ -887,6 +910,16 @@ export class StartedSessions {
     // not with a start command: the project chose how its items are done, and
     // doing one some other way is worse than not starting
     return pm.command ? null : { prompt: startPrompt(byName, task) };
+  }
+
+  /** What a session on this AI is told about it; undefined when it is not set up. Never throws. */
+  private otherAi(ai: string): WorkerAi | undefined {
+    try {
+      return this.deps.otherAi?.(ai);
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading an AI threw', { ai, error: errorText(err) });
+      return undefined;
+    }
   }
 
   /** Everything `start` awaits. A refusal here gives the slot back (the caller does it). */
@@ -901,7 +934,9 @@ export class StartedSessions {
     const callerId = caller.id;
 
     // ── the model and effort, checked before anything is built (#1809) ──
-    const wanted = await this.pmSettingsFor(callerId, args, held.pm, held);
+    // (the worker default in Settings is a model of Claude's: another AI starts on its own)
+    const wanted =
+      held.ai === CLAUDE_PROVIDER_ID ? await this.pmSettingsFor(callerId, args, held.pm, held) : { ok: true as const, value: undefined };
     if (!wanted.ok) return wanted;
     const settings = wanted.value;
     if (settings) held.settings = settings;
@@ -910,6 +945,8 @@ export class StartedSessions {
     const moded = this.modeFor(callerId, this.withPmMode(callerId, args, held.pm));
     if (!moded.ok) return moded;
     const mode = moded.value.mode;
+    const refused = this.modeRefused(held.ai, mode);
+    if (refused) return { ok: false, reason: `${refused}. Do the item on Claude, or ask the user` };
     if (mode) held.mode = mode;
     // The user's allow-all goes with the starter's own mode, never with a
     // stricter one the starter picked: that is asking for exactly that mode.
@@ -1282,6 +1319,15 @@ export class StartedSessions {
     }
   }
 
+  /** Why a session of a PM's cannot run on this AI in this mode (issue 2430); undefined = it can. */
+  private modeRefused(ai: string | undefined, mode: AutonomyMode | undefined): string | undefined {
+    if (ai === undefined || ai === CLAUDE_PROVIDER_ID || this.deps.modeAllowed?.(ai, mode ?? 'ask')) return undefined;
+    return (
+      `switchboard does not know what ${mode ?? 'ask'} mode is on ${this.otherAi(ai)?.name ?? 'that AI'}, so a session can be started ` +
+      'there in full-auto only, and only by a PM that is in full-auto itself'
+    );
+  }
+
   /**
    * What a start may still have at the moment a card takes it (issue 1824).
    *
@@ -1480,7 +1526,19 @@ export class StartedSessions {
       this.deps.log.warn('a card that was already started asked for another start; ignored', { startId });
       return undefined;
     }
-    return this.capped(p);
+    const start = this.capped(p);
+    const refused = this.modeRefused(start.ai, start.mode);
+    if (refused) {
+      // the PM got stricter while the worktree was built, and this AI has no such mode
+      this.drop(p);
+      this.tell(
+        p.byCard,
+        `[switchboard: the session "${p.title}" that you asked for was NOT given its task: your own mode is stricter now, and ${refused}. ` +
+          'No report is coming. Start the item again on Claude if it is still needed.]'
+      );
+      return undefined;
+    }
+    return start;
   }
 
   /**
@@ -2446,10 +2504,13 @@ export class StartedSessions {
         if (s.value.status !== 'done' && s.value.status !== 'idle') return;
         // asked again later: that message may say it already (issue 2148)
         if (this.deps.pm?.isPickingUp(link.cardId)) return this.armIdle(cardId, liveId, link);
+        // it, or its PM, is about to be told of a refusal, which says more (issue 2430)
+        if (now.refused?.owed) return this.armIdle(cardId, liveId, link);
         this.toldIdle.add(cardId);
+        const how = this.failedLast(liveId) ? 'had its last turn FAIL a while ago' : 'finished a turn a while ago';
         const given = this.tell(
           link.cardId,
-          `[switchboard: ${label(s.value)}, which you started, finished a turn a while ago and has NOT reported. ` +
+          `[switchboard: ${label(s.value)}, which you started, ${how} and has NOT reported. ` +
             'It is still open and idle, not ended. Read its output with get_session_output, then either send ' +
             'it what it needs with send_to_session or treat its work as unfinished. You will not be told ' +
             'about this session being idle again unless it works again first.]',
@@ -2502,11 +2563,14 @@ export class StartedSessions {
         this.heldTold.set(cardId, id);
         const minutes = Math.max(1, Math.round((this.deps.heldNoticeMs ?? HELD_NOTICE_MS) / 60_000));
         const waited = `${minutes} minute${minutes === 1 ? '' : 's'}`;
+        const after = this.stopsAtNo(liveId)
+          ? 'if that ends its turn, switchboard tells it to go on without it, or to report'
+          : 'the session carries on without it';
         const what = !held
           ? `has been waiting on the user for ${waited}`
           : held.question
             ? `asked the user a question ${waited} ago and nobody has answered. It waits until somebody does`
-            : `has been waiting ${waited} for the user to approve a ${cleanSenderName(held.tool)} call. If nobody answers, switchboard declines it a few minutes after it was asked and the session carries on without it`;
+            : `has been waiting ${waited} for the user to approve a ${cleanSenderName(held.tool)} call. If nobody answers, switchboard declines it a few minutes after it was asked and ${after}`;
         this.tell(
           link.cardId,
           `[switchboard: ${label(s.value)}, which you started, ${what}. You cannot answer for the user. ` +
@@ -2519,6 +2583,26 @@ export class StartedSessions {
     }, this.deps.heldNoticeMs ?? HELD_NOTICE_MS);
     timer.unref?.();
     this.heldTimers.set(cardId, timer);
+  }
+
+  /** Did this session's last turn fail? Never throws; unreadable is no. */
+  private failedLast(liveId: string): boolean {
+    try {
+      return this.deps.lastTurnFailed?.(liveId) === true;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading how a turn ended threw', { error: errorText(err) });
+      return false;
+    }
+  }
+
+  /** Can a no end this session's turn? Never throws; unreadable is no. */
+  private stopsAtNo(liveId: string): boolean {
+    try {
+      return this.deps.noEndsTurn?.(liveId) === true;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: reading what a no does threw', { error: errorText(err) });
+      return false;
+    }
   }
 
   /** What a session is holding for the user now. Never throws; unreadable is "not known". */
@@ -2713,7 +2797,7 @@ export class StartedSessions {
       if (!workerLive || !s?.ok || s.value.id !== workerLive || s.value.exited) continue;
       if (s.value.status !== 'done' && s.value.status !== 'idle') continue;
       idleCards.push(id);
-      idleNames.push(label(s.value));
+      idleNames.push(`${label(s.value)}${this.failedLast(workerLive) ? ' (its last turn failed)' : ''}`);
     }
     const stoppedCount = stoppedNames.length + diedNames.length + restartedNames.length + closedNames.length;
     const idleCount = idleNames.length;

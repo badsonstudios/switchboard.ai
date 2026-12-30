@@ -185,6 +185,9 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   work** is now only for work that is paused. (Issue 2380)
 - **The bottom bar shows the Codex your sessions run**, not the one you installed. Hover it to see
   the installed one too, when it is a different version. (Issue 2155)
+- **A worker session on Codex never has more permission than its PM.** In ask, plan and auto-edit it asks you
+  before it changes a file, commits, pushes or uses the internet, also if you moved it to Codex yourself. Your
+  own Codex sessions work as before. (Issue 2430)
 
 ### Added
 
@@ -218,9 +221,17 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   conversation after a restart, and when the session has run on another AI too. (Issue 2347)
 - **A Codex step shows what its command printed, and names every file it changed.** Before, the box had
   only the exit code, and a change to several files showed only the first. (Issue 2347)
+- **A worker session that you moved to Codex goes on after you deny something.** A Deny ends Codex's turn, so
+  the session just sat there. Switchboard now tells it what you said no to, and to go on without it or
+  report. After a second no in a row it tells the PM instead. (Issue 2430)
+- **Codex no longer asks before it writes the note on its card or reports to its PM**, as Claude doesn't.
+  Starting a session still asks. If another tool server also calls itself switchboard, its questions say
+  that it is not this app's. (Issue 2430)
 
 ### Fixed
 
+- **A PM is told when a worker session's last turn failed.** It used to hear only that the session had gone
+  quiet. A very long error no longer crowds out the rest of what the PM reads there. (Issue 2430)
 - **A mode you pick for a Codex session counts for the very next message.** Picked while the session
   was still opening, it came into force after a message that was waiting, so that message could run in
   full-auto after you had chosen ask. If Codex refuses the mode, the message isn't sent. (Issue 2155)

@@ -83,6 +83,48 @@ export interface StartedBy {
   noTask?: true;
   /** the user was the last to write to it (issue 2377). Its report, or a message from its starter, ends that */
   yours?: true;
+  /** its turn ended because something was refused (issue 2430). Gone once a turn of it ends by itself */
+  refused?: WorkerRefused;
+}
+
+/** What `WorkerRefused` keeps of a thing that was refused, at most. */
+export const REFUSED_TEXT_MAX = 300;
+/** ...and of the user's reason: all that fits in the box, `MAX_DENIAL_REASON_CHARS` (a test holds the two together). */
+export const REFUSED_REASON_MAX = 500;
+
+/** A no that ended a started session's turn, on an AI that stops there (issue 2430). */
+export interface WorkerRefused {
+  /** how many in a row: 1, or 2 for the second and any later one */
+  n: number;
+  /** what was refused, in words */
+  what: string;
+  /** the user's no, or the app's because nobody answered in time */
+  by: 'user' | 'nobody';
+  /** what the user wrote with it */
+  reason?: string;
+  /** the one before it, when it is the second */
+  before?: { what: string; by: 'user' | 'nobody'; reason?: string };
+  /** who has still to be told. Taken off before the session is told, so a restart never tells it twice */
+  owed?: 'worker' | 'pm';
+}
+
+function workerRefusedOf(raw: unknown): WorkerRefused | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const by = (v: unknown): 'user' | 'nobody' => (v === 'user' ? 'user' : 'nobody');
+  if (typeof r.what !== 'string' || r.what === '') return undefined;
+  const before = r.before as Record<string, unknown> | undefined;
+  const why = (v: unknown): { reason?: string } => (typeof v === 'string' && v ? { reason: v.slice(0, REFUSED_REASON_MAX) } : {});
+  return {
+    n: r.n === 1 ? 1 : 2,
+    what: r.what.slice(0, REFUSED_TEXT_MAX),
+    by: by(r.by),
+    ...why(r.reason),
+    ...(before && typeof before === 'object' && typeof before.what === 'string'
+      ? { before: { what: before.what.slice(0, REFUSED_TEXT_MAX), by: by(before.by), ...why(before.reason) } }
+      : {}),
+    ...(r.owed === 'worker' || r.owed === 'pm' ? { owed: r.owed } : {}),
+  };
 }
 
 /**
@@ -189,6 +231,7 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
   const r = raw as Record<string, unknown>;
   if (typeof r.cardId !== 'string' || r.cardId === '' || r.cardId.length > 200) return undefined;
   if (typeof r.name !== 'string' || typeof r.at !== 'string') return undefined;
+  const refused = workerRefusedOf(r.refused);
   return {
     cardId: r.cardId,
     name: r.name.slice(0, START_NAME_MAX * 2),
@@ -199,6 +242,7 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
     ...(r.toldIdle === true ? { toldIdle: true as const } : {}),
     ...(r.noTask === true ? { noTask: true as const } : {}),
     ...(r.yours === true ? { yours: true as const } : {}),
+    ...(refused ? { refused } : {}),
   };
 }
 
@@ -207,9 +251,9 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
  * contract, so it says the three things a worker gets wrong without it: report
  * once, a finished turn is not a report, and questions go to the user.
  */
-export function workerPreamble(starterName: string): string {
+export function workerPreamble(starterName: string, task = 'to do the task above'): string {
   return (
-    `[switchboard: this session was started by another session, "${starterName}", to do the task above. ` +
+    `[switchboard: this session was started by another session, "${starterName}", ${task}. ` +
     'When the task is finished, or you cannot finish it, call the switchboard tool ' +
     `${REPORT_TOOL} ` +
     'EXACTLY ONCE with the outcome ("done", "failed" or "blocked") and a short summary of what you did ' +

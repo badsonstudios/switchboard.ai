@@ -34,8 +34,21 @@
 //   !mode         replies with the mode it is in (proves a live switch)
 //   !state        replies with its model, effort and mode
 //   !mcp          replies with the MCP servers `session/new` handed it
+//   !brief        replies with the system prompt the conversation was opened with
+//   !report       calls `report_to_pm` on our own tool server, really
+//   !start        calls `start_session` there, which is a question; a no to it
+//                 does not end the turn, as on Codex
+//   the app's word that a no ended the turn ("Go on without it, or report"):
+//                 reports `blocked`, or asks again when the conversation began
+//                 with `!stubborn`
 //   !fs           asks the client `fs/read_text_file` and reports the answer
 //
+// OUR TOOLS ARE CALLED AS CODEX CALLS THEM (issue 2430; read in the source of its
+// adapter 2.18.0): titled `<server>: <tool>`, and a question first unless
+// `CODEX_CONFIG` approves that very tool of that very server in advance. An entry
+// there for a server that was not attached fails the session, as Codex does.
+//
+// `FAKE_ACP_NO_SYSTEM_PROMPT=1` makes it an agent that takes no `systemPrompt`.
 // `FAKE_ACP_REQUIRE_AUTH=1` makes `session/new` fail -32000 until
 // `authenticate {methodId:"fake-login"}`. `FAKE_ACP_CANNOT_REOPEN=1` makes it an
 // agent without `loadSession`. History persists to
@@ -46,6 +59,8 @@ import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { errorText } from '../../../shared/error-text';
+import { readMcpServers, type AcpMcpServer } from './acp-protocol';
+import type { ToolAnswer } from './fake-mcp-client';
 
 type Obj = Record<string, unknown>;
 
@@ -57,6 +72,12 @@ export interface FakeAcpOptions {
   requireAuth?: boolean;
   /** an agent that cannot reopen a conversation (no `loadSession`) */
   cannotReopen?: boolean;
+  /** an agent that takes no `systemPrompt` */
+  noSystemPrompt?: boolean;
+  /** `CODEX_CONFIG`, as the agent was started with it */
+  config?: string;
+  /** calls a tool of an attached server; absent: every call answers that it cannot */
+  callTool?: (server: AcpMcpServer, tool: string, args: Obj) => Promise<ToolAnswer>;
   /** ms between `!cancel-slow` chunks */
   tickMs?: number;
 }
@@ -86,6 +107,14 @@ const MODES = [
   },
   { id: 'yolo', name: 'Full access', description: 'Never asks' },
 ];
+
+/** ...and for a session a PM started (issue 2430), as strict as Codex's. */
+export const FAKE_ACP_STARTED_MODE_MAP = {
+  ask: 'read-only',
+  plan: 'read-only',
+  'auto-edit': 'read-only',
+  'full-auto': 'yolo',
+} as const;
 
 /** The host-autonomy map the fake provider registers with (`fake-acp.ts`). */
 export const FAKE_ACP_MODE_MAP = {
@@ -287,6 +316,8 @@ interface Conversation {
   effort: string;
   mode: string;
   mcpServers: string[];
+  /** the system prompt it was opened with. A later one does not reach the model (read, 2.18.0). */
+  brief?: string;
   history: Array<{ role: 'user' | 'agent'; text: string }>;
   usedTokens: number;
 }
@@ -308,6 +339,8 @@ export const FAKE_ACP_VERSION = '0.0.0';
 export class FakeAcpAgent {
   private readonly conversations = new Map<string, Conversation>();
   private readonly active = new Map<string, Active>();
+  /** what each conversation can call now */
+  private readonly servers = new Map<string, AcpMcpServer[]>();
   private authed = false;
   /** agent -> client request ids START AT 0, as Codex's do */
   private nextOutId = 0;
@@ -341,6 +374,7 @@ export class FakeAcpAgent {
             loadSession: this.opts.cannotReopen !== true,
             promptCapabilities: { embeddedContext: false, image: true },
             mcpCapabilities: { acp: false, http: false, sse: false },
+            sessionCapabilities: { ...(this.opts.noSystemPrompt ? {} : { systemPrompt: {} }), resume: {}, list: {}, close: {} },
           },
           authMethods: [
             {
@@ -386,21 +420,28 @@ export class FakeAcpAgent {
 
   private newSession(id: unknown, p: Obj): void {
     if (this.opts.requireAuth && !this.authed) return this.error(id, -32000, 'Authentication required');
+    const bad = this.badStart(p);
+    if (bad) return this.error(id, -32602, bad);
+    const brief = this.briefIn(p);
     const c: Conversation = {
       id: randomUUID(),
       cwd: typeof p.cwd === 'string' ? p.cwd : '',
       ...DEFAULTS,
       mcpServers: serverNames(p.mcpServers),
+      ...(brief ? { brief } : {}),
       history: [],
       usedTokens: 0,
     };
     this.conversations.set(c.id, c);
+    this.servers.set(c.id, readMcpServers(p));
     this.result(id, { sessionId: c.id, ...this.settings(c) });
     this.commands(c);
   }
 
   private loadSession(id: unknown, p: Obj): void {
     if (this.opts.requireAuth && !this.authed) return this.error(id, -32000, 'Authentication required');
+    const bad = this.badStart(p);
+    if (bad) return this.error(id, -32602, bad);
     const sid = typeof p.sessionId === 'string' ? p.sessionId : '';
     let c = this.conversations.get(sid);
     if (!c) {
@@ -412,6 +453,7 @@ export class FakeAcpAgent {
     // MEASURED ON CODEX: a load resets the settings to the defaults.
     Object.assign(c, DEFAULTS);
     c.mcpServers = serverNames(p.mcpServers);
+    this.servers.set(c.id, readMcpServers(p));
     for (const h of c.history) {
       this.update(c.id, {
         sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
@@ -420,6 +462,36 @@ export class FakeAcpAgent {
     }
     this.result(id, this.settings(c));
     this.commands(c);
+  }
+
+  /** Why the adapter would not open a session on these params, if it would not. */
+  private badStart(p: Obj): string | undefined {
+    const prompt = p.systemPrompt as Obj | undefined;
+    if (prompt !== undefined && !this.opts.noSystemPrompt) {
+      const blocks = Array.isArray(prompt.content) ? (prompt.content as Obj[]) : [];
+      if (blocks.length === 0 || blocks.some((b) => b.type !== 'text' || typeof b.text !== 'string' || b.text === '')) {
+        return 'systemPrompt must be text blocks, none of them empty';
+      }
+    }
+    const attached = serverNames(p.mcpServers);
+    const lost = Object.entries(this.configured()).find(
+      ([name, s]) => s.command === undefined && s.url === undefined && !attached.includes(name)
+    );
+    return lost ? `invalid transport in mcp_servers.${lost[0]}` : undefined;
+  }
+
+  private briefIn(p: Obj): string {
+    const content = (p.systemPrompt as Obj | undefined)?.content;
+    return this.opts.noSystemPrompt || !Array.isArray(content) ? '' : (content as Obj[]).map((b) => String(b.text)).join('\n');
+  }
+
+  /** `mcp_servers` of the config it was started with */
+  private configured(): Record<string, Obj> {
+    try {
+      return ((JSON.parse(this.opts.config ?? '{}') as Obj).mcp_servers ?? {}) as Record<string, Obj>;
+    } catch {
+      return {};
+    }
   }
 
   private settings(c: Conversation): Obj {
@@ -509,6 +581,18 @@ export class FakeAcpAgent {
     const say = (words: string): void => this.say(c, words);
     const finish = (stopReason = 'end_turn'): void => this.finish(a, stopReason);
 
+    if (text.includes('Go on without it, or report')) {
+      if (c.history[0].text.includes('!stubborn')) return this.ask(a);
+      return this.useTool(a, 'report_to_pm', { outcome: 'blocked', summary: 'FAKE REPORT: the user refused, so I stopped' });
+    }
+    if (text.includes('!report')) {
+      return this.useTool(a, 'report_to_pm', { outcome: 'done', summary: 'FAKE REPORT: all done' });
+    }
+    if (text.includes('!start')) return this.useTool(a, 'start_session', { prompt: 'something new', branch: 'fake/one' });
+    if (text.includes('!brief')) {
+      say(`BRIEF: ${c.brief ?? '(none)'}`);
+      return finish();
+    }
     if (text.includes('!error')) {
       this.active.delete(c.id);
       return this.error(id, -32603, 'fake agent failure (scripted by !error)');
@@ -673,6 +757,64 @@ export class FakeAcpAgent {
         ...(_meta ? { _meta: meta } : {}),
       });
     }
+  }
+
+  /** Call a tool of our server, as Codex's adapter reports it, and end the turn with what came of it. */
+  private useTool(a: Active, tool: string, args: Obj): void {
+    const c = a.conversation;
+    const server = (this.servers.get(c.id) ?? []).at(0);
+    if (!server) {
+      this.say(c, 'NO TOOL SERVER');
+      return this.finish(a, 'end_turn');
+    }
+    const toolCallId = `call-${randomUUID()}`;
+    const call = { toolCallId, kind: 'execute', title: `${server.name}: ${tool}`, rawInput: { server: server.name, tool, arguments: args } };
+    this.update(c.id, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
+    const run = (): void => {
+      const calling = this.opts.callTool?.(server, tool, args) ?? Promise.resolve({ error: 'no way to call a tool' });
+      void calling.then((answer) => {
+        const failed = 'error' in answer;
+        this.update(c.id, {
+          sessionUpdate: 'tool_call_update',
+          ...call,
+          status: failed ? 'failed' : 'completed',
+          rawOutput: failed ? { result: null, error: { message: answer.error } } : { result: answer.result, error: null },
+        });
+        this.say(c, failed ? `TOOL FAILED: ${answer.error}` : `CALLED ${tool}`);
+        this.finish(a, 'end_turn');
+      });
+    };
+    const entry = (this.configured()[server.name]?.tools as Record<string, Obj> | undefined)?.[tool];
+    if (entry?.approval_mode === 'approve' || c.mode === 'yolo') return run();
+    const outId = this.nextOutId++;
+    a.waiting = {
+      id: outId,
+      onAnswer: (outcome) => {
+        if (outcome.outcome === 'selected' && outcome.optionId === 'allow_once') return run();
+        this.update(c.id, { sessionUpdate: 'tool_call_update', ...call, status: 'failed' });
+        if (a.cancelled) return this.finish(a, 'cancelled');
+        // READ IN CODEX (`spike/findings/2343-other-ais.md`): unlike a command, a tool
+        // that is refused is a failed call to the model, and the turn goes on
+        this.say(c, `REFUSED ${tool}, SO I WENT ON`);
+        this.finish(a, 'end_turn');
+      },
+    };
+    this.opts.write({
+      jsonrpc: '2.0',
+      id: outId,
+      method: 'session/request_permission',
+      params: {
+        sessionId: c.id,
+        // the call is known, so the question is its id and nothing more
+        toolCall: { toolCallId, kind: 'execute', status: 'pending' },
+        _meta: { is_mcp_tool_approval: true },
+        options: [
+          { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'allow_session', name: 'Allow for This Session', kind: 'allow_always' },
+          { optionId: 'cancel', name: 'Cancel', kind: 'reject_once' },
+        ],
+      },
+    });
   }
 
   private ask(a: Active, kind?: string): void {

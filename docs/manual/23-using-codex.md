@@ -87,6 +87,9 @@ See [Switching a session to another AI](25-switching-ais.md).
   from a Codex session as well: **Hand to the PM…**, **Dispatch…**, the **context**
   chip, naming the session with `@`, and moving the card to another AI. A PM can
   look at what its worker did when that worker runs on Codex.
+- **Notes and reports need no approval**, as on Claude: writing the note on its own
+  card, setting the stage of its item, and reporting to a PM. Codex used to ask first.
+  Starting a session is still a question.
 
 ### What each mode means for Codex
 
@@ -120,6 +123,34 @@ and does not send any message that was still waiting.
 Codex's **ask** lets it change files in the folder without asking. That is
 looser than Claude's **ask**, which asks before every file change. If you want
 Codex to ask before it edits anything, use **plan**.
+
+**A question about a tool names the server the tool comes from.** Switchboard's own is
+called **switchboard**. If a project or your own Codex settings bring another one of that
+name, the question says **another server, not this app's**.
+
+### A worker session on Codex
+
+A PM starts its worker sessions on Claude Code. You can move one to Codex with the
+AI chip, and then two things are different from a Codex session of your own:
+
+- **It gets stricter modes, and never more than its PM has.** In **ask**, **plan** and
+  **auto-edit** it is **Read-only**: Codex asks you before it changes a file, commits,
+  pushes or uses the internet. In **full-auto** it has full access. If you pick a mode
+  that allows more than the PM's own mode, it gets the PM's. If the PM gets a stricter
+  mode, its workers on Codex get it too.
+- **When you deny something, it doesn't just stop there.** A **Deny** ends Codex's
+  turn. Switchboard then writes to the session what you said no to, with your reason
+  if you gave one, and that it should go on without it or report. The same happens
+  when nobody answers in time. If a second thing in a row is refused, Switchboard
+  tells the PM what it was, with your reason, and sends the session nothing more. "In a
+  row" means that no turn has finished by itself since the first one. It counts also when
+  you allowed other things in between.
+- **Not every no ends the turn.** When you deny a tool, such as starting a session, Codex
+  goes on by itself, and Switchboard writes nothing.
+
+Switchboard writes nothing after you press **Stop**, in a session you wrote to yourself,
+in your own sessions, or while the PM's work is paused. In that last case it writes, to
+the session or to the PM, when the work goes on.
 
 ## What is different from Claude
 
