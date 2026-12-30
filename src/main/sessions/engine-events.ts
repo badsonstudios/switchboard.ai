@@ -528,6 +528,16 @@ export interface WakeupEvent {
 }
 
 /**
+ * The session's AI set itself a schedule, or took one away (issue 2377). It lives in
+ * the session's process and ends with it. `until`: over by then, epoch ms; absent =
+ * not known. Kept per session by `sessions/stream-schedules`.
+ */
+export type ScheduleEvent = { type: 'schedule'; id: string } & (
+  | { op: 'set'; until?: number; durable?: true }
+  | { op: 'gone' }
+);
+
+/**
  * A tool call was made, or was answered (E43 step 6c, issue 2108). Every call and
  * every answer, whichever way it ended: `StreamFileEdits` needs the ones that
  * write nothing too, to know whose turn it is. Nothing else reads it.
@@ -547,6 +557,7 @@ export type EngineEvent =
   | PlanLimitEvent
   | ToolRunEvent
   | WakeupEvent
+  | ScheduleEvent
   | WorktreeMadeEvent
   | ActivityEvent
   | ConversationEvent

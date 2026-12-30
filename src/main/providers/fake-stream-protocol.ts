@@ -1651,6 +1651,27 @@ export class FakeStreamProtocol {
       });
       return;
     }
+    // `!cron` and `!cron off` (issue 2377): `CronCreate` and `CronDelete`. The shapes are
+    // read from the CLI's own schemas, not captured (`claude-schedules.ts`), and
+    // nothing fires here: what a host has to know is that one is set. On a line of
+    // its own, so that another session's message can ask for it too.
+    const cron = /^!cron( off)?$/m.exec(text);
+    if (cron) {
+      const set = !cron[1];
+      this.emitToolTurn(
+        [
+          {
+            id: `toolu_fake_cron_${++this.requestSeq}`,
+            name: set ? 'CronCreate' : 'CronDelete',
+            input: set ? { cron: '*/5 * * * *', prompt: 'look again', recurring: true } : { id: 'fakecron' },
+            result: set ? 'Scheduled recurring job fakecron.' : 'Cancelled job fakecron.',
+            toolUseResult: set ? { id: 'fakecron', humanSchedule: 'Every 5 minutes', recurring: true } : { id: 'fakecron' },
+          },
+        ],
+        set ? 'CRON-SET' : 'CRON-OFF'
+      );
+      return;
+    }
     if (text.startsWith('!wakeup ')) {
       const seconds = Math.min(Math.max(Number(text.slice(8).trim()) || 0, 0), 600);
       const scheduledFor = Date.now() + seconds * 1000 + 42_000;

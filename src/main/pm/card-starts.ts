@@ -3,8 +3,10 @@
 // `sessions:create` needs the same things of both (the first prompt, the model
 // and effort, the mode) and must not know which it is.
 import type { TearDownWhy } from '../../shared/started-sessions';
+import type { SleepHold } from '../../shared/worker-sleep';
 import type { CardWaker } from '../sessions/card-waker';
 import type { StartedSessions } from '../sessions/started-sessions';
+import type { StreamSchedules } from '../sessions/stream-schedules';
 import type { WorkerSleep } from '../sessions/worker-sleep';
 import type { CardStart, PmSessions } from './pm-sessions';
 
@@ -23,6 +25,10 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   staysAsleep?(cardId: string): boolean;
   /** the user restarts it, or moves it to another AI or conversation: it may start */
   letStart?(cardId: string): void;
+  /** `sessions:create` for this card has been answered, whether or not a session came of it */
+  cardAnswered?(cardId: string): void;
+  /** what is in the way of waking a sleeping one for a message, for its page */
+  sleepHold?(cardId: string): SleepHold | undefined;
   /** what a PM is told in its system prompt, at every start of it */
   pmStanding?(cardId: string): string | undefined;
 }
@@ -31,13 +37,15 @@ type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClos
 
 export function withPmStarts(
   started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor'>,
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor' | 'holdOn'>,
   waker?: Pick<CardWaker, 'started'>,
-  sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow'>
+  sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow' | 'startAnswered'>,
+  schedules?: Pick<StreamSchedules, 'opened'>
 ): Started {
   return {
     opened: (cardId, liveId, resumed) => {
       waker?.started(cardId, liveId, resumed);
+      schedules?.opened(liveId, resumed);
       started.opened(cardId, liveId);
       pm.cardOpened(cardId, resumed);
       // last: what it was woken for goes in here
@@ -45,6 +53,8 @@ export function withPmStarts(
     },
     staysAsleep: (cardId) => sleep?.mayStart(cardId) === false,
     letStart: (cardId) => sleep?.allow(cardId),
+    cardAnswered: (cardId) => sleep?.startAnswered(cardId),
+    sleepHold: (cardId) => pm.holdOn(cardId),
     startAnswered: (startId) => pm.startAnswered(startId),
     isIdlePm: (cardId) => pm.isIdle(cardId),
     pmStanding: (cardId) => pm.standingFor(cardId),

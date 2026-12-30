@@ -32,6 +32,7 @@ import type { TransportKind } from '../../shared/transport';
 import { DEFAULT_TASK_LABEL_SIZE, type TaskLabelSize } from '../../shared/task-label-size';
 import type { ExpiredDispatch, PendingDispatch } from './dispatch-ipc';
 import { isSessionNotStarted, type SessionExitWire, type TurnStopped } from '../../shared/sessions';
+import type { SleepHold } from '../../shared/worker-sleep';
 import { BUILT_IN_TEMPLATES, type RoleTemplate } from '../../shared/dispatch';
 import { REPEAT_HEAVY, REVISED, titlesOf } from '../transcripts/fixtures/ai-title';
 import {
@@ -9353,7 +9354,7 @@ describe('a worker session that sleeps (issue 2377)', () => {
   let folder: string;
   tempDirEach('sb-2377-ipc-', (d) => (folder = d));
   const world = (over: Partial<PersistedSession> = {}) => {
-    const w = { stays: false, let: [] as string[], ended: [] as unknown[] };
+    const w = { stays: false, let: [] as string[], ended: [] as unknown[], answered: [] as string[], hold: undefined as SleepHold | undefined };
     const h = harness({ resume: { canResume: () => true } }, folder, {
       prior: priorCard({ folder, nativeSessionId: 'conv-1', ...over }),
       startedSessions: {
@@ -9364,6 +9365,8 @@ describe('a worker session that sleeps (issue 2377)', () => {
         ended: (_id: string, why?: unknown) => void w.ended.push(why),
         staysAsleep: () => w.stays,
         letStart: (cardId: string) => void w.let.push(cardId),
+        cardAnswered: (cardId: string) => void w.answered.push(cardId),
+        sleepHold: () => w.hold,
       },
     });
     return Object.assign(w, { h, start: () => h.call('sessions:create', { cardId: 'card-1', folder, title: 't' }) });
@@ -9382,6 +9385,29 @@ describe('a worker session that sleeps (issue 2377)', () => {
     expect(r).not.toHaveProperty('liveId');
     w.stays = false;
     expect(w.start()).toMatchObject({ id: expect.any(String) as string });
+  });
+
+  it('every start of a card is answered to its sleep, the one that failed too: only the next Restart may try again', () => {
+    const w = world();
+    // it may only resume, and has nothing to resume
+    w.h.call('sessions:create', { cardId: 'card-2', folder, title: 't', onlyResume: true });
+    expect(w.h.created).toHaveLength(0);
+    expect(w.answered).toEqual(['card-2']);
+    w.start();
+    expect(w.answered).toEqual(['card-2', 'card-1']);
+  });
+
+  it('lists what is in the way of waking it, and what its session has not read, asleep or awake', async () => {
+    const mail = [{ id: 'm', text: 'x', from: { id: 'l', name: 'PM' } }, { id: 'n', text: 'y' }];
+    const w = world({ sleep: { at: 'T', mail } });
+    w.hold = 'gone';
+    expect(await row(w.h)).toMatchObject({ asleep: { waiting: 2, hold: 'gone' }, unread: { count: 2, yours: true } });
+    const awake = world({ sleep: { mail: [mail[0]] } });
+    awake.start();
+    const r = await row(awake.h);
+    expect(r).toMatchObject({ unread: { count: 1 } });
+    expect(r).not.toHaveProperty('asleep');
+    expect(await row(world().h)).not.toHaveProperty('unread');
   });
 
   it('`@` offers it with the running ones', async () => {

@@ -55,7 +55,7 @@ import {
   type SiblingMessage,
   type SiblingSender,
 } from '../../shared/sibling-message';
-import { failureWords, type WorkerSleep } from './worker-sleep';
+import { failureWords, holdWords, type WorkerSleep } from './worker-sleep';
 import type { QueryResult, SessionSummary } from './queries';
 
 /**
@@ -411,7 +411,8 @@ export class SiblingDelivery {
     this.recordAutoAccept(cardId);
     this.deps.log.info('sibling message for a sleeping session', { from: callerId, to: cardId, became: got.got, chars: message.length });
     if (got.got === 'in') return { ok: true, value: { session: target, outcome: 'submitted', ...(starter ? { started: true as const } : {}) } };
-    return { ok: true, value: { session: target, outcome: 'waking', ...(got.got === 'failed' ? { failed: failureWords(got.failed) } : {}) } };
+    const failed = got.got === 'failed' ? failureWords(got.failed) : got.got === 'held' ? holdWords(got.hold) : undefined;
+    return { ok: true, value: { session: target, outcome: 'waking', ...(failed === undefined ? {} : { failed }) } };
   }
 
   /**

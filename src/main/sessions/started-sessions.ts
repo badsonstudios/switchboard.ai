@@ -461,6 +461,8 @@ export interface StartedSessionsDeps {
   inBackground?(liveId: string): boolean;
   /** is this card's session being opened again after a relaunch? (issue 2148) It has its place already */
   isWaking?(cardId: string): boolean;
+  /** what its starter sent this session and it has not taken yet (issue 2377) */
+  unreadFrom?(cardId: string): readonly string[];
 }
 
 /** A link with one of its optional marks taken off. */
@@ -576,6 +578,22 @@ function closedWords(item: string | undefined): string {
       ? ''
       : ` Its item "${item}" has ended as cancelled, so do not end it yourself. Leave its branch and its worktree as they are, and ` +
         'go on with the other items. If the user asks for this work again, add a new item for it.')
+  );
+}
+
+/** The most of a message nobody read that is quoted back to who sent it. */
+const UNREAD_QUOTE_MAX = 300;
+
+/** What is said of messages that go with a closed card (issue 2377); undefined for none. */
+function unreadWords(texts: readonly string[]): string | undefined {
+  if (texts.length === 0) return undefined;
+  const last = texts[texts.length - 1].replace(/\s+/g, ' ').trim();
+  const quote = last.length > UNREAD_QUOTE_MAX ? `${last.slice(0, UNREAD_QUOTE_MAX)}…` : last;
+  return (
+    (texts.length === 1
+      ? `Your message to it was NOT delivered, and is gone with it: "${quote}".`
+      : `Your last ${texts.length} messages to it were NOT delivered, and are gone with it. The last one: "${quote}".`) +
+    ' Do not count on that work. Ask the user whether it is still wanted before you start it again.'
   );
 }
 
@@ -2295,6 +2313,9 @@ export class StartedSessions {
    * itself: it knows. The idle mark is not news (issue 1864) and goes with the
    * card.
    *
+   * What the starter sent it and it never read goes with the card too (issue
+   * 2377), and the starter was told that it is kept: so it is told of that.
+   *
    * A session that ended by itself, and whose starter has been told so, is only
    * being tidied away: no turn is spent on that. Nor on one that is `left` from
    * an item that has ended or that another session has taken over. `item`: the item of a PM session's job that
@@ -2317,23 +2338,36 @@ export class StartedSessions {
       // told as one of several causes, or as a restart: that the user closed it is still to be said
       const tidied = left || (died && link.toldEnded === true);
       const stopped = !link.reported && !this.askedToClose(cardId) && (!tidied || item !== undefined);
+      const unread = this.askedToClose(cardId) ? undefined : unreadWords(this.deps.unreadFrom?.(cardId) ?? []);
       this.closeUnsure.delete(cardId);
-      if (!report && !stopped) return;
+      if (!report && !stopped && unread === undefined) return;
       const title = this.deps.store.startedCards().find((c) => c.cardId === cardId)?.title ?? '';
       // while its job is being picked up, that one message carries it (issue 2148)
-      if (stopped && !this.deps.pm?.isPickingUp(link.cardId)) {
+      if (!report && !this.deps.pm?.isPickingUp(link.cardId)) {
         let said = false;
-        this.tell(link.cardId, `[switchboard: ${name ?? named({ title })}, which you started, ${closedWords(item)}]`, () => {
+        const words = [
+          stopped ? closedWords(item) : 'is CLOSED. The user closed this worker session after its report.',
+          ...(unread === undefined ? [] : [unread]),
+        ].join(' ');
+        this.tell(link.cardId, `[switchboard: ${name ?? named({ title })}, which you started, ${words}]`, () => {
           said = true;
           this.given(cardId, link.cardId, 'ended');
         });
         if (said) return;
       }
+      // what is said of a message nobody read travels as a report does, in front of the report
+      const untold = [
+        unread === undefined ? undefined : `[switchboard: this session ${stopped ? closedWords(item) : 'was closed by the user.'} ${unread}]`,
+        link.untold,
+      ]
+        .filter((t) => t !== undefined)
+        .join('\n\n');
       const entry: KeptNews = {
         cardId,
         name: title,
         ...(link.reported ? { reported: link.reported } : {}),
-        ...(report ? { untold: link.untold } : { byUser: true as const }),
+        ...(untold !== '' ? { untold } : {}),
+        ...(stopped ? { byUser: true as const } : {}),
       };
       const list = this.deps.store.keptNews(link.cardId).filter((e) => e.cardId !== cardId);
       list.push(entry);

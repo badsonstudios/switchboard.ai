@@ -506,12 +506,16 @@
   "asleep": {
     "title": "This session is sleeping",
     "body": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It wakes when the session that started it sends it a message, or when you do.",
+    "bodyOnlyYou": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. Only you can wake it now: its item has ended, or the PM that started it is not there any more.",
     "placeholder": "Your message wakes it",
     "send": "Send and wake",
     "wake": "Wake it",
     "waking": "Waking…",
     "attachments": "To attach a file or use @ and / here, wake it first.",
     "waiting": "{count, plural, one {# message waits for it and goes in when it wakes.} other {# messages wait for it and go in when it wakes.}}",
+    "waitingPaused": "{count, plural, one {# message waits for it and goes in when you resume the work.} other {# messages wait for it and go in when you resume the work.}}",
+    "waitingClosed": "{count, plural, one {# message waits for it and goes in when you open its PM again, or wake it here.} other {# messages wait for it and go in when you open its PM again, or wake it here.}}",
+    "waitingYou": "{count, plural, one {# message waits for it and goes in only when you wake it.} other {# messages wait for it and go in only when you wake it.}}",
     "notTaken": "The message was not taken. It is still in the box.",
     "failed": {
       "folder": "It could not be woken: its folder is not there any more.",
@@ -543,7 +547,7 @@
     "goToStarterHint": "Opens the session that started this one and gave it its task.",
     "starterClosed": "The session that started this one has been closed.",
     "closeFinished": "Close finished worker sessions ({count})",
-    "closeFinishedHint": "Closes the sessions this one started that have reported or ended. One still working, or waiting on you, is left open. So is one that stopped before it reported while its item is still open.",
+    "closeFinishedHint": "Closes the sessions this one started that have reported or ended. One still working, waiting on you, or with a message it has not read yet, is left open. So is one that stopped before it reported while its item is still open.",
     "closeFinishedConfirm": "Close {count, plural, one {the # session this one started that has reported or ended} other {the # sessions this one started that have reported or ended}}? This removes {count, plural, one {its card} other {their cards}}; the {count, plural, one {conversation stays} other {conversations stay}} in History.{spared, plural, =0 {} one { # pinned session is kept.} other { # pinned sessions are kept.}}",
     "closeFinishedNothing": "Nothing to close: {count, plural, one {the # finished session this one started is pinned} other {all # finished sessions this one started are pinned}}."
   },
@@ -1095,6 +1099,7 @@
     "closeDerivedTab": "Close",
     "closeTabIcon": "✕",
     "closeConfirm": "Close \"{title}\"? This ends the session and removes the card.",
+    "closeUnread": "{count, plural, one {A message that waits here has not been read by its session. It is lost if you close.} other {# messages that wait here have not been read by their session. They are lost if you close.}}",
     "closeAllConfirm": "Close {count, plural, one {# session} other {# sessions}}? This ends them and removes their cards.{spared, plural, =0 {} one { # pinned session is kept.} other { # pinned sessions are kept.}}",
     "closeAllNothing": "Nothing to close — {count, plural, one {the # open session is pinned} other {all # open sessions are pinned}}.",
     "viewDiff": "Changes",

@@ -981,7 +981,7 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         });
         return;
       }
-      if (!nativeConfirm(t('grid.closeConfirm', { title }), tabWindow)) return;
+      if (!nativeConfirm(t('grid.closeConfirm', { title }) + unreadLost(t, [cardId]), tabWindow)) return;
     }
     closeEditors([props.api.id ?? ''], () => props.api.close());
   };
@@ -2995,9 +2995,16 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     return () => d.dispose();
   }, [props.api, cardId]);
 
+  const menuActions = React.useContext(SessionMenuActionsContext);
   const closeSelf = (): void => {
-    const panel = props.containerApi.getPanel(props.api.id);
-    if (panel) props.containerApi.removePanel(panel); // onDidRemovePanel -> closeCard
+    const close = (): void => {
+      const panel = props.containerApi.getPanel(props.api.id);
+      if (panel) props.containerApi.removePanel(panel); // onDidRemovePanel -> closeCard
+    };
+    // nothing runs here, so nothing is asked, unless messages nobody has read go with it (issue 2377)
+    if (!cardId || !menuActions?.askToClose || unreadLost(t, [cardId]) === '') return close();
+    const loc = props.api.location;
+    menuActions.askToClose(cardId, headerTitle, loc.type === 'popout' ? loc.getWindow() : undefined, close);
   };
   // The pop-out toggle is a MODULE function (P2-E15-08): a command may target a
   // card that is not mounted — hidden, or being rearranged by a layout mode —
@@ -8243,6 +8250,13 @@ export function cardOnScreen(api: DockviewApi | null, cardId: string): boolean {
   return groupInView(panel.group);
 }
 
+/** What the question about closing these cards says of messages their sessions have not read (issue 2377); '' for none. */
+export function unreadLost(t: (key: string, values: { count: number }) => string, cardIds: readonly string[]): string {
+  const ids = new Set(cardIds);
+  const count = sessionStore.getState().sessions.reduce((n, s) => n + (ids.has(s.id) ? (s.unread?.count ?? 0) : 0), 0);
+  return count === 0 ? '' : ` ${t('grid.closeUnread', { count })}`;
+}
+
 /**
  * Is this card open where the user can look at it (issue 2377)? Unlike
  * `cardOnScreen`, a window of its own counts whether or not it has the keyboard:
@@ -8838,7 +8852,7 @@ export function SessionGrid(props: {
       const st = sessionStore.getState();
       const offer = closeWorktreeRef.current ? closeWorktreeOffer(cardId, st.sessions, st.projects) : null;
       if (!offer) {
-        if (nativeConfirm(t('grid.closeConfirm', { title }), inWindow)) close();
+        if (nativeConfirm(t('grid.closeConfirm', { title }) + unreadLost(t, [cardId]), inWindow)) close();
         return;
       }
       // a second ask replaces the first (its window may have gone meanwhile)
@@ -8871,10 +8885,11 @@ export function SessionGrid(props: {
   const askToCloseMany = useCallback(
     (
       cardIds: readonly string[],
-      question: string,
+      sentence: string,
       inWindow: Window | undefined,
       close: () => readonly string[]
     ): void => {
+      const question = sentence + unreadLost(t, cardIds);
       const st = sessionStore.getState();
       const offers = closeWorktreeRef.current ? closeWorktreeOffers(cardIds, st.sessions, st.projects) : [];
       if (offers.length === 0) {
@@ -8886,7 +8901,7 @@ export function SessionGrid(props: {
       // the popped-out window it was asked in went away: so does the question
       inWindow?.addEventListener('pagehide', () => setBulkAsk((now) => (now === ask ? null : now)), { once: true });
     },
-    []
+    [t]
   );
   /**
    * §5.15's dispatch gesture, mid-flight (P2-E13-03).
@@ -10372,6 +10387,7 @@ export function SessionGrid(props: {
             key={`${closeAsk.cardId}|${closeAsk.offer.folder}`}
             title={closeAsk.title}
             offer={closeAsk.offer}
+            lost={unreadLost(t, [closeAsk.cardId]).trim()}
             initialRemove={getCloseRemovesWorktree()}
             load={async (live) =>
               (await closeWorktreeRef.current?.load(closeAsk.offer.projectId, closeAsk.offer.folder, live)) ?? {

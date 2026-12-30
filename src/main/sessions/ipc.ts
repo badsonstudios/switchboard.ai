@@ -68,7 +68,7 @@ import {
 } from './started-sessions';
 import { siblingSenderId } from '../../shared/sibling-message';
 import type { StartedByChange, TearDownWhy } from '../../shared/started-sessions';
-import { asleepOf } from '../../shared/worker-sleep';
+import { asleepOf, unreadOf } from '../../shared/worker-sleep';
 import type { StartedCards } from '../pm/card-starts';
 import { hasCommand } from '../pm/start-command';
 import type { StreamSuggestions } from './stream-suggestions';
@@ -4290,9 +4290,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     })();
   };
   broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
-    // a start that did not come about must not keep the next message from being sent (issue 2254)
+    // a start that did not come about must not keep the next message from being sent (issue 2254),
+    // nor leave a sleeping session to be started by being looked at (issue 2377)
     const answered = (): void => {
       if (typeof opts?.startId === 'string') deps.startedSessions?.startAnswered?.(opts.startId);
+      if (typeof opts?.cardId === 'string') deps.startedSessions?.cardAnswered?.(opts.cardId);
     };
     let later = false;
     try {
@@ -4933,7 +4935,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         const liveId = liveByCard.get(card.id);
         const rec = liveId ? live.find((r) => r.id === liveId) : undefined;
         // asleep, whatever became of the process it had (issue 2377)
-        const asleep = rec && rec.exitCode === null ? undefined : asleepOf(card.sleep);
+        const asleep =
+          card.sleep && !(rec && rec.exitCode === null) ? asleepOf(card.sleep, deps.startedSessions?.sleepHold?.(card.id)) : undefined;
+        const unread = unreadOf(card.sleep);
         return {
           cardId: card.id,
           // the rail shows (and renames) the session title; the task label is a
@@ -4949,6 +4953,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           // surface reads as "waiting for you"
           status: asleep ? 'suspended' : cardStatusOf(rec),
           ...(asleep ? { asleep } : {}),
+          ...(unread ? { unread } : {}),
           ...(!rec && deps.startedSessions?.isIdlePm?.(card.id) ? { notStarted: true as const } : {}),
           ...(asleep ? {} : { liveId }),
           // The transport this card's next session will be ASKED for, by the SAME

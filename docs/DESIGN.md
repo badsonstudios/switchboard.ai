@@ -8003,8 +8003,9 @@ settled so:
   teardown of every card that lets its session go, with the reason `asleep`; the start is `CardWaker`, which
   the pick-up after a relaunch uses.
 - **It sleeps only when nothing speaks against it, asked twice.** Not reported, a turn, a background
-  task or subagent, a wake-up it set, a question or approval, a finish command, a message on its way, the
-  user in it or the last to write to it, no conversation to come back to: each keeps it awake.
+  task or subagent, a wake-up it set, a schedule of its own, a review it is owed, a question or approval, a
+  finish command, a message on its way, the user in it or the last to write to it, no conversation to come back
+  to: each keeps it awake. Every start and end of a turn begins the 15 minutes again.
   Then the window is asked whether the card is on screen (its own window counts, focused or not) or
   holds something unsent, and main asks its own part again with nothing awaited before the end. No answer
   is a reason to stay awake.
@@ -8018,6 +8019,15 @@ settled so:
   the id it had, not ended, its report valid.
 - **Only its starter and the user wake it.** A message from any other session waits on the card, as for one that
   is closed.
+- **A message never sets stopped work going.** Before a wake that is not the user's, and again before each message
+  goes in, `PmSessions.holdOn` is asked what a new start is asked: paused or stopped, item over, PM closed or gone.
+  If so the message stays on the card, also over a restart, and goes in when that is over. The user may wake it
+  at any time, and that lets in what waits, but for work that is paused. Their own words are never held.
+- **A message that waits is not lost without a word.** "Close finished worker sessions" leaves such a session out,
+  the question for closing one names the message, and its PM is told that it was not delivered.
+- **Its schedules are kept on the card** (`schedules`, a new field; `stream-schedules.ts`): they end with the process, and
+  Claude Code sets them again when it resumes the conversation, without a word. Read off `CronCreate`, `CronDelete`
+  and the list in the `Stop` hook. The shapes are read from the CLI's source, not measured.
 - **When it cannot be woken** (folder, usage limit, no start) the row says `cannot wake`, the PM hears it in the answer
   or in a message, and what was sent stays. After a limit it is tried again.
 - **The user's "Allow all" comes back with it** only within one run of the app, and only while its PM still has it.

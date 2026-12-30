@@ -178,6 +178,87 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     expect(await isAsleep('W-1')).toBe(false);
   });
 
+  /** Its folder is away for a moment, so what the PM sends waits on the card. */
+  const leaveWaiting = async (pm: Live, folder: string, message: string): Promise<void> => {
+    fs.renameSync(folder, `${folder}-elsewhere`);
+    expect((await must('send', pm.liveId, { to: 'W-1', message })).failed).toContain('folder');
+    await expect(word(a!.window, 'W-1')).toHaveText('cannot wake');
+  };
+
+  test('one with a schedule of its own stays awake until that is deleted; stopped work does not start by itself, not after a restart either', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    const { pm } = await jobWithOneDone(repo, at);
+    let w = a!.window;
+    const two = await cardOf('W-2');
+    const tell = (message: string) => must('send', pm.liveId, { to: two.liveId, message });
+    const report = () => must('report', two.liveId, { outcome: 'done', summary: 'The second is done' });
+    await tell('!cron');
+    await report();
+    await toPm(w);
+    await asleep('W-1');
+    await w.waitForTimeout(3 * AFTER_MS);
+    expect(await isAsleep('W-2')).toBe(false);
+    await tell('!cron off');
+    await report();
+    await asleep('W-2');
+
+    await leaveWaiting(pm, at('1'), 'Work that was stopped');
+    await w.evaluate((id) => window.switchboard.pm.control(id, 'stop'), pm.cardId);
+    const home = a!.home;
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('"why":"stop"'), 'the stop');
+    await a!.close();
+    fs.renameSync(`${at('1')}-elsewhere`, at('1'));
+
+    a = await launchApp({ home, env: ENV });
+    w = a.window;
+    await cardOf('job-repo');
+    await w.waitForTimeout(5_000);
+    expect(await isAsleep('W-1')).toBe(true);
+    await open(w, 'W-1');
+    await expect(sleepingCard(w)).toContainText('goes in when you resume the work');
+    await toPm(w);
+    // resumed: it goes in by itself, once
+    await w.evaluate((id) => window.switchboard.pm.control(id, 'resume'), pm.cardId);
+    await cardOf('W-1');
+    await open(w, 'W-1');
+    await expect(w.getByText('FAKE-REPLY').filter({ hasText: 'Work that was stopped' }).last()).toBeVisible({ timeout: 25_000 });
+    await expect(w.locator('[data-feed-block="user"]:visible').filter({ hasText: 'Work that was stopped' })).toHaveCount(1);
+  });
+
+  test('a message that waits is not closed away: "Close finished" leaves it, the question names it, and its PM is told', async () => {
+    test.setTimeout(120_000);
+    const { repo, at } = repository(['1', '2']);
+    const { pm } = await jobWithOneDone(repo, at);
+    const w = a!.window;
+    await must('report', (await cardOf('W-2')).liveId, { outcome: 'done', summary: 'The second is done' });
+    await asleep('W-1');
+    await leaveWaiting(pm, at('1'), 'Fix the blocker please');
+    await toPm(w);
+    const said: string[] = [];
+    w.on('dialog', (d) => {
+      said.push(d.message());
+      void d.accept().catch(() => undefined);
+    });
+    await pmOpener(w).click({ button: 'right' });
+    await w.locator('[data-rail-menu-item]').filter({ hasText: 'Close finished worker sessions' }).click();
+    await expect.poll(async () => (await cards()).some((c) => c.title === 'W-2'), { timeout: 20_000 }).toBe(false);
+    expect((await cards()).some((c) => c.title === 'W-1')).toBe(true);
+    expect(said).toHaveLength(1);
+    expect(said[0]).not.toContain('not been read');
+    await w.keyboard.press('Escape');
+
+    // by itself, after the user has read what goes with it
+    said.length = 0;
+    await open(w, 'W-1');
+    await sleepingCard(w).locator('[data-sleeping-close]').click();
+    await expect.poll(async () => (await cards()).some((c) => c.title === 'W-1'), { timeout: 20_000 }).toBe(false);
+    expect(said.join()).toContain('has not been read by its session');
+    await toPm(w);
+    await w.locator('[data-vtab="feed"]:visible').click();
+    await expect(w.getByText('NOT delivered').first()).toBeVisible({ timeout: 25_000 });
+  });
+
   test('it still sleeps after a relaunch, says when it cannot be woken, keeps the message, and is closed with its item', async () => {
     test.setTimeout(180_000);
     const { repo, at } = repository(['2']);

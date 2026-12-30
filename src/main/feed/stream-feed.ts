@@ -532,6 +532,7 @@ export class StreamFeed {
       case 'background-work':
       case 'worker':
       case 'wakeup': // `StreamWakeups`' (issue 2200): when it is due, never a Feed line
+      case 'schedule': // `StreamSchedules`' (issue 2377)
       case 'tool-run': // `StreamFileEdits`' (issue 2108): which file is being written, never a Feed line
       case 'worktree-made': // the session IPC's (issue 1884): who made which worktree, never a Feed line
       case 'commands':

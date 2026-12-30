@@ -47,7 +47,7 @@
 // identity, joining the live status on — so it is not this and does not want
 // to be.)
 import type { TransportKind } from './transport';
-import type { CardAsleep } from './worker-sleep';
+import type { CardAsleep, CardUnread } from './worker-sleep';
 
 /**
  * Where a live session is in its lifecycle (P1-E2-03).
@@ -414,6 +414,8 @@ export interface SessionCardWire {
   notStarted?: true;
   /** a finished worker session that sleeps (issue 2377); its `status` is 'suspended' too */
   asleep?: CardAsleep;
+  /** messages its session has not taken yet, asleep or awake: they go with the card */
+  unread?: CardUnread;
   /** the live session under this card, if any */
   liveId?: string;
   groupId?: string;

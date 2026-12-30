@@ -20,6 +20,7 @@ import {
   captureSlots,
   cardOnScreen,
   cardShown,
+  unreadLost,
   cardWouldShow,
   cycleLayoutMode,
   endedCopy,
@@ -1122,6 +1123,24 @@ describe('would the user see this card, brought back now?', () => {
     expect(cardShown(grid.api, 'w')).toBe(false);
     expect(cardShown(grid.api, 'nobody')).toBe(false);
     expect(cardShown(null, 'w')).toBe(false);
+  });
+
+  it('the question about closing names the messages nobody has read, all of them, and says nothing when there are none', () => {
+    seed([{ id: 'a', unread: { count: 2 } }, { id: 'b', unread: { count: 1, yours: true } }, { id: 'c' }]);
+    const t = (key: string, v: { count: number }): string => `${key} ${v.count}`;
+    expect(unreadLost(t, ['a', 'b', 'c'])).toBe(' grid.closeUnread 3');
+    expect(unreadLost(t, ['c'])).toBe('');
+  });
+
+  it('one in a window of its own counts also behind another tab there: that window may stand on a second screen (issue 2377)', () => {
+    const grid = fakeGrid();
+    grid.addGroups({ id: 'own', type: 'popout', win: behindWin });
+    place('w', 'expanded', true);
+    grid.addPanel('session-w', 'own');
+    front(grid.addPanel('session-x', 'own'));
+    expect(cardShown(grid.api, 'w')).toBe(true);
+    place('w', 'expanded', false);
+    expect(cardShown(grid.api, 'w')).toBe(false);
   });
 
   it('put away: behind what is in front of its old pane, and in view when that pane is blank or gone', () => {

@@ -301,6 +301,19 @@ export class EventFeed {
     if (this.drop((e) => e.sessionId === sessionId)) this.notify(null);
   }
 
+  /** Is a review that came back to this session still listed, and neither sent on nor seen (issue 2377)? */
+  resultIsUp(authorSessionId: string, reviewer: string): boolean {
+    return this.events.some(
+      (e) =>
+        e.kind === 'dispatch-result' &&
+        e.sessionId === authorSessionId &&
+        e.dispatch?.reviewer === reviewer &&
+        e.dispatch.outcome !== 'delivered' &&
+        // the mark issue 2334 adds
+        !('seen' in e && e.seen)
+    );
+  }
+
   /**
    * The user looked at a finished session (clicked its event / focused it):
    * "Done." relaxes to "Ready" — still listed, no longer calling for eyes

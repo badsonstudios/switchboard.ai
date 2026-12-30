@@ -846,8 +846,10 @@ describe('the UserPromptSubmit reply (#1544 waiting notes)', () => {
   let answer: string | undefined;
   let askedFor: string[];
   let started: string[];
+  let listed: unknown[];
 
   beforeEach(async () => {
+    listed = [];
     answer = 'leave a waiting note';
     askedFor = [];
     started = [];
@@ -859,6 +861,10 @@ describe('the UserPromptSubmit reply (#1544 waiting notes)', () => {
         started.push(sid);
         if (answer === 'throw-start') throw new Error('clear failed');
       },
+      onSchedulesListed: (sid, ids) => {
+        listed.push([sid, ids]);
+        if (answer === 'throw-list') throw new Error('no');
+      },
       promptContext: (sid) => {
         askedFor.push(sid);
         if (answer === 'throw') throw new Error('boom');
@@ -869,7 +875,7 @@ describe('the UserPromptSubmit reply (#1544 waiting notes)', () => {
   });
   afterEach(() => own.stop());
 
-  function reply(sessionId: string, event: string): Promise<string> {
+  function reply(sessionId: string, event: string, more: Record<string, unknown> = {}): Promise<string> {
     const { tokenPath } = own.registerSession(sessionId);
     const token = fs.readFileSync(tokenPath, 'utf8');
     return new Promise((resolve, reject) => {
@@ -888,9 +894,20 @@ describe('the UserPromptSubmit reply (#1544 waiting notes)', () => {
         }
       );
       req.on('error', reject);
-      req.end(JSON.stringify({ hook_event_name: event, session_id: 'native-1' }));
+      req.end(JSON.stringify({ hook_event_name: event, session_id: 'native-1', ...more }));
     });
   }
+
+  it('the schedules a session still has are read off the end of its turn, and off nothing else (issue 2377)', async () => {
+    const session_crons = [{ id: 'job1', schedule: '*/5 * * * *', recurring: true, prompt: 'x' }];
+    await reply('s1', 'UserPromptSubmit', { session_crons });
+    await reply('s1', 'Stop');
+    expect(listed).toEqual([]);
+    await reply('s1', 'Stop', { session_crons });
+    answer = 'throw-list';
+    expect(JSON.parse(await reply('s1', 'Stop', { session_crons: [] }))).toEqual({});
+    expect(listed).toEqual([['s1', ['job1']], ['s1', []]]);
+  });
 
   it('answers a prompt hook with the context, in the shape the CLI reads', async () => {
     const out: unknown = JSON.parse(await reply('s1', 'UserPromptSubmit'));

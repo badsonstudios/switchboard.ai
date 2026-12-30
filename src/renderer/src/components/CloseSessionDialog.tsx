@@ -29,6 +29,8 @@ export interface CloseSessionDialogProps {
   /** the session's name, as the plain confirm says it */
   title: string;
   offer: CloseWorktreeOffer;
+  /** what else goes with the session, as a sentence: messages it has not read (issue 2377) */
+  lost?: string;
   /** `live` answers false once the dialog has gone: a reader may stop retrying then */
   load: (live: () => boolean) => Promise<CloseWorktreeFacts>;
   /** the box's last choice */
@@ -136,6 +138,11 @@ export function CloseSessionDialog(props: CloseSessionDialogProps): React.JSX.El
     >
       <div style={{ display: 'grid', gap: 9 }}>
         <div style={{ fontSize: 12 }}>{t('worktrees.closeOffer.body')}</div>
+        {props.lost && (
+          <div role="note" data-close-unread style={reasonBox}>
+            {props.lost}
+          </div>
+        )}
         <label
           style={{
             display: 'flex',

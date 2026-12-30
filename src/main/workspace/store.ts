@@ -92,6 +92,7 @@ import {
   type StartedBy,
 } from '../../shared/started-sessions';
 import { cardSleepOf, type CardSleep } from '../../shared/worker-sleep';
+import { sessionSchedulesOf, type SessionSchedule } from '../../shared/session-schedules';
 import {
   PM_SETTINGS_DEFAULTS,
   pmDefaults,
@@ -349,6 +350,8 @@ export interface PersistedSession {
   keptNews?: KeptNews[];
   /** a finished worker session that sleeps, and the messages that wait for it (issue 2377); absent = awake */
   sleep?: CardSleep;
+  /** the schedules a worker session has set itself (issue 2377); absent = none */
+  schedules?: SessionSchedule[];
   /** the PM role (issue 2143); absent = an ordinary session. Its jobs are in `pmRecords`. */
   pm?: true;
   /**
@@ -1435,7 +1438,9 @@ export class WorkspaceStore {
       // its sleep, and what waits for it (issue 2377): a ragged one is awake
       const withSleep = withRole.sleep === undefined ? withRole : { ...withRole, sleep: cardSleepOf(withRole.sleep) };
       // `groupId` is left as it is, also when it names no group (issue 2257)
-      return sanitizeWorkPlace(withSleep);
+      const withSchedules =
+        withSleep.schedules === undefined ? withSleep : { ...withSleep, schedules: sessionSchedulesOf(withSleep.schedules) };
+      return sanitizeWorkPlace(withSchedules);
     });
     // TWO CARDS, ONE CONVERSATION — untied here, once, at the only moment the
     // whole card list is in one place (#539). The policy and every reason for
@@ -2550,6 +2555,22 @@ export class WorkspaceStore {
     else delete s.sleep;
     this.saveSoon();
     return true;
+  }
+
+  /** The schedules this card's worker session has set itself (issue 2377); undefined for any other card. */
+  cardSchedules(cardId: string): SessionSchedule[] | undefined {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    return s?.startedBy ? (s.schedules ?? []).map((x) => ({ ...x })) : undefined;
+  }
+
+  /** Write them. Only a worker session's: no other one ever sleeps. */
+  setCardSchedules(cardId: string, list: readonly SessionSchedule[]): void {
+    const s = this.state.sessions.find((x) => x.id === cardId);
+    if (!s?.startedBy || (list.length === 0 && !s.schedules)) return;
+    const kept = sessionSchedulesOf(list);
+    if (kept) s.schedules = kept;
+    else delete s.schedules;
+    this.saveSoon();
   }
 
   /** What this card keeps for the sessions it started (issue 1865); empty for none. */

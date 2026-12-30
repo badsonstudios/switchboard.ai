@@ -47,9 +47,8 @@ import { initWorktreeClaims, setWorktreeClaims } from './lib/worktree-claims';
 import { initStarted, setFinishedCloser, setStartedBy, startedCloseBlock } from './lib/started-sessions';
 import { initPmRecords, setPmRecord, setPmSettings } from './lib/pm-records';
 import { setSessionOpener } from './lib/session-link';
-import { loadStashedAttachments } from './lib/composer-attachment-draft';
-import { hasDraft } from './lib/composer-draft';
-import { heldMessages, isSendInFlight } from './lib/sibling-inbox';
+import { isSendInFlight } from './lib/sibling-inbox';
+import { unsentOnCard } from './lib/unsent-on-card';
 import { isAt } from './lib/file-changes';
 import { closeStartedCard, forgetGone, type StartedCloseDeps } from './lib/started-close';
 import { bulkClose } from './lib/pinning';
@@ -1728,6 +1727,7 @@ export function App(): React.JSX.Element {
             // a PM nobody has written to: no process, and none that ended either (issue 2254)
             status: c.notStarted ? 'not-started' : c.asleep ? 'asleep' : c.status,
             ...(c.asleep ? { asleep: c.asleep } : {}),
+            ...(c.unread ? { unread: c.unread } : {}),
             autoKey: c.autoKey,
             repoKey: c.repoKey,
             ...(c.workFolder ? { workFolder: c.workFolder } : {}),
@@ -3589,8 +3589,7 @@ export function App(): React.JSX.Element {
     pinned: (cardId) => bulkClose([cardId], sessionStore.getPins()).doomed.length === 0,
     // a prompt that is on its way has left the box and not reached the session
     busy: (cardId) => startedCloseBlock(cardId) !== null || isSendInFlight(cardId),
-    draft: (cardId) =>
-      hasDraft(cardId) || loadStashedAttachments(cardId).length > 0 || heldMessages(cardId).length > 0 || isSendInFlight(cardId),
+    draft: unsentOnCard,
     shown: (cardId) => grid.current?.isCardShown(cardId) ?? true,
     leaving: leavingCards.current,
     // `isAt` knows the file's real path too, when it was opened through a link

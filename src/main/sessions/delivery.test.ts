@@ -703,6 +703,26 @@ describe('a message for a session that sleeps (issue 2377)', () => {
     expect(reason(await world({ got: 'refused', why: 'gone' }).send())).toMatch(/closed/);
   });
 
+  it('one that is not woken for it is said with the reason, and that it is kept (review round 1)', async () => {
+    expect(value(await world({ got: 'held', hold: 'paused' }).send())).toMatchObject({ outcome: 'waking', failed: expect.stringContaining('paused') as string });
+    expect(value(await world({ got: 'held', hold: 'over' }).send())).toMatchObject({ failed: expect.stringContaining('its item has ended') as string });
+  });
+
+  it('refused for a sleeping one too while the work is paused: nothing is kept for it', async () => {
+    const sent: string[] = [];
+    const h = harness(
+      { sessions: [ALPHA, ASLEEP] },
+      {
+        startedBy: () => true,
+        cardIdFor: (id) => (id === 'live-a' ? 'card-a' : null),
+        moreWork: () => ({ refused: 'the job is PAUSED' }),
+        sleeper: { send: (_c, _f, text) => (sent.push(text), Promise.resolve({ got: 'in' as const })) },
+      }
+    );
+    expect(reason(await h.delivery.send('live-a', 'Worker', 'go on'))).toBe('the job is PAUSED');
+    expect(sent).toEqual([]);
+  });
+
   it('from any other session: it waits on the card, and wakes nothing', async () => {
     const w = world({ got: 'in' }, false);
     expect(value(await w.send())).toMatchObject({ outcome: 'held', asleep: true });

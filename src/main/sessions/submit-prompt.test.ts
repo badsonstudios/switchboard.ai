@@ -678,6 +678,35 @@ describe('SessionManager.holdPrompts (issue 1875)', () => {
     expect(ids()[2]).toMatch(/^[\w-]{36}$/);
   });
 
+  it('what a Stop drops is said by its id, and what goes in is not (issue 2377)', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const dropped: unknown[][] = [];
+    mgr.onPromptsDropped((...a) => dropped.push(a));
+    mgr.holdPrompts(rec.id, gate().until, 10_000);
+    mgr.submitPrompt(rec.id, 'named', [], 'id-1');
+    mgr.submitPrompt(rec.id, 'no id');
+    void mgr.interrupt(rec.id);
+    expect(dropped).toEqual([[rec.id, ['id-1'], true]]);
+    void mgr.interrupt(rec.id);
+    expect(dropped).toHaveLength(1);
+    expect(texts()).toEqual([]);
+  });
+
+  it('...and so is one that cannot be written when the hold lifts: that is no Stop', async () => {
+    const mgr = streamManager();
+    const rec = mgr.create(identity);
+    const dropped: unknown[][] = [];
+    mgr.onPromptsDropped((...a) => dropped.push(a));
+    const g = gate();
+    mgr.holdPrompts(rec.id, g.until, 10_000);
+    mgr.submitPrompt(rec.id, 'named', [], 'id-1');
+    (mgr as unknown as { writePrompt: () => boolean }).writePrompt = () => false;
+    g.open();
+    await tick();
+    expect(dropped).toEqual([[rec.id, ['id-1'], false]]);
+  });
+
   it('a setting that FAILED lifts the hold just the same (fail-open)', async () => {
     const mgr = streamManager();
     const rec = mgr.create(identity);

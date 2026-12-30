@@ -14,7 +14,7 @@
 // it. Components re-export from here so existing imports keep working.
 import type { CardSwitchBack, ConversationHandle, RailCardStatus } from '../../../shared/sessions';
 import type { TransportKind } from '../../../shared/transport';
-import type { CardAsleep } from '../../../shared/worker-sleep';
+import type { CardAsleep, CardUnread } from '../../../shared/worker-sleep';
 import type { DispatchResultDto } from '../../../shared/dispatch-result';
 import type { LoopingDto } from '../../../shared/repeated-failure';
 import type { ProjectRecord, WorktreeInfo } from '../../../shared/projects';
@@ -49,6 +49,8 @@ export interface RailSession {
   status?: RailCardStatus;
   /** with status 'asleep': what waits for it, and why it could not be woken (issue 2377) */
   asleep?: CardAsleep;
+  /** messages its session has not taken yet, asleep or awake: closing the card loses them */
+  unread?: CardUnread;
   /** the session group of 0.8.167 and before: nothing sends it any more, the upgrade took it off the record (issue 2260) */
   groupId?: string;
   /** the top of the checkout its folder is in, as git prints it, or the folder */

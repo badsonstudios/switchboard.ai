@@ -7,7 +7,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import { SLEEP_MAIL_CHARS, type CardAsleep, type SleepFailure } from '../../../shared/worker-sleep';
+import { SLEEP_MAIL_CHARS, type CardAsleep, type SleepFailure, type SleepHold } from '../../../shared/worker-sleep';
 import { loadDraft, saveDraft } from '../lib/composer-draft';
 import { registerDraftBox } from '../lib/draft-port';
 import { resetWhen } from '../lib/plan-limit-view';
@@ -17,6 +17,18 @@ import '../theme/pm-board.css';
 /** The sentence for a sleep that could not be ended. */
 export function sleepFailureKey(failed: SleepFailure): string {
   return `asleep.failed.${failed.why === 'limit' && failed.until !== undefined ? 'limitUntil' : failed.why}`;
+}
+
+/** Who can wake it: not a PM that is gone, or whose item is over. */
+export function bodyKey(hold: SleepHold | undefined): string {
+  return hold === 'over' || hold === 'gone' ? 'asleep.bodyOnlyYou' : 'asleep.body';
+}
+
+/** When what waits for it goes in. */
+export function waitingKey(hold: SleepHold | undefined): string {
+  if (hold === 'paused') return 'asleep.waitingPaused';
+  if (hold === 'closed') return 'asleep.waitingClosed';
+  return hold ? 'asleep.waitingYou' : 'asleep.waiting';
 }
 
 async function wake(cardId: string, text?: string): Promise<{ ok: boolean; kept?: true }> {
@@ -88,7 +100,7 @@ export function SleepingCard(props: {
         }}
       >
         <h2>{t('asleep.title')}</h2>
-        <p>{t('asleep.body')}</p>
+        <p>{t(bodyKey(asleep?.hold))}</p>
         {failed && (
           <p role="alert" data-sleep-failed={failed.why} style={{ color: 'var(--status-crashed-ink)', marginBlockStart: 8 }}>
             {t(sleepFailureKey(failed), { when: failed.until === undefined ? '' : resetWhen(failed.until, Date.now()) })}
@@ -96,7 +108,7 @@ export function SleepingCard(props: {
         )}
         {!!asleep?.waiting && (
           <p data-sleep-waiting={asleep.waiting} style={{ marginBlockStart: 8 }}>
-            {t('asleep.waiting', { count: asleep.waiting })}
+            {t(waitingKey(asleep.hold), { count: asleep.waiting })}
           </p>
         )}
         <textarea

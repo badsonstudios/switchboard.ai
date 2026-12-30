@@ -1081,6 +1081,24 @@ describe('a finished worker session that sleeps (issue 2377)', () => {
   });
 });
 
+it('the schedules a worker session set itself are kept with its card, and with no other one (issue 2377)', () => {
+  const st = makeStore(file);
+  st.load();
+  st.upsertSession({ ...sess('w'), startedBy: { cardId: 'pm', name: 'PM', at: 'T' } });
+  st.upsertSession(sess('mine'));
+  st.setCardSchedules('w', [{ id: 'a', until: 5 }]);
+  st.setCardSchedules('mine', [{ id: 'a' }]);
+  st.setCardSchedules('nobody', [{ id: 'a' }]);
+  st.save();
+  const b = makeStore(file);
+  b.load();
+  expect(b.cardSchedules('w')).toEqual([{ id: 'a', until: 5 }]);
+  expect(b.cardSchedules('mine')).toBeUndefined();
+  b.setCardSchedules('w', []);
+  expect(b.cardSchedules('w')).toEqual([]);
+  expect(b.listSessions().find((s) => s.id === 'w')).not.toHaveProperty('schedules');
+});
+
 describe('the sticky note on a card (#1544)', () => {
   const note = { text: 'Waiting on Tanner', by: 'user' as const, at: '2026-11-06T14:18:00.000Z' };
 

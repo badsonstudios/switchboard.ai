@@ -108,6 +108,8 @@ import { withPmStarts } from './pm/card-starts';
 import { lookAtFolder } from './pm/folder-look';
 import { CardWaker } from './sessions/card-waker';
 import { WorkerSleep, withSleeping, type SleepRow } from './sessions/worker-sleep';
+import { isAtWork, keepSleep, windowSaysOf } from './sessions/sleep-facts';
+import { StreamSchedules } from './sessions/stream-schedules';
 import type { WakeAnswer } from '../shared/worker-sleep';
 import { limitReachedUntil } from '../shared/plan-limit';
 import { registerPmIpc } from './pm/pm-ipc';
@@ -2247,6 +2249,20 @@ app
     let sessionWroteFile: (liveId: string, write: ToolWrite) => void = () => {};
     // late-bound: the PMs are wired far below, and no prompt runs before that
     let pmContext: (cardId: string) => string | undefined = () => undefined;
+    // the schedules a session's AI set itself (issue 2377): they end with its process,
+    // so a worker session with one is not put to sleep. Its card keeps them
+    const streamSchedules = new StreamSchedules({
+      kept: (sessionId) => {
+        const cardId = cardIdForLive(sessionId);
+        return cardId ? workspace.cardSchedules(cardId) : undefined;
+      },
+      keep: (sessionId, list) => {
+        const cardId = cardIdForLive(sessionId);
+        if (cardId) workspace.setCardSchedules(cardId, list);
+      },
+    });
+    manager.onEngineEvent((sessionId, ev) => streamSchedules.ingest(sessionId, ev));
+    manager.onSessionExit((e) => streamSchedules.forgetSession(e.sessionId));
     const hooks = new HookListener({
       stateDir,
       // #1612: exec-form hooks only on a CLI known to understand them
@@ -2282,6 +2298,7 @@ app
       // and a sticky note the AI wrote (issue 1987)
       onPromptStarted: (sessionId) => clearNotesForLive(sessionId, 'prompt-started'),
       onFileWritten: (sessionId, write) => sessionWroteFile(sessionId, write),
+      onSchedulesListed: (sessionId, ids) => streamSchedules.listed(sessionId, ids),
       // NOTHING ABOUT PERMISSIONS (#952). This used to pass `autonomyFor`,
       // `cwdFor`, `transportFor` and `hasLiveWindow` for the hold policy. The
       // listener is a STATUS channel now — `Stop` is the done authority (S-06) —
@@ -3922,6 +3939,7 @@ app
     streamPermissions.onPermissionAnswered((a) => idleActivity(a.sessionId));
     manager.onStatusChange((change) => {
       if (statusChangeIsActivity(change.from, change.to)) idleActivity(change.sessionId);
+      workerSleep.statusChanged(change.sessionId, change.from, change.to);
     });
     idleNotes.start();
     // ── SESSIONS STARTED BY SESSIONS (#1800) ─────────────────────────────
@@ -3955,7 +3973,7 @@ app
     // session has is what it said at its last turn; one that has had none is asked.
     const projectCommands = new ProjectCommands({
       live: liveNow,
-      wake: (cardId) => workerSleep.wake(cardId),
+      wake: (cardId) => workerSleep.wake(cardId, 'command'),
       userIsIn: (cardId) => pmSessions.userIsIn(cardId),
       unsentIn: (cardId) => startedSessions.unsentIn(cardId),
       isHeld: (liveId) => streamPermissions.pendingRequests().some((r) => r.sessionId === liveId),
@@ -4065,7 +4083,11 @@ app
         limitedUntil: (liveId) => limitReachedUntil(streamPlanLimit.reportFor(liveId), Date.now()),
       },
       copy: (job, pmName) => jobCopies.write(job, pmName),
-      push: (change) => broker.send(currentWindow, 'pm:changed', change),
+      push: (change) => {
+        broker.send(currentWindow, 'pm:changed', change);
+        // what was held back may go in now, or may not any more (issue 2377)
+        workerSleep.workChanged();
+      },
       spell: longSpelling,
       log: pmLog,
     });
@@ -4141,6 +4163,7 @@ app
       pm: pmSessions,
       inBackground: (liveId) => streamBackground.tasksFor(liveId).length > 0,
       isWaking: (cardId) => cardWaker.isWaking(cardId),
+      unreadFrom: (cardId) => (workspace.cardSleep(cardId)?.mail ?? []).filter((m) => m.from?.starter).map((m) => m.text),
       resolve: (ref) => sessionQueries.resolve(ref),
       cardIdFor: (liveId) => cardIdForLive(liveId),
       liveIdFor: (cardId) => liveIdForCard(cardId),
@@ -4225,34 +4248,33 @@ app
       log: busLog,
     });
     // ── A FINISHED WORKER SESSION SLEEPS (issue 2377) ────────────────────
+    // made below, with the reviews one session asks another for
+    let owedReview: (liveId: string) => boolean = () => false;
     // What decides is `sessions/worker-sleep.ts`; this is where it finds its facts.
     const e2eSleepMs = app.isPackaged ? undefined : positiveMs(process.env.SWITCHBOARD_E2E_SLEEP_AFTER_MS);
     const workerSleep: WorkerSleep = new WorkerSleep({
       on: () => !workspace.isReadOnly() && workspace.getPmSettings().sleepFinished,
       started: () => workspace.listSessions().flatMap((s) => (s.startedBy ? [{ cardId: s.id, startedBy: s.startedBy }] : [])),
       sleepOf: (cardId) => workspace.cardSleep(cardId),
-      setSleep: (cardId, sleep) => {
-        const kept = workspace.setCardSleep(cardId, sleep);
-        // now, not in a moment: a message must not be lost with the app
-        if (kept) workspace.save();
-        return kept;
-      },
+      setSleep: (cardId, sleep) => keepSleep(workspace, cardId, sleep),
       cardOf: (liveId) => cardIdForLive(liveId),
       live: liveNow,
       isPm: (cardId) => workspace.pmCards().includes(cardId),
       atWork: (liveId) =>
-        streamBackground.tasksFor(liveId).length > 0 ||
-        streamWorkers.workersFor(liveId).some((w) => w.state !== 'done' && w.state !== 'failed' && w.state !== 'stopped') ||
-        streamWakeups.dueAt(liveId) !== undefined ||
-        continueAtReset.pendingFor(liveId) !== null,
+        isAtWork(liveId, {
+          background: (id) => streamBackground.tasksFor(id),
+          workers: (id) => streamWorkers.workersFor(id),
+          wakeupDue: (id) => streamWakeups.dueAt(id),
+          scheduled: (id) => streamSchedules.isSet(id),
+          continues: (id) => continueAtReset.pendingFor(id),
+          owedReview: (id) => owedReview(id),
+        }),
+      holdOf: (cardId) => pmSessions.holdOn(cardId, true),
       isHeld: (liveId) => streamPermissions.holdsRequestFor(liveId),
       kept: (cardId) => pmSessions.userIsIn(cardId) || pmSessions.isAsking(cardId) || pmSessions.finishing(cardId),
       underWay: (cardId) => cardWaker.isWaking(cardId) || startedSessions.hasComing(cardId),
       canResume: (cardId) => sessionIpcRef?.canResume(cardId) === true,
-      window: async (cardId) => {
-        const said = await startedSessions.lookAt(cardId);
-        return said && (said.shown ? 'shown' : said.unsent ? 'draft' : 'clear');
-      },
+      window: async (cardId) => windowSaysOf(await startedSessions.lookAt(cardId)),
       end: (cardId) => sessionIpcRef?.putToSleep(cardId),
       open: (cardId) => cardWaker.wake(cardId, true),
       folderThere: (cardId) => {
@@ -4281,6 +4303,8 @@ app
       if (ev.type === 'prompt-over') for (const id of ev.ids) workerSleep.taken(liveId, id);
       else if ('echoId' in ev && ev.echoId !== undefined) workerSleep.taken(liveId, ev.echoId);
     });
+    manager.onPromptSent((liveId) => workerSleep.promptSent(liveId));
+    manager.onPromptsDropped((liveId, ids, stopped) => workerSleep.dropped(liveId, ids, stopped));
     broker.handle('sessions:wakeAsleep', (_e, cardId: unknown, text: unknown): Promise<WakeAnswer> | WakeAnswer =>
       typeof cardId === 'string' ? workerSleep.wakeByUser(cardId, typeof text === 'string' ? text : undefined) : { ok: false }
     );
@@ -4968,12 +4992,14 @@ app
     const dispatchResults = new DispatchResults({
       blocks: (sessionId) => streamFeed.blocks(sessionId),
       raise: (author, dispatch) => feed.dispatchResult(author, dispatch),
+      stillUp: (author, reviewer) => feed.resultIsUp(author, reviewer),
       send: (from, to, text) => siblingDelivery.send(from, to, text),
       log: createLogger(sink, 'dispatch'),
     });
     // The row's one button. A handle in, a receipt out; everything it can refuse
     // is refused with a reason the row prints, which is #765's "never silently
     // dropped" applied to the same delivery from the other end.
+    owedReview = (liveId) => dispatchResults.owes(liveId);
     broker.handle('dispatch:inject', (_e, reviewer: unknown) => dispatchResults.inject(reviewer));
     // A session writing its own `@Name` handoff (#1126). The same two things
     // Dispatch's round-trip stands on — the manager's `submitPrompt` and the
@@ -5033,7 +5059,7 @@ app
       continueAtReset,
       streamBackground,
       streamWorkers,
-      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker, workerSleep),
+      startedSessions: withPmStarts(startedSessions, pmSessions, cardWaker, workerSleep, streamSchedules),
       onUserPrompt: (cardId, from, during) => pmSessions.heard(cardId, from, during),
       noteRepo: (cardId, folder) => movedFolders.noteStarted(cardId, folder),
       streamSuggestions,

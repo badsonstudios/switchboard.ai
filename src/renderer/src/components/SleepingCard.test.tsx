@@ -94,6 +94,22 @@ describe('a sleeping session', () => {
     expect(loadDraft('w')).toBe('half written');
   });
 
+  it('says who can wake it, and when what waits goes in (review round 1)', async () => {
+    await show({ waiting: 1 });
+    expect(host.textContent).toContain('It wakes when the session that started it sends it a message');
+    expect(host.textContent).toContain('goes in when it wakes');
+    for (const hold of ['over', 'gone'] as const) {
+      await show({ waiting: 1, hold });
+      expect(host.textContent).not.toContain('when the session that started it sends');
+      expect(host.textContent).toContain('Only you can wake it now');
+      expect(host.textContent).toContain('goes in only when you wake it');
+    }
+    await show({ waiting: 1, hold: 'paused' });
+    expect(host.textContent).toContain('goes in when you resume the work');
+    await show({ waiting: 1, hold: 'closed' });
+    expect(host.textContent).toContain('when you open its PM again');
+  });
+
   it('says why it could not be woken and what waits, and offers the folder only when that is the reason', async () => {
     await show({ waiting: 2, failed: { why: 'folder' } });
     expect(host.textContent).toContain('its folder is not there');

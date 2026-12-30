@@ -29,6 +29,7 @@ function findNodeOnPath(): string | null {
 import { Logger } from '../log/logger';
 import { toolWriteOf, type ToolWrite } from '../fs/file-writers';
 import { versionAtLeast } from '../providers/claude-cli-version';
+import { sessionCronsOf } from '../providers/claude-schedules';
 import { SessionManager } from '../sessions/session-manager';
 // The sweep's name filter and its budget, shared with the directory sweep one
 // level up rather than re-spelled here (#470): two sweeps over the SAME tree
@@ -161,6 +162,8 @@ export interface HookListenerOptions {
    * the file is still true.
    */
   onFileWritten?: (sessionId: string, write: ToolWrite) => void;
+  /** The schedules a session still has set, by id, as the `Stop` hook at the end of a turn lists them (issue 2377). */
+  onSchedulesListed?: (sessionId: string, ids: readonly string[]) => void;
 }
 
 // `PermissionRequest` is NO LONGER RE-EXPORTED from here (#952). It lives in
@@ -684,6 +687,14 @@ export class HookListener {
     } catch (err) {
       // fail-open: it costs a name on a bar, never the session's status
       this.opts.log.warn('a file write could not be noted', { sessionId, error: errorText(err) });
+    }
+    if (event === 'Stop' && this.opts.onSchedulesListed) {
+      try {
+        const ids = sessionCronsOf(e);
+        if (ids) this.opts.onSchedulesListed(sessionId, ids);
+      } catch (err) {
+        this.opts.log.warn('the schedules of a session could not be noted', { sessionId, error: errorText(err) });
+      }
     }
     // #1612: a background event that started before the last synchronous one
     // is stale (see ASYNC_EVENTS). No stamp (an older forwarder): kept.

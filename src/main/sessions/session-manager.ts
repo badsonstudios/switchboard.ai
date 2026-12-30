@@ -141,6 +141,7 @@ export class SessionManager {
   private readonly sessionControls = new Map<string, { controls: SessionControls; ai: string }>();
   private readonly engineEventListeners = new Set<(sessionId: string, ev: EngineEvent) => void>();
   private readonly promptSentListeners = new Set<(sessionId: string) => void>();
+  private readonly promptsDroppedListeners = new Set<(sessionId: string, promptIds: readonly string[], stopped: boolean) => void>();
   /**
    * Prompts accepted for a session while something it must take FIRST is
    * still being set on it (issue 1875: the card's saved effort, put back at
@@ -1094,6 +1095,7 @@ export class SessionManager {
           this.promptAccepted(id);
         } else {
           this.log.error('a held prompt could not be written when its hold lifted', { sessionId: id });
+          this.promptsDropped(id, [p], false);
         }
       }
     };
@@ -1113,6 +1115,28 @@ export class SessionManager {
         l(id);
       } catch (err) {
         this.log.error('prompt-sent listener threw', { sessionId: id, error: errorText(err) });
+      }
+    }
+  }
+
+  /**
+   * Prompts that `submitPrompt` accepted under an id of the caller's own, and that
+   * were never written (issue 2377). `stopped`: the user pressed Stop while they
+   * waited for a setting.
+   */
+  onPromptsDropped(l: (sessionId: string, promptIds: readonly string[], stopped: boolean) => void): () => void {
+    this.promptsDroppedListeners.add(l);
+    return () => this.promptsDroppedListeners.delete(l);
+  }
+
+  private promptsDropped(id: string, prompts: readonly { promptId?: string }[], stopped: boolean): void {
+    const ids = prompts.flatMap((p) => (p.promptId === undefined ? [] : [p.promptId]));
+    if (ids.length === 0) return;
+    for (const l of this.promptsDroppedListeners) {
+      try {
+        l(id, ids, stopped);
+      } catch (err) {
+        this.log.error('prompts-dropped listener threw', { sessionId: id, error: errorText(err) });
       }
     }
   }
@@ -1248,8 +1272,9 @@ export class SessionManager {
     // for anything the session itself has running.
     const held = this.heldPrompts.get(id);
     if (held && held.length > 0) {
-      held.length = 0;
+      const dropped = held.splice(0);
       this.log.info('held prompts dropped by an interrupt', { sessionId: id });
+      this.promptsDropped(id, dropped, true);
     }
     const control = this.sessionControls.get(id)?.controls.interrupt;
     if (!control) {

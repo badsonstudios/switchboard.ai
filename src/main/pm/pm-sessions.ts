@@ -98,6 +98,7 @@ import { sameSettings, settingsTold, withSettings } from './job-edit';
 import { JobEditNews } from './job-edit-news';
 import { JobEnds, isOver, type JobBook } from './job-ends';
 import type { PmHooks } from './job-hooks';
+import type { SleepHold } from '../../shared/worker-sleep';
 import { jobStanding, rulesOf } from './new-job';
 import { PmBranches } from './pm-branch';
 import { pmPhoneName, projectFor, projectNameFor, workerPhoneName, type NamedProject } from './phone-name';
@@ -1415,6 +1416,22 @@ export class PmSessions {
     this.pauses.week(cardId);
     const board = boardJob(this.recordOf(cardId));
     return board && pausedWords(board);
+  }
+
+  /**
+   * Why this worker session may not be set going without the user (issue 2377):
+   * a message waits for it, and a new start for the same work would be refused.
+   * Undefined when nothing is in the way. `ask`: this week's usage is looked at again,
+   * as `admit` does; without it nothing but the record is read.
+   */
+  holdOn(workerCard: string, ask = false): SleepHold | undefined {
+    const pmCard = this.deps.store.card(workerCard)?.startedBy?.cardId;
+    if (pmCard === undefined) return undefined;
+    if (!this.isPm(pmCard)) return 'gone';
+    if (ask) this.pauses.week(pmCard);
+    if (itemOfSession(this.jobOfSession(workerCard)?.job, workerCard)?.ending) return 'over';
+    if (boardJob(this.recordOf(pmCard))?.state === 'paused') return 'paused';
+    return this.resume?.isLeftClosed(pmCard) ? 'closed' : undefined;
   }
 
   /**

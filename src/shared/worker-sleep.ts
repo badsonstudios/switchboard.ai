@@ -31,6 +31,19 @@ export interface SleepMail {
   from?: { id: string; name: string; starter?: true };
 }
 
+/**
+ * Why a sleeping worker session may not be set going without the user, although
+ * something waits for it: a new start would be refused for the same reason.
+ *
+ *  * `paused`: the work it is part of is paused or stopped. What waits goes in
+ *    when the user resumes that, and not before, also when they wake it.
+ *  * `closed`: the user closed its PM. It goes in when that is open again.
+ *  * `over`: its item has ended. `gone`: there is no such PM any more.
+ *
+ * The last three are up to the user too: waking it lets in what waits.
+ */
+export type SleepHold = 'paused' | 'closed' | 'over' | 'gone';
+
 /** What a card keeps of its session's sleep. */
 export interface CardSleep {
   /** ISO time it fell asleep. Absent: it is awake again, and has not taken all of `mail` yet */
@@ -44,6 +57,14 @@ export interface CardAsleep {
   /** messages that wait for it */
   waiting: number;
   failed?: SleepFailure;
+  hold?: SleepHold;
+}
+
+/** Messages that a card's session has not taken yet, awake or asleep: closing the card would lose them. */
+export interface CardUnread {
+  count: number;
+  /** one of them is the user's own */
+  yours?: true;
 }
 
 /** `sessions:wakeCardNow`: the user opens a sleeping session, with or without a message. */
@@ -99,7 +120,12 @@ export function cardSleepOf(raw: unknown): CardSleep | undefined {
 }
 
 /** For the window: undefined when it is not asleep. */
-export function asleepOf(s: CardSleep | undefined): CardAsleep | undefined {
+export function asleepOf(s: CardSleep | undefined, hold?: SleepHold): CardAsleep | undefined {
   if (s?.at === undefined) return undefined;
-  return { waiting: s.mail?.length ?? 0, ...(s.failed ? { failed: s.failed } : {}) };
+  return { waiting: s.mail?.length ?? 0, ...(s.failed ? { failed: s.failed } : {}), ...(hold ? { hold } : {}) };
+}
+
+export function unreadOf(s: CardSleep | undefined): CardUnread | undefined {
+  if (!s?.mail?.length) return undefined;
+  return { count: s.mail.length, ...(s.mail.some((m) => !m.from) ? { yours: true as const } : {}) };
 }

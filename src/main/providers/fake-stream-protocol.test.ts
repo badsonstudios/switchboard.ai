@@ -15,6 +15,7 @@ import {
 import { FAKE_SESSION_ID, fakeSessionId } from './fake-stream-ids';
 import { userMessage } from './claude-protocol';
 import { translateClaudeFrame } from './claude-events';
+import { schedules } from './claude-schedules';
 
 let out: Record<string, unknown>[];
 let writes: Array<{ path: string; content: string }>;
@@ -589,6 +590,13 @@ describe('!bulk — many blocks in one turn (P2-E18-14)', () => {
 });
 
 describe('the other scripted behaviours (P2-E18-04)', () => {
+  it('!cron sets a schedule and `!cron off` deletes it, as the translator reads them (issue 2377)', () => {
+    proto.handle(userMsg('!cron'));
+    proto.handle(userMsg('!cron off'));
+    const read = out.flatMap((f) => schedules(f));
+    expect(read).toMatchObject([{ op: 'set', id: 'fakecron' }, { op: 'gone', id: 'fakecron' }]);
+  });
+
   it('!exit exits with the given code', () => {
     proto.handle(userMsg('!exit 3'));
     expect(exits).toEqual([3]);
