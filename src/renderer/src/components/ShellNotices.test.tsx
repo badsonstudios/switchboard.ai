@@ -230,7 +230,7 @@ describe('a card that is in another conversation', () => {
     sessionStore.setSessions([{ id: 'card-a', title: 'Alpha' }, { id: 'card-b', title: 'Beta' }]);
     await act(async () => void followHistoryRepairs());
     const at = (visible: boolean): React.ReactNode => (
-      <CardNotices cardId="card-a" title="Alpha" visible={visible} asking={false} mark={null} showConversation={() => undefined} />
+      <CardNotices cardId="card-a" title="Alpha" visible={visible} asking={false} mark={null} showConversation={() => undefined} reopen={() => undefined} />
     );
     // behind another tab: the banner says both
     await render({}, at(false));
@@ -263,7 +263,7 @@ describe('a card that is in another conversation', () => {
           el.appendChild(composer);
         }}
       >
-        <CardNotices cardId="card-a" title="Alpha" visible asking={asking} mark={null} showConversation={() => undefined} />
+        <CardNotices cardId="card-a" title="Alpha" visible asking={asking} mark={null} showConversation={() => undefined} reopen={() => undefined} />
       </div>
     );
     try {
@@ -306,7 +306,7 @@ describe('a card that is in another conversation', () => {
     await act(async () => void followHistoryRepairs());
     await render(
       {},
-      <CardNotices cardId="card-a" title="Alpha" visible asking={false} mark={null} showConversation={() => undefined} />
+      <CardNotices cardId="card-a" title="Alpha" visible asking={false} mark={null} showConversation={() => undefined} reopen={() => undefined} />
     );
     expect(notice('history')).toBeNull();
     await act(async () => sessionStore.setSessions([]));

@@ -121,6 +121,7 @@ import type { ContextOffer } from '../../shared/context-drop';
 import type { MentionPrompt } from '../../shared/mention-prompt';
 import { EventFeed } from '../events/feed';
 import { HistoryRepair } from './history-repair-log';
+import type { FolderSettingsAsk } from '../../shared/folder-ai-settings';
 import { planSessionStart } from './start-plan';
 import { ResourceClashes } from './resource-clash';
 import { MAX_SESSION_TITLE, uniqueSessionTitle } from './session-title';
@@ -516,6 +517,12 @@ export interface SessionIpcDeps {
    * be delivered must never cost a session its start (P6).
    */
   onHistoryRepair?: (repair: HistoryRepair) => void;
+  /**
+   * A session started on this card. `ask`: its folder has settings of its own for
+   * this AI, they were left out, and nobody has decided about them. Told of EVERY
+   * start, so that a card's old notice goes. Optional, and never costs a start.
+   */
+  onFolderSettings?: (cardId: string, providerId: string, ask: FolderSettingsAsk | undefined) => void;
   /**
    * The composer's `@Name` at send (P2-E11-08): the prompt a draft actually
    * sends, or the reasons it must not. `mention-resolve.ts` is the composition;
@@ -2691,7 +2698,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         claudeExtraArgs?: unknown;
       },
       /** the folder was not there when it was asked for; `else`: where the record has the card instead */
-      gone?: { state: FolderState; else?: string }
+      gone?: { state: FolderState; else?: string },
+      /** what the AIs read in the folder first (`SessionManager.lookBefore`) */
+      looked?: ReadonlyMap<string, unknown>
     ) => {
       // Validate untrusted renderer input (§5.29). REFUSED, not thrown (#347):
       // both of these used to reject the renderer's promise, and the second one
@@ -3552,6 +3561,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           releaseMcpFor: plan.releaseMcpConfig,
           autonomy,
           ...(startedOnOther ? { started: true } : {}),
+          ...(looked ? { looked } : {}),
           // issue 1651: checked above, and again by the adapter
           ...(extraArgs.length > 0 ? { extraArgs } : {}),
           ...(standing ? { appendSystemPrompt: standing } : {}),
@@ -3594,6 +3604,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
         return null;
       }
       bindLive(record.id, opts.cardId);
+      try {
+        deps.onFolderSettings?.(opts.cardId, identity.providerId, record.folderSettings);
+      } catch (err) {
+        log.warn('could not say what a folder\'s own settings are', { cardId: opts.cardId, error: errorText(err) });
+      }
       // ── THE MODEL AND EFFORT IT MUST BE ON BEFORE ITS FIRST TURN ─────────
       //
       // One of two sources, never both. A session another session started
@@ -4270,35 +4285,46 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   /**
    * The folder is looked at first, and never by a question the whole app waits
    * for: a dead network share holds one for up to 21 seconds (issue 2190). On
-   * the system's own disk one stat is as good, and the start stays one step.
+   * the system's own disk one stat is as good, and the start stays one step,
+   * unless an AI has settings of the folder's to read first.
    */
   const startCard = (e: Parameters<typeof createCard>[0], opts: Parameters<typeof createCard>[1]): ReturnType<typeof createCard> | Promise<ReturnType<typeof createCard>> => {
     const folder: unknown = opts?.folder;
     if (typeof folder !== 'string' || typeof opts.cardId !== 'string' || opts.cardId === '') return createCard(e, opts);
-    const own = onSystemDisk(folder) ? stateOnSystemDisk(folder) : undefined;
-    if (own === 'there') return createCard(e, opts);
-    const recorded = deps.persist.list().find((s) => s.id === opts.cardId)?.identity.folder;
-    const other = recorded !== undefined && recorded !== folder ? recorded : undefined;
-    const go = (state: FolderState, there: boolean): ReturnType<typeof createCard> =>
-      state === 'there' ? createCard(e, opts) : createCard(e, opts, { state, ...(there ? { else: other } : {}) });
-    if (own && (other === undefined || onSystemDisk(other))) return go(own, other !== undefined && isDirectorySync(other));
     const { cardId } = opts;
-    const start = { closed: false };
-    const held = lookingForFolder.get(cardId) ?? new Set();
-    lookingForFolder.set(cardId, held.add(start));
-    return (async () => {
+    // closed or removed while the start waited: going on would start a session on a
+    // card the user closed, or write a card that is gone again
+    const waiting = async <T>(until: Promise<T>, then: (got: T) => ReturnType<typeof startCard>): Promise<ReturnType<typeof createCard>> => {
+      const start = { closed: false };
+      const held = lookingForFolder.get(cardId) ?? new Set();
+      lookingForFolder.set(cardId, held.add(start));
+      let got: T;
       try {
-        const state = own ?? (await folderState(folder));
-        const there = state !== 'there' && other !== undefined && (await isDirectory(other));
-        // closed or removed while the folder was looked at: going on would start a
-        // session on a card the user closed, or write a card that is gone again
-        if (start.closed) return refuse('sessions:create', 'the card was closed before its session began', { cardId });
-        return go(state, there);
+        got = await until;
       } finally {
         held.delete(start);
         if (held.size === 0 && lookingForFolder.get(cardId) === held) lookingForFolder.delete(cardId);
       }
-    })();
+      if (start.closed) return refuse('sessions:create', 'the card was closed before its session began', { cardId });
+      return then(got);
+    };
+    /** `gone`: as `createCard` takes it */
+    const start = (gone?: { state: FolderState; else?: string }): ReturnType<typeof startCard> => {
+      const look = gone && gone.else === undefined ? undefined : manager.lookBefore(gone?.else ?? folder);
+      return look ? waiting(look, (looked) => createCard(e, opts, gone, looked)) : createCard(e, opts, gone);
+    };
+    const own = onSystemDisk(folder) ? stateOnSystemDisk(folder) : undefined;
+    if (own === 'there') return start();
+    const recorded = deps.persist.list().find((s) => s.id === cardId)?.identity.folder;
+    const other = recorded !== undefined && recorded !== folder ? recorded : undefined;
+    const go = (state: FolderState, there: boolean): ReturnType<typeof startCard> =>
+      state === 'there' ? start() : start({ state, ...(there ? { else: other } : {}) });
+    if (own && (other === undefined || onSystemDisk(other))) return go(own, other !== undefined && isDirectorySync(other));
+    const looked = async (): Promise<[FolderState, boolean]> => {
+      const state = own ?? (await folderState(folder));
+      return [state, state !== 'there' && other !== undefined && (await isDirectory(other))];
+    };
+    return waiting(looked(), ([state, there]) => go(state, there));
   };
   broker.handle('sessions:create', (e, opts: Parameters<typeof createCard>[1]) => {
     // a start that did not come about must not keep the next message from being sent (issue 2254),

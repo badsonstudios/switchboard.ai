@@ -29,7 +29,8 @@
     "check:fake-stream": "node scripts/run-electron-node.js out/main/fake-stream-check.js",
     "check:bus": "node scripts/run-electron-node.js out/main/bus-check.js",
     "check:mcp-attach": "node scripts/run-electron-node.js out/main/mcp-attach-check.js",
-    "check:codex": "node scripts/run-electron-node.js out/main/codex-check.js"
+    "check:codex": "node scripts/run-electron-node.js out/main/codex-check.js",
+    "check:codex-folder": "node scripts/run-electron-node.js out/main/codex-folder-check.js"
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",
@@ -44,6 +45,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-i18next": "^17.0.10",
+    "smol-toml": "^1.9.1",
     "yazl": "^3.3.1"
   },
   "devDependencies": {

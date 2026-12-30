@@ -81,6 +81,7 @@ import { ActivityViewHost } from './components/ActivityColumn';
 import { SessionGrid, GridController } from './components/SessionGrid';
 import type { SwitchboardApi } from '../../preload';
 import { followHistoryRepairs } from './lib/history-repairs';
+import { followFolderSettings } from './lib/folder-settings';
 import type { EventDto } from './model/types';
 import { ShellNotices } from './components/ShellNotices';
 import { Usage, CliCost, addUsage, sumCostUsd, ZERO_USAGE, seedUsageEntry, applyUsagePush } from './lib/usage';
@@ -1861,6 +1862,10 @@ export function App(): React.JSX.Element {
   // the card says it, and the banner until that card has been on screen.
   useEffect(() => {
     return followHistoryRepairs();
+  }, []);
+  // a folder's own Codex settings that nobody has decided about: the card asks
+  useEffect(() => {
+    return followFolderSettings();
   }, []);
 
   // DISPATCHES LOST BEFORE THEY STARTED (#1417) — a dispatched card that never

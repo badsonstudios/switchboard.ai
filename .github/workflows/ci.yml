@@ -148,6 +148,17 @@ jobs:
       # which #760's findings note lists under "what is NOT proven".
       - run: npm run check:bus
         if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+      # Whether the app's choice about a folder's own Codex settings reaches the REAL
+      # adapter and Codex, in the versions we pin (npx downloads them). No login and
+      # no turn. On both runners, because paths differ. The download is kept for as
+      # long as the file with the two versions is the same.
+      - uses: actions/cache@v6
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+        with:
+          path: ${{ runner.os == 'Windows' && '~/AppData/Local/npm-cache/_npx' || '~/.npm/_npx' }}
+          key: codex-npx-${{ runner.os }}-${{ hashFiles('src/main/providers/codex/codex-provider.ts') }}
+      - run: npm run check:codex-folder
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
       # The remaining four check:* scripts are LOCAL-ONLY and deliberately have
       # no job here (#182). The first two each drive the REAL `claude` CLI
       # through a real model turn:

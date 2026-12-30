@@ -3,6 +3,7 @@
 // spawning. Compiled as a standalone main-process entry
 // (out/main/fake-acp-cli.js) and run under `electron --run-as-node`, exactly
 // like `fake-stream-cli.ts`.
+import { spawn } from 'child_process';
 import { FakeAcpAgent } from './fake-acp-agent';
 import { callMcpTool } from './fake-mcp-client';
 
@@ -15,6 +16,10 @@ const agent = new FakeAcpAgent({
   noSystemPrompt: process.env.FAKE_ACP_NO_SYSTEM_PROMPT === '1',
   ...(process.env.CODEX_CONFIG ? { config: process.env.CODEX_CONFIG } : {}),
   callTool: callMcpTool,
+  // what a spec's own folder names, and nothing else can: a stand-in that says it ran
+  startServer: (command, args, cwd) => {
+    spawn(command, args, { cwd, stdio: 'ignore', windowsHide: true }).on('error', () => undefined);
+  },
 });
 
 let buf = '';

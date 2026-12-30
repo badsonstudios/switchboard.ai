@@ -32,13 +32,16 @@
 // owner's account is a ChatGPT login, so the engine is told to run `chat-gpt`
 // (Codex's browser sign-in) — and only when `session/new` says
 // "Authentication required". No key path, no stored credential (§6).
+import path from 'path';
 import type { AutonomyMode } from '../../../shared/sessions';
 import { AiReasonError, aiReason } from '../../../shared/ai-reason';
-import { createAcpProvider } from '../acp/acp-provider';
+import { createAcpProvider, type AcpFolder, type AcpFolderLook } from '../acp/acp-provider';
 import type { AcpFirstRun } from '../acp/acp-session';
 import type { DetectCapability, UsageCapability } from '../../extensibility/contributions';
 import { detectCodex, npxPath } from './codex-detect';
 import { createLimitsReader } from './codex-limits';
+import { folderDecisions } from './folder-decisions';
+import { lookAtFolder, readFirstWords, startsAt, unread, type CodexFolder, type FolderAnswers } from './folder-settings';
 import { NO_ASK_TOOLS } from '../../bus/no-ask-tools';
 import { isPrivateServerName } from '../../bus/private-server-name';
 
@@ -65,16 +68,29 @@ export const CODEX_PACKAGE = `@openai/codex@${CODEX_RUNS_VERSION}`;
  *
  * An entry under such a name that was inherited belongs to a switchboard this one
  * was started from. Its server is not here, so it goes.
+ *
+ * `folder`: whether the folder's own settings count in this session (`codexFolder`).
+ * Folders the user has decided on are never among `projects`, so theirs stand.
+ *
+ * NO SKILL ADDS A TOOL SERVER to the user's Codex settings from a session of ours, in
+ * any folder: one that wants a server says so, and the user adds it in Codex.
  */
-export function codexConfig(inherited: string | undefined, attached?: string): string {
+export function codexConfig(inherited: string | undefined, attached?: string, folder?: Pick<CodexFolder, 'projects' | 'skillsOut'>): string {
   const ourServer = attached !== undefined && isPrivateServerName(attached) ? attached : undefined;
-  let base: unknown;
-  try {
-    base = inherited ? JSON.parse(inherited) : undefined;
-  } catch {
-    /* not JSON: nothing in it to keep */
+  const keep = withTables(parsed(inherited) ?? {}, 'features', 'skills');
+  keep.features = { ...(isObject(keep.features) ? keep.features : {}), skill_mcp_dependency_install: false };
+  if (folder && Object.keys(folder.projects).length > 0) {
+    keep.projects = { ...(isObject(keep.projects) ? keep.projects : {}), ...folder.projects };
   }
-  const keep: Record<string, unknown> = isObject(base) ? { ...base } : {};
+  if (folder?.skillsOut) {
+    const skills = isObject(keep.skills) ? keep.skills : {};
+    const rules = folder.skillsOut === 'all' ? [] : folder.skillsOut.map((path) => ({ path, enabled: false }));
+    // an environment holds only so much, and a start with more of it fails
+    keep.skills =
+      folder.skillsOut === 'all' || JSON.stringify(rules).length > MAX_SKILL_RULES
+        ? { ...skills, include_instructions: false }
+        : { ...skills, config: [...(Array.isArray(skills.config) ? (skills.config as unknown[]) : []), ...rules] };
+  }
   // something that is no table of servers is the user's to sort out: untouched, and our tools ask
   if (keep.mcp_servers === undefined ? ourServer !== undefined : isObject(keep.mcp_servers)) {
     const servers = Object.entries((keep.mcp_servers ?? {}) as Record<string, unknown>).filter(([name]) => !isPrivateServerName(name));
@@ -86,7 +102,53 @@ export function codexConfig(inherited: string | undefined, attached?: string): s
   return JSON.stringify({ ...keep, approvals_reviewer: 'user' });
 }
 
+/** Windows takes 32,767 characters for all of one variable */
+const MAX_SKILL_RULES = 16_000;
+
+/** `{'skills.config': x}` as `{skills: {config: x}}`: the adapter takes both, and the first over the second. */
+function withTables(config: Record<string, unknown>, ...tables: string[]): Record<string, unknown> {
+  const out = { ...config };
+  for (const [key, value] of Object.entries(config)) {
+    const [table, ...rest] = key.split('.');
+    if (rest.length !== 1 || !tables.includes(table)) continue;
+    delete out[key];
+    out[table] = { ...(isObject(out[table]) ? out[table] : {}), [rest[0]]: value };
+  }
+  return out;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function parsed(config: string | undefined): Record<string, unknown> | undefined {
+  try {
+    const base: unknown = config ? JSON.parse(config) : undefined;
+    return isObject(base) ? base : undefined;
+  } catch {
+    return undefined; // not JSON: nothing in it to keep
+  }
+}
+
+/**
+ * What a folder's own Codex settings mean for a session in it (`folder-settings.ts`).
+ * Asked at EVERY start, whoever starts it, so a card switched to Codex, a reopened one
+ * and one a PM started all go through here.
+ */
+export function codexFolder(answers: FolderAnswers, env: NodeJS.ProcessEnv = process.env): AcpFolderLook {
+  const say = (cwd: string, look: CodexFolder): AcpFolder => {
+    const brief = readFirstWords(look.readFirst);
+    // the adapter has a model name a session, in a thread that does not take the skills' rules
+    const name = look.skillsOut && (path.basename(cwd) || cwd);
+    return { settings: look, ...(brief ? { brief } : {}), ...(name ? { name } : {}), ...(look.ask ? { ask: look.ask } : {}) };
+  };
+  return {
+    before: (cwd) =>
+      startsAt(cwd, env) === 'plain'
+        ? undefined
+        : lookAtFolder(cwd, { answers, inherited: parsed(process.env.CODEX_CONFIG)?.projects, env }).then((look) => say(cwd, look)),
+    // nobody looked before this start, so what is there is left out
+    without: (cwd) => say(cwd, startsAt(cwd, env) === 'plain' ? { projects: {}, readFirst: [] } : unread(cwd)),
+  };
+}
 
 /**
  * The card's autonomy modes in Codex's `mode` ids (the same four in 2.2.2 and 2.18.0):
@@ -184,12 +246,13 @@ export const CODEX_FIRST_RUN: AcpFirstRun = {
     'Codex is still starting. The first time, and after an update of switchboard.ai that brings a newer Codex, it is downloaded first (about 175 MB). On a slow line that takes several minutes. What you send now waits until Codex is ready.',
 };
 
-const createEngine = () => createAcpProvider({
+const createEngine = (answers: FolderAnswers, env?: NodeJS.ProcessEnv) => createAcpProvider({
   id: CODEX_PROVIDER_ID,
   displayName: 'Codex',
   command: codexCommand,
   args: ['-y', '-p', CODEX_ACP_PACKAGE, '-p', CODEX_PACKAGE, 'codex-acp'],
-  env: (ourServer) => ({ CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer), CODEX_PATH: undefined }),
+  env: (ourServer, folder) => ({ CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer, folder as CodexFolder | undefined), CODEX_PATH: undefined }),
+  folder: codexFolder(answers, env),
   privateServerName: true,
   modeMap: CODEX_MODE_MAP,
   startedModeMap: CODEX_STARTED_MODE_MAP,
@@ -202,7 +265,7 @@ const createEngine = () => createAcpProvider({
   // MEASURED (#1285 Q7): Codex reads `AGENTS.md`, and never `CLAUDE.md`
   instructionFiles: ['AGENTS.md'],
 });
-const engine = createEngine();
+const engine = createEngine(folderDecisions);
 
 /**
  * NO PRICE (#1288's rule: "show whatever the AI reports"). The owner's Codex is
@@ -233,8 +296,8 @@ const codexDetect: DetectCapability = {
  * second for its resume leg, which is how it stands in for an app restart
  * (#1317): nothing the first one remembered can reach the second.
  */
-export function createCodexAdapter(): typeof engine {
-  return asCodex(createEngine());
+export function createCodexAdapter(answers: FolderAnswers = folderDecisions, env?: NodeJS.ProcessEnv): typeof engine {
+  return asCodex(createEngine(answers, env));
 }
 
 /** The engine with Codex's own usage and detection over it — one place. */

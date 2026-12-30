@@ -143,6 +143,7 @@ import type { SessionControlsWire } from '../shared/engine-controls';
 import type { NotificationPrefs } from '../shared/notifications';
 import type { WorkspaceSaveState } from '../shared/workspace';
 import type { HistoryRepairNotice } from '../shared/history-repair';
+import type { FolderSettingsDecision, FolderSettingsNotice } from '../shared/folder-ai-settings';
 import type { FileVersions } from '../shared/file-versions';
 import type { ServiceHealthPrefs, ServiceHealthStatus } from '../shared/service-health';
 import type {
@@ -767,6 +768,20 @@ const api = {
       ipcRenderer.on('sessions:historyRepair', h);
       return () => ipcRenderer.removeListener('sessions:historyRepair', h);
     },
+    /** what the cards say about a folder's own settings that were left out of their session */
+    folderSettings: (): Promise<FolderSettingsNotice[]> => ipcRenderer.invoke('sessions:folderSettings'),
+    onFolderSettings: (cb: (all: FolderSettingsNotice[]) => void): (() => void) => {
+      const h = (_e: unknown, all: FolderSettingsNotice[]): void => cb(all);
+      ipcRenderer.on('sessions:folderSettingsChanged', h);
+      return () => ipcRenderer.removeListener('sessions:folderSettingsChanged', h);
+    },
+    /** the user's answer to one; true when the settings are used from the next start on */
+    decideFolderSettings: (id: string, use: boolean): Promise<boolean> =>
+      ipcRenderer.invoke('sessions:decideFolderSettings', id, use),
+    /** the answers so far, and taking one back: that folder is asked about again */
+    folderDecisions: (): Promise<FolderSettingsDecision[]> => ipcRenderer.invoke('sessions:folderDecisions'),
+    forgetFolderDecision: (key: string): Promise<FolderSettingsDecision[]> =>
+      ipcRenderer.invoke('sessions:forgetFolderDecision', key),
     /**
      * A card's task label changed (P2-E7-06) — usually because the CLI wrote a
      * title into its transcript and nothing in the renderer asked for it.

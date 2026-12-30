@@ -34,6 +34,7 @@
 //   !mode         replies with the mode it is in (proves a live switch)
 //   !state        replies with its model, effort and mode
 //   !mcp          replies with the MCP servers `session/new` handed it
+//   !folder       replies whether the folder's own `.codex` settings count, and what they started
 //   !brief        replies with the system prompt the conversation was opened with
 //   !report       calls `report_to_pm` on our own tool server, really
 //   !start        calls `start_session` there, which is a question; a no to it
@@ -61,6 +62,7 @@ import { randomUUID } from 'crypto';
 import { errorText } from '../../../shared/error-text';
 import { readMcpServers, type AcpMcpServer } from './acp-protocol';
 import type { ToolAnswer } from './fake-mcp-client';
+import { codexFolderStart, type FolderStart } from './fake-codex-folder';
 
 type Obj = Record<string, unknown>;
 
@@ -74,10 +76,14 @@ export interface FakeAcpOptions {
   cannotReopen?: boolean;
   /** an agent that takes no `systemPrompt` */
   noSystemPrompt?: boolean;
+  /** the name a conversation has when it is opened again */
+  title?: string;
   /** `CODEX_CONFIG`, as the agent was started with it */
   config?: string;
   /** calls a tool of an attached server; absent: every call answers that it cannot */
   callTool?: (server: AcpMcpServer, tool: string, args: Obj) => Promise<ToolAnswer>;
+  /** starts what a folder's own settings name, when they count (`fake-codex-folder.ts`) */
+  startServer?: (command: string, args: string[], cwd: string) => void;
   /** ms between `!cancel-slow` chunks */
   tickMs?: number;
 }
@@ -341,6 +347,8 @@ export class FakeAcpAgent {
   private readonly active = new Map<string, Active>();
   /** what each conversation can call now */
   private readonly servers = new Map<string, AcpMcpServer[]>();
+  /** what each one's folder brought */
+  private readonly folders = new Map<string, FolderStart>();
   private authed = false;
   /** agent -> client request ids START AT 0, as Codex's do */
   private nextOutId = 0;
@@ -398,6 +406,8 @@ export class FakeAcpAgent {
         return this.cancel(params);
       case 'session/set_config_option':
         return this.setConfig(f.id, params);
+      case 'session/set_title':
+        return this.result(f.id, { title: params.title });
       case 'session/set_mode': {
         const c = this.conversations.get(String(params.sessionId));
         if (!c) return this.error(f.id, -32002, 'no such session');
@@ -434,6 +444,7 @@ export class FakeAcpAgent {
     };
     this.conversations.set(c.id, c);
     this.servers.set(c.id, readMcpServers(p));
+    this.openFolder(c);
     this.result(id, { sessionId: c.id, ...this.settings(c) });
     this.commands(c);
   }
@@ -452,8 +463,10 @@ export class FakeAcpAgent {
     }
     // MEASURED ON CODEX: a load resets the settings to the defaults.
     Object.assign(c, DEFAULTS);
+    if (this.opts.title) this.update(c.id, { sessionUpdate: 'session_info_update', title: this.opts.title });
     c.mcpServers = serverNames(p.mcpServers);
     this.servers.set(c.id, readMcpServers(p));
+    this.openFolder(c);
     for (const h of c.history) {
       this.update(c.id, {
         sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
@@ -462,6 +475,14 @@ export class FakeAcpAgent {
     }
     this.result(id, this.settings(c));
     this.commands(c);
+  }
+
+  /** The folder's own settings, when they count (`fake-codex-folder.ts`), with their servers. */
+  private openFolder(c: Conversation): void {
+    if (!c.cwd) return;
+    const start = codexFolderStart(c.cwd, this.opts.config);
+    this.folders.set(c.id, start);
+    for (const s of start.servers) this.opts.startServer?.(s.command, s.args, c.cwd);
   }
 
   /** Why the adapter would not open a session on these params, if it would not. */
@@ -712,6 +733,11 @@ export class FakeAcpAgent {
     }
     if (text.includes('!state')) {
       say(`STATE: model=${c.model} effort=${c.effort} mode=${c.mode}`);
+      return finish();
+    }
+    if (text.includes('!folder')) {
+      const f = this.folders.get(c.id);
+      say(`FOLDER SETTINGS: ${f?.used ? 'used' : 'left out'} (${f?.servers.map((s) => s.name).join(',') || 'nothing started'}), skills: ${f?.skills.join(',') || 'none'}`);
       return finish();
     }
     if (text.includes('!mcp')) {

@@ -168,6 +168,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   box in the strip across the top, and is still marked as what it is. (Issue 2334)
 - **The bottom bar says "provider incident"** when the AI's status page lists an incident that isn't
   resolved while the page itself still says all is well. Point at the dot to read which. (Issue 2334)
+- **Codex sessions ask about a project's own Codex settings.** When a project has a `.codex` folder, a
+  card shows what is in it, and you choose: use it and open the session again, or leave it out. Your answer
+  is kept for that project until its settings change; **Settings → AIs** lists your answers. What you decided
+  in Codex itself stays.
 - **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
   names of your projects, sessions, branches, folders, repositories and of yourself are replaced
   first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and

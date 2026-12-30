@@ -152,6 +152,61 @@ Switchboard writes nothing after you press **Stop**, in a session you wrote to y
 in your own sessions, or while the PM's work is paused. In that last case it writes, to
 the session or to the PM, when the work goes on.
 
+## A folder with Codex settings of its own
+
+A project can bring its own settings for Codex, in a folder called `.codex`. They
+can name tools to start, commands to run and rules about what needs your approval.
+
+**The card of a Codex session shows them, and you choose whether to use them.** Until
+you have chosen, the session works in that folder without them. It is not held up, and
+neither is a worker session that a PM starts there.
+
+The notice lists the tools the settings would start or connect to, with the exact
+command and everything set for them, then every other setting with its value, and the
+names of the files that are not shown. When there is more than fits, it says so, and
+**Show all of it** opens the rest. A line break shows as `↵`, and a character you could
+not see as its number, like `<U+200B>`. All that is only shown; nothing of it is run.
+You have two choices:
+
+- **Use them and open the session again.** The session closes and opens again with
+  the settings, and the conversation goes on. If it is busy, you are asked first.
+- **Leave them out.** The session goes on as it is.
+
+Good to know:
+
+- **Your answer is for the settings as they are now.** It is kept for that repository
+  and its worktrees for as long as the settings, and the files they name, stay the
+  same. When they change, you are asked again.
+- **A script that a command starts is not part of that.** If the settings run
+  `node tools/x.js`, another branch or your next pull can bring a different `x.js`,
+  and your answer still counts.
+- **Hooks:** Codex asks once more, by itself, before it runs a project's hook.
+- **Only you can answer, in the app.** A PM or another session cannot, and there is
+  no button for it in a notification.
+- **What you decided in Codex itself stays.** If your own Codex settings already say
+  that you trust this folder, or that you don't, Codex goes by that and the card
+  does not ask. switchboard.ai looks up that one thing and never changes your
+  Codex settings.
+- **Settings that cannot be read are left out**, and so are settings that are too large
+  or too many to show. The card says which it was. "Cannot be read" also covers
+  settings that name a file outside the project, and a repository that cannot be made
+  out. To use them anyway, start Codex itself in that folder, in a terminal, and say
+  there that you trust it. The next session here then uses them.
+- **Skills** in `.codex/skills` belong to the settings. Skills in `.agents/skills` are
+  instructions, like `AGENTS.md`: they are always there, and are no reason to ask.
+  While a project's skills are left out, Codex's own list of conversations shows the
+  session under the folder's name.
+- **When a project's skills cannot be left out one by one** (more than 200 of them, or
+  some that cannot be read), Codex is told of no skills at all in that session, not
+  even your own; one you name yourself, like `$name`, is still loaded.
+- **A skill cannot add tools to your Codex settings** from a session here. If one needs
+  a tool server, add it in Codex.
+- **`AGENTS.md` is no such setting.** While the settings are left out, the session is
+  told to read the project's `AGENTS.md` itself.
+- **To change an answer,** go to **Settings → AIs → Folders with Codex settings of
+  their own** and press **Ask again**. The next session that starts there asks. If
+  that could not be saved, the line says so.
+
 ## What is different from Claude
 
 - **No Fork.** A Codex conversation cannot be forked yet.

@@ -16,6 +16,7 @@ import type {
 import { declaredControls } from './engine-controls';
 import type { EngineControl, SessionControlsWire } from '../../shared/engine-controls';
 import type { PromptAttachment } from '../../shared/prompt-attachments';
+import type { FolderSettingsAsk } from '../../shared/folder-ai-settings';
 import { Logger } from '../log/logger';
 import {
   DEFAULT_TRANSPORT,
@@ -83,6 +84,8 @@ export interface SessionRecord extends SessionRecordWire {
   autonomy?: AutonomyMode;
   /** set by kill()/restart(): the coming exit is intentional, not a crash */
   killRequested?: boolean;
+  /** `SpawnRecipe.folderSettings`: what this start left out, and the user has not decided about */
+  folderSettings?: FolderSettingsAsk;
 }
 
 /**
@@ -394,6 +397,23 @@ export class SessionManager {
     }
   }
 
+  /**
+   * What the AIs have to read before a session can start in `folder`, by AI. Asked
+   * before `create`, which waits for nothing. `undefined`: there is nothing to wait for.
+   * Never rejects: an AI without an answer here starts as `buildSpawn` sees fit.
+   */
+  lookBefore(folder: string): Promise<ReadonlyMap<string, unknown>> | undefined {
+    const looks = this.registry.list('provider-adapter').flatMap((a) => {
+      try {
+        const look = a.lookBefore?.(folder);
+        return look ? [look.then((got) => [[a.manifest.id, got] as const], () => [])] : [];
+      } catch {
+        return [];
+      }
+    });
+    return looks.length === 0 ? undefined : Promise.all(looks).then((all) => new Map(all.flat()));
+  }
+
   /** The display name of the AI a session runs, for a reason sentence. */
   private aiNameOf(id: string): string {
     const providerId = this.sessions.get(id)?.identity.providerId ?? '';
@@ -538,6 +558,8 @@ export class SessionManager {
       appendSystemPrompt?: string;
       /** a PM started this session (issue 2430), passed through to the adapter */
       started?: boolean;
+      /** `lookBefore`'s answer for this folder */
+      looked?: ReadonlyMap<string, unknown>;
       settings?: Record<string, unknown>;
       /** Which transport to ASK the adapter for (P2-E18-08a). The adapter
        *  answers in the recipe; a provider that cannot speak it returns a PTY
@@ -610,6 +632,7 @@ export class SessionManager {
       const settings = { ...opts?.settings, ...opts?.settingsFor?.(id) };
       recipe = adapter.buildSpawn({
         cwd: identity.folder,
+        ...(opts?.looked?.has(identity.providerId) ? { looked: opts.looked.get(identity.providerId) } : {}),
         sessionId: id,
         stateDir: this.stateDir,
         resumeSessionId: opts?.resumeSessionId,
@@ -652,6 +675,7 @@ export class SessionManager {
       autonomy: opts?.autonomy,
       transport: kind,
       ...(opts?.extraArgs?.length ? { extraArgs: [...opts.extraArgs] } : {}),
+      ...(recipe.folderSettings ? { folderSettings: recipe.folderSettings } : {}),
     };
     let proc;
     try {
