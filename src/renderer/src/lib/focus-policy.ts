@@ -45,8 +45,8 @@
 // mode's name over-promises otherwise:
 //
 //   • The rail row, the urgency lamp and the strip's "N need you" count all
-//     keep going. (They read the Events window's list since #621 and #1137,
-//     and that list is the UNfiltered one, so `none` does not empty it.) That
+//     keep going. (They read the feed since #621 and #1137,
+//     and that is the UNfiltered one, so `none` does not empty it.) That
 //     is not the urgency hint; it
 //     is the session being LISTED, which i3 also keeps doing. Blanking it would
 //     make a held permission invisible rather than quiet, and §4's fail-open
@@ -183,7 +183,7 @@ export type AttentionResponse = 'focus' | 'reveal' | 'mark' | 'ignore';
  *
  * `unopened` (issue 1892): a session another session started, which the user
  * has never opened. It has no view, and none is put up for it by any policy:
- * `mark`, so its row, the Events list and the notices carry it and the
+ * `mark`, so its row and the notices carry it and the
  * workspace is left alone. Opening it is the user's click.
  *
  * `elsewhere` (issue 2252): its project is not the one on screen. The screen
@@ -260,9 +260,9 @@ export function marksUrgent(r: AttentionResponse): boolean {
  *
  * The one place `none` is enforced. Applied to the RAW feed before lib/queue
  * orders it, so every reader of the queue — Ctrl+Space, the "N waiting" count
- * that enables it, the Events panel's next-up highlight — is silenced by one
- * filter rather than three. The Events panel still LISTS a silenced session's
- * events: §5.12 draws the line at "the feed is the log, the queue is the to-do
+ * that enables it — is silenced by one
+ * filter rather than two. The Sessions list still SHOWS what a silenced session
+ * is doing: §5.12 draws the line at "the feed is the log, the queue is the to-do
  * list", and `none` takes a session off the to-do list, not out of the log.
  *
  * Returns the SAME ARRAY when nothing is silenced — the common case by a mile,

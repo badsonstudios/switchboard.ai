@@ -232,12 +232,9 @@ const PAIRS: Array<[string, string, number]> = [
   ['--status-idle-ink', '--rail-card', 4.5],
   ['--status-done-ink', '--rail-card', 4.5],
   ['--status-crashed-ink', '--rail-card', 4.5],
-  // the events drawer's tab (P2-E14-01) tints its edge with the queue's hottest
-  // kind and its notice dot with `--status-working-ink`. Both are non-text
-  // objects that carry meaning, so 1.4.11's 3:1 — and against `--panel`, which
-  // is the tab's own background. The RAW `--status-*` hues are one set of
-  // values for every theme and measure 1.9–2.5:1 here, which is exactly why the
-  // tab uses the per-theme inks; these lines are what keeps it that way.
+  // the status inks on `--panel`, as non-text marks that carry meaning: 3:1
+  // (1.4.11). The RAW `--status-*` hues are one set of values for every theme
+  // and measure 1.9–2.5:1 here, which is why marks use the per-theme inks.
   ['--status-working-ink', '--panel', 3],
   ['--status-needs-input-ink', '--panel', 3],
   ['--status-needs-permission-ink', '--panel', 3],
@@ -395,11 +392,6 @@ const FILLED_RULES: Array<[string, number]> = [
   // speaking. A caption at 1.3:1 does not degrade to a subtler hint, it
   // degrades to the interleaved-anonymous-run bug this item was filed over.
   ['.agent-divider', 4.5],
-  // The events drawer's row at rest (#268). Its de-emphasised twin is in
-  // MIXED_RULES below — the pair is on the list together so the "reviewed"
-  // step down the neutral ladder is always measured against the step it came
-  // from, rather than one of them drifting on its own.
-  ['.event-row', 4.5],
 ];
 
 /**
@@ -448,27 +440,6 @@ interface TintedRule {
 }
 const TINTED_RULES: TintedRule[] = [
   { selector: '.status-pill', min: 4.5 },
-];
-
-/**
- * Rules whose background is a color-mix of two SURFACE tokens (#268).
- *
- * A third shape, and it is here because it is what an `opacity` becomes when
- * you stop using one. TINTED_RULES measures a STATUS HUE washed over a
- * surface, so its reader insists the two placeholders be one ramp position's
- * hue and ink — a de-emphasis has neither, it is one surface pulled part of
- * the way toward the surface behind it, and the ink on top is a neutral.
- *
- * The events drawer's reviewed row is the whole list so far, and it is the
- * case worth writing the reader for: it used to be `opacity: 0.82` on the row,
- * which is not a de-emphasis but a contrast cut applied to every colour at
- * once, and NOTHING in this file could see it. A `color-mix` can be read, so
- * the fill the user actually sees is now a number, and the ink written on it
- * is measured against that number rather than against `--panel2`, which is a
- * surface the reviewed row does not have.
- */
-const MIXED_RULES: Array<[selector: string, min: number]> = [
-  [".event-row[data-reviewed='true']", 4.5],
 ];
 
 /** the class a tinted/filled selector is applied by — `.a[data-b]:hover` → `a` */
@@ -526,7 +497,6 @@ describe('a filled rule is a rule something applies', () => {
   it.each([
     ...FILLED_RULES.map(([s]) => s),
     ...TINTED_RULES.map((r) => r.selector),
-    ...MIXED_RULES.map(([s]) => s),
   ])('%s is applied by a component', (selector) => {
     // the class name inside a className prop, quoted either way, among other
     // classes, and whether or not it is behind a condition: #222 made the
@@ -673,94 +643,6 @@ describe.each(builtinThemes.map((t) => [t.id, t] as const))(
         ).toBeGreaterThanOrEqual(min);
       });
     }
-  }
-);
-
-// --- Words on a DE-EMPHASISED fill, in EVERY shipped theme (#268) -----------
-//
-// The events drawer's reviewed row receded with `opacity: 0.82` on the whole
-// row. Group opacity is not a de-emphasis: it fades the text AND the fill
-// toward whatever is behind BOTH, so it takes ratio off every colour on the
-// row at once — the row's task label went from 4.55:1 to 3.61:1 on nordic —
-// and no reader in this file could see it, because an opacity is not a token
-// pair. Nor could it be rescued by a bigger number: `--muted` on `--panel2` is
-// 4.55:1 at FULL strength on nordic, so the first legal opacity is 0.996.
-//
-// A `color-mix` of the two surfaces says the same thing and can be read. The
-// fill below is byte-identical to what 0.82 composited (`#323846` on nordic),
-// so the row does not move; what changed is that the ink on it is a token
-// choice — one rung down the neutral ladder — instead of a faded `--text`.
-
-/** what a de-emphasised rule paints: a mix of two SURFACES, and the ink on it */
-function mixed(selector: string): { ink: string; top: string; pct: number; under: string } {
-  const rule = block(`${selector} {`);
-  const ink = refIn(rule, selector, 'color', String.raw`var\((--[a-z0-9-]+)\)`)[1];
-  const bg = refIn(
-    rule,
-    selector,
-    'background',
-    String.raw`color-mix\(in srgb,\s*var\((--[a-z0-9-]+)\)\s*([\d.]+)%,\s*var\((--[a-z0-9-]+)\)\)`
-  );
-  return { ink, top: bg[1], pct: Number(bg[2]) / 100, under: bg[3] };
-}
-
-describe('a de-emphasised rule recedes from the rule it refines (issue 268)', () => {
-  it.each(MIXED_RULES.map(([s]) => s))('%s mixes its OWN surface, not another', (selector) => {
-    // The variant has to be the BASE rule's fill pulled toward something else.
-    // Mixing a third surface in would make "reviewed" a different box rather
-    // than a quieter one, and every ratio below would still pass — it would
-    // just be measuring a row nobody recognises. The base rule is on
-    // FILLED_RULES, so `pair()` reads its background out of the file too and
-    // neither side is spelled here.
-    const [baseInk, base] = pair(`.${classOf(selector)}`);
-    const m = mixed(selector);
-    expect(m.top, `${selector} must recede from ${base}`).toBe(base);
-    expect(m.pct, `${selector}: a 100% mix is not a mix`).toBeLessThan(1);
-    expect(m.pct, `${selector}: the base surface has to be most of the fill`).toBeGreaterThan(0.5);
-    // ...and it has to be a DIFFERENT ink from the rule it refines. Without
-    // this the whole file passes with `color: var(--text)` here — i.e. with
-    // the de-emphasis gone entirely, which is not an AA failure (it is MORE
-    // contrast) and is therefore the one regression no floor can object to.
-    // The per-theme block below turns it into the stronger claim: less
-    // contrast than the base rule, in every theme.
-    expect(
-      m.ink,
-      `${selector} writes the same ink as the rule it is supposed to recede from`
-    ).not.toBe(baseInk);
-  });
-});
-
-describe.each(builtinThemes.map((t) => [t.id, t] as const))(
-  '%s: words on a de-emphasised fill',
-  (id, theme) => {
-    const tokens = resolved(theme);
-
-    it.each(MIXED_RULES)('%s clears %s:1', (selector, min) => {
-      const m = mixed(selector);
-      for (const token of [m.ink, m.top, m.under]) {
-        expect(tokens[token], `${id} ${token} must be #rrggbb to be measured`).toMatch(
-          /^#[0-9a-f]{6}$/i
-        );
-      }
-      const fill = mix(tokens[m.top], tokens[m.under], m.pct);
-      expect(
-        ratio(tokens[m.ink], fill),
-        `${id}: ${m.ink} on ${m.pct * 100}% ${m.top} over ${m.under} ` +
-          `(${tokens[m.ink]} on ${fill})`
-      ).toBeGreaterThanOrEqual(min);
-      // BOTH DIRECTIONS. The floor above says the quiet row is readable; this
-      // says it is still quiet. Measured against the rule it refines rather
-      // than against a number, so retuning either ink keeps the relationship
-      // honest and only an inversion fails. A "de-emphasis" that has drifted
-      // into being the LOUDER of the two clears every floor in this file, and
-      // it is the exact way a hand-tuned look dies.
-      const [baseInk, base] = pair(`.${classOf(selector)}`);
-      expect(
-        ratio(tokens[m.ink], fill),
-        `${id}: ${selector} is no quieter than ${base} — ${m.ink} on the mix vs ` +
-          `${baseInk} on ${base}`
-      ).toBeLessThan(ratio(tokens[baseInk], tokens[base]));
-    });
   }
 );
 
@@ -1418,7 +1300,7 @@ describe('a status hue is never spent on words', () => {
    * The values of every `const NAME: … = { … }` map in a file, keyed by NAME.
    *
    * ONE HOP OF INDIRECTION, and it is here because a real site hid behind
-   * exactly one: `EventsPanel.tsx` wrote `color: KIND_TOKEN[e.kind]` over a map
+   * exactly one: the old Events panel wrote `color: KIND_TOKEN[e.kind]` over a map
    * whose values were raw hues, so the scan above saw the literal text
    * `KIND_TOKEN[e.kind]` and passed — while the panel painted every event's
    * state in a colour measuring 1.80:1 on daylight. A table of colours is the
@@ -1516,7 +1398,7 @@ describe('a status hue is never spent on words', () => {
     // and the hue behind it was never looked at
     expect(colorValues('  color: color-mix(in srgb, var(--status-done) 60%, transparent);\n')[0])
       .toContain('var(--status-done)');
-    // and the hop the events panel hid behind is followed
+    // and the hop a table of colours hides behind is followed
     expect(
       mapValues("const T: Record<string, string> = {\n  a: 'var(--status-done)',\n};\n").T
     ).toContain('var(--status-done)');
@@ -1568,7 +1450,7 @@ describe('--faint is the disabled and decorative ink, and every use of it is cou
   // 2.91:1 on daylight, on purpose: it is what a DISABLED control wears, and a
   // disabled control that reads as enabled is its own defect. So the token was
   // not retuned. What moved is everything that was written in it and is meant
-  // to be READ: the last timestamp (the Events row), and with it some ninety
+  // to be READ: the last timestamp, and with it some ninety
   // hints, notes, counts, section labels and expander carets, all `--muted`.
   //
   // "Decorative" was not available for a timestamp, and it was not claimed for
@@ -1589,7 +1471,6 @@ describe('--faint is the disabled and decorative ink, and every use of it is cou
   const ALLOWED: Record<string, [count: number, why: string]> = {
     'components/BatchApprovalBar.tsx': [1, 'the swatch of a session with no colour of its own'],
     'components/CommandPalette.tsx': [1, "a disabled command's title"],
-    'components/EventsPanel.tsx': [2, 'the OUTLINE hue of a dealt-with row; a swatch fallback'],
     'components/FeedView.tsx': [
       4,
       'two dashed rules, a swatch fallback, and the send button with nothing to send',

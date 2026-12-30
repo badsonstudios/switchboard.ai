@@ -10,7 +10,16 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { closeSettings, expectSaved, launchApp, LaunchedApp, openSettingsTab, pollAsync } from './fixtures/app';
+import {
+  closeSettings,
+  expectSaved,
+  launchApp,
+  LaunchedApp,
+  openSettingsTab,
+  pollAsync,
+  readWorkspaceFile,
+  writeWorkspaceFile,
+} from './fixtures/app';
 import { tempProjectFolder, teardown } from './fixtures/stream-session';
 import { makePm, startJob } from './fixtures/pm-job';
 import { answerClosePm, openProject, pmOpener, sessionRow } from './fixtures/two-projects';
@@ -271,6 +280,108 @@ test.describe('a finished worker session that sleeps (issue 2377)', () => {
     await open(w, 'W-1');
     await expect(w.getByText('FAKE-REPLY').filter({ hasText: 'Work that was stopped' }).last()).toBeVisible({ timeout: 25_000 });
     await expect(w.locator('[data-feed-block="user"]:visible').filter({ hasText: 'Work that was stopped' })).toHaveCount(1);
+  });
+
+  test('its card says what it has to tell the user, however much that is, and its box can still be used (issue 2334)', async () => {
+    test.setTimeout(180_000);
+    const { repo, at } = repository(['1', '2']);
+    const { one } = await jobWithOneDone(repo, at);
+    await toPm(a!.window);
+    await asleep('W-1');
+    const home = a!.home;
+    await expectSaved(home, (ws) => JSON.stringify(ws).includes('"sleep":{"at"'), 'the sleep of W-1');
+    await a!.close();
+    const ws = readWorkspaceFile(home) as Record<string, unknown>;
+    ws.historyRepairs = Array.from({ length: 8 }, (_, i) => ({
+      id: `adopted:${one.cardId}:n${i}`,
+      kind: 'adopted',
+      cardId: one.cardId,
+      cardTitle: 'W-1',
+      nativeSessionId: `n${i}`,
+    }));
+    writeWorkspaceFile(home, ws);
+
+    a = await launchApp({ home, env: ENV });
+    const w = a.window;
+    await a.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.unmaximize();
+      win.setContentSize(1008, 700);
+    });
+    await cardOf('job-repo');
+    await open(w, 'W-1');
+    await expect(sleepingCard(w)).toBeVisible();
+    const notices = w.getByTestId('card-notices');
+    await expect(notices.locator('[data-notice-place="1"]')).toContainText('1 of 8');
+    const [shown, all, card] = await notices.evaluate((el) => [el.clientHeight, el.scrollHeight, el.parentElement!.clientHeight]);
+    expect(all).toBeGreaterThan(shown);
+    expect(shown).toBeLessThanOrEqual(Math.ceil(card / 3));
+    // the box and its button are in the window as they are, with nothing scrolled
+    await expect(sleepingCard(w).locator('[data-sleeping-text]')).toBeInViewport({ ratio: 1 });
+    await expect(sleepingCard(w).locator('[data-sleeping-wake]')).toBeInViewport({ ratio: 1 });
+    expect(await sleepingCard(w).evaluate((el) => el.parentElement!.scrollTop)).toBe(0);
+    await sleepingCard(w).locator('[data-sleeping-text]').fill('Fix the blocker please');
+    await w.keyboard.press('Enter');
+    await expect(w.getByText('FAKE-REPLY').filter({ hasText: 'Fix the blocker please' }).last()).toBeVisible({ timeout: 25_000 });
+    // awake, and still told
+    await expect(notices.locator('[data-card-notice]')).toHaveCount(8);
+  });
+
+  test('a review marked as seen keeps it awake, with "Inject findings" working; Inject and "Got it" let it sleep (issue 2334)', async () => {
+    test.setTimeout(240_000);
+    const { repo, at } = repository(['1', '2']);
+    // by its card: "Code Reviewer of W-1" is a row as well
+    const rowOf = (s: Live): Locator => a!.window.locator('nav .rail-row', { has: a!.window.locator(`[data-rail-open="${s.cardId}"]`) });
+    const reviewed = async (s: Live): Promise<void> => {
+      const w = a!.window;
+      await rowOf(s).locator('[data-rail-title]').click();
+      await w.locator('[data-testid="card-menu-button"]:visible').click();
+      await w.getByTestId('card-menu').getByTestId('card-dispatch').click();
+      await w.getByTestId('dispatch-task').fill('Read the change');
+      await w.getByTestId('dispatch-go').click();
+      await expect(w.getByTestId('dispatch-dialog')).toBeHidden({ timeout: 20_000 });
+    };
+    /** the review that came back to this session, as main has it */
+    const back = async (s: Live): Promise<{ seen?: boolean } | undefined> =>
+      ((await a!.window.evaluate(() => window.switchboard.events.list())) as { sessionId: string; kind: string; seen?: boolean }[]).find(
+        (e) => e.sessionId === s.liveId && e.kind === 'dispatch-result'
+      );
+    for (const n of ['1', '2']) fs.appendFileSync(path.join(at(n), 'README.md'), 'changed\n');
+    let two!: Live;
+    const { one } = await jobWithOneDone(repo, at, false, {
+      before: async () => {
+        two = await cardOf('W-2');
+        for (const s of [await cardOf('W-1'), two]) {
+          await reviewed(s);
+          await expect.poll(async () => !!(await back(s)), { timeout: 60_000 }).toBe(true);
+        }
+        // a review goes straight in here: one that waits in the message box is unsent text
+        await a!.window.evaluate((id) => window.switchboard.sessions.setAcceptFromSiblings(id, true), (await cardOf('W-1')).cardId);
+      },
+    });
+    const w = a!.window;
+    await must('report', two.liveId, { outcome: 'done', summary: 'The second is done' });
+    await toPm(w);
+    for (const s of [one, two]) {
+      await rowOf(s).click({ button: 'right' });
+      await w.getByRole('menuitem', { name: 'Mark as seen', exact: true }).click();
+    }
+    for (const s of [one, two]) await expect.poll(async () => (await back(s))?.seen).toBe(true);
+    // longer than it takes one with nothing to wait for
+    await w.waitForTimeout(4 * AFTER_MS);
+    expect([await isAsleep('W-1'), await isAsleep('W-2')]).toEqual([false, false]);
+
+    const notice = w.locator('[data-card-notice="review"]:visible');
+    await rowOf(one).locator('[data-rail-title]').click();
+    await notice.locator('[data-inject-findings]').click();
+    await expect(notice).toContainText('sent straight', { timeout: 25_000 });
+    await rowOf(two).locator('[data-rail-title]').click();
+    await expect(notice.locator('[data-inject-findings]')).toBeVisible();
+    await notice.locator('[data-notice-got-it="review"]').click();
+    await expect(notice).toHaveCount(0);
+    await toPm(w);
+    await asleep('W-2');
+    await asleep('W-1');
   });
 
   test('a message that waits is not closed away: "Close finished" leaves it, the question names it, and its PM is told', async () => {

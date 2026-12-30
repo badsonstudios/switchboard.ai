@@ -5,7 +5,7 @@
 //
 // The rule itself (what counts as the same failure, what resets it, the
 // window, the bounds) is unit tested in `main/events/repeated-failure.test.ts`,
-// the row in `EventsPanel.looping.test.tsx`. What is left for the real app:
+// the notice in `CardNotices.test.tsx`. What is left for the real app:
 //
 //   * THE WHOLE WAY, from the CLI's own stream: the fake CLI runs the same
 //     failing command eight times with edits in between, each failure printed
@@ -18,7 +18,7 @@
 import { test, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { launchApp, LaunchedApp, openEventsDrawer, openSettings, closeSettings, tempProjectFolder } from './fixtures/app';
+import { expectQueue, launchApp, LaunchedApp, openSettings, closeSettings, skipPopoutOnLinux, tempProjectFolder } from './fixtures/app';
 
 const PROMPT = 'make the sum tests pass';
 const TIMES = 8;
@@ -70,7 +70,8 @@ async function ciWindow(a: LaunchedApp): Promise<{ width: number; height: number
   return a.window.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
 }
 
-const looping = (w: Page) => w.locator('aside [data-event-kind="looping"]');
+const looping = (w: Page) => w.locator('[data-card-notice="looping"]');
+const listRow = (w: Page) => w.locator('nav .rail-row').first();
 
 test.describe('a session going in circles (#1668)', () => {
   let a: LaunchedApp | undefined;
@@ -80,7 +81,7 @@ test.describe('a session going in circles (#1668)', () => {
     a = undefined;
   });
 
-  test('one quiet row quoting the failure; Peek goes to it; Stop ends the turn and the row', async () => {
+  test('one quiet notice on the card quoting the failure; Peek goes to it; Stop ends the turn and the notice', async () => {
     test.setTimeout(180_000);
     const folder = tempProjectFolder();
     fs.mkdirSync(path.join(folder, 'src'), { recursive: true });
@@ -100,17 +101,19 @@ test.describe('a session going in circles (#1668)', () => {
     await box.fill(PROMPT);
     await box.press('Enter');
 
-    // ── ONE row, from the stream, quoting the line ──────────────────────────
-    await openEventsDrawer(w);
+    // ── ONE notice, from the stream, quoting the line ────────────────────────
     await expect(looping(w)).toHaveCount(1, { timeout: 60_000 });
     await expect(looping(w)).toContainText(`Same failure ${TIMES} times in the last 20 minutes`);
-    await expect(looping(w).getByTestId('event-looping-line')).toHaveText(
+    await expect(looping(w).getByTestId('looping-line')).toHaveText(
       `FAIL src/sum.test.ts > adds [${10 + TIMES * 7}ms]`
     );
-    // Peek and Stop, and nothing else to act with but the row's own Dismiss
-    await expect(looping(w).locator('[data-event-looping] button')).toHaveText(['Peek', 'Stop']);
-    // the row fits the drawer at this width: its buttons are on screen
-    await expect(looping(w).locator('[data-event-looping-stop]')).toBeInViewport();
+    // Peek and Stop, and nothing else to act with but the notice's own Got it
+    await expect(looping(w).locator('button')).toHaveText(['Peek', 'Stop', 'Got it']);
+    // it fits the card at this width: its buttons are on screen
+    await expect(looping(w).locator('[data-looping-stop]')).toBeInViewport({ ratio: 1 });
+    // the list says it too, for when the card is not the one in front
+    await expect(listRow(w)).toHaveAttribute('data-call', 'looping');
+    await expectQueue(w, 1, 'looping');
     // it never stopped anything: the session is still on its turn
     const statusOf = (): Promise<string | undefined> =>
       w.evaluate(async () => {
@@ -125,14 +128,57 @@ test.describe('a session going in circles (#1668)', () => {
       return list.find((e) => e.kind === 'looping')?.looping?.seq ?? null;
     });
     expect(seq).not.toBeNull();
-    await looping(w).locator('[data-event-looping-peek]').click();
+    await looping(w).locator('[data-looping-peek]').click();
     await expect(w.locator(`[data-feed-seq="${seq}"]`)).toBeInViewport({ timeout: 15_000 });
 
-    // ── STOP: the session's own Stop; the turn ends and takes the row ───────
-    await openEventsDrawer(w);
-    await looping(w).locator('[data-event-looping-stop]').click();
+    // ── SEEN: out of the counts, and the notice stays (issue 2334) ───────────
+    await listRow(w).click({ button: 'right' });
+    await w.getByRole('menuitem', { name: 'Mark as seen' }).click();
+    await expectQueue(w, 0);
+    await expect(listRow(w)).not.toHaveAttribute('data-call', /./);
+    await expect(looping(w)).toHaveCount(1);
+
+    // ── STOP: the session's own Stop; the turn ends and takes the notice ─────
+    await looping(w).locator('[data-looping-stop]').click();
     await expect(looping(w)).toHaveCount(0, { timeout: 30_000 });
     await expect.poll(statusOf, { timeout: 30_000 }).not.toBe('working');
+  });
+
+  // The card is the notice's home, so it has to be there when the card is in a
+  // window of its own, where nothing over the main window's workspace is seen.
+  test('a session in a window of its own says it there, and "Got it" puts it away', async () => {
+    skipPopoutOnLinux();
+    test.setTimeout(180_000);
+    const folder = tempProjectFolder();
+    fs.mkdirSync(path.join(folder, 'src'), { recursive: true });
+    const scriptFile = path.join(folder, 'fake-script.json');
+    fs.writeFileSync(scriptFile, JSON.stringify(script(folder)), 'utf8');
+    a = await launchApp({
+      seedFolder: folder,
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_FAKE_SCRIPT: scriptFile },
+    });
+    const w = a.window;
+    const app = a.app;
+    await expect(w.getByPlaceholder(/^Message .+…$/)).toBeVisible({ timeout: 25_000 });
+    await w.getByTitle('Pop out into its own window').click();
+    const popouts = (): Page[] => app.windows().filter((p) => p.url().includes('popout.html'));
+    await expect.poll(() => popouts().length, { timeout: 15_000 }).toBe(1);
+    const own = popouts()[0];
+    const box = own.getByPlaceholder(/^Message .+…$/);
+    await box.click();
+    await box.fill(PROMPT);
+    await box.press('Enter');
+
+    await expect(looping(own)).toHaveCount(1, { timeout: 60_000 });
+    await expect(looping(w)).toHaveCount(0);
+    await expect(listRow(w)).toHaveAttribute('data-call', 'looping');
+    await looping(own).locator('[data-looping-peek]').click();
+    await expect(own.locator('[data-feed-seq]').last()).toBeInViewport({ timeout: 15_000 });
+
+    await looping(own).locator('[data-notice-got-it="looping"]').click();
+    await expect(looping(own)).toHaveCount(0);
+    await expectQueue(w, 0);
+    await expect(listRow(w)).not.toHaveAttribute('data-call', /./);
   });
 
   test('the setting is on the Notifications tab, and main keeps what you pick', async () => {

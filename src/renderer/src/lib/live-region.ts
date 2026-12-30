@@ -1,8 +1,8 @@
 // THE APP'S ONE ANNOUNCER OUTSIDE ANY SURFACE (#581).
 //
 // Every live region the renderer had before this one belonged to a surface: the
-// rail owns the one that speaks a menu-driven move (#253), the events panel
-// wraps its own notices (#314), the batch bar and the composer's attachment list
+// rail owns the one that speaks a menu-driven move (#253), the banners
+// wrap their own notices (#314), the batch bar and the composer's attachment list
 // each carry theirs. That is the right shape for news a surface produces, and it
 // is the reason §5.32's rule (b) was already discharged on the MENU path of all
 // three chord families this closes.

@@ -1,5 +1,5 @@
 // #197 — the keyboard path across the surfaces #174 left behind: the sessions
-// rail, the card's view tabs, and the Events rows.
+// rail and the card's view tabs.
 //
 // The unit tests hold the SHAPE (real buttons, honest roles, resolvable
 // aria-controls) off a jsdom tree. What only a real window can prove is that
@@ -13,7 +13,6 @@ import {
   launchApp,
   LaunchedApp,
   tempProjectFolder,
-  openEventsDrawer,
   permissionHolder,
 } from './fixtures/app';
 import { makeRepo, openProject } from './fixtures/two-projects';
@@ -183,7 +182,7 @@ test.describe('keyboard paths swept by #197', () => {
     );
   });
 
-  test('an Events row opens its session from the keyboard, and the list says where you are', async () => {
+  test('a row of the list opens its session from the keyboard, and the list says where you are', async () => {
     const folders = [tempProjectFolder(), tempProjectFolder()];
     a = await launchApp({ seedFolder: folders[0] });
     const w = a.window;
@@ -202,25 +201,15 @@ test.describe('keyboard paths swept by #197', () => {
     await expect(opens.first()).toHaveJSProperty('tagName', 'BUTTON');
     await expect(w.locator('nav [data-rail-open][aria-current="true"]')).toHaveCount(1);
 
-    // make the FIRST session ask for something, so it has an Events row
+    // make the FIRST session ask for something: a row that waits is opened the
+    // same way as any other
     // A REAL held request (#952): `PreToolUse` is no longer registered, and a
     // permission `Notification` is dropped before it can move a badge (#313).
     // `!perm` is what a permission IS on this transport. Assertions unchanged.
     await permissionHolder(a)(names[0]);
-    // the rows live in the events drawer, collapsed by default (P2-E14-01) —
-    // and this whole block is about their KEYBOARD reachability, which starts
-    // with the drawer being openable at all
-    await openEventsDrawer(w);
-    const row = w.locator('[role="listitem"]', { hasText: names[0] }).first();
-    await expect(row).toBeVisible({ timeout: 20_000 });
-
-    // the row is a list item holding TWO reachable buttons — open, and dismiss.
-    // Nesting dismiss inside the open button would have hidden it from both a
-    // screen reader and the Tab key.
-    const open = row.locator('[data-event-open]');
-    await expect(open).toHaveJSProperty('tagName', 'BUTTON');
-    await expect(row.locator('.event-dismiss')).toHaveJSProperty('tagName', 'BUTTON');
-    await expect(open).not.toHaveAttribute('tabindex', '-1');
+    const row = w.locator('nav .rail-row', { hasText: names[0] }).first();
+    await expect(row).toHaveAttribute('data-needs-you', 'true', { timeout: 20_000 });
+    const open = row.locator('[data-rail-open]');
 
     // we are standing on the SECOND session; Enter on the row moves us
     await expect(w.locator('.dv-active-tab')).toContainText(names[1]);

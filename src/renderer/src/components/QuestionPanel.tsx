@@ -631,7 +631,7 @@ export function QuestionPanel({
     >
       {/* It arrives without anyone navigating to it, so the heading announces —
           on the heading and not the controls, or every tick would re-read the
-          whole panel (the EventsPanel notices' idiom, #314). */}
+          whole panel (#314). */}
       <div
         role={quiet ? undefined : 'status'}
         aria-live={quiet ? undefined : 'polite'}

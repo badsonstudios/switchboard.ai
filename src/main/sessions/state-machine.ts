@@ -291,7 +291,7 @@ export function transition(
   //
   // The real CLI keeps streaming after it asks (a message can carry several
   // tool calls), and every "N need you" readout hangs off this status by way
-  // of the Events list. So the approval sat there for up to five minutes under
+  // of the feed. So the approval sat there for up to five minutes under
   // a card that said "working", counted nowhere.
   //
   // Which is why this is not a rule about stream frames. A hook, a prompt typed

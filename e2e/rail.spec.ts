@@ -25,7 +25,7 @@ import path from 'path';
 import {
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
+  expectQueue,
   tempProjectFolder,
   hookPoster,
   streamPrompter,
@@ -126,31 +126,31 @@ test.describe('sessions rail', () => {
     await expect(rail(w).getByText('need you')).toHaveCount(0);
   });
 
-  // The owner's dogfood report (#621): events were dismissed and the counters sat
-  // there. That holds for what is only something to look at, such as a crash. An
-  // approval that is still open is counted until it is answered since issue 2341:
-  // the board and the project's heading said "needs you" while the rest did not.
-  test('dismissing a crash clears its count and its row (#621)', async () => {
+  // The owner's dogfood report (#621): a crash was put away and the counters sat
+  // there. "Mark as seen" is the one way since issue 2334, and it holds for what
+  // is only something to look at. An approval that is still open is counted until
+  // it is answered (issue 2341).
+  test('a crash marked as seen leaves its count and its row, and still says crashed (#621)', async () => {
     const { w, title } = await oneSession();
     await streamPrompter(a)(title, '!exit 3');
     const r = row(w, title);
     await expect(r).toHaveAttribute('data-call', 'crashed', { timeout: 15_000 });
     await expect(rail(w).locator('[data-other-calls]')).toHaveText('1 crashed');
 
-    await openEventsDrawer(w);
-    const items = w.getByTestId('events-drawer').locator('[data-event-kind]');
-    await items.first().locator('.event-dismiss').click();
-    await expect(items).toHaveCount(0, { timeout: 15_000 });
+    await expectQueue(w, 1, 'crashed');
 
-    await expect(rail(w).locator('[data-other-calls]')).toHaveCount(0);
+    await r.click({ button: 'right' });
+    await w.getByRole('menuitem', { name: 'Mark as seen' }).click();
+    await expect(rail(w).locator('[data-other-calls]')).toHaveCount(0, { timeout: 15_000 });
     await expect(r).not.toHaveAttribute('data-call', /./);
+    await expectQueue(w, 0);
     // what the row SAYS is the session's own state, and that did not move
     await expect(r).toHaveAttribute('data-session-status', 'crashed');
   });
 
-  test('dismissing the entry of an approval that is still open takes it out of no count (issue 2341)', async () => {
-    // Driven end to end on purpose: a real `can_use_tool` request raises it, the
-    // real ✕ dismisses it, and the assertion is what a human reads.
+  test('an approval that is still open cannot be marked as seen, and is counted until it is answered (issue 2341)', async () => {
+    // Driven end to end on purpose: a real `can_use_tool` request raises it, and
+    // the assertion is what a human reads.
     const { w, title } = await oneSession();
     await streamPrompter(a)(title, '!perm dismiss.sh');
 
@@ -161,16 +161,22 @@ test.describe('sessions rail', () => {
     await expect(rail(w).getByText('1 need you')).toHaveCount(1);
     await expect(w.locator('nav [data-rail-need]')).toHaveAttribute('data-rail-need', '1');
 
-    await openEventsDrawer(w);
-    const item = w.getByTestId('events-drawer').locator('[data-event-kind]').first();
-    await expect(item).toBeVisible({ timeout: 15_000 });
-    await item.locator('.event-dismiss').click();
-    await expect(w.getByTestId('events-drawer').locator('[data-event-kind]')).toHaveCount(0, {
-      timeout: 15_000,
+    // the menu that takes a crash out of the counts does not offer it here
+    await r.click({ button: 'right' });
+    await expect(w.getByRole('menuitem', { name: 'Close session' })).toBeVisible();
+    await expect(w.getByRole('menuitem', { name: 'Mark as seen' })).toHaveCount(0);
+    await w.keyboard.press('Escape');
+    // nor does main, asked behind the menu's back
+    await w.evaluate(async () => {
+      const list = (await window.switchboard.events.list()) as Array<{ id: number; kind: string }>;
+      const open = list.find((e) => e.kind === 'needs-permission');
+      if (!open) throw new Error('the approval has no row');
+      await window.switchboard.events.seen(open.id);
+      await window.switchboard.events.dismiss(open.id);
     });
 
-    // off the to-do list, and still counted, with its row lit for the count
-    await expect(w.getByTestId('events-tab')).toHaveAttribute('data-count', '0');
+    // still counted everywhere, with its row lit for the count
+    await expectQueue(w, 1, 'needs-permission');
     await expect(w.locator('nav [data-rail-need]')).toHaveAttribute('data-rail-need', '1');
     await expect(r).toHaveAttribute('data-needs-you', 'true');
     await expect(r).toHaveAttribute('data-session-status', 'needs-permission');

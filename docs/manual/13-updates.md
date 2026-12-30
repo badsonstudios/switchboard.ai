@@ -56,16 +56,15 @@ Three buttons:
 
 Escape, clicking outside the box, or **Ignore** all do the same thing: nothing
 is remembered, and you'll be asked again next time. The difference is that
-Escape and clicking away leave a small **"v0.3.0 is ready to install"** note in
-the Events drawer, so you can come back to it without hunting for the menu. The
-drawer is closed by default, so what you'll actually see is a **dot on the tab
-at the right edge** — open it with that tab or `Ctrl+E` and the note is inside. **Ignore** and **Skip** don't — those are answers, and re-asking in
-the corner would be nagging.
+Escape and clicking away leave a small **"v0.3.0 is ready to install"** banner over
+your sessions, so you can come back to it without hunting for the menu: press **Update** on it, or
+**Not now** to put it away. **Ignore** and **Skip** don't leave one — those are answers, and re-asking
+would be nagging.
 
-If you use a screen reader, you don't have to keep checking Events for that
-note: it arrives long after the window opened, so it reads itself out as soon
+If you use a screen reader, you don't have to go looking for that
+banner: it arrives long after the window opened, so it reads itself out as soon
 as it appears. It waits for a pause rather than interrupting — an update is
-news, not an alarm. The **"You're now on v0.3.0"** note after an install
+news, not an alarm. The **"You're now on v0.3.0"** banner after an install
 announces itself the same way.
 
 ## What happens when you press Update
@@ -90,9 +89,9 @@ Four steps, all in the app, all of them visible:
    Cancel — Cancel stops halfway. If the app doesn't come back afterwards, start
    it from the Start menu; if it won't start, run the update again.
 4. **Back on the new version.** The installer reopens the app when it's done,
-   and the tab at the right edge picks up a dot. Open the Events drawer (click
-   the tab, or `Ctrl+E`) and you'll see **"You're now on v0.3.0"**. That's the
-   app confirming the update actually landed, not just that it tried.
+   and a banner over your sessions says **"You're now on v0.3.0"**. That's the
+   app confirming the update actually landed, not just that it tried. Press **Got it**
+   to put it away.
 
 The window coming back on its own is the installer's doing — the app is fully
 closed while the "Installing" window is up, which is normal. If it ever

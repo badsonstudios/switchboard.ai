@@ -18,7 +18,7 @@
 //              ONE shared group — so all of them together cost one slot, and
 //              only the selected one is on screen.
 //   hidden     no panel and no row. The session lives on in the rail, its lamp
-//              and the events list, and nowhere else (§5.8, verbatim).
+//              and the counts, and nowhere else (§5.8).
 //
 // The ordering is decreasing screen cost, which is what makes it a ladder:
 // a collapsed card always shows one status line; a tabbed card usually shows
@@ -98,7 +98,7 @@ export function slotIsLive(rung: Ladder): boolean {
  * parenthetical. `crashed` is NOT among them and that is deliberate rather than
  * an oversight: §5.8 enumerates three, a crashed session is not waiting on an
  * answer, and it still reaches you through the attention queue, its lamp and
- * the events list.
+ * the counts.
  *
  * E9-10 was named here as the item that would decide whether to widen it, and
  * it decided NOT to. The focus-stealing policy governs what a session that

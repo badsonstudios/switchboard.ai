@@ -671,7 +671,7 @@ export interface WorkspaceState {
    * **Persisted, and that is the point.** Both repairs happen exactly once and
    * then the state that produced them is gone, so nothing would ever re-announce
    * them. Held in memory they would be lost the first time the user worked a
-   * session and quit without opening the events drawer — leaving the app having
+   * session and quit without having read it — leaving the app having
    * silently rewritten which conversation a card is in, which is the state the
    * notice exists to make impossible. Bounded at
    * `MAX_HISTORY_REPAIR_NOTICES`; a dismissal is what removes one.

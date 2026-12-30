@@ -1,189 +1,123 @@
 <p align="right"><a href="contents.md">☰ Contents</a></p>
 
-# Notifications & events
+# Notifications
 
 > Status: draft
 
 The point of switchboard is knowing *which* session needs you without being
 nagged about the ones that don't.
 
-## The Events drawer
+**Where to look:**
 
-![The Events drawer open on the right, with one session waiting for permission and one that has finished](img/events-drawer.png)
+- **A session that waits for you** is lit in the [Sessions list](#who-needs-you-in-the-sessions-list), and counted
+  there and at the bottom of the window. `Ctrl+Space` takes you to it.
+- **What it asks** you can answer in [Needs you](#needs-you-everything-that-waits-in-one-place), at the top of that list.
+- **What a session has to tell you** is on [its own card](#what-a-session-has-to-tell-you), under the title bar.
+- **What the app itself has to tell you** is in [a banner over your sessions](#what-the-app-itself-has-to-tell-you).
 
-On the right-hand edge of the workspace there's a narrow **tab** with a number
-on it. That number is how many sessions are waiting on you. Click it and a
-drawer slides out over the workspace with one entry per session, showing its
-latest state — never a scrolling log you have to keep up with. Each entry shows
-the session's name and task label, so you know what it is without decoding an
-ID.
+> The **Events** panel on the right edge of the window, and its shortcut `Ctrl+E`, are gone
+> since version 0.9.2. Everything it said is now in one of these places.
 
-- **Click an entry** to jump straight to that session.
-- **✕** dismisses it. The entry goes, and the tab's number drops by one. For a session that
-  **crashed** or keeps failing, and for a review that came back, every other count drops too: at
-  the foot of the Sessions list, on the heading of its project, on the taskbar icon. An **approval** or a
-  **question** that is still open stays in those counts until you answer it.
-- Entries use the same words as the Sessions list: **approval** (Claude wants
-  permission to run something), **question** (Claude has asked you something),
-  **crashed**, or **waiting** (it finished its turn). A finished session relaxes
-  from **waiting** to **calm** once you've looked at it.
-- A session whose turn is over but which is still running something it
-  started (it says **background**) has **no entry** until that job ends: it
-  is not waiting for you yet.
-- When nothing is outstanding it says **Nothing to deal with right now**.
+## The count in the status bar
 
-**Dismissing is not answering.** It takes the item off your plate; it does not
-tell Claude anything. If the session is genuinely still waiting — a permission
-it's holding, a question it asked — its row in the Sessions list goes on saying
-so in the status color, **N need you** still counts it, and the session itself still
-shows the ask. Only Events, `Ctrl+Space` and the number in the bar at the bottom of the window, which
-counts what `Ctrl+Space` walks through, leave it out. If it asks again, its entry comes back.
+The bar at the bottom of the window always says how many sessions wait for you:
+**"3 waiting"**, next to the session count. It counts what `Ctrl+Space` walks
+through, and takes the colour of the most urgent one. It is always there, so
+"is anything waiting on me?" is answerable with a glance.
 
-Closing a session clears its entries. So does starting it again: a **crashed**
-entry goes as soon as a fresh session takes its place, whether you restarted it
-yourself or just came back to the card.
+A session whose turn is over but which is still running something it
+started (it says **background**) is **not** counted until that job ends: it
+is not waiting for you yet.
 
-### Three ways to open it, and four to close it
+## The order they wait in
 
-| | |
-|---|---|
-| **Click the tab** | on the right edge, vertically centered |
-| **`Ctrl+E`** | from anywhere except inside a text box |
-| **The command palette** | `Ctrl+Shift+P` → "Show or hide the events drawer" |
-
-To close it, use whichever you reach for first:
-
-| | |
-|---|---|
-| **The ✕** | top right of the drawer, next to the word **EVENTS** |
-| **`Esc`** | |
-| **Click the tab again** | |
-| **`Ctrl+E`** | |
-
-All four do the same thing, including putting your cursor back where it was
-before you opened the drawer. The ✕ is there because the edge tab looks like a
-way *in* — it's easy to open the drawer and then hunt for the way back out.
-
-The drawer **sits on top of** the workspace rather than pushing it aside, so
-opening and closing it never moves your sessions around. It's also not a dialog:
-the sessions behind it keep running and stay clickable, and `Tab` walks out of
-it normally.
-
-It starts closed every time you launch. That's deliberate — it used to be a
-permanent column down the right-hand side, and it was taking up room the session
-grid wanted in every layout.
-
-### Reading the tab without opening it
-
-The tab is doing three jobs while it's shut:
-
-- **The number** is how many sessions are waiting on you — the same number
-  `Ctrl+Space` walks through, and the same one in the status bar.
-- **Its color** is the *most urgent* thing waiting. A session blocked on a
-  permission tints it differently from one that's merely finished.
-- **A small dot** appears when there's a notice inside — an update, an offer to
-  restore a pop-out layout, or a provider incident (see below). Something is in
-  there that isn't a session.
-
-If you use a screen reader, all three are read out in the tab's name — "Events ·
-3 sessions waiting · 1 notice" — so none of it depends on seeing a color. And a
-notice that turns up while the drawer is closed is announced as it arrives, so
-you don't have to keep opening the drawer to check.
-
-### The count in the status bar
-
-The bottom-right of the window carries the same count, permanently: **"3
-waiting"**, next to the session count. It never moves and never needs opening,
-so "is anything waiting on me?" is answerable with a glance even when the drawer
-is shut and the tab is off the edge of your attention.
-
-## The drawer is a to-do list, in order
-
-Entries aren't listed newest-first — they're listed **in the order you should
-deal with them**:
+**`Ctrl+Space`** goes to the next session that waits, not in the order they
+asked but **in the order you should deal with them**:
 
 1. **approval** — Claude is blocked on your answer.
 2. **question** — Claude has asked you something.
 3. **crashed** — the session died.
-4. **waiting** — finished, and you haven't looked yet.
+4. **keeps failing** — it runs into the same error again and again; or **a review that came
+   back** — its findings are waiting to be used.
+5. **waiting for you** — finished, and you haven't looked yet.
 
-Within each group, whoever has been waiting longest is higher up. Sessions
-you've already reviewed (**calm**) sink to the bottom and go quiet — the row
-settles a shade into the background and its title is written in the softer grey
-the app uses for secondary text. They're history at that point, not work. Quiet,
-but still readable: the title, the session's task and the word **calm** are all
-held to the same legibility floor as the rest of the app. (The timestamp in the
-corner is deliberately fainter than that, here and everywhere else.)
+Within each group, whoever has been waiting longest is first. Press it again for
+the one after that. **Open session** in **Needs you** counts as a press as well, so the next one goes
+on from there. Any other way of going to a session, such as clicking its row or its tab, doesn't
+count. See
+[Keyboard & commands](06-keyboard.md) for the full walk-through.
 
-The entry marked **next** is where **`Ctrl+Space`** will take you; press it
-again and the marker moves down to the following one. Clicking an entry counts
-the same way, so the shortcut won't bounce you back to something you just
-opened. See [Keyboard & commands](06-keyboard.md) for the full walk-through.
+**A session you've told to stay quiet** is skipped. If you've set its interrupt
+setting to **Never jump, skip the queue**
+([Organizing your workspace](07-workspace.md#when-a-session-interrupts-you)), its row still
+says what it is waiting for, but it isn't counted at the bottom and `Ctrl+Space` walks
+straight past it.
 
-### A session you've told to stay quiet
+## Seen it, and want it out of the counts
 
-If you've set a session's interrupt setting to **Never jump, skip the queue**
-([Organizing your workspace](07-workspace.md#when-a-session-interrupts-you)),
-its entries still appear in the drawer — the drawer is the log — but it is never
-marked **next** and `Ctrl+Space` walks straight past it. That's the difference
-between the log and the to-do list.
+Right-click the session (its row, its pill or its tab) and choose **Mark as seen**.
+It works for a session that:
 
-### Answering a permission without leaving the drawer
+- **finished** its turn (going to look at it does the same),
+- **crashed**. Its card has the button too, beside **Restart**,
+- **keeps failing**, or
+- has **a review that came back**.
 
-When a session is waiting for your permission, its entry shows what it wants to
-do (the tool, and the command or file it's about) plus three buttons:
+It leaves every count, on the list, on its project's heading, at the bottom of the window and on the
+taskbar icon, and `Ctrl+Space` passes it by. Nothing else changes: a crashed session still says
+**crashed**, and a notice on the card stays until you press **Got it** there. If it happens
+again, it is counted again. A worker session whose review you only marked as seen stays awake, so that
+**Inject findings** goes on working.
 
-- **Allow** — let it run this one thing.
-- **Allow all** — let it run this, and anything else it asks for, until the
-  session restarts. This is the same as **Allow all (this session)** on the
-  session's own approval bar.
-- **Deny** — refuse. Claude is told no and carries on without it.
+**An approval or a question can't be marked as seen.** It is counted until you answer it,
+because the session can't go on without you.
 
-Nothing else moves when you press one. The session isn't brought forward,
-whichever session you were working in stays where it was, and the drawer stays
-open. That's the point: you can clear three waiting sessions from here without
-losing your place.
+## What a session has to tell you
 
-Each entry's buttons answer only its own session. Denying one session leaves
-another session's request waiting for you. If a session is waiting on more than
-one thing, the entry shows the oldest and says **+1 more** (or however many).
-**Allow** and **Deny** work through them one at a time. **Allow all** answers
-all of them at once.
+Three things are said in a strip **on the session's own card**, under its title bar. The strip is there on
+every tab of the card, and also when the card is in a window of its own:
 
-### When a session has asked you questions
+- **[A review you sent for has come back](20-dispatch.md#getting-the-findings-back)**, with **Inject findings** and **Open it**.
+- **[It keeps hitting the same failure](#when-a-session-keeps-hitting-the-same-failure)**, with **Peek** and **Stop**.
+- **[The app moved it to another conversation](12-direct-mode.md#when-switchboard-tells-you-it-moved-a-card)**.
 
-Sometimes Claude doesn't need permission, it needs an answer: "which colour?",
-"which of these files?". The entry then says **2 questions waiting** (or
-however many). Click that to expand the list and read what was asked, with the
-choices offered. Nothing is answered by reading it, so you can come back later.
+**Got it** puts a notice away. With more than one, the newest is on top and each says which it is, such
+as **1 of 3**. They never take more than a third of the card, and less while an approval or a question
+is open there. Scroll the strip for the rest, or press **Tab** until it is outlined and use the arrow keys.
 
-To answer, press **Answer in session**. That opens the session, where the
-question panel lets you pick. The drawer doesn't answer questions itself: a
-question needs your actual choice, not just a yes.
+On a card too small for them beside the message box, they step aside. A small **ⓘ 3** in the card's
+header then says how many there are. They are back as soon as there is room: when you have answered, or made
+the card taller. Click the mark first, or go to it with **Tab**, and the keyboard is in the strip then.
+
+When the card isn't on screen, because it is behind another tab, folded away or in another project,
+its row in the Sessions list is lit for the first two and the counts include it, so
+`Ctrl+Space` or a click takes you there. The third is not something to act on, so it isn't counted: a banner says it
+instead, until you have had the notice in front of you, and again if you close the card without
+pressing **Got it**.
 
 ### When a session keeps hitting the same failure
 
 A session can look busy for an hour while it gets nowhere: it runs the tests,
 gets the same error, changes a line, and runs them again. Its ring keeps
 spinning, so nothing else tells you. switchboard watches for that, and when
-it sees it, it adds **one quiet entry** to the drawer:
+it sees it, it puts **one quiet notice** on the session's card:
 
-> **Alpha** — Same failure 8 times in the last 20 minutes
+> **Same failure 8 times in the last 20 minutes**
 > `FAIL src/sum.test.ts > adds [66ms]`
-> **Peek** · **Stop**
+> **Peek** · **Stop** · **Got it**
 
-The grey line is the error it keeps getting, copied from the session's own
+The second line is the error it keeps getting, copied from the session's own
 output (one line, shortened if it's long).
 
-- **Peek** opens the session at the last time it failed, so you can see what
+- **Peek** shows the last time it failed in the conversation, so you can see what
   it's doing before you decide anything.
 - **Stop** stops the session's turn, exactly like the session's own **■ stop**
   button. Nothing else is stopped.
 
 That's all it does. **switchboard never stops, retries or redirects the
-session on its own** — it only tells you. The entry makes no sound and no
-pop-up; it sits in the list (and **Ctrl+Space** can walk to it) like any other
-entry. The Sessions list counts its session apart, as **"1 keeps failing"**.
+session on its own** — it only tells you. The notice makes no sound and no
+pop-up. The Sessions list counts the session apart, as **"1 keeps failing"**, and
+**Ctrl+Space** can walk to it.
 
 **What counts as "the same failure".** The same command (for a shell command,
 the command line itself), failing with the same first error line, again and
@@ -196,27 +130,27 @@ means the session got somewhere.
 
 **When it goes away.** When that command succeeds or fails differently, when
 the turn ends (finishes, or you press Stop), when you close the session, or
-when you press **Dismiss**. After a Dismiss it doesn't come back for the same
+when you press **Got it**. After that it doesn't come back for the same
 run of failures; it can come back if the session starts a new one.
 
 **Changing or turning it off.** **Settings ▸ Notifications ▸ A session going in
 circles.** Pick 5, 8 (the default), 12 or 20 times in a row, within 20
-minutes, or untick the box. Turning it off removes any entry showing.
+minutes, or untick the box. Turning it off removes any notice showing.
 
-### Showing less: All · Needed · By session
+## What the app itself has to tell you
 
-The three buttons under the drawer's heading change what's listed:
+Some news belongs to no session, or to one that is no longer there. It is said in
+a **banner over your sessions**, in the main window, and stays until you answer it:
 
-- **All** — everything, in to-do order (the list described above).
-- **Needed** — only the entries still waiting on you. Sessions you've already
-  looked at (**calm**) are hidden, unless one still has a question or
-  permission open, in which case it stays so its buttons stay in reach.
-- **By session** — everything, but in the same order as your Sessions list
-  (pinned first, projects together) instead of by urgency. Use it when you're
-  looking for a particular session rather than for the next job.
+| The banner says | More about it |
+|---|---|
+| a new version is ready, or is now installed | [Updates](13-updates.md) |
+| a monitor is back that had popped-out sessions on it | [Pop-out windows](07-workspace.md#pop-out-windows) |
+| a dispatched session was lost before it started | [Dispatch](20-dispatch.md#when-dispatch-is-greyed-out-or-refuses) |
+| a session was moved to another conversation, and you haven't had it in front of you yet | [When switchboard tells you it moved a card](12-direct-mode.md#when-switchboard-tells-you-it-moved-a-card) |
+| what quiet hours held back | [The missed-events digest](#the-missed-events-digest--what-happened-while-you-were-away) |
 
-Your choice sticks while the app is open, even when you close and reopen the
-drawer. The app starts on **All** each time you launch it.
+If you use a screen reader, each banner is read out when it appears, at the next pause.
 
 ## Needs you: everything that waits, in one place
 
@@ -244,8 +178,8 @@ everything, to deny with feedback, or to reply in words.
 
 Good to know:
 
-- **It is the same request as in the session.** Answer it here, in the session, in the PM
-  session or in Events, and it is gone from all of them. It also goes when the session is
+- **It is the same request as in the session.** Answer it here, in the session or in the PM
+  session, and it is gone from all of them. It also goes when the session is
   closed, or when [the five minutes](04-approvals-and-autonomy.md#you-have-five-minutes-and-the-list-shows-it)
   for a permission run out. A question waits as long as it takes.
 - **You can't allow what you can't see.** When the command or the change doesn't fit, or
@@ -257,7 +191,7 @@ Good to know:
   words: see [Waiting for you, and what else calls you](#waiting-for-you-and-what-else-calls-you).
 - **It is part of the list on the left.** With the sessions
   [across the top](07-workspace.md#listing-sessions-across-the-top-instead), or with the
-  list put away, use the Events drawer.
+  list put away, press `Ctrl+Space`: it goes to the session, with the request above its prompt box.
 
 ## Waiting for you, and what else calls you
 
@@ -273,7 +207,7 @@ What else is your move says what it is:
 | **waiting for you**, on an [item](26-projects.md#when-an-item-needs-you) | Its PM left something for you: steps to do, a pull request to merge, a sign-in, or work you put on hold | Do what it says, then tell the PM |
 | **stuck**, on an item | Something broke: its finish command did not get through, its worktree is gone, or Claude does not have its start command | Read the reason, put it right, then tell the PM |
 | **crashed** | The session ended by itself | Open it and press **Restart** |
-| **keeps failing** | The session runs into the same error again and again | Open it. [Peek and Stop](#when-a-session-keeps-hitting-the-same-failure) are in Events |
+| **keeps failing** | The session runs into the same error again and again | Open it. [Peek and Stop](#when-a-session-keeps-hitting-the-same-failure) are on its card |
 
 They are counted apart, too: **2 need you**, and beside it in smaller letters
 **1 stuck · 3 waiting for you**. You see that at the foot of the Sessions list, or on the first line of
@@ -380,7 +314,7 @@ window rather than pulling the card back into the main one.
 the lit half of the **◧ left** / **⬒ top** button, and the list goes away;
 nothing in the main area shows who needs you or says **N need you**. The
 [status bar](#the-count-in-the-status-bar) at the very bottom still shows how
-many are waiting, and the Events drawer still lists what needs you. `Ctrl+1` to
+many are waiting. `Ctrl+1` to
 `Ctrl+9` and `Ctrl+Space` still work. Press `Ctrl+B` again to bring the list
 back.
 
@@ -427,7 +361,7 @@ Nothing in the list blinks for attention. It's a readout, not an alarm.
 By default, when a session needs permission, needs input, finishes, or crashes:
 
 - **A sound plays.**
-- **An entry appears in Events.**
+- **Its row in the Sessions list lights up**, and the counts go up.
 - **The taskbar icon flashes** — but only if the switchboard window is in the
   background. It stops as soon as you come back.
 
@@ -437,8 +371,8 @@ session says **background**, see
 [Sessions](02-sessions.md#a-session-with-something-running-in-the-background)),
 there is no sound, no flash, no pop-up and no spoken or phone message for that
 turn, **Notify when done** waits too, and the window does not jump to the
-session. It has no entry in Events either, and **Ctrl+Space** passes it by;
-the entry appears once the job is over. When the job ends, Claude picks up by itself to report back, and you
+session. The bar at the bottom doesn't count it either, and **Ctrl+Space** passes it by
+until the job is over. When the job ends, Claude picks up by itself to report back, and you
 hear about it once, when that report is finished. If the job ends and Claude
 does not pick up again, you hear about it about three seconds later instead;
 in that case, if you have already looked at the session by then, nothing is
@@ -463,8 +397,8 @@ It shows **9+** past nine and goes away when there is nothing to count. It makes
 doesn't move. To turn it off, untick **Settings ▸ Attention ▸ Count on the app
 icon**. On a Mac the count is the Dock's red badge instead.
 
-**Desktop pop-up notifications are off by default.** The sound plus the Events
-panel is the calm default; pop-ups are opt-in.
+**Desktop pop-up notifications are off by default.** The sound plus the lit row
+is the calm default; pop-ups are opt-in.
 
 One sound is different on purpose: when a session **you are not in** asks for
 permission or asks you a question while you are working in switchboard, you
@@ -564,7 +498,7 @@ the ones under *Settings ▸ Time & language ▸ Speech*. Choose one, then press
   default (if there is one) is what speaks.
 
 If your computer has no voice installed (some Linux setups), nothing is said and
-nothing breaks — the sound and the Events entry still happen.
+nothing breaks — the sound still plays and the session's row still lights up.
 
 ## When another session needs you
 
@@ -623,8 +557,8 @@ before. Untick it to stop.
 Three things worth knowing:
 
 - **It only pops up when you're not looking.** If you're currently in a
-  switchboard window, there's no pop-up: you're already here, and the Events
-  panel and the sound have already told you. Click away to another app (or
+  switchboard window, there's no pop-up: you're already here, and the Sessions
+  list and the sound have already told you. Click away to another app (or
   minimize) and the pop-ups start arriving. "A switchboard window" means any of
   them — a session you've popped out into its own window counts, so working in a
   pop-out keeps things quiet even if the main window is minimized behind it.
@@ -676,7 +610,7 @@ and lands you on the card that's asking, with its approval bar open. Dismissing 
 thing people do, and reflex should not be able to grant a tool call.
 
 **Answer it anywhere and the pop-up goes away.** If you come back to the window
-and use the approval bar, the Events drawer's buttons, or the batch bar, the
+and use the approval bar, **Needs you**, or the batch bar, the
 pop-up is withdrawn straight away — you'll never find a stale **Allow** sitting
 in your notification centre for a question that was settled ten minutes ago. The
 same is true if the session dies while the pop-up is up: pressing a button then
@@ -931,8 +865,8 @@ pop-up at 3am for the one session whose crash is worth waking up for.
 
 ### Nothing is lost while it's quiet
 
-Sessions keep running, and everything still lands in the **Events panel** —
-you're just not told about it until the window is over. Anything the window
+Sessions keep running, and the Sessions list still says what each one is waiting
+for — you're just not told about it until the window is over. Anything the window
 holds back is **written down**: what happened, when, which session, and which
 channels were held. That list survives closing the app.
 
@@ -941,14 +875,15 @@ drop off.
 
 ### The missed-events digest — what happened while you were away
 
-When you come back, open the **Events** drawer. If quiet hours held anything,
-the top of the drawer says so:
+When quiet hours are over and they held anything, a banner over your sessions
+says so by itself, within half a minute. There is nothing to open:
 
-> **3 notifications were held while it was quiet**
-> across 2 sessions
-> TradingApp — approval            03:14
-> Switchboard.ai — waiting          04:02
-> TradingApp — question             06:41
+> **3 notifications were held while it was quiet** across 2 sessions
+> 06:41:12 Shop — question
+> 04:02:55 Website — waiting for you
+> 03:14:10 Shop — approval
+
+While it is still quiet, the banner stays away.
 
 It shows the six most recent by name and counts the rest ("and 12 more"), so a
 long weekend is a few lines rather than a screen you have to scroll. Each line
@@ -959,17 +894,12 @@ relabelling it with this morning's name.
 The digest only appears when something was actually held. A night where nothing
 needed you shows nothing at all.
 
-**Press Clear when you've read it.** That's the only thing that removes it —
-opening the drawer doesn't, so you can't lose last night's digest by glancing in
-to check something else. Clear takes everything the digest is reporting,
+**Press Clear when you've read it.** That's the only thing that removes it: it is
+still there after a restart. Clear takes everything the digest is reporting,
 including the lines it summarised rather than named.
 
-The count in the heading is live: if quiet hours hold something else while the
-drawer is open, the digest grows and the heading says so, so what Clear takes is
-always what the heading just told you.
-
-Clearing is permanent: it's the record being marked read, not archived. The
-events themselves are still in the Events list underneath, as they always were.
+Clearing is permanent: it's the record being marked read, not archived. What a
+session is still waiting for stays on its row in the Sessions list.
 
 ### Telling that it's working
 
@@ -1006,8 +936,7 @@ Consequences worth knowing:
   the session carries on regardless. A phone that's off, a webhook host that's
   gone, a laptop with no signal: the session doesn't notice and neither do you.
 - **Nothing is retried and nothing is queued.** A push that doesn't get through
-  is gone — you'll find the session waiting when you come back, which is what
-  the Events drawer is for.
+  is gone — you'll find the session waiting in the Sessions list when you come back.
 - A failure is written to the log **once**, not once per event, so an evening
   with the phone off doesn't bury everything else in there.
 - The 🔔 title-bar switch is still above all of this. With notifications off,

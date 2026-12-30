@@ -130,7 +130,9 @@ function ServiceHealth({ status }: { status: ServiceHealthStatus }): React.JSX.E
       <span role="img" aria-label={tip} style={{ color: tone.colorVar }}>
         {tone.glyph}
       </span>
-      {tone.shortKey && <span>{t(tone.shortKey)}</span>}
+      {/* always there, so that a word that comes is read out: this is the one
+          place that says an incident has begun (issue 2334) */}
+      <span role="status">{tone.shortKey ? t(tone.shortKey) : null}</span>
     </span>
   );
 }
@@ -139,21 +141,16 @@ function ServiceHealth({ status }: { status: ServiceHealthStatus }): React.JSX.E
  * §5.14's fourth readout: how many sessions are waiting on a human.
  *
  * Spec'd since §5.14 ("service health dot · plan-usage meter · active sessions
- * count · attention-queue count") and never built, because until P2-E14-01 the
- * Events column was always on screen saying it. Shape B collapses that column
- * to a tab on the far right edge, so the bar takes over the job it was always
- * meant to have: the count that is true whatever else is open, in the corner
- * you look at without moving your eyes off a terminal.
+ * count · attention-queue count") and never built until P2-E14-01: the count
+ * that is true whatever else is open, in the corner you look at without moving
+ * your eyes off a terminal.
  *
  * Right beside the session count, and that pairing is the meaning: "9 sessions,
  * 3 waiting" is one sentence about the workspace.
  *
- * TINTED BY THE HOTTEST THING WAITING — the same fact, from the same queue
- * head, that tints the events drawer's tab. A fixed `needs-input` ink would
- * have painted a queue of nothing but `crashed` sessions in the "needs input"
- * colour, inches away from a tab painted in the crashed one: two readouts of
- * one number disagreeing, which is how a set of status inks stops being a
- * vocabulary and becomes decoration. Ink and not hue because this is a WORD
+ * TINTED BY THE HOTTEST THING WAITING, the head of the queue. A fixed
+ * `needs-input` ink would paint a queue of nothing but `crashed` sessions in
+ * the "needs input" colour. Ink and not hue because this is a WORD
  * (the rule #221 established), and plain at zero, since "nothing is waiting" is
  * not news that deserves a colour.
  */

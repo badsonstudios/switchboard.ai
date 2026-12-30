@@ -262,8 +262,8 @@ such a folder, and missing usage totals for those sessions.
 
 **I'm hearing notification sounds and don't know why.**
 Every session that needs permission, needs input, finishes, or crashes makes a
-sound. Open the Events drawer — the tab on the right edge, or `Ctrl+E` — and it
-names the session. Silence
+sound. The session's row is lit in the Sessions list, and `Ctrl+Space` takes you to
+it. Silence
 everything with the 🔔 chip in the title bar.
 
 **A banner says nothing in this workspace will be saved.**
@@ -408,8 +408,8 @@ to the log saying what it repaired, so a workspace that comes back subtly
 different is always explainable after the fact.
 
 **A pop-out window vanished after I unplugged a monitor.**
-It was rescued back onto a visible screen. Plug the monitor back in and Events
-will offer to restore the layout.
+It was rescued back onto a visible screen. Plug the monitor back in and a banner
+over your sessions will offer to restore the layout.
 
 **A pop-out window died — closed from the task bar, killed, or crashed — and
 its session is nowhere.**

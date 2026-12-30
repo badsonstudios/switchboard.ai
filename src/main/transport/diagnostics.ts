@@ -19,7 +19,7 @@
 //     NDJSON decoder's counters exist because that failure is undiagnosable
 //     after the fact, and counters nobody prints are counters nobody reads.
 //
-//  3. **Not the Events panel.** DESIGN 5.12's contract is one item per session,
+//  3. **Not the user's own list.** DESIGN 5.12's contract is one item per session,
 //     resolved-means-gone, ordered by the attention queue. A parse failure is
 //     not addressed to the user, cannot be resolved by them, and would either
 //     evict a real attention item or queue behind one. This channel is for the

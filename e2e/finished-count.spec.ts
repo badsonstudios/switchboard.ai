@@ -3,8 +3,8 @@
 //
 // The owner: "It still says 'Need you' at the top, even though I viewed the
 // sessions … it doesn't really need me." A finished session was counted with
-// the ones holding a permission, and only the jump hotkey and the Events list
-// counted as having looked.
+// the ones holding a permission, and only the jump hotkey and the Events
+// panel (removed since, issue 2334) counted as having looked.
 //
 // Real app, because the claim is about real clicks: that the ordinary ways of
 // going to a session reach main's acknowledge, and that none of them can
@@ -63,7 +63,7 @@ test.describe('two counts: need you, and finished (#1219)', () => {
     await expect(row(w, first)).toHaveAttribute('data-needs-you', 'false');
     await expect(w.locator('nav .rail-row[data-finished="true"]')).toHaveCount(2);
 
-    // GO TO ONE, the ordinary way: click it in the list. No Events panel.
+    // GO TO ONE, the ordinary way: click it in the list.
     await row(w, first).click();
     await expect(w.locator('.dv-active-tab')).toContainText(first);
     await expect(finishedTotal(w)).toHaveText('1 finished', { timeout: 15_000 });

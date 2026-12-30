@@ -2187,16 +2187,10 @@ const api = {
   events: {
     list: (): Promise<unknown[]> => ipcRenderer.invoke('events:list'),
     ack: (sessionId: string): Promise<void> => ipcRenderer.invoke('events:ack', sessionId),
-    /**
-     * Remove ONE row.
-     *
-     * `eventId` since P2-E13-05: a session can own more than one row now (its
-     * own status, plus a `dispatch-result` for each session it dispatched), so
-     * dismissing by session alone would take the lot. Optional so a caller that
-     * knows only a session keeps the old meaning.
-     */
-    dismiss: (sessionId: string, eventId?: number): Promise<void> =>
-      ipcRenderer.invoke('events:dismiss', sessionId, eventId),
+    /** "Mark as seen" on ONE crash, loop or returned review: out of the counts, its notice stays */
+    seen: (eventId: number): Promise<void> => ipcRenderer.invoke('events:seen', eventId),
+    /** "Got it" on ONE loop or returned review: its notice goes. By row: a session can own several */
+    dismiss: (eventId: number): Promise<void> => ipcRenderer.invoke('events:dismiss', eventId),
     /** the FULL current list on every change (adds, replacements, removals) */
     onChanged: (cb: (list: unknown[]) => void): (() => void) => {
       const h = (_e: unknown, l: unknown[]) => cb(l);

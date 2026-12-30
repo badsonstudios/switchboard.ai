@@ -110,11 +110,11 @@
  * THE SASHES LIE OVER THE CARDS, AND UNDER EVERYTHING THAT OPENS OVER THE DOCK
  * (issue 2253). dockview gives them `z-index: 99`, and nothing between a sash and
  * the page makes a layer of its own, so each one was a 4px line on top of every
- * dialog (50 and up), menu (49 and up) and the Events drawer (40): a click there
+ * dialog (50 and up) and menu (49 and up): a click there
  * took hold of the divider. A tab of Settings that happened to have one across its
  * middle could not be clicked at all, which is how a Linux run found it.
  *
- * Over what a card draws in itself (up to 31), under the drawer and the dock's own
+ * Over what a card draws in itself (up to 31), under the dock's own
  * overlays (40). The same selector as dockview's; this file is loaded after it.
  */
 .dv-split-view-container .dv-sash-container .dv-sash {

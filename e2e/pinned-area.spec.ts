@@ -257,7 +257,7 @@ test.describe('pinned cards stay on screen (issue 2253)', () => {
     await expect.poll(() => tabsOn(w)).toEqual(['four*', 'three*']);
   });
 
-  test('no divider lies over a window, a menu or the drawer that is open', async () => {
+  test('no divider lies over a window, or a menu that is open', async () => {
     test.setTimeout(150_000);
     const home = await pinnedBeforeTheUpdate('four', 'one');
     a = await launchApp({ home });
@@ -299,11 +299,6 @@ test.describe('pinned cards stay on screen (issue 2253)', () => {
     await upper.getByTestId('card-menu-button').click();
     await covered('the menu of a card', '[data-testid="card-menu"]');
     await w.keyboard.press('Escape');
-
-    await palette(w, 'Show or hide the events drawer');
-    await covered('the Events drawer', '[data-testid="events-drawer"]');
-    await palette(w, 'Show or hide the events drawer');
-    await expect(w.getByTestId('events-drawer')).toHaveCount(0);
 
     // the window with all of a command (issues 2203 and 2216)
     await expect(upper.getByPlaceholder(/^Message .+…$/)).toBeVisible({ timeout: 25_000 });

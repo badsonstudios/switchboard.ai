@@ -10,8 +10,8 @@
 // window can ask for and PUSHES what arrives later.
 //
 // It owns no storage of its own. The list lives in the workspace file, because a
-// repair the user has not seen yet has to survive them quitting without opening
-// the drawer — the reasoning is written out on `HistoryRepairNotice`. This class
+// repair the user has not seen yet has to survive them quitting without having
+// read it — the reasoning is written out on `HistoryRepairNotice`. This class
 // is the read-modify-write plus the dedupe, the cap and the announcement.
 import {
   HistoryRepairNotice,
@@ -44,8 +44,8 @@ export class HistoryRepairLog {
    * notice. That is also what makes a dismissal final — nothing re-adds it,
    * because by then the state that produced it is gone.
    *
-   * Silently DROPPED past the cap rather than rotated: the notice slot is a
-   * corner of the events drawer, a workspace with eleven simultaneous history
+   * Silently DROPPED past the cap rather than rotated: the notices are
+   * banners over the workspace, a workspace with eleven simultaneous history
    * repairs has a bigger problem than the eleventh notice, and both producers
    * already write every one of them to the log. Rotating would also mean a user
    * watching the screen sees a notice replace one they had not read.

@@ -464,7 +464,7 @@ describe("a group's roll-up (#1351, #1196)", () => {
     expect(waitRollup([])).toEqual({ approval: 0, question: 0, crashed: 0, looping: 0, waiting: 0, working: 0, background: 0 });
   });
 
-  it('a crashed session is its own part — never "waiting", never "calm", counted or not', () => {
+  it('a crashed session is its own part — never "waiting", never "calm"', () => {
     const members = [{ id: 'x', status: 'crashed' }, { id: 'y', status: 'done' }];
     const r = waitRollup(members, (id) => id === 'x');
     expect(r).toMatchObject({ crashed: 1, waiting: 1 });
@@ -475,6 +475,13 @@ describe("a group's roll-up (#1351, #1196)", () => {
     ]);
     // an approval or a question still outranks it
     expect(rollupLead(waitRollup(of('crashed', 'needs-input')))).toBe('question');
+  });
+
+  it('a crash marked as seen is in no count, so the box says calm like the others (issue 2334)', () => {
+    const r = waitRollup([{ id: 'x', status: 'crashed' }], () => false);
+    expect(r.crashed).toBe(0);
+    expect(rollupLead(r)).toBeUndefined();
+    expect(rollupParts(r)).toEqual([{ key: 'rail.calm' }]);
   });
 
   it('counts a session the count lit for something else as waiting, so the line matches the washed rows', () => {

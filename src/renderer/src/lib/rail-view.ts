@@ -21,7 +21,7 @@
 //   callCounts()              how many demands are still ON YOUR PLATE, by what
 //                             is said of them. Drives the footer, the strip's
 //                             line and the app's badge, and it counts the
-//                             Events window's own list, so dismissing an event
+//                             feed, so marking something as seen
 //                             decrements it. See `lib/queue`'s `callingCards`.
 //
 // Kept free of React and of colors: the component turns `token` into
@@ -256,7 +256,7 @@ export function presentStatus(status?: string): StatusPresentation {
 }
 
 /**
- * The word an Events-drawer row (and the missed-events digest) prints for an
+ * The word the missed-events digest prints for an
  * attention event's kind. #1591: these said "needs input", "needs permission",
  * "Done." and "Ready" long after the sessions list moved to question /
  * approval / waiting / calm in 0.8.125, so one state had two names side by
@@ -353,7 +353,7 @@ const QUIET: ReadonlySet<string> = new Set(['ended']);
  * ── WHAT THIS REPLACED ─────────────────────────────────────────────────────
  *
  * The treatment used to be `presentStatus(status).needsYou`, while the counters
- * read the Events window (#621). The two parted whenever the user acted on an
+ * read the feed (#621). The two parted whenever the user acted on an
  * event without the session's status moving — and the commonest way to do that
  * is to LOOK at a finished session, which relaxes its event from `done` to
  * `ready` and leaves its status at `done`. Every finished session the user had
@@ -592,7 +592,7 @@ export interface WaitRollup {
  * a returned review on an idle author, which `waitPaint` washes in the
  * waiting gold — counts as waiting. `lit`: is it in a count (`callingCards`,
  * `finishedCards`); omitted, only the states are counted. The totals (the rail's
- * footer, the strip's own line, the badge) count the Events window's list, which
+ * footer, the strip's own line, the badge) count who calls, which
  * is the other question (#621).
  */
 export function waitRollup(
@@ -624,7 +624,9 @@ export function waitRollup(
       continue;
     }
     if (status === 'crashed') {
-      r.crashed += 1;
+      // by the count, as every other place has it: one marked as seen still
+      // reads "crashed" on its row, and nothing adds it up (issue 2334)
+      if (!lit || s.id === undefined || lit(s.id)) r.crashed += 1;
       continue;
     }
     // a lit session counts as waiting only if it could be: an ended one is
@@ -727,8 +729,8 @@ export function rollupQuietParts(r: WaitRollup): RollupWordPart[] {
  * the footer of the list, the strip's line, the app's badge and what a folded row
  * says of what is under it.
  *
- * `calls` is `lib/queue`'s `callingCards`: the cards the Events window still
- * lists something for, and those that hold an approval or a question now.
+ * `calls` is `lib/queue`'s `callingCards`: the cards the feed still
+ * has an unseen row for, and those that hold an approval or a question now.
  */
 export function callCounts(sessions: ReadonlyArray<{ id: string }>, calls: CallingCards): Record<SessionCall, number> {
   const n: Record<SessionCall, number> = { needs: 0, crashed: 0, looping: 0, waiting: 0 };

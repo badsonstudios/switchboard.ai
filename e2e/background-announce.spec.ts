@@ -22,7 +22,8 @@ import {
   findFile,
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
+  eventKinds,
+  expectQueue,
   poll,
   streamPrompter,
   tempProjectFolder,
@@ -140,9 +141,9 @@ test.describe('a background session is not announced as finished (#1764)', () =>
     expect(fired[0].cardId).toBe(await cardId());
   });
 
-  // #1773: the Events panel and the Ctrl+Space queue read the feed, which still
-  // files the held `done` row; they used to list it while the job ran.
-  test('the Events panel and Ctrl+Space leave it out while the job runs', async () => {
+  // #1773: the status bar's count and the Ctrl+Space queue read the feed, which
+  // still files the held `done` row; they used to count it while the job ran.
+  test('the count and Ctrl+Space leave it out while the job runs', async () => {
     test.setTimeout(120_000);
     const { w, title } = await start();
     const home = a!.home;
@@ -156,26 +157,25 @@ test.describe('a background session is not announced as finished (#1764)', () =>
     await w.getByRole('button', { name: '+ session' }).click();
     await expect(w.getByText(otherTitle).first()).toBeVisible({ timeout: 25_000 });
     await w.getByRole('tab', { name: new RegExp(otherTitle) }).click();
-    await openEventsDrawer(w);
-    const rows = w.locator('aside [data-event-kind]');
-    await expect(rows).toHaveCount(0);
+    await expectQueue(w, 0);
 
-    // long enough to look at the panel and press the hotkey under full-suite load
+    // long enough to look at the count and press the hotkey under full-suite load
     await streamPrompter(a!)(title, `!bgquiet 20 ${JOB}`);
     await expect(tab(w, title).locator('[data-tab-state]')).toHaveText('background', { timeout: 30_000 });
     // the turn's end has been filed by now: the hold's line is written as the
     // feed's row reaches the notifier
     await poll(() => (lines(home, HELD).length > 0 ? true : null), 15_000);
-    await expect(rows).toHaveCount(0);
-    await expect(w.locator('aside [data-next="true"]')).toHaveCount(0);
+    expect(await eventKinds(w)).toEqual(['done']); // filed, and still counted nowhere
+    await expectQueue(w, 0);
     await w.keyboard.press(`${MOD}+Space`);
     await expect(w.locator('.dv-active-tab')).toContainText(otherTitle);
     // still mid-job: everything above was read while it ran
     await expect(tab(w, title).locator('[data-tab-state]')).toHaveText('background');
 
-    // the job ends and nothing follows: the finished row is listed after all
+    // the job ends and nothing follows: the finished turn is counted after all
     await expect(tab(w, title).locator('[data-tab-state]')).toHaveText('waiting for you', { timeout: 40_000 });
-    await expect(rows).toHaveCount(1, { timeout: 15_000 });
-    await expect(rows.first()).toContainText(title);
+    await expectQueue(w, 1, 'done');
+    await w.keyboard.press(`${MOD}+Space`);
+    await expect(w.locator('.dv-active-tab')).toContainText(title);
   });
 });

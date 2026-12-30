@@ -4,7 +4,7 @@
 // answers "is the window open, and how many have been held", and the list itself
 // was left for this item. `WorkspaceStore.clearSuppressed` has been sitting
 // there with no caller for the same reason — "it clears on review" is this
-// item's done-when, and the surface that reviews it is the drawer.
+// item's done-when, and the surface that reviews it is the banner over the workspace.
 //
 // TWO CHANNELS, AND THIS FILE EXISTS SO THEY CAN BE TESTED. `quietState` is
 // registered inline in `index.ts`, which is fine for a three-line reader; a

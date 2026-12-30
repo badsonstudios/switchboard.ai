@@ -80,9 +80,9 @@ import { ActivityBar } from './components/ActivityBar';
 import { ActivityViewHost } from './components/ActivityColumn';
 import { SessionGrid, GridController } from './components/SessionGrid';
 import type { SwitchboardApi } from '../../preload';
-import type { HistoryRepairNotice } from '../../shared/history-repair';
-import { EventDto } from './components/EventsPanel';
-import { EventsDrawer } from './components/EventsDrawer';
+import { followHistoryRepairs } from './lib/history-repairs';
+import type { EventDto } from './model/types';
+import { ShellNotices } from './components/ShellNotices';
 import { Usage, CliCost, addUsage, sumCostUsd, ZERO_USAGE, seedUsageEntry, applyUsagePush } from './lib/usage';
 import type { PlanLimitWindow } from '../../shared/usage-report';
 import { loadUiState, uiGet, uiSet } from './lib/ui-state';
@@ -116,9 +116,6 @@ import { answerHeld } from './lib/answer-held';
 import { memberViews } from './lib/permission-batches';
 import type { PermissionRequestDto } from '../../shared/ipc/permissions';
 import { ledgerAdmits } from './lib/held-permissions';
-import type { EventsFilter } from './lib/events-v2';
-import type { SuppressedEvent } from '../../shared/suppressed';
-import { buildDigest } from './lib/digest';
 import { PinsNotice } from './components/PinsNotice';
 import { UpgradeNotice } from './components/UpgradeNotice';
 import { hasUpgradeSummary, loadUpgradeSummary, showUpgradeSummary } from './lib/upgrade-summary';
@@ -483,13 +480,6 @@ export function App(): React.JSX.Element {
     uiSet(WORKING_LOOK_KEY, look);
     setWorkingLook(look);
   }, []);
-  // The events drawer (P2-E14-01, Shape B). Collapsed by default and, unlike
-  // the rail, DELIBERATELY NOT PERSISTED: the rail is a layout preference, this
-  // is a surface you open to read the queue and shut again — the same category
-  // as the find bar and the palette, neither of which comes back on relaunch.
-  // Not persisting is also what makes "default collapsed" true of every launch
-  // rather than only of the first one.
-  const [eventsOpen, setEventsOpen] = useState(false);
   // command palette (E9-02) — deliberately NOT persisted: it opens on demand
   const [paletteOpen, setPaletteOpen] = useState(false);
   // About / build identity (E15-15) — same deal, on demand only
@@ -506,11 +496,11 @@ export function App(): React.JSX.Element {
   const [betaUpdates, setBetaUpdates] = useState(false);
   // ── the install (E19-04) ─────────────────────────────────────────────────
   // Progress lives here rather than in the dialog because it OUTLIVES the
-  // dialog: a cancelled download leaves the offer standing in the events
-  // panel, and the panel is App's to render.
+  // dialog: a cancelled download leaves the offer standing in a banner
+  // (`ShellNotices`).
   const [installStatus, setInstallStatus] = useState<UpdateInstallStatus | null>(null);
   // The one-shot "you're now on vX" the previous run earned, and the "still on
-  // offer" nudge. Both render in the events panel; both are dismissible and
+  // offer" nudge. Both are a banner over the workspace; both are dismissible and
   // neither survives a relaunch (the handshake is consumed by main on read).
   const [updateNotice, setUpdateNotice] = useState<{
     kind: 'installed' | 'available';
@@ -595,40 +585,24 @@ export function App(): React.JSX.Element {
     });
   }, []);
   const [quietState, setQuietState] = useState<QuietState | null>(null);
-  // Attention events (E9-03). This subscription used to live inside
-  // EventsPanel; it moved up here because the queue is the SINGLE ordering
-  // authority — two independent subscriptions to events:changed could hand the
-  // panel and the Ctrl+Space walk different lists, and then the highlighted
-  // "next" row would not be where the hotkey actually takes you.
+  // Attention events (E9-03). The queue in the store is the SINGLE ordering
+  // authority: what is counted, lit and walked by Ctrl+Space comes from there.
   // Events and the walk cursor live in the STORE (P2-E15-07). They used to be
   // state plus a shadowing ref, because a keydown arriving before React
   // re-rendered had to see the session that just called. The store's
   // getState() is synchronous, so the requirement is met by the state layer
   // rather than by every component remembering to keep a ref in sync.
   const events = useSyncExternalStore(subscribeStore, () => sessionStore.getState().events);
-  const visited = useSyncExternalStore(subscribeStore, () => sessionStore.getState().visited);
-  // What the Events panel LISTS (#1773): the feed minus the finished row of a
-  // session still running something in the background, which the rail calls
-  // "background" and not "waiting for you". The reveal below keeps the raw
-  // feed on purpose: it marks that row seen so it never acts on it later.
-  const listedEvents = useSyncExternalStore(subscribeStore, () => sessionStore.getListedEvents());
-  // The same list minus the sessions silenced by E9-10's `none` — what the
-  // panel's next-up highlight has to be computed from, or it would point at a
-  // row Ctrl+Space will skip. The panel still LISTS them: the feed is the log.
-  const attentionFeed = useSyncExternalStore(subscribeStore, () =>
-    sessionStore.getAttentionEvents()
-  );
-  // ...and its DEPTH, for §5.14's status-bar readout (P2-E14-01). The store's
-  // own memoized queue rather than a length counted here, so the bar, the
-  // drawer's tab and `commandContext`'s `attentionCount` are all the same
-  // number from the same authority — the identity is stable between pushes,
-  // which is what useSyncExternalStore requires.
+  // The queue's DEPTH, for §5.14's status-bar readout (P2-E14-01). The store's
+  // own memoized queue rather than a length counted here, so the bar and
+  // `commandContext`'s `attentionCount` are the same number from the same
+  // authority: the identity is stable between pushes, which is what
+  // useSyncExternalStore requires.
   const attentionDepth = useSyncExternalStore(
     subscribeStore,
     () => sessionStore.getQueue().length
   );
-  // ...and its HEAD's kind, so the bar is tinted by the same fact the drawer's
-  // tab is. Both snapshots are primitives off the one memoized queue, so
+  // ...and its HEAD's kind, which is what the bar is tinted by. Both snapshots are primitives off the one memoized queue, so
   // neither can hand useSyncExternalStore a fresh identity on every render.
   const attentionHottest = useSyncExternalStore(
     subscribeStore,
@@ -636,10 +610,8 @@ export function App(): React.JSX.Element {
   );
   // The cards that call the user, and why (#621, issue 2341): the ONE input
   // behind every count of them: the footer of the list, the strip's line, the
-  // badge on the app's icon. Off the store's own memoized map rather than recomputed here, for the reason `attentionDepth` is: three readers compare
-  // it by identity, and it has to move on the same push the Events list does,
-  // or a dismissal would clear the list and leave the counters behind — which
-  // is exactly what it did before.
+  // badge on the app's icon. Off the store's own memoized map rather than recomputed here, for
+  // the reason `attentionDepth` is: three readers compare it by identity.
   const calls = useSyncExternalStore(subscribeStore, () => sessionStore.getCalls());
   // ...and the second count (#1219): finished work nobody has looked at
   const finished = useSyncExternalStore(subscribeStore, () => sessionStore.getFinishedCards());
@@ -739,28 +711,7 @@ export function App(): React.JSX.Element {
     () => (permissionBatch ? memberViews(permissionBatch, sessions) : []),
     [permissionBatch, sessions]
   );
-  // Answer ONE held request from a surface that is not its card — the grouped
-  // card (P2-E9-11) and the Events rows (P2-E14-02). One function, so the two
-  // cannot disagree about what a `false`, a refusal or a rejection means.
-  const decideHeld = React.useCallback(
-    (
-      requestId: string,
-      decision: 'allow' | 'deny',
-      /**
-       * The user's objection text on a deny (#973). THIS PARAMETER NOT EXISTING
-       * was the whole of the deny-with-feedback gap: `decidePermission` has
-       * accepted a `reason` since the stream transport landed and main has
-       * always sent it as the denial `message`, and this signature — the one
-       * every non-card surface funnels through — dropped it on the floor.
-       * `decideBatch` below deliberately never passes one; see its header.
-       */
-      reason?: string
-    ) => {
-      // what each answer means, and why nothing is dropped here: `lib/answer-held`
-      void answerHeld(bridge.sessions, requestId, decision, reason);
-    },
-    [bridge]
-  );
+  // Answer the grouped card's requests (P2-E9-11).
   const decideBatch = React.useCallback(
     (requestIds: readonly string[], decision: 'allow' | 'deny') => {
       // One call PER REQUEST, on the same channel the card's own bar uses
@@ -774,43 +725,12 @@ export function App(): React.JSX.Element {
       // attributed to the user, in their own words, on every one of them, and on
       // at least N-1 it would be about something else. The batch bar's own
       // header carries the long version.
-      for (const requestId of requestIds) decideHeld(requestId, decision);
+      //
+      // What each answer means, and why nothing is dropped here: `lib/answer-held`.
+      for (const requestId of requestIds) void answerHeld(bridge.sessions, requestId, decision);
     },
-    [decideHeld]
+    [bridge]
   );
-  // An Events row's "Allow all" (P2-E14-02): the card bar's "Allow all (this
-  // session)", from outside the card. The same two writes the card makes, in
-  // the same order: the renderer's grant first, so a request already in
-  // flight is auto-allowed by the card's intake when it lands, then main's, so
-  // future ones are answered at the server with no bar, event or beep.
-  //
-  // Then EVERY request the session is already holding, not only the one on the
-  // row. The card's bar only has to answer its head, because its queue shows
-  // the rest one by one; the row shows one and a "+N more", and an "Allow all"
-  // that left the other N parked would be a lie told in the button's own name.
-  // Questions are not in `requestIds` (`heldFor` keeps them out): a standing
-  // grant does not answer a question (#563).
-  //
-  // One session only, which is what separates this from the grouped card's
-  // refusal to offer it: that card would write N grants from one click.
-  const allowAllFromEvents = React.useCallback(
-    (liveId: string, requestIds: readonly string[]) => {
-      sessionStore.setAllowAll(liveId);
-      void bridge.sessions?.allowAllSession?.(liveId)?.catch(() => {});
-      for (const requestId of requestIds) decideHeld(requestId, 'allow');
-    },
-    [bridge, decideHeld]
-  );
-  // The whole ledger, for the Events rows to join by live id (P2-E14-02).
-  const heldPermissions = useSyncExternalStore(
-    subscribeStore,
-    () => sessionStore.getState().pendingPermissions
-  );
-  // §5.12's filters. Here, not in the panel, because the drawer unmounts the
-  // panel whenever it shuts and a choice that reset on every open would not be
-  // a choice. Not persisted: it is a view of right now.
-  const [eventsFilter, setEventsFilter] = React.useState<EventsFilter>('all');
-  const railCardIds = React.useMemo(() => railFlat.map((s) => s.id), [railFlat]);
   // The one subscription behind the ledger. Deliberately the same three
   // primitives the cards use — a live push, a resolution, and the replay for
   // whatever arrived before we subscribed (E10-04 review P0#3: a missed push
@@ -1700,7 +1620,7 @@ export function App(): React.JSX.Element {
   // `latestWins` drops a response that a newer one has already overtaken;
   // without it a stale snapshot can permanently overwrite a terminal status
   // like `needs-permission`, and nothing ever arrives to heal it (#251). The
-  // events list at the bottom of this file guards the neighbouring case — a
+  // feed's subscription in this file guards the neighbouring case — a
   // PUSH beating a `list()` still in flight — and keeps its own guard; this one
   // is pull-vs-pull and the two are not interchangeable.
   //
@@ -1934,110 +1854,19 @@ export function App(): React.JSX.Element {
     return () => off?.();
   }, []);
 
-  // WHAT THE APP CHANGED ABOUT A CARD'S CONVERSATION HISTORY (#539) — a
-  // conversation the repair sweep adopted for an orphaned card, or one a card
-  // ceded because two cards pointed at it.
-  //
-  // ASKED FOR AND SUBSCRIBED TO, because the two producers straddle this
-  // window's life: a cede is decided during the workspace load, before any
-  // window exists, so it is already true at mount; an adoption happens when a
-  // card starts, which can be minutes later. MAIN holds the durable list — this
-  // is a view of it — and `dismissHistoryRepair` is what empties it, so a notice
-  // survives a quit the user never noticed it and a dismissal survives a
-  // relaunch.
-  const [historyRepairs, setHistoryRepairs] = useState<HistoryRepairNotice[]>([]);
+  // What the app changed about a card's conversation without being asked (#539):
+  // the card says it, and the banner until that card has been on screen.
   useEffect(() => {
-    void bridge.sessions
-      ?.historyRepairs?.()
-      // `answered` before `??` (#440): a refusal is neither null nor undefined,
-      // so it walks straight through `?? []` and lands in state as the list —
-      // and the next render maps over it.
-      .then((list) => setHistoryRepairs(answered(list) ?? []))
-      // a refused channel is a missing notice, never an unhandled rejection —
-      // and never a reason to drop one a push has already delivered
-      .catch(() => undefined);
-    const off = bridge.sessions?.onHistoryRepair?.((notice) =>
-      // de-duplicated by id: a push that raced the initial read would otherwise
-      // put the same notice in the slot twice
-      setHistoryRepairs((prev) => (prev.some((n) => n.id === notice.id) ? prev : [...prev, notice]))
-    );
-    return () => off?.();
+    return followHistoryRepairs();
   }, []);
 
   // DISPATCHES LOST BEFORE THEY STARTED (#1417) — a dispatched card that never
   // started before the quit has no record, so this launch's restore dropped it.
-  // The grid reports them once; this is the only place they are kept. Nothing
+  // The grid reports them once, and a banner says them, since the card a notice
+  // could have been on is gone. This is the only place they are kept. Nothing
   // is written down, by decision: the notice is for THIS relaunch, and "Got
   // it" is the whole of its life.
   const [lostDispatches, setLostDispatches] = useState<LostDispatch[]>([]);
-
-  // WHAT QUIET HOURS HELD WHILE NOBODY WAS TOLD (P2-E14-05c) — the missed-events
-  // digest, read from the durable list #482 writes.
-  //
-  // The same straddle as the repairs above, and more so: almost every record in
-  // this list was written while no window existed at all, which is the whole
-  // point of a digest. So it is ASKED FOR at mount, and SUBSCRIBED TO for the
-  // case that looks odd until you have seen it — a drawer left open at 03:00
-  // while the window is still holding things.
-  const [held, setHeld] = useState<SuppressedEvent[]>([]);
-  useEffect(() => {
-    void bridge.notifications
-      ?.listSuppressed?.()
-      // `answered` before `??` (#440), as the repairs do
-      .then((list) => setHeld(answered(list) ?? []))
-      // A digest that cannot be read is a digest that is not shown. It is never
-      // an unhandled rejection and never a reason the panel below it fails to
-      // render — "digest breakage never blocks or delays live events" (#483).
-      .catch(() => undefined);
-    const off = bridge.notifications?.onSuppressed?.((rec) =>
-      // de-duplicated by id, for the push-races-the-read reason above. The ids
-      // are unique across restarts precisely so this comparison is sound.
-      setHeld((prev) => (prev.some((e) => e.id === rec.id) ? prev : [...prev, rec]))
-    );
-    return () => off?.();
-  }, []);
-
-  const digest = React.useMemo(() => buildDigest(held), [held]);
-
-  /**
-   * Review the digest: clear exactly the ids it accounted for.
-   *
-   * Optimistic, then reconciled with main's answer. The optimism is what keeps
-   * a 200-row clear from feeling broken; the reconciliation is what makes a
-   * REFUSED clear correct — main answers with the list that survived, so a
-   * malformed ask puts the digest straight back rather than leaving the UI
-   * asserting an emptiness the store never agreed to.
-   */
-  const reloadHeld = React.useCallback(() => {
-    void bridge.notifications
-      ?.listSuppressed?.()
-      .then((list) => setHeld(answered(list) ?? []))
-      .catch(() => undefined);
-  }, []);
-
-  const clearDigest = React.useCallback(
-    (ids: readonly string[]) => {
-      if (ids.length === 0) return;
-      const drop = new Set(ids);
-      setHeld((prev) => prev.filter((e) => !drop.has(e.id)));
-      void bridge.notifications
-        ?.clearSuppressed?.(ids)
-        .then((res) => {
-          const answer = answered(res);
-          if (answer) setHeld(answer.remaining);
-          // A REFUSAL is not an answer (#440: `answered` gives `undefined` for
-          // one), and neither is a channel that is not there. The optimistic
-          // drop has already happened, so doing nothing here would leave the UI
-          // asserting an emptiness the store never agreed to — the exact failure
-          // the reconcile exists to prevent. Re-read instead.
-          else reloadHeld();
-        })
-        // Same for a rejected invoke. Never an unhandled rejection, and never a
-        // digest silently blanked by a call that did not land.
-        .catch(() => reloadHeld());
-    },
-    [reloadHeld]
-  );
 
   useEffect(() => {
     void refreshSessions();
@@ -2660,9 +2489,6 @@ export function App(): React.JSX.Element {
           toggleMaximize: (cardId) => grid.current?.toggleMaximize(cardId),
           toggleRail,
           toggleActivityView,
-          // A toggle, not an open: the same chord that shows the queue puts it
-          // away again, which is what every other view toggle in this set does.
-          toggleEventsDrawer: () => setEventsOpen((v) => !v),
           openPalette: () => {
             measureToPaint('palette-open'); // #923
             setPaletteOpen(true);
@@ -2864,7 +2690,6 @@ export function App(): React.JSX.Element {
   const railBindingLabel = formatBinding(bindingFor(commands, 'view.rail'), platform);
   const paletteBindingLabel = formatBinding(bindingFor(commands, 'palette.open'), platform);
   const queueBindingLabel = formatBinding(bindingFor(commands, 'attention.next'), platform);
-  const eventsBindingLabel = formatBinding(bindingFor(commands, 'view.events'), platform);
   const layoutBindingLabel = formatBinding(bindingFor(commands, 'layout.cycleMode'), platform);
   // the palette reads the SAME context the dispatcher does, at open time
   // ONE builder for both readers (the palette at open time, the dispatcher at
@@ -4166,6 +3991,25 @@ export function App(): React.JSX.Element {
       <PinsNotice />
       {/* one time, after the upgrade to one PM for each project (issue 2260) */}
       <UpgradeNotice />
+      {/* the app's own news: an update, a monitor that is back, a dispatch that
+          was lost, what quiet hours held back (issue 2334) */}
+      <ShellNotices
+        updateNotice={updateNotice}
+        onUpdateNow={() => {
+          setUpdateNotice(null);
+          setUpdateOpen(true);
+        }}
+        onUpdateRead={() => setUpdateNotice(null)}
+        reconnectOffer={reconnectOffer}
+        onRestoreLayout={() => {
+          grid.current?.restoreRescuedPopouts();
+          setReconnectOffer(false);
+        }}
+        onDismissOffer={() => setReconnectOffer(false)}
+        lostDispatches={lostDispatches}
+        onLostDispatchRead={(cardId) => setLostDispatches((prev) => prev.filter((d) => d.cardId !== cardId))}
+        quiet={quietState}
+      />
       {/* #1143: the sessions, listed across the top instead of down the left.
           Gated INSIDE like the banners above so the shell column stays a
           flat list.
@@ -4237,12 +4081,8 @@ export function App(): React.JSX.Element {
           squeezed), and it is also why every one of those bars has to opt out
           by hand with `flexShrink: 0`. always-visible-notices.test.ts rosters
           them; this is the line that makes the roster necessary. */}
-      {/* `position: relative` is load-bearing (P2-E14-01): it is what the
-          events drawer's `position: absolute` is measured against. Without it
-          the drawer would resolve to the nearest positioned ancestor — the
-          viewport — and hang over the status bar and the strips, covering the
-          very readouts that are supposed to stay legible while it is open.
-          `always-visible-notices.test.ts` pins the pair. */}
+      {/* `position: relative`: what is placed absolutely in this row and has no
+          nearer anchor stays in it, instead of hanging off the window */}
       <div style={{ flex: 1, display: 'flex', minBlockSize: 0, position: 'relative' }}>
         <ActivityBar
           views={activityViewList}
@@ -4466,57 +4306,6 @@ export function App(): React.JSX.Element {
           sessionMenu={{ rename: renameCard, diff: openChanges, togglePin }}
           onDispatchesLost={setLostDispatches}
           closeWorktree={closeWorktree}
-        />
-        {/* Shape B: the panel's content, in an overlay drawer that is shut by
-            default. It is the LAST child of the workspace row and out of flow,
-            so the grid above it is laid out as if it were not there — which is
-            the item: the 220px this used to hold goes to the session grid in
-            every layout mode. App still owns the subscription and the walk
-            cursor (E9-03); the drawer is a shape, not a new home for state. */}
-        <EventsDrawer
-          open={eventsOpen}
-          onOpen={() => setEventsOpen(true)}
-          onClose={() => setEventsOpen(false)}
-          drawerBinding={eventsBindingLabel}
-          sessions={sessions}
-          events={listedEvents}
-          queueEvents={attentionFeed}
-          visited={visited}
-          queueBinding={queueBindingLabel}
-          onFocus={(id) => focusSession(id, { via: 'events' })}
-          onVisit={(eventId) => sessionStore.visit(eventId)}
-          held={heldPermissions}
-          onDecidePermission={decideHeld}
-          onAllowAllSession={allowAllFromEvents}
-          filter={eventsFilter}
-          onFilterChange={setEventsFilter}
-          railOrder={railCardIds}
-          reconnectOffer={reconnectOffer}
-          onRestoreLayout={() => {
-            grid.current?.restoreRescuedPopouts();
-            setReconnectOffer(false);
-          }}
-          onDismissOffer={() => setReconnectOffer(false)}
-          updateNotice={updateNotice}
-          onUpdateNow={() => {
-            setUpdateNotice(null);
-            setUpdateOpen(true);
-          }}
-          onDismissUpdateNotice={() => setUpdateNotice(null)}
-          incidents={serviceHealth?.incidents}
-          historyRepairs={historyRepairs}
-          onDismissHistoryRepair={(id) => {
-            // main owns the list — it outlives this window, so the dismissal has
-            // to as well. The local drop is what makes the click feel immediate.
-            bridge.sessions?.dismissHistoryRepair?.(id);
-            setHistoryRepairs((prev) => prev.filter((n) => n.id !== id));
-          }}
-          lostDispatches={lostDispatches}
-          onDismissLostDispatch={(cardId) =>
-            setLostDispatches((prev) => prev.filter((d) => d.cardId !== cardId))
-          }
-          digest={digest}
-          onClearDigest={clearDigest}
         />
       </div>
       <StatusBar

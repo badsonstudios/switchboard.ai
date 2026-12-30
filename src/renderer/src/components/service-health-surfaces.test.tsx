@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// The two surfaces the status record drives besides the banner (P2-E14-07):
-// the status-bar dot, and the incident notice in the Events panel.
+// The surface the status record drives besides the banner (P2-E14-07): the
+// status-bar dot, and the word beside it.
 //
-// Mounted through the REAL contribution and the REAL panel, because what is
+// Mounted through the REAL contribution, because what is
 // being checked is what a screen reader and a mouse actually find — a helper
 // returning the right key proves nothing about the DOM that renders it.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -12,8 +12,6 @@ import { initI18nForTests } from '../i18n/test-i18n';
 import { ServiceHealthStatus } from '../../../shared/service-health';
 import { statusBarItems } from '../extensibility/status-bar-items';
 import { StatusBarContext } from '../extensibility/contributions';
-import { EventsPanel } from './EventsPanel';
-import { V2 } from './events-panel-test-props';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -123,51 +121,30 @@ describe('the status-bar dot', () => {
   });
 });
 
-describe('the incident notice in the Events panel', () => {
-  const panel = (incidents?: { id: string; name: string; status: string }[]) => (
-    <EventsPanel
-      {...V2}
-      sessions={[]}
-      events={[]}
-      queueEvents={[]}
-      visited={new Set<number>()}
-      onFocus={() => {}}
-      onVisit={() => {}}
-      queueBinding="Ctrl+Space"
-      incidents={incidents}
-    />
-  );
+describe('an open incident', () => {
+  const incidents = [{ id: 'a', name: 'Elevated API errors', status: 'investigating', impact: 'major' as const }];
+  const word = (): HTMLElement | null => host.querySelector<HTMLElement>('[data-testid="service-health"] [role="status"]');
 
-  it('is absent while the provider is fine', async () => {
-    await mount(panel());
-    expect(host.querySelector('[data-events-notice="incident"]')).toBeNull();
+  // the page can go on saying "all systems operational" with an incident open:
+  // without a word of its own it was only in the tooltip (issue 2334)
+  it('has a word on the bar while the page still says all is well', async () => {
+    await mount(<>{item.render(ctx(health({ incidents })))}</>);
+    expect(word()?.textContent).toBe('provider incident');
+    expect(dot()?.getAttribute('title')).toContain('Elevated API errors');
   });
 
-  it('lists an open incident, politely announced', async () => {
-    await mount(panel([{ id: 'a', name: 'Elevated API errors', status: 'investigating' }]));
-    const card = host.querySelector<HTMLElement>('[data-events-notice="incident"]');
-    expect(card).not.toBeNull();
-    expect(card?.textContent).toContain('Elevated API errors');
-    const live = card?.querySelector('[role="status"]');
-    expect(live?.getAttribute('aria-live')).toBe('polite');
-  });
-
-  it('offers no buttons — an incident is not an offer', async () => {
-    await mount(panel([{ id: 'a', name: 'Elevated API errors', status: 'investigating' }]));
-    const card = host.querySelector<HTMLElement>('[data-events-notice="incident"]');
-    expect(card?.querySelectorAll('button')).toHaveLength(0);
+  it('is read out when it begins: the region is there before the word', async () => {
+    await mount(<>{item.render(ctx(health()))}</>);
+    const region = word();
+    expect(region?.textContent).toBe('');
+    await mount(<>{item.render(ctx(health({ incidents })))}</>);
+    expect(word()).toBe(region);
+    expect(region?.textContent).toBe('provider incident');
   });
 
   it('goes away when the incident resolves', async () => {
-    await mount(panel([{ id: 'a', name: 'Elevated API errors', status: 'investigating' }]));
-    await mount(panel([]));
-    expect(host.querySelector('[data-events-notice="incident"]')).toBeNull();
-  });
-
-  it('does not leave the panel claiming there is nothing to see', async () => {
-    // "Nothing to deal with right now" under an open provider incident reads as a
-    // panel that has not noticed
-    await mount(panel([{ id: 'a', name: 'Elevated API errors', status: 'investigating' }]));
-    expect(host.textContent).not.toContain('Nothing to deal with right now');
+    await mount(<>{item.render(ctx(health({ incidents })))}</>);
+    await mount(<>{item.render(ctx(health()))}</>);
+    expect(dot()?.textContent).toBe('●');
   });
 });

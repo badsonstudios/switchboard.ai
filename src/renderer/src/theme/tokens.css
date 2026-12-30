@@ -1210,6 +1210,11 @@ mark[data-feed-match-current] {
   outline-offset: 1px;
   border-radius: 4px;
 }
+/* inside its edge: it is as wide as the card, which would cut the ring off */
+.card-notices:focus-visible {
+  outline: 2px solid var(--status-working-ink);
+  outline-offset: -2px;
+}
 /* the region is a scroll container, not a control: no ring unless the keyboard
  * put focus there */
 [data-feed-region] {
@@ -1218,7 +1223,7 @@ mark[data-feed-match-current] {
 
 /* The rest of the app's keyboard path (#197, §5.32). #174 fixed the feed; this
  * is the same ring on the four surfaces the sweep covered — rail rows, the
- * urgency lamps, the view tabs (data-vtab, so dockview’s own tabs keep theirs), and the Events rows — plus the
+ * urgency lamps, the view tabs (data-vtab, so dockview’s own tabs keep theirs) — plus the
  * small controls that live inside them.
  *
  * Chromium already draws a default ring on a focused <button>, so this is not
@@ -1243,12 +1248,7 @@ mark[data-feed-match-current] {
 .wt-maker:focus-visible,
 .activity-btn:focus-visible,
 .doc-body:focus-visible,
-.event-open:focus-visible,
-.event-dismiss:focus-visible,
-.events-close:focus-visible,
-.events-tab:focus-visible,
-.events-btn:focus-visible,
-.events-body:focus-visible,
+.notice-btn:focus-visible,
 .doc-btn:focus-visible,
 .doc-status-btn:focus-visible,
 .diff-btn:focus-visible,
@@ -1267,14 +1267,6 @@ mark[data-feed-match-current] {
 .doc-status-btn:focus-visible {
   outline-offset: -2px;
 }
-/* the events drawer's scroll container: focusable so `Mod+E` has somewhere to
- * land and so the key handlers have a host, not a control — no ring unless the
- * keyboard put focus there. (0,1,0) against the (0,2,0) above, so the order of
- * these two does not matter; it reads better this way round. */
-.events-body {
-  outline: none;
-}
-
 /* composer working pulse (P2-E10-05) */
 @keyframes sb-pulse {
   0%, 100% { opacity: 0.35; }
@@ -1642,46 +1634,6 @@ mark[data-feed-match-current] {
 .worktree-notes-badge[aria-expanded='true'] {
   color: var(--text);
   border-color: var(--text);
-}
-/* ---- Events drawer rows (§5.12, #268) --------------------------------------
- *
- * A row you have already dealt with — kind `ready` — is the log tail rather
- * than the to-do list, and it recedes. It did that with `opacity: 0.82` on the
- * whole row, a number Dan tuned by hand (2026-07-26: "0.65 was too dim"), and
- * that is the mechanism this replaces rather than the intent.
- *
- * GROUP OPACITY IS NOT A DE-EMPHASIS, IT IS A CONTRAST CUT. It does not fade
- * the text toward the fill behind it; it fades the text AND the fill toward
- * whatever is behind BOTH — so every colour on the row loses ratio at once,
- * including the ones #265 had just measured. The row's task label
- * (`--muted` on `--panel2`) has 0.05 of headroom over AA to begin with: it is
- * 4.55:1 on nordic at full strength, so 0.82 put it at 3.61:1 and 5.54 -> 3.74
- * on daylight. RAISING the opacity does not rescue it — nordic needs 0.996
- * before `--muted` is legal again, i.e. no opacity at all — which is why this
- * takes the issue's other branch and says the same thing in tokens.
- *
- * The FILL is the exact colour the compositor already painted: 82% of
- * `--panel2` over the drawer's `--panel` is `#323846` on nordic and `#f6f8fa`
- * on daylight either way, so the row's box does not move or change shade. What
- * changes is that the ink is now a TOKEN CHOICE — the title steps one rung
- * down the neutral ladder (`--text` -> `--muted`) instead of being faded — and
- * every word on the row is back at its audited value. Named `var(--panel)`
- * rather than mixed into `transparent` for the `.collapsed-row` reason (#246):
- * the surface the promise depends on has to be computable. WHICH element
- * supplies it: the panel's own `<aside>`, painted `var(--panel)` in
- * `EventsPanel.tsx` inside a drawer that is the same — move the panel onto
- * another surface and this declaration has to move with it, or every ratio
- * measured off this rule is a fiction.
- *
- * It lives here rather than inline for the #206 reason: the pair carries a
- * contrast promise and tokens.drift.test.ts has to be able to read it. */
-.event-row {
-  background: var(--panel2);
-  color: var(--text);
-}
-.event-row[data-reviewed='true'] {
-  background: color-mix(in srgb, var(--panel2) 82%, var(--panel));
-  color: var(--muted);
 }
 
 /* ─── The §5.30 document viewer (P2-E16-02) ───────────────────────────────

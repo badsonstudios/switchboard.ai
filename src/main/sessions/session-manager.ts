@@ -1388,7 +1388,7 @@ export class SessionManager {
    * Direct mode broke every part of it. `streamStatusEvent` maps a
    * `can_use_tool` to `permission-held`, which lands here, and `apply` fans it
    * out to `onStatusChange` → `feed.ingest` → ATTENTION → the Notifier's
-   * `shell.beep()` and taskbar flash, plus an Events row. Per gated call. For a
+   * `shell.beep()` and taskbar flash, plus a lit row. Per gated call. For a
    * session the user explicitly told us to stop asking about.
    *
    * IT HAS TO BE HERE, and that is the whole design decision. The obvious home
@@ -1414,7 +1414,7 @@ export class SessionManager {
    * `(sessionId) => boolean`, which was enough while the only standing grant was
    * allow-all — a property of the SESSION. A per-file grant is a property of the
    * REQUEST, so the id alone cannot answer it, and without the message a granted
-   * call would still flash `needs-permission`, raise an Events row and beep one
+   * call would still flash `needs-permission`, light its row and beep one
    * message before the router answered it in the same tick.
    */
   setPermissionHoldSuppressor(

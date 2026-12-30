@@ -520,9 +520,8 @@ export interface StatusBarContext {
   serviceHealth?: ServiceHealthStatus | null;
   /**
    * How many sessions are waiting on a human — §5.14's fourth status-bar
-   * readout, built with P2-E14-01 because that item is what took the always-on
-   * Events column away. `lib/queue.ts` is the authority; this is its depth, the
-   * same number the drawer's tab shows.
+   * readout, built with P2-E14-01. `lib/queue.ts` is the authority; this is its
+   * depth.
    *
    * Optional for the same reason `serviceHealth` is: a bar rendered by a test
    * that does not care simply has no count.
@@ -532,9 +531,7 @@ export interface StatusBarContext {
   attentionBinding?: string;
   /**
    * The kind at the HEAD of that queue — the worst thing waiting — so the bar
-   * can be tinted by the same fact the drawer's tab is tinted by. Without it
-   * the two readouts sit inches apart saying the same number in different
-   * colours, which makes the status inks stop being a vocabulary.
+   * can be tinted by it.
    */
   attentionHottest?: EventDto['kind'] | null;
 }

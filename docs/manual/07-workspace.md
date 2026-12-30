@@ -71,9 +71,9 @@ marked as busy while one of them works, so you never have to open it to see that
 the bottom of the list totals **N need you** and **N finished** for the whole
 workspace, with what else calls you beside them (**1 stuck · 2 waiting for you**). When there is
 nothing to count, there is no total there at all. See [Which ones need you,
-and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished). Dismissing an entry in the [Events
-drawer](09-notifications.md#the-events-drawer) takes it out of those counts straight away, except for an
-approval or a question that is still open: that is counted until you answer it.
+and which have finished](02-sessions.md#which-ones-need-you-and-which-have-finished). [Marking a
+session as seen](09-notifications.md#seen-it-and-want-it-out-of-the-counts) takes it out of those counts straight away. An
+approval or a question that is still open is counted until you answer it.
 
 A row with a **dashed** edge is a session that is folded away: collapsed or
 hidden, still running, but not in the workspace. Click it and it comes back to
@@ -230,8 +230,8 @@ along the top of the window there is a two-part button, **◧ left** and
   is lit while it is away. Click either half to bring it back there, or press
   `Ctrl+B` to bring it back where it was. While it is away nothing lists your
   sessions, and nothing in the main area says **N need you**. The status bar
-  at the very bottom still shows how many are waiting, the Events drawer still
-  lists what needs you, and `Ctrl+1` to `Ctrl+9` and `Ctrl+Space` still work.
+  at the very bottom still shows how many are waiting, and `Ctrl+1` to
+  `Ctrl+9` and `Ctrl+Space` still work.
 
 The same choice is in **Settings** (`Ctrl+,`) under **Appearance ▸ Sessions
 list**, as two pictures: **On the left** and **Across the top**. It takes
@@ -396,8 +396,8 @@ were last looking at.
 ### Going to another project
 
 **Go to one of its sessions.** Click its row in the Sessions list, **Open session** on its
-line in [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place), its line in
-Events, choose it in the command palette, or press
+line in [Needs you](09-notifications.md#needs-you-everything-that-waits-in-one-place),
+choose it in the command palette, or press
 `Ctrl+Space` when it is the next one waiting. The project's workspace comes up
 with that session in front. Starting a new session in a project shows that
 project's workspace too.
@@ -416,7 +416,7 @@ that is in no project. Without any projects there is no mark.
 ### Sessions in a project that is not on screen
 
 They keep running, and everything they write is there when you come back. When
-one of them needs you, its row, Events and the notifications say so, as always. What it
+one of them needs you, its row, the counts and the notifications say so, as always. What it
 asks is in **Needs you** at the top of the list too, and answering it there doesn't switch project.
 Its card doesn't come forward and the screen doesn't change, **not even with
 [Always jump to it](#when-a-session-interrupts-you)**. If its card was folded
@@ -448,8 +448,8 @@ Click **⤢** in a card header to tear that session into its own window — usef
 for a second monitor. The session keeps running throughout; nothing restarts.
 
 - **Click a popped-out session anywhere in a list and its window comes to the
-  front.** That means its row in the Sessions list, its tab pill, its row in
-  Events, or **Go to** *session-name* in the command palette. The window comes forward
+  front.** That means its row in the Sessions list, its tab pill,
+  or **Go to** *session-name* in the command palette. The window comes forward
   whether it was behind the main window or behind another app, and if it was
   minimised it opens back up. That includes two sessions you have put side by
   side inside one pop-out. The session's pane then flashes briefly in the accent
@@ -506,8 +506,8 @@ for a second monitor. The session keeps running throughout; nothing restarts.
 
 Window positions are remembered. If a monitor is missing at startup,
 switchboard rescues any windows that were on it rather than losing them
-off-screen — and when that monitor comes back, Events offers a one-click
-**Restore** to put the layout back the way it was. It never moves your
+off-screen — and when that monitor comes back, a banner over your sessions offers a one-click
+**Restore** to put the layout back the way it was, or **Not now**. It never moves your
 pop-outs without asking.
 
 The main switchboard window is the one exception, and it works the way you'd
@@ -526,7 +526,7 @@ keeping its size. If a monitor goes away and the window is left somewhere no
 screen shows, it is brought back to the middle of your main monitor. Moving,
 resizing or auto-hiding the taskbar doesn't move the window to another monitor.
 
-If you use a screen reader, you don't have to keep checking Events for that
+If you use a screen reader, you don't have to go looking for that
 offer: a monitor coming back is something the app notices, not you, so the
 offer reads itself out as soon as it appears. It waits for a pause rather than
 interrupting — nothing has moved, and the offer keeps standing until you
@@ -587,10 +587,9 @@ top, a project also says how many of its sessions are folded away, such as
 
 ### Coming back
 
-Click a session and it returns: its row or pill in
-[the Sessions list](09-notifications.md#who-needs-you-in-the-sessions-list),
-or its entry in
-Events. It comes back to the **exact spot it left** — the same position among
+Click a session in
+[the Sessions list](09-notifications.md#who-needs-you-in-the-sessions-list), its row or its pill,
+and it returns. It comes back to the **exact spot it left** — the same position among
 its neighbours, on the same view tab you had open, and if it was in its own
 window, back into one. If the layout around it has changed enough that its old
 spot no longer exists, it comes back into the main grid rather than nowhere.
@@ -622,7 +621,7 @@ not running. Set to [Always jump to it](#when-a-session-interrupts-you), the wor
 session then takes your cursor, also while you type.
 
 A worker session you have **never opened** is not opened for you. When its PM can't
-show the question, it is only marked in the Sessions list and in Events.
+show the question, it is only marked in the Sessions list and listed in **Needs you**.
 
 *Its old spot* depends on where it was. If it shared a pane with other
 sessions, it comes back as a tab among them, in the same position, and the tab
@@ -635,7 +634,7 @@ working in stays the one in front.
 
 It reappears *without stealing your place*. Whatever you were typing in stays
 focused — the returning card waits for you rather than grabbing the screen. Its
-highlighted row in the Sessions list and the Events list are what tell you it's
+highlighted row in the Sessions list is what tells you it's
 waiting. (If you'd rather it
 *did* jump you straight there — or rather it didn't reappear at all — that's a
 setting: see [When a session interrupts you](#when-a-session-interrupts-you).)
@@ -664,7 +663,7 @@ workspace should look like, and then puts every session where it belongs.
 
 The mode is one choice for the whole app, and it acts on the
 [project on screen](#a-workspace-for-each-project). In Queue you see this
-project's waiting sessions; the ones in other projects are in Events.
+project's waiting sessions; the ones in other projects are lit in the Sessions list.
 
 Nothing is closed and nothing stops: a layout mode only moves sessions up and
 down the same four-rung ladder described above, so everything is still in the
@@ -804,12 +803,12 @@ There are four settings, from loudest to quietest:
 |---|---|
 | **Always jump to it** | its card comes back if it isn't in the workspace, you're taken straight to it — and **its window comes to the front**, even from another app (see below) |
 | **Jump if it's on screen** | you're taken to it *only* when you can already see its card. Otherwise your cursor stays where it is *(default)* |
-| **Never jump, just mark it** | nothing on screen moves at all. It is highlighted in the Sessions list and it joins the Events list, and that's the whole of it |
-| **Never jump, skip the queue** | as above, and it doesn't join the queue either: `Ctrl+Space` never stops there and it's never marked *next* |
+| **Never jump, just mark it** | nothing on screen moves at all. It is highlighted in the Sessions list and it is counted, and that's the whole of it |
+| **Never jump, skip the queue** | as above, and it doesn't join the queue either: `Ctrl+Space` never stops there, and the bar at the bottom doesn't count it |
 
 **All four are about the project on screen.** Switchboard never changes
 [project](#a-workspace-for-each-project) by itself. A session in a project that is not
-on screen is highlighted in the Sessions list and joins Events, and that is all, **Always
+on screen is highlighted in the Sessions list and is counted, and that is all, **Always
 jump to it** included.
 
 **Jump if it's on screen** is the default, and it's the one that reads as

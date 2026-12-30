@@ -1,7 +1,7 @@
 // The guard on a control whose QUESTION can change under the pointer (P2-E14-02,
 // shared since issue 2195).
 //
-// An Events row, and the strip of worker sessions' requests in a PM session,
+// "Needs you" in the Sessions list, and the strip of worker sessions' requests in a PM session,
 // swap in the next held request where the last one was. A second click, or a
 // double click, would then answer a request nobody has read. So what a new
 // request shows takes no answer for a moment.

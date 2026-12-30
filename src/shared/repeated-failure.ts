@@ -1,5 +1,5 @@
 // "Tell me when a busy session is going in circles" (#1668): the setting, its
-// defaults, and the one payload a `looping` Events row carries. Shared because
+// defaults, and the one payload a `looping` row of the feed carries. Shared because
 // main holds the setting and runs the detector, and the window draws both.
 //
 // Dan, 2026-12-14: "One quiet Events item when a session hits the same failure
@@ -50,7 +50,7 @@ function nearestChoice(n: number): number {
   return best;
 }
 
-/** What a `looping` Events row says, and where Peek goes. */
+/** What the notice on the session's card says, and where Peek goes. */
 export interface LoopingDto {
   /** identical failures inside the window, so far */
   count: number;

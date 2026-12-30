@@ -112,7 +112,7 @@ export function enqueueHeld(
  *
  * A QUESTION is the exception (P2-E14-02). A standing grant never answers one
  * (#563: main and `intakePermission` both exempt it), so an allow-all session
- * asking a question really is waiting, and the Events row that lists it reads
+ * asking a question really is waiting, and the row that says so reads
  * this ledger. It still never reaches a group: `chooseBatch` skips questions.
  */
 export function ledgerAdmits(

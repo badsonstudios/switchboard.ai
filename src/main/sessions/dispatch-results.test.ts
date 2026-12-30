@@ -5,6 +5,8 @@ import { SIBLING_MESSAGE_CHAR_CAP, hasUnsafeControl } from '../../shared/sibling
 import { TRUNCATION_MARKER_LEN } from './context-package';
 import type { DispatchResultDto } from '../../shared/dispatch-result';
 import type { FeedBlock } from '../feed/blocks';
+import { EventFeed } from '../events/feed';
+import { isAtWork } from './sleep-facts';
 import type { Logger } from '../log/logger';
 import type { QueryResult } from './queries';
 import type { DeliveryReceipt } from './delivery';
@@ -602,5 +604,98 @@ describe('DispatchResults — logging', () => {
       'dispatch result',
       expect.objectContaining({ sessionId: 'reviewer', author: 'author', outcome: 'reported' })
     );
+  });
+});
+
+// With the real feed, which is where "Got it" and "Mark as seen" are kept: a
+// session stays awake while this says yes, and may sleep afterwards (issue 2377).
+describe('owes, by what the user did with the result (issue 2334)', () => {
+  const wired = (report = 'findings'): { results: DispatchResults; feed: EventFeed; row: () => number } => {
+    const feed = new EventFeed();
+    const results = new DispatchResults({
+      blocks: () => (report === '' ? [] : realShape(report)),
+      raise: (author, dto) => feed.dispatchResult(author, dto),
+      stillUp: (author, reviewer) => feed.resultIsUp(author, reviewer),
+      send: (_from, to) =>
+        Promise.resolve({
+          ok: true,
+          value: { session: { id: to, name: 'Alpha' }, outcome: 'held', shown: true } as unknown as DeliveryReceipt,
+        }),
+      log,
+    });
+    return { results, feed, row: () => feed.list().find((e) => e.kind === 'dispatch-result')!.id };
+  };
+
+  /** what `WorkerSleep` is told: is there a reason to keep it awake? */
+  const atWork = (w: { results: DispatchResults }): boolean =>
+    isAtWork('author', {
+      background: () => [],
+      workers: () => [],
+      wakeupDue: () => undefined,
+      scheduled: () => false,
+      continues: () => null,
+      owedReview: (id) => w.results.owes(id),
+    });
+
+  it('no for a session that dispatched nothing, and for the one that was dispatched', () => {
+    const { results } = wired();
+    expect(results.owes('author')).toBe(false);
+    results.dispatched('reviewer', 'author', about);
+    expect(results.owes('reviewer')).toBe(false);
+    expect(results.owes('another')).toBe(false);
+  });
+
+  it('yes while it is out, and on while its result waits for the user', () => {
+    const { results } = wired();
+    results.dispatched('reviewer', 'author', about);
+    expect(results.owes('author')).toBe(true);
+    expect(atWork({ results })).toBe(true);
+    results.completed('reviewer', 'done');
+    expect(results.owes('author')).toBe(true);
+    expect(atWork({ results })).toBe(true);
+  });
+
+  it.each<[string, (w: ReturnType<typeof wired>) => unknown]>([
+    ['Got it', (w) => w.feed.dismiss(w.row())],
+    ['Inject', (w) => w.results.inject('reviewer')],
+  ])('no after %s', async (_name, act) => {
+    const w = wired();
+    w.results.dispatched('reviewer', 'author', about);
+    w.results.completed('reviewer', 'done');
+    await act(w);
+    expect(w.results.owes('author')).toBe(false);
+    expect(atWork(w)).toBe(false);
+  });
+
+  // its notice stays, with "Inject findings", and both go when the session does
+  it('yes after "Mark as seen", and the findings can still be sent on; then no', async () => {
+    const w = wired();
+    w.results.dispatched('reviewer', 'author', about);
+    w.results.completed('reviewer', 'done');
+    w.feed.markSeen(w.row());
+    expect(w.results.owes('author')).toBe(true);
+    expect(atWork(w)).toBe(true);
+    expect(await w.results.inject('reviewer')).toMatchObject({ ok: true });
+    expect(atWork(w)).toBe(false);
+  });
+
+  it('a session that stopped, or had nothing to say, is news until it is put away as well', () => {
+    const w = wired('');
+    w.results.dispatched('reviewer', 'author', about);
+    w.results.completed('reviewer', 'ended');
+    expect(w.results.owes('author')).toBe(true);
+    w.feed.markSeen(w.row());
+    expect(w.results.owes('author')).toBe(true);
+    w.feed.dismiss(w.row());
+    expect(w.results.owes('author')).toBe(false);
+  });
+
+  it('one of two is enough', () => {
+    const w = wired();
+    w.results.dispatched('reviewer', 'author', about);
+    w.results.dispatched('second', 'author', about);
+    w.results.completed('reviewer', 'done');
+    w.feed.dismiss(w.row());
+    expect(w.results.owes('author')).toBe(true);
   });
 });

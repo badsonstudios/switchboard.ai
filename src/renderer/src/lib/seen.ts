@@ -3,10 +3,10 @@
 // A session that finishes files a `done` event, "finished, nobody has looked",
 // which stays in the count until it is acknowledged. Until this module, exactly
 // two things acknowledged: the jump hotkey and a click on the session's row in
-// the Events list. Clicking the session in the list of sessions, picking it
-// from the strip, clicking its tab, typing in its card, or simply having it in
-// front of you when it finished: none of those counted. The owner: "It still
-// says 'Need you' at the top, even though I viewed the sessions."
+// the Events panel (removed since). Clicking the session in the list of
+// sessions, picking it from the strip, clicking its tab, typing in its card, or
+// simply having it in front of you when it finished: none of those counted. The
+// owner: "It still says 'Need you' at the top, even though I viewed the sessions."
 //
 // THREE WAYS OF LOOKING, and one thing they all do:
 //
@@ -45,7 +45,7 @@
 // silenced by looking at them, by construction and not by a check here.
 import { sessionStore } from '../store/session-store';
 import { getPopoutWindows, subscribePopoutWindows } from './popout-windows';
-import { sayWaitDismissed } from './session-voice';
+import { sayMarkedSeen, sayWaitDismissed } from './session-voice';
 
 /**
  * Cards that are in front because the APP put them there, not the user.
@@ -103,11 +103,23 @@ export function markSeen(cardId: string | null | undefined): void {
   }
 }
 
+/** Is there something on this card that "Mark as seen" would clear? What every menu asks. */
+export function canMarkSeen(cardId: string | null | undefined): boolean {
+  if (!cardId) return false;
+  return (
+    sessionStore.getFinishedCards().has(cardId) ||
+    sessionStore.canDismissWait(cardId) ||
+    sessionStore.unseenCallsFor(cardId).length > 0
+  );
+}
+
 /**
  * THE USER SAID "SEEN" (#1413): a click on the "waiting" word, "Mark as seen",
- * or the "N finished" button. ONE action for all three, and it does both
- * halves: the feed's acknowledgement (out of "N finished", as `markSeen`) AND
- * the store's dismissal (the tint, the word and every group's "N waiting").
+ * or the "N finished" button. ONE action for all three, and it does every
+ * part: the feed's acknowledgement (out of "N finished", as `markSeen`), the
+ * store's dismissal (the tint, the word and every group's "N waiting"), AND a
+ * crash, a loop or a returned review on the card (issue 2334), which stops
+ * being counted. What the card says about those stays on it: seen is not gone.
  *
  * `markSeen` alone stays what LOOKING does — the three ways the watch below
  * counts — and looking does NOT dismiss "waiting" (Dan, on #1413): a session
@@ -115,15 +127,20 @@ export function markSeen(cardId: string | null | undefined): void {
  * "waiting" at all. Selecting a tab clears the finished count, as it always
  * has, and leaves the word.
  *
- * Only `done` is dismissable (`canDismissWait`): an approval or a question is
- * a session that is really blocked, and a click cannot make that untrue.
+ * An approval or a question is never cleared by it: that session is really
+ * blocked, and a click cannot make that untrue. Main refuses it as well.
  */
 export function dismissWaiting(cardId: string | null | undefined, opts: { quiet?: boolean } = {}): void {
   if (!cardId) return;
   // FIRST: `unseenDoneFor` answers only for a card still in the finished
   // count, and the dismissal below takes it out of that count
   markSeen(cardId);
-  if (sessionStore.dismissWait(cardId) && !opts.quiet) sayWaitDismissed(cardId);
+  const calls = sessionStore.unseenCallsFor(cardId);
+  for (const eventId of calls) void window.switchboard?.events?.seen?.(eventId);
+  const waited = sessionStore.dismissWait(cardId);
+  if (opts.quiet) return;
+  if (waited) sayWaitDismissed(cardId);
+  else if (calls.length > 0) sayMarkedSeen(cardId);
 }
 
 /** Every finished session at once: the "N finished" button. The same action

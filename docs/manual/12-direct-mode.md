@@ -194,11 +194,12 @@ on the card whenever you like.
 ### When switchboard tells you it moved a card
 
 Two of the repairs above happen without asking you, so switchboard **says so on
-screen** rather than only writing it to the log. The notice appears in the
-**Events drawer** — the tab on the right-hand edge, which shows a small dot when
-something is waiting behind it. Open it (`Ctrl+E`), read the notice, and press
-**Got it** to clear it. **It waits for you** — quit without opening the drawer
-and it will still be there next time. Once you dismiss it, it's gone for good:
+screen** rather than only writing it to the log. The notice is on **the card itself**,
+under its title bar. If that card isn't the one in front, a **banner over your
+sessions** says it as well, with **Open it** to go there; the banner leaves once
+you've had the card in front of you. Press **Got it** to clear the notice.
+**It waits for you** — quit without pressing it
+and it will still be there next time. Once you've pressed it, it's gone for good:
 both repairs happen once, so there is nothing left to say.
 
 You'll see one of two sentences:

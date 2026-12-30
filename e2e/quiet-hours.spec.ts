@@ -28,7 +28,6 @@ import {
   findFile,
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
   poll,
   tempProjectFolder,
   workspaceJsonPath,
@@ -288,16 +287,19 @@ test.describe('quiet hours (P2-E14-05b)', () => {
     await expect(w.locator('[data-quiet-status]')).toContainText('1 notification held', {
       timeout: 10_000,
     });
-    await w.keyboard.press('Escape');
-    await expect(settingsDialog(w)).toHaveCount(0);
+    // not while it is quiet: a banner through the night is what was asked away
+    const digest = w.locator('[data-shell-notice="digest"]');
+    await expect(digest).toHaveCount(0);
 
-    // ── and the DIGEST shows it on return, then clears on review (#483) ──────
+    // ── and when they are over, a BANNER says it, and clears on review (#483) ──
     //
     // The whole point of the record, end to end: the event that nobody was told
-    // about at 03:00 is the thing the drawer opens with. Named by the title
-    // captured at hold time, not looked up now.
-    await openEventsDrawer(w);
-    const digest = w.locator('[data-events-notice="digest"]');
+    // about at 03:00 is on screen in the morning (issue 2334). Named by the
+    // title captured at hold time, not looked up now.
+    await quietField(w, 'enabled').click();
+    await expect(quietField(w, 'enabled')).not.toBeChecked();
+    await w.keyboard.press('Escape');
+    await expect(settingsDialog(w)).toHaveCount(0);
     await expect(digest).toHaveCount(1, { timeout: 15_000 });
     await expect(digest).toContainText('1 notification was held');
     await expect(digest.locator('[data-digest-row]')).toHaveCount(1);

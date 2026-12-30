@@ -82,7 +82,8 @@ import {
 import { createPortal } from 'react-dom';
 import { RailGroupMenu, RailGroupMenuItem } from './RailGroupMenu';
 import { StripRenameBox } from './StripRenameBox';
-import { dismissWaiting } from '../lib/seen';
+import { canMarkSeen, dismissWaiting } from '../lib/seen';
+import { CardNotices } from './CardNotices';
 import {
   copyText,
   plainTabMenuItems,
@@ -1174,7 +1175,8 @@ export function IdentityTab(props: IDockviewPanelProps<CardParams>): React.JSX.E
         pinned: sessionStore.isPinned(cardId),
         ...(tabWindow ? { view: tabWindow } : {}),
         // ...or a "waiting" to dismiss: the same action since #1413
-        finished: sessionStore.getFinishedCards().has(cardId) || sessionStore.canDismissWait(cardId),
+        // ...and a crash, a loop or a returned review (issue 2334)
+        finished: canMarkSeen(cardId),
       },
       {
         diff: () => {
@@ -2915,11 +2917,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
    * §5.16's middle rung (#974): grant this file for the live session, then
    * answer the request that asked about it.
    *
-   * THE ORDER IS LOAD-BEARING AND IT IS "GRANT FIRST", the same order
-   * `allowAllFromEvents` gives at length in `App.tsx`: the CLI can raise its
-   * next gated call the instant this one is answered, and a grant that landed
-   * after it would leave that call holding a bar the user believed they had
-   * just dismissed for this file.
+   * THE ORDER IS LOAD-BEARING AND IT IS "GRANT FIRST", as in `decide`'s allow-all
+   * above: the CLI can raise its next gated call the instant this one is
+   * answered, and a grant that landed after it would leave that call holding a
+   * bar the user believed they had just dismissed for this file.
    *
    * ⚠️ NO OPTIMISTIC LOCAL COPY, unlike allow-all. `sessionStore.setAllowAll`
    * exists because the CARD'S OWN intake has to auto-allow a request that was
@@ -3251,6 +3252,19 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             {t('aiSwitch.switchBack', { ai: cardSwitchBack.name })}
           </button>
         )}
+        {/* it crashed, and it is still counted for that: the way out of the
+            counts for someone who wants neither a restart nor the card gone
+            (issue 2334). It goes once it has been pressed. */}
+        {cardCall === 'crashed' && (
+          <button
+            data-testid="card-crash-seen"
+            title={t('grid.crashSeenHint')}
+            onClick={() => dismissWaiting(cardId)}
+            style={overlayBtn(false)}
+          >
+            {t('rail.menuSeen')}
+          </button>
+        )}
         <button onClick={askToCloseSelf} style={overlayBtn(false)}>
           {t('grid.close')}
         </button>
@@ -3367,6 +3381,19 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const pmIdle = ended?.kind === 'never-started' && !!ended.pmIdle;
   const sleeping = ended?.kind === 'never-started' && !!ended.asleep;
   const toSessionTab = (): void => setView(DEFAULT_PANEL_ID);
+  // what this session has to tell its user beside its conversation, in every
+  // state the card has a header in (issue 2334)
+  const [noticeMark, setNoticeMark] = React.useState<HTMLElement | null>(null);
+  const cardNotices = cardId ? (
+    <CardNotices
+      cardId={cardId}
+      title={headerTitle}
+      visible={visible}
+      asking={cardCall === 'needs'}
+      mark={noticeMark}
+      showConversation={toSessionTab}
+    />
+  ) : null;
   const pmAway: PmAway | undefined =
     pmItems === undefined || !(ended || (!live && suspended))
       ? undefined
@@ -3526,8 +3553,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           `role="status"`, which is polite by definition and is how the rest of
           this app spells a live region (PreflightBanner, WorkspaceNoticeBanner,
           the rail's move notice). `aria-live="polite"` alongside it is strictly
-          redundant and written anyway, belt-and-braces, exactly as EventsPanel's
-          two notices do it — the attribute is the part a reader recognises, and
+          redundant and written anyway, belt-and-braces, since the attribute is the part a reader recognises, and
           the one thing this element must never quietly stop being is live.
 
           Polite and not `alert`/assertive: a card stopping is worth knowing and
@@ -3678,6 +3704,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
                 chip under the prompt box already shows and sets; Dan removed
                 it so the task label gets the width. The chip is now the one
                 place a never-asks session is flagged in warning ink. */}
+            <span ref={setNoticeMark} style={{ display: 'contents' }} />
             <StatusPill
               status={headerPill.status}
               label={t(headerPill.labelKey)}
@@ -4418,6 +4445,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           {/* the plan's usage limit, only while the AI says it is reached, and
               the user's own "Continue when it resets" (issue 1607) */}
           <UsageLimitLine sessionId={live.id} ended={ended !== null} />
+          {cardNotices}
           {/* view tabs (.vtabs). Order/default per DESIGN §5.10: Feed is the
               first tab and the eventual default view — it's a "soon" placeholder
               until the Feed renderer lands (E12), so Terminal is the interim
@@ -4642,8 +4670,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             <AiBadge providerId={headerProvider} status={isPm ? 'closed' : 'suspended'} call={cardCall} spin={false} />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
+            <span ref={setNoticeMark} style={{ display: 'contents' }} />
             <StatusPill status="suspended" label={t(isPm ? 'status.closed' : 'status.suspended')} />
           </div>
+          {cardNotices}
           {besideBoard(<div style={{ ...overlayBackdrop, position: 'relative', flex: 1 }}>{suspendedOverlay}</div>)}
         </div>
       ) : ended ? (
@@ -4694,8 +4724,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             />
             <HeaderSessionName name={headerTitle} />
             <span style={{ flex: 1, minInlineSize: 8 }} />
+            <span ref={setNoticeMark} style={{ display: 'contents' }} />
             {pill && <StatusPill status={pill.status} label={t(sleeping && cardAsleep?.failed ? 'status.asleepFailed' : pill.labelKey)} />}
           </div>
+          {cardNotices}
           {sleeping && cardId ? (
             <SleepingCard
               cardId={cardId}
@@ -7433,7 +7465,7 @@ export function putPmAway(cardId: string): void {
 //   hidden     no panel, no row                -> capture slot, remove panel
 //
 // None of them ends anything: the session runs on in the main process, the
-// record survives, and the rail, the lamp and the Events list still list it.
+// record survives, and the rail and the counts still have it.
 // That is the whole difference between the bottom rung and a close.
 //
 // Module functions on (api, cardId), like popOutCardPanel above and for the
@@ -9343,7 +9375,7 @@ export function SessionGrid(props: {
         sessions: st.sessions,
         lineage: st.lineage,
       })) {
-        // ONE TIMER AND ONE VERDICT PER ROW. The events list is pushed to the window
+        // ONE TIMER AND ONE VERDICT PER ROW. The feed is pushed to the window
         // on every change anywhere in the fleet, so this runs many times for one
         // spent report; without both guards each push would arm another close.
         if (timers.has(eventId) || judged.has(eventId)) continue;

@@ -3,8 +3,8 @@
 // §5.12 draws the line: "the feed is the log, the queue is the to-do list".
 // The main-process EventFeed already keeps ONE item per session (its latest
 // attention state); this module is the ORDERING over that list, and it is the
-// single authority — the Events panel renders this order and Ctrl+Space walks
-// it, so the eye and the keyboard can never disagree about what's next.
+// single authority — Ctrl+Space walks this order, and what is counted and lit comes from the
+// same rule (`queueable`), so the eye and the keyboard cannot disagree.
 //
 // Pure by construction (no React, no DOM, no IPC) so every rule below is a
 // unit test rather than an e2e guess.
@@ -31,6 +31,8 @@ export interface AttentionEvent {
    * Structural and optional, so the queue's tests still hand it plain objects.
    */
   dispatch?: { outcome: DispatchOutcome };
+  /** the user said "seen" to it: a record from then on, not a demand (issue 2334) */
+  seen?: true;
 }
 
 /**
@@ -79,6 +81,7 @@ const PRIORITY: Readonly<Record<AttentionEvent['kind'], number>> = {
  * tail and every counter cannot disagree about what "still needs me" means.
  */
 export function queueable(e: AttentionEvent): boolean {
+  if (e.seen) return false;
   // A DELIVERED REPORT IS NOT A DEMAND. Its row stays — it is how the user knows
   // where the findings went — but there is nothing left to do from it, which is
   // exactly what `ready` means for a `done`. Consulted through
@@ -121,28 +124,26 @@ export const NO_CALLS: CallingCards = new Map();
  * ── WHY THE FEED AND NOT THE STATUS ─────────────────────────────────────────
  *
  * The counters used to read the sessions' status, which asks a different
- * question from the one the Events window answers, and the two disagreed the
- * moment the user acted: dismissing an event calls `EventFeed.forget` and
- * acknowledging a finished one rewrites `done` -> `ready`, and neither moves the
- * session's STATUS, because neither is a thing the session did. So "3 need you"
- * sat there over an empty Events list.
+ * question, and the two disagreed the
+ * moment the user acted: marking a crash as seen, or looking at finished work
+ * (`done` -> `ready`), does not move the session's STATUS, because neither is a
+ * thing the session did.
  *
- * The feed is the authority for "is this still calling for eyes": it is the
- * list the user is looking at when they dismiss, `ready` is a kind that exists
- * only in it, and "resolved means gone" (§5.12) is already how a granted
- * permission leaves. Dismissal decrements the counts by construction rather than
- * by a second rule that has to be kept in step.
+ * The feed is the authority for "is this still calling for eyes": `ready` is a
+ * kind that exists only in it, "seen" is a mark that exists only in it, and
+ * "resolved means gone" (§5.12) is already how a granted permission leaves. So
+ * marking something as seen takes it out of every count by construction (issue
+ * 2334), rather than by a second rule that has to be kept in step.
  *
  * ── THE ROWS READ THIS TOO, SINCE #1137 ─────────────────────────────────────
  *
  * A lit row is lit for a count (`rail-view`'s `attentionPaint`), so a count of N
  * is N rows you can find.
  *
- * ── AN OPEN APPROVAL OR QUESTION IS COUNTED, DISMISSED OR NOT (issue 2341) ─────
+ * ── AN OPEN APPROVAL OR QUESTION IS COUNTED UNTIL IT IS ANSWERED (issue 2341) ─
  *
  * `asking`: the cards whose session holds one right now, by its status. The board
- * and the Jobs strip read that, and it is what "needs you" means, so dismissing
- * its entry empties the Events window and no count. What is counted by the feed
+ * and the Jobs strip read that, and it is what "needs you" means. What is counted by the feed
  * alone is a crash, a loop and a returned review.
  *
  * The one word that comes from here is a returned review's, which is filed on
@@ -182,7 +183,7 @@ export function callingCards(
  * up to more rows than are lit.
  *
  * It leaves this set the way it always left the count: the `done` is
- * acknowledged and becomes `ready` (looked at), or dismissed.
+ * acknowledged and becomes `ready` (looked at).
  */
 export function finishedCards(
   events: readonly AttentionEvent[],
@@ -206,9 +207,8 @@ export function finishedCards(
  * Main's feed files that turn's `done` like any other, because main needs the
  * row (`BackgroundDoneHold` holds it back from the notifier and refiles it when
  * the job ends without a wake turn). So the window has to leave it out itself,
- * or the Events panel lists "waiting for you" and Ctrl+Space walks to a session
- * the rail calls "background". Applied before the queue is built, so the list,
- * the next-up marker, the hotkey and every count read off the queue agree.
+ * or Ctrl+Space walks to a session
+ * the rail calls "background". Applied before the queue is built, so the hotkey and every count read off the queue agree.
  *
  * `ready` goes too: it is the same finished turn after someone looked at it,
  * and it reads "calm", which a session with a job running is not either. A
@@ -231,8 +231,7 @@ export function withoutBackground<T extends AttentionEvent>(
 /**
  * The ordered work list: attention-worthy events by priority, and within a
  * priority band OLDEST FIRST — the session that has been blocked longest is
- * the one you owe an answer to. (The Events panel used to render newest-first;
- * that is a log's order, not a queue's.)
+ * the one you owe an answer to.
  *
  * Ties on an identical timestamp fall back to event id, so the order is total
  * and stable rather than dependent on the input array's order.
@@ -296,9 +295,7 @@ export function nextInQueue<T extends AttentionEvent>(
 }
 
 /**
- * Record a visit, dropping ids that are no longer queued. Both entry points go
- * through here — the hotkey walk and the panel's click-is-a-visit — so the
- * prune rule cannot drift between them.
+ * Record a visit, dropping ids that are no longer queued.
  *
  * Without the prune the set would grow for the life of the process and, worse,
  * an id that left and came back (a feed replay after a reconnect) would arrive
@@ -314,21 +311,4 @@ export function withVisit(
   for (const v of visited) if (live.has(v)) next.add(v);
   next.add(id);
   return next;
-}
-
-/**
- * Panel order: the queue first, then the reviewed/`ready` tail it excludes —
- * so the panel still shows everything the feed holds while the top of the list
- * is exactly what Ctrl+Space will walk.
- */
-export function panelOrder<T extends AttentionEvent>(events: readonly T[]): T[] {
-  const queued = attentionQueue(events);
-  const rest = events.filter((e) => !queueable(e)).slice();
-  // newest first among the already-reviewed: they are a log again down there
-  rest.sort((a, b) => {
-    const t = Date.parse(b.at) - Date.parse(a.at);
-    if (t) return t; // same guard as attentionQueue: an unparseable date is not NaN-poison
-    return b.id - a.id;
-  });
-  return [...queued, ...rest];
 }

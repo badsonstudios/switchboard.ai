@@ -2,8 +2,8 @@
 // `needs-permission` event carries **Allow / Deny**, so the question can be
 // answered without the app ever coming to the front.
 //
-// **One decision path, N surfaces.** The approval bar, the Events panel's
-// inline buttons, the batch band and this toast all end at the same
+// **One decision path, N surfaces.** The approval bar, "Needs you"
+// in the Sessions list, the batch band and this toast all end at the same
 // `decidePermission` in `sessions/ipc.ts` — the very function
 // `sessions:decidePermission` calls. A toast that had its own route to the CLI
 // would be a fifth opinion about what "allow" means; this one is a fourth

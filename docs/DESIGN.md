@@ -1699,7 +1699,7 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
 > has exited and that the state machine did not call `crashed`. So `idle` →
 > **calm**, and the process gone → **ended**: neutral ramp, no wash, the word
 > quietly on the tab, the row and the pill, never counted as **waiting** in a
-> group's roll-up. The Events list may still light it (a turn it finished and
+> group's roll-up. The feed may still light it (a turn it finished and
 > nobody has looked at) — the lit treatment stays the count's, drawn in the
 > neutral ramp. An exit after a finished turn is `ended` whatever its code (the
 > state machine calls it a wind-down; the panel still reports the code); an
@@ -1736,7 +1736,7 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
 > **Click "waiting" to dismiss it; one kind of "seen" *(amended 2026-10-22,
 > Dan, #1413)*.** Looking at a finished session (`lib/seen`: going to it,
 > touching its card, or it finishing in front of you) acknowledges its `done`
-> in the Events list, so it leaves **N finished**, but the record stays `done`
+> in the feed, so it leaves **N finished**, but the record stays `done`
 > and every surface read `done` as **waiting**: the word, the gold ring and the
 > group's "N waiting" stayed until the next prompt. Now the **waiting** word is
 > a click target on the tab, the card header's pill, the list row and the strip
@@ -1814,7 +1814,8 @@ done | crashed`) fed by hooks + transcript events. The layout engine reacts to i
   > Wherever this section still says "lamp" or "collapsed strip", read "the
   > session's row or pill in the Sessions list". **Given up on purpose:** with
   > the list put away (`Ctrl+B`) nothing in the main area lists sessions or says
-  > how many need you — the status bar's count and the Events drawer remain —
+  > how many need you — the status bar's count remains (the Events drawer did
+  > too, until issue 2334) —
   > and idle sessions no longer aggregate; each folded-away session keeps its
   > own entry. "Visible regardless of layout mode" is therefore no longer a
   > promise this app makes.
@@ -2030,7 +2031,7 @@ or sits idle awaiting input, and `Stop` when it finishes. On top:
   service's top priority, which on both ntfy and Pushover means "bypass
   do-not-disturb" — a calm-by-design tool does not get to override the user's
   night; **(d)** no retries and no queue, per P6: a missed push is missed, and
-  the Events panel is the durable record. The setup surface is a modal reached
+  the Sessions list still says what waits. The setup surface is a modal reached
   from the palette and from About, explicitly provisional until E14's settings
   screen exists.)*
   *(Per-session sounds + TTS shipped P2-E14-05a. Decisions taken with them:
@@ -2094,7 +2095,7 @@ or sits idle awaiting input, and `Stop` when it finishes. On top:
   *(Shipped P2-E14-04. Three decisions worth recording. **One decision path:**
   the buttons call `SessionIpcHandle.decidePermission` — literally the function
   `sessions:decidePermission` calls — so the toast is a fourth button on the
-  path the approval bar, the Events panel and the batch band already share,
+  path the approval bar, "Needs you" and the batch band already share,
   not a second route to the CLI. **The toast shows ALL it would allow, or has no
   Allow** (rewritten 2026-12-29, issue 2397; it used to name the command and
   offer Allow whatever else the bar said). One rule,
@@ -2154,17 +2155,15 @@ or sits idle awaiting input, and `Stop` when it finishes. On top:
   unfocused/closed", and the second half was deliberately not built: events
   that happen while the app is merely unfocused are not suppressed at all
   (`WHEN_AWAY` is precisely when the toast, push and TTS DO fire) and they
-  already occupy a row in the Events list, so digesting them would re-report
-  what reached the user, on the surface already listing it. `reason` stays a
+  are already counted and lit in the Sessions list, so digesting them would
+  re-report what reached the user. `reason` stays a
   named field, so a future channel that genuinely holds events adds a member
-  rather than reshaping the row. **It renders in the Events drawer's notice
-  slot as its fifth tenant**, per #482's design-pressure note and the #407
-  gate — no twelfth chip — following `historyRepairs`' shape exactly, because
+  rather than reshaping the row. **It is a banner over the workspace, once quiet hours are over** (issue 2334;
+  a notice in the Events drawer until then), following `historyRepairs`' shape exactly, because
   that is the same problem already solved: main owns a persisted list, the
   renderer catches up at mount, later entries arrive by push, dismissal is
-  durable. **"Clears on review" is an explicit gesture, not sight.** Auto-
-  clearing on open would mean checking the drawer for something unrelated
-  erases a digest that was never read; so it is a Clear button, and it clears
+  durable. **"Clears on review" is an explicit gesture, not sight:**
+  a digest must not go before it was read; so it is a Clear button, and it clears
   BY ID — the ids the digest is accounting for — which is why `clearSuppressed`
   was written id-based and left with no caller. The ids buy that a clear takes
   exactly the rows asked for and cannot take one it was not; they are NOT a
@@ -2187,7 +2186,7 @@ or sits idle awaiting input, and `Stop` when it finishes. On top:
   notification toggle and quiet hours still sit above everything, rules
   included.)*
 - **The default signal model (owner decision 2026-07-22):** attention events
-  produce a **sound + an Events-panel item + a taskbar flash** (when
+  produce a **sound + a lit row in the Sessions list + a taskbar flash** (when
   backgrounded). **OS toast popups are OFF by default** — an opt-in
   Settings/Options switch (`osToasts`; stored in notification prefs today,
   settings UI ships with E14's rules engine).
@@ -2873,48 +2872,73 @@ Consequences worth designing for, not discovering:
 
 ### 5.12 Events — what needs the user NOW
 
-> **Revised 2026-07-22 (owner decision, hands-on E10 use).** Renamed
-> **"Events"** (UI + code). The panel is NOT a log — it answers "what needs
-> me / what just finished". Core semantics:
->
-> - **One item per session**: the session's LATEST attention state. A new
->   event from a session replaces its previous one.
-> - **Resolved means gone**: a granted permission / answered input removes
->   the item (the status change to `working` clears it). A `done` stays
->   until that session produces something newer.
->   **Amended 2026-10-13 (#1258): and NOT RESOLVED MEANS NOT GONE.** While
->   main is still holding a request for a session, neither the status nor
->   the item leaves the waiting state because of anything else the session
->   does. The CLI keeps streaming after it asks, and that stream was moving
->   the status to `working` and taking the item, and every "N need you"
->   count with it, off the screen: 51 of 305 held requests in the owner's
->   log. Only the answer, the deadline, the turn ending or the session
->   dying ends the wait. Enforced twice, in `transition` and in
->   `EventFeed.ingest`, by the owner's decision.
-> - Each item shows the **session name** with the **task label** beneath it
->   (never raw session ids).
-> - **Filters** (per the main-window-v1 mockup): All · Needed · By-session.
-> - **Questions queue (placeholder)**: when a session needs clarification
->   ("answer these 3 questions"), the item should expand into a small list
->   the user can come back to — spec'd when E14 lands.
->
-> **Shipped in P2-E14-02 (2026-09-22).** *Needed* is the attention queue's
-> own predicate (`queueable`), so it hides the reviewed tail and nothing else.
-> *By session* is rail order: the feed is already one item per session, so
-> "group by session" can only mean listing rows where you'd look for that
-> session. A needs-permission row carries **Allow · Allow all · Deny**,
-> answering from the renderer's held-request ledger. **Allow all** is the card
-> bar's standing grant, plus an allow for everything that session already
-> holds. The questions list is **read-only**, with an "Answer in session"
-> jump: an allow with no `answers` discards a question (#563), so a blind
-> answer is not offered.
->
-> A full history/audit view (the original "user's log") may return later
-> as a separate surface; the Events panel itself stays a to-do list.
+> **There is no Events panel (owner decision, issue 2334, 2026-12-29).** *"We might as
+> well get rid of the events' little window over on the very right that we can
+> hide. I never use that thing, so we might as well remove it."* What is left is
+> the FEED: main keeps one row per session, and every count, the order
+> `Ctrl+Space` walks, the sounds, the pop-ups, the phone push and the webhook read
+> it. The panel, its tab, its filters, `Ctrl+E` (nobody's now) and its command are
+> gone. What it said is said where it is about, in kinds of notice the app
+> already had: see **As built (issue 2334)** below.
 
-A dockable panel receiving typed events from every session. Clicking an event
-restores/focuses its session (and scrolls to the relevant spot where
-applicable). Inline actions on the event itself where possible.
+The feed's semantics (owner, 2026-07-22):
+
+- **One item per session**: the session's LATEST attention state. A new event
+  from a session replaces its previous one.
+- **Resolved means gone**: a granted permission / answered input removes the
+  item (the status change to `working` clears it). A `done` stays until that
+  session produces something newer.
+  **Amended 2026-10-13 (#1258): and NOT RESOLVED MEANS NOT GONE.** While main is
+  still holding a request for a session, neither the status nor the item leaves
+  the waiting state because of anything else the session does. The CLI keeps
+  streaming after it asks, and that stream was moving the status to `working` and
+  taking the item, and every "N need you" count with it, off the screen: 51 of 305
+  held requests in the owner's log. Only the answer, the deadline, the turn ending
+  or the session dying ends the wait. Enforced twice, in `transition` and in
+  `EventFeed.ingest`, by the owner's decision.
+- A full history view (the original "user's log") may come later as a surface of
+  its own.
+
+**As built (issue 2334, 2026-12-29).** Where each thing the panel said is now:
+
+| What | Where |
+|---|---|
+| A dispatched session's findings, **Inject findings**, **Open it** | A notice on the card of the session that sent it (`CardNotices.tsx`) |
+| A session going in circles, **Peek**, **Stop** | A notice on that session's card |
+| "This card had lost track of its conversation" | A notice on that card; also a banner until the card has been on screen once, and again when the card is closed before **Got it** (`lib/history-repairs.ts`) |
+| A dispatch lost before it started | A banner: its card is gone (`ShellNotices.tsx`) |
+| What quiet hours held | A banner when they are over, with **Clear** (`lib/missed-digest.ts`) |
+| "Restore the pop-out layout?" | A banner |
+| Update ready (after its window was closed), update installed | A banner |
+| Open incidents at the AI's provider | The status bar: the dot, words beside it and the incident's name in its tooltip. An incident on a page that still says "operational" now has words as well |
+| Allow, Deny, a question's choices | **Needs you** (§5.40), the session's bar, its PM |
+| Finished sessions | The Sessions list |
+
+- **On the card, not over the workspace, when a card can say it**, because a card goes
+  with its session into a window of its own. A card that is not on screen cannot say
+  anything: then its lit row, the counts, the taskbar number and `Ctrl+Space` do, for a
+  review and a loop. The repair is in no count, which is why it has the banner too.
+- **The notices never take the card.** They are in one box: newest first, each with its place
+  ("2 of 5"), at most a third of the card's height, less while an approval or a question is open
+  there, and never less than a line. If even a line would push the message box off the card
+  (measured, `useNoRoom`), they are not drawn until there is room, whatever took it, and a mark in the
+  card's header says how many there are; focus on it moves to them when they are back. A repair that had
+  to go within five seconds has not been read, and is the banner's again. The box scrolls and is a stop for the Tab key. Without a limit
+  five of them left the conversation 12 px in a 700 px window, and six put Allow out of reach.
+- **Going to a session from its line in Needs you is a visit** for `Ctrl+Space`, as a click in the
+  panel was. No other way of going to one is.
+- **"Dismissed" is gone; "seen" and "Got it" are two things.** An entry could be put away
+  only in the panel, and then the strip's box went on saying "1 crashed" while no count did.
+  Now **Mark as seen** (the menu of a row, a pill and a tab, clicking the word, a button on a crashed
+  card) puts `seen` on the row: it stays in the feed and calls nobody, in any count, the same
+  everywhere, and a notice stays on its card, so a review that is only seen keeps a worker session awake
+  (`EventFeed.resultIsUp`): its findings go with the session. **Got it** on a review's or a loop's notice removes that row.
+  Main refuses both for an approval and a question (issue 2341), and **Got it** for a crash
+  and a finished turn. A new failure or a new review calls again.
+- **The banner of the digest waits for quiet hours to end.** Main has no push for that, so the
+  window asks every 30 seconds, only while something is held.
+
+**Types of event.** Inline actions where possible.
 
 | Event | Payload / inline actions |
 |---|---|
@@ -2931,14 +2955,13 @@ applicable). Inline actions on the event itself where possible.
 | Context handoff | A → B transfer occurred · click → see injected package |
 | Service status | Anthropic incident started/resolved |
 
-Feed mechanics: severity tiers (info / attention / warning) with visual weight;
-filter by session / severity / type; "group by session" toggle; attention-tier
-events also enter the attention queue (§5.8) — the feed is the log, the queue is
-the to-do list.
+Attention-tier events also enter the attention queue (§5.8) — the feed is the
+log, the queue is the to-do list.
 
 > **Going in circles (#1668, shipped 0.8.157).** Owner, 2026-12-14: *"One quiet
 > Events item when a session hits the same failure many times; Peek and Stop
-> only, it never stops anything by itself."* A `looping` row, its own family
+> only, it never stops anything by itself."* (A notice on the session's card since
+> issue 2334.) A `looping` row, its own family
 > beside `dispatch-result` (a status change neither replaces nor clears it),
 > one per session.
 >
@@ -2954,7 +2977,7 @@ the to-do list.
 >   offers 5 / 8 / 12 / 20 or off) one row is filed; more identical failures
 >   update it in place (count, Peek target). It leaves when the command
 >   succeeds or fails differently, at turn end (Stop included), when the
->   session goes, or on Dismiss; a dismissed episode does not come back.
+>   session goes, or on **Got it**; an episode put away does not come back.
 > - **Quiet.** Not in `notifier.ts`'s `isAttention` (no beep, flash, toast,
 >   rule, push, webhook) and not in `RAISE_EVENT_KINDS`. It is queued in the
 >   same band as a returned review and counts as "needs you", as that row does.
@@ -3551,16 +3574,15 @@ transfer + role templates, all already in the design.
 > record for a card that never started; not done."* Dan chose the cheap shape
 > over a stub record: the restore reads the saved layout with its own prune
 > verdict (`lostDispatches` in `lib/layout.ts`), and every `session-` panel it
-> drops whose params carry `dispatchedAs` becomes one row in the Events drawer's
-> notice slot: *"A dispatch to <AI> from "<sender>" was lost before it started."*
-> (less when a fact is missing, never invented). It is the slot's sixth tenant,
-> beside #539's history repairs, because the app has no in-app toast: its only
-> toasts are OS notifications raised by the rule engine for session events, and
+> drops whose params carry `dispatchedAs` becomes one banner over the workspace
+> (issue 2334; a notice in the Events drawer until then): *"A dispatch to <AI> from "<sender>" was lost before it started."*
+> (less when a fact is missing, never invented). It is a banner because the card it is about is gone and the app has no
+> in-app toast: its only toasts are OS notifications raised by the rule engine for session events, and
 > this is not a session event. Dismiss-only (**Got it**), held in renderer memory,
 > never persisted: it says its piece once per relaunch. A refused known-cards
 > read prunes nothing and so reports nothing. Not done: a **Dispatch again**
 > button on the row (it would need the sender found live and #1378's dialog path
-> wired from the drawer); a card from a build before #1400 (no facts) is still
+> wired from the banner); a card from a build before #1400 (no facts) is still
 > dropped without a word; and a restore that THROWS drops every card with only
 > its `[layout] restore failed` log line, dispatched or not.
 >
@@ -3739,9 +3761,10 @@ transfer + role templates, all already in the design.
 > earlier output can still be read with get_session_output" — so they are catalogue
 > keys now, with delivery's own sentence kept as the tooltip.
 >
-> **AND THE ROW CARRIES THE OUTCOME, NOT THE COMPONENT.** The first fix for a
-> second finding — a spent button still armed in a re-opened drawer or a popped-out
-> Events window — was to retire the row outright, which took the confirmation with
+> **AND THE ROW CARRIES THE OUTCOME, NOT THE COMPONENT.** (The row is the notice on
+> the author's card since issue 2334; the reasoning is the same.) The first fix for a
+> second finding — a spent button still armed on a card drawn anew, as in a popped-out
+> window — was to retire the row outright, which took the confirmation with
 > it: the user clicked Inject and watched the row vanish, with nothing anywhere
 > saying where the findings had gone, and the composer they went to is very often
 > on a card that is not the visible one. The answer is a fourth outcome,
@@ -3836,7 +3859,7 @@ transfer + role templates, all already in the design.
 > pins nothing is one word meaning two things — which is also why there is no
 > per-session override: the pin is it, and it is one gesture. And **30 seconds, not
 > 10**: a watcher is a read-only panel whose content you have been watching stream,
-> a reviewer's card is a document the Events row has just invited you to go and
+> a reviewer's card is a document the notice has just invited you to go and
 > read.
 >
 > The pin exemption arrives through `lib/pinning`'s `closableCards`, which its own
@@ -4137,8 +4160,8 @@ reads) get simpler cards — command + cwd + allow/deny — same banner, same ke
 > **AS BUILT, 2026-09-28 (P2-E22-02, #973): the button row's fifth entry is real,
 > and the interesting half was the WORDING, not the field.**
 >
-> **Deny with feedback…** sits beside **Deny** on the card bar and on each held
-> request in the Events drawer. It opens a bounded objection field — focus lands
+> **Deny with feedback…** sits beside **Deny** on the card bar (and on each held
+> request in the Events drawer, until that went with issue 2334). It opens a bounded objection field — focus lands
 > in it, Enter sends, Shift+Enter newlines, Esc cancels, 500 characters, the same
 > constant `StreamPermissions` clamps to on main's side of the wire, where control
 > characters are stripped and an all-whitespace objection falls back to a bare
@@ -4193,7 +4216,7 @@ reads) get simpler cards — command + cwd + allow/deny — same banner, same ke
 > per-file grant, which is a property of the REQUEST. `streamStatusEvent` maps
 > `can_use_tool` to `permission-held` at the pump, one message BEFORE the router
 > sees it, so without the message the card would have flashed
-> `needs-permission`, raised an Events row and beeped for a call it was about to
+> `needs-permission`, filed an event and beeped for a call it was about to
 > answer in the same tick. It now takes the message and asks
 > `StreamPermissions.willAutoAllow`, which is one question ("will this be
 > answered at the server?") replacing `isAllowAll`, a question that was only ever
@@ -5450,13 +5473,13 @@ a pointer where they left.)*
   > defect on every interactive surface: a `div` with an `onClick`, no role, no
   > accessible name, no way in from the keyboard. #174 fixed the Session feed
   > and #197 swept the Sessions rail, the urgency lamps, the card's view tabs
-  > and the Events rows. Four rules came out of it:
+  > and the rows of the Events panel (gone since issue 2334). Four rules came out of it:
   >
   > 1. **The control is a real `<button>`.** Enter, Space, focus and the
   >    announcement all come from the platform, and none of them can be
   >    forgotten by the next renderer.
   > 2. **A container that holds controls stays role-less.** A rail row holds
-  >    its ✕, an Events row holds Dismiss, a tool box holds its IN/OUT
+  >    its ✕, a tool box holds its IN/OUT
   >    expanders — and `button`, `option` and `tab` all take *presentational
   >    children*, so putting one of those roles on the container would hide the
   >    controls inside it. The container keeps its click as a MOUSE convenience
@@ -5482,7 +5505,7 @@ a pointer where they left.)*
   >
   > The one thing deliberately NOT unified: tab-stop budget. The feed is a
   > single tab stop with arrows inside (#174) because a composer sits behind
-  > hundreds of expanders; the rail, the lamps and the Events panel each spend
+  > hundreds of expanders; the rail spends
   > one or two stops per session, which is bounded by how many sessions a human
   > runs and buys back the simplicity of ordinary buttons.
   >
@@ -5799,7 +5822,7 @@ a pointer where they left.)*
   >    a time to escape this; they were left where they are.
   > 2. **`--faint` timestamps. STEPPED UP, and the ticket was out of date in both
   >    directions.** Only ONE timestamp was still written in `--faint` (the
-  >    Events row; the rest had moved since the ticket was filed). But 98 other
+  >    row of the Events panel, which is gone; the rest had moved since the ticket was filed). But 98 other
   >    pieces of text were: every Settings note, the MCP and Dispatch hints,
   >    token counts, section labels, expander carets. `--faint` was not retuned,
   >    because it is also the DISABLED ink and a disabled control that reads as
@@ -8352,7 +8375,7 @@ Ticket: "Does each project remember its own open windows and layout?" (2244).
 
 - **Going to a session on purpose always shows its project's workspace:** a
   project row, a work row, a plain session, a line opened from Needs you, the
-  Events list, the "Go to" command and the keyboard jump to the next waiting
+  "Go to" command and the keyboard jump to the next waiting
   session.
 - **Answering in place in Needs you does not switch.**
 - **The screen never switches project by itself.** A session in a project that

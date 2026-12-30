@@ -53,7 +53,7 @@ import { SIBLING_MESSAGE_CHAR_CAP } from './sibling-message';
  *   at once (#950 review). Retiring the row outright — the first fix — took the
  *   confirmation with it, so the user clicked Inject and watched the row vanish
  *   with nothing to say where the findings went; leaving the row untouched meant
- *   a second Events surface, or the same one re-opened, offered a button whose
+ *   a card that was drawn anew offered a button whose
  *   report had already been spent. This is the row saying what happened, with
  *   `chars: 0` so no surface offers the button again.
  *

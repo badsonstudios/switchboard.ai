@@ -36,11 +36,14 @@ export function healthTone(status: ServiceHealthStatus): HealthTone {
   switch (status.state) {
     case 'operational':
       return {
+        // An incident can be open while the page still says "all systems
+        // operational". It has a word here too: without one it was only in the
+        // tooltip, which nobody opens unasked (issue 2334).
         glyph: '●',
         colorVar: 'var(--status-done-ink)',
         labelKey: 'health.state.operational',
         unnamedKey: 'health.stateUnnamed.operational',
-        shortKey: null,
+        shortKey: status.incidents.length > 0 ? 'health.short.incident' : null,
       };
     case 'degraded':
       return {

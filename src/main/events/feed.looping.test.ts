@@ -60,6 +60,17 @@ describe('EventFeed: the looping row (#1668)', () => {
     expect(f.list()).toEqual([]);
   });
 
+  it('an episode marked as seen stays seen while its count goes up (issue 2334)', () => {
+    const f = new EventFeed();
+    const row = f.fileLooping('a', dto());
+    f.markSeen(row.id);
+    expect(f.updateLooping('a', dto({ count: 12 }))).toBe(true);
+    expect(f.list()[0]).toMatchObject({ id: row.id, seen: true, looping: { count: 12 } });
+    // ...and the next episode is news
+    f.clearLooping('a');
+    expect(f.fileLooping('a', dto()).seen).toBeUndefined();
+  });
+
   it('clearLooping takes only that row', () => {
     const f = new EventFeed();
     f.ingest(change('a', 'needs-permission'));

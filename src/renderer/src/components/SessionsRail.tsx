@@ -69,7 +69,7 @@ import { attentionPaint, callCounts, finishedCount, needCount, shownStatus } fro
 import { sessionStore } from '../store/session-store';
 import { waitingOnApproval } from '../lib/approval-watch';
 import { useApprovalLookup } from '../lib/use-approval-watch';
-import { dismissWaiting, markAllSeen } from '../lib/seen';
+import { canMarkSeen, dismissWaiting, markAllSeen } from '../lib/seen';
 import { uiGet, uiSet } from '../lib/ui-state';
 import { useWaitingCounts } from '../lib/sibling-inbox';
 import { getDraggedCard, setDraggedCard } from '../lib/drag-context';
@@ -155,7 +155,7 @@ export function SessionsRail(props: {
   /**
    * The cards that call the user, and why: what lights a row, and what a folded
    * row's marks and the footer count (#621). The store's `getCalls()`, so the rail, the
-   * urgency strip and the Events window are three views of one derivation.
+   * strip and the badge are three views of one derivation.
    *
    * REQUIRED, and deliberately not defaulted to "every needy status": a mount
    * that forgot it would silently go back to counting statuses, which is the
@@ -1218,7 +1218,8 @@ export function SessionsRail(props: {
         // ...or a "waiting" to dismiss: the same action since #1413
         finished:
           (props.finished?.has(of.id) ?? false) ||
-          sessionStore.canDismissWait(of.id),
+          // ...and a crash, a loop or a returned review (issue 2334)
+          canMarkSeen(of.id),
       },
       {
         diff: () => {

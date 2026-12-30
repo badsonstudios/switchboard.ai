@@ -959,6 +959,7 @@
     "announcePinned": "{title} pinned",
     "announceUnpinned": "{title} unpinned",
     "announceWaitDismissed": "{title} is no longer marked waiting",
+    "announceSeen": "{title} is marked as seen",
     "dismissWaiting": "Dismiss waiting on {name}",
     "dismissWaitingHint": "Click to dismiss: back to normal until its next turn finishes",
     "pinIcon": "📌",
@@ -1119,6 +1120,7 @@
     "notSentCopy": "Copy",
     "notSentCopied": "Copied",
     "exitCrashed": "Exited unexpectedly (code {code})",
+    "crashSeenHint": "Leaves the session as it is. It is no longer counted as crashed.",
     "exitExtraArgs": "Exited unexpectedly (code {code}). It was started with your extra Claude options: {options}. If Claude Code refused one of them, take it out under Settings → AIs, then press Restart.",
     "exitRefusedExtraArg": "Claude Code refused the option {option} and stopped (code {code}). Take it out under Settings → AIs, then press Restart.",
     "exitRefusedExtraArgDropped": "Claude Code refused the option {option} and stopped (code {code}). It has been taken out of this session's own options, so Restart starts without it.",
@@ -1378,8 +1380,7 @@
     "placeholder": "Why not? Enter sends, Shift+Enter for a new line, Esc cancels",
     "send": "Send denial",
     "cancel": "Cancel",
-    "count": "{n} left",
-    "placeholderCompact": "Why not? Enter sends"
+    "count": "{n} left"
   },
   "grants": {
     "heading": "STANDING APPROVALS",
@@ -1738,7 +1739,7 @@
     "linesStage": "{count, plural, one {Stage # line} other {Stage # lines}}",
     "lineNoEol": "(no line break at the end of the line above)",
     "linesChanged": "Not staged: the file changed after these lines were shown. The list has been refreshed, so pick the lines again.",
-    "linesNoNewline":"Not staged: the file's last line has no line break at its end, so nothing can be added after it on its own. Pick the changed last line as well.",
+    "linesNoNewline": "Not staged: the file's last line has no line break at its end, so nothing can be added after it on its own. Pick the changed last line as well.",
     "fetch": "Check the remote for new commits",
     "fetchIcon": "⟳",
     "pull": "Bring {count, plural, one {# commit} other {# commits}} down from the remote",
@@ -2354,9 +2355,6 @@
     }
   },
   "events": {
-    "eyebrow": "Events",
-    "empty": "Nothing to deal with right now",
-    "unknownSession": "(closed session)",
     "reconnectOffer": "A saved monitor is back — restore its pop-out layout?",
     "restore": "Restore",
     "notNow": "Not now",
@@ -2366,6 +2364,7 @@
     "historyAdopted": "“{card}” had lost track of its conversation — it's been reconnected to the most recent one in its folder.",
     "historyCeded": "“{card}” and “{kept}” were both pointing at one conversation. “{kept}” kept it, and “{card}” starts a new one — nothing was deleted. The manual explains how to swap them back.",
     "historyDismiss": "Got it — hide the history notice for {card}",
+    "historyOpen": "Open {card}",
     "lostDispatch": {
       "full": "A dispatch to {ai} from “{from}” was lost before it started.",
       "toAi": "A dispatch to {ai} was lost before it started.",
@@ -2374,50 +2373,11 @@
       "dismiss": "Got it — hide: {line}"
     },
     "gotIt": "Got it",
-    "dismiss": "Dismiss",
-    "dismissHint": "Remove this event from the list (the session is untouched)",
-    "queueHint": "{binding} goes to the next one",
-    "nextUp": "next",
-    "nextUpHint": "Next stop for the go-to-next-session shortcut",
-    "reviewed": "Already seen",
-    "filter": {
-      "label": "Show",
-      "all": "All",
-      "needed": "Needed",
-      "by-session": "By session",
-      "empty": "Nothing in this view — everything here has already been seen"
-    },
-    "held": {
-      "allow": "Allow",
-      "allowAll": "Allow all",
-      "allowAllHint": "Allow this and everything else this session asks, until it restarts — same as “Allow all (this session)” on the session's own bar",
-      "deny": "Deny",
-      "denyFeedback": "Deny with reason…",
-      "denyFeedbackOne": "Deny with reason… {tool} in {session}",
-      "denyFeedbackHint": "Deny, and tell the session why",
-      "allowOne": "Allow {tool} in {session}",
-      "allowAllOne": "Allow all in {session} (until it restarts)",
-      "denyOne": "Deny {tool} in {session}",
-      "more": "+{count} more",
-      "questions": "{count, plural, one {# question} other {# questions}} waiting",
-      "questionHeader": "{header}:",
-      "optionSeparator": " · ",
-      "expandIcon": "▸",
-      "collapseIcon": "▾",
-      "answer": "Answer in session",
-      "answerIn": "Answer in session: {session}",
-      "questionsIn": "{count, plural, one {# question} other {# questions}} waiting in {session}"
-    },
-    "drawer": {
-      "label": "Events",
-      "waiting": "{count, plural, =0 {nothing waiting} one {# session waiting} other {# sessions waiting}}",
-      "notices": "{count, plural, one {# notice} other {# notices}}",
-      "announce": "{count, plural, one {# notice} other {# notices}} in the events drawer — press {binding} to open",
-      "announceNoBinding": "{count, plural, one {# notice} other {# notices}} in the events drawer",
-      "close": "Close the events drawer",
-      "closeHint": "Close the events drawer (Esc)",
-      "closeIcon": "✕"
-    },
+    "onCard": "What {session} has to tell you",
+    "place": "{at} of {of}",
+    "placeHint": "{count, plural, one {# notice} other {# notices}} on this card, newest first",
+    "hidden": "ⓘ {count, number}",
+    "hiddenHint": "{count, plural, one {# notice} other {# notices}} on this card, and no room to show {count, plural, one {it} other {them}}. Answer what it asks or make the card taller, and {count, plural, one {it is} other {they are}} back.",
     "digest": {
       "heading": "{count, plural, one {# notification was held} other {# notifications were held}} while it was quiet",
       "sessions": "{count, plural, one {across # session} other {across # sessions}}",
@@ -2439,12 +2399,14 @@
       "stop": "Stop",
       "stopNamed": "Stop {session}",
       "stopHint": "Stop this session's turn, like its own Stop button. Nothing else is stopped.",
+      "gotItNamed": "Got it — hide the notice that {session} is going in circles",
+      "gotItHint": "Hides this until it happens again. The session goes on.",
       "settings": {
         "title": "A session going in circles",
         "check": "Tell me when a working session keeps hitting the same failure",
         "timesLabel": "How many times in a row",
         "times": "{count} times in a row, within {minutes} minutes",
-        "note": "One quiet item in Events, with Peek and Stop. No sound and no pop-up, and switchboard never stops the session itself."
+        "note": "A notice on the session's own card, with Peek and Stop. No sound and no pop-up, and switchboard never stops the session itself."
       }
     },
     "dispatch": {
@@ -2458,6 +2420,8 @@
       "injectHint": "Puts the report in this session's message box, attributed. You still press Enter.",
       "openReviewer": "Open it",
       "openReviewerNamed": "Open {session} and read the whole thing",
+      "gotItNamed": "Got it — put away the notice that {session} is finished",
+      "gotItHint": "Puts this notice away without using the findings. What was written stays in that session's own conversation.",
       "truncated": "(report was shortened to fit)",
       "refused": {
         "gone": "There's nothing left to hand over — this report has already been used, or the app has restarted since.",
@@ -2485,7 +2449,8 @@
     },
     "short": {
       "degraded": "provider degraded",
-      "outage": "provider outage"
+      "outage": "provider outage",
+      "incident": "provider incident"
     },
     "reason": {
       "offline": "You appear to be offline, so nothing was checked.",
@@ -2500,14 +2465,13 @@
     "incident": "{name} — {status}",
     "corroborated": "{count, plural, one {# session here} other {# sessions here}} hit errors recently.",
     "checkedAt": "Checked at {time}",
-    "eventsIncident": "Provider incident: {name} ({status})",
     "banner": "{count, plural, one {# session} other {# sessions}} just hit errors in the last few minutes — this may be a problem at the provider rather than anything you did.",
     "setting": "Check provider status",
     "settingHint": "Ask the public status page of the AI new sessions start on, every few minutes, whether it is having a day. An AI with no status page is never asked. Nothing is sent; turning it off changes nothing else."
   },
   "quiet": {
     "title": "Quiet hours",
-    "intro": "Hours of the day when switchboard will not make a noise at you. Sessions keep running and everything still lands in the Events panel — you just are not told about it until the window is over.",
+    "intro": "Hours of the day when switchboard will not make a noise at you. Sessions keep running, and the Sessions list goes on showing which of them need you. When the window is over, a banner lists what you were not told about.",
     "enable": "Keep quiet between these times",
     "times": "When quiet hours start and end",
     "start": "From",
@@ -3139,7 +3103,6 @@
     "goToFile": "Go to file… (in the session's folder, by part of its name)",
     "searchFiles": "Search across files… (find text in the session's folder)",
     "toggleRail": "Toggle the sessions rail",
-    "toggleEvents": "Show or hide the events drawer",
     "openFile": "Open file… — read a file in the document viewer",
     "toggleTabRows": "Toggle tabs on multiple rows",
     "toggleDiffLayout": "Toggle side-by-side / inline diff",
@@ -3681,7 +3644,7 @@
     "customHint": "Pick the editor's program file, for example sublime_text.exe. It is started with the folder as its only argument.",
     "customBad": "That isn't a program switchboard can start. It has to be the full path to an .exe (on a Mac or Linux, to a program file).",
     "willOpen": "Opens with: {path}",
-    "pick": "Choose program\u2026"
+    "pick": "Choose program…"
   },
   "leftOff": {
     "title": "Mark where I left off",

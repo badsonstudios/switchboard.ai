@@ -94,9 +94,7 @@ same result, without the folder picker.
   it is doing. Click one to jump to it. See [The Sessions list](34-sessions-list.md).
 - **The grid** (middle) — the session cards themselves. Each has its own tabs:
   Session, Changes, History, Review map.
-- **Events** (right) — what needs you right now. Empty is good; it says
-  "Nothing to deal with right now".
-- **Status bar** (bottom) — how many sessions are open, total tokens and
+- **Status bar** (bottom) — how many sessions are open, how many wait for you, total tokens and
   estimated cost, each AI on this computer with its version, and the current
   theme.
 

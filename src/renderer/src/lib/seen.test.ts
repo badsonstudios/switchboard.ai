@@ -5,6 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { sessionStore } from '../store/session-store';
 import type { EventDto } from '../model/types';
 import {
+  canMarkSeen,
   dismissWaiting,
   installSeenWatch,
   isDismissClick,
@@ -157,6 +158,29 @@ describe('dismissing "waiting" (#1413): one action for the word, Mark as seen an
     dismissWaiting('b');
     expect(sessionStore.isWaitDismissed('b')).toBe(false);
     expect(ack).not.toHaveBeenCalled();
+  });
+
+  // issue 2334: what could only be dismissed in the Events panel
+  it.each(['crashed', 'looping', 'dispatch-result'] as const)(
+    'takes a %s out of the counts, and never the approval beside it',
+    (kind) => {
+      const seen = vi.fn(() => Promise.resolve());
+      (window as unknown as { switchboard: unknown }).switchboard = { events: { ack, seen } };
+      sessionStore.setEvents([ev(5, 'live-b', kind), ev(2, 'live-b', 'needs-permission'), ev(6, 'live-c', kind)]);
+      expect(canMarkSeen('b')).toBe(true);
+      dismissWaiting('b');
+      expect(seen.mock.calls).toEqual([[5]]);
+      // what main answers with
+      sessionStore.setEvents([{ ...ev(5, 'live-b', kind), seen: true }, ev(2, 'live-b', 'needs-permission')]);
+      expect(sessionStore.getCalls().get('b')).toBe('needs');
+      expect(canMarkSeen('b')).toBe(false);
+    }
+  );
+
+  it('is not offered where there is nothing to mark: an approval, a calm card, no card', () => {
+    sessionStore.setSessions([]);
+    sessionStore.setEvents([ev(2, 'live-b', 'needs-permission')]);
+    expect([canMarkSeen('b'), canMarkSeen('a'), canMarkSeen(null)]).toEqual([false, false, false]);
   });
 
   it('"N finished" dismisses every finished one', () => {

@@ -111,10 +111,7 @@ test.describe('browser-process accelerators keep their scope (#90)', () => {
     // permission `Notification` is dropped before it can move a badge (#313).
     // `!perm` is what a permission IS on this transport. Assertions unchanged.
     await permissionHolder(a)(second);
-    // read the count off the events TAB rather than the drawer's rows: the
-    // drawer is collapsed by default (P2-E14-01), and opening an overlay across
-    // the workspace would be staging the wrong scene
-    await expect(w.getByTestId('events-tab')).toHaveAttribute('data-count', '1', {
+    await expect(w.getByTestId('status-attention')).toHaveAttribute('data-count', '1', {
       timeout: 15_000,
     });
 

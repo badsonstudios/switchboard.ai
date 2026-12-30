@@ -85,7 +85,7 @@ export function PushSection(props: PushSectionProps): React.JSX.Element | null {
    * carries the full argument.
    *
    * `React.useId()` is what the rest of the renderer already uses (QuestionPanel,
-   * EventsPanel, FindBar). Alone it is NOT a secret — React 19 numbers client
+   * FindBar). Alone it is NOT a secret — React 19 numbers client
    * ids from a module-global counter — so what it removes is a STABLE,
    * PUBLISHED name, not the possibility of a collision; since #673 the root's
    * per-launch `identifierPrefix` closes that half too. `data-push-field` stays

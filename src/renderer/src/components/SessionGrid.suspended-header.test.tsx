@@ -20,6 +20,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
+import { followHistoryRepairs, resetHistoryRepairsForTests } from '../lib/history-repairs';
 import en from '../../../shared/i18n/locales/en.json';
 import { sessionStore } from '../store/session-store';
 import { DEFAULT_LAYOUT } from '../lib/layout-mode';
@@ -177,6 +178,21 @@ afterEach(async () => {
 });
 
 describe('a suspended card still has a header', () => {
+  it('...and says under it what it has to tell the user (issue 2334)', async () => {
+    const bridge = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard;
+    bridge.sessions.historyRepairs = () =>
+      Promise.resolve([{ id: 'adopted:c1:x', kind: 'adopted', cardId: 'c1', cardTitle: 'acme', nativeSessionId: 'x' }]);
+    bridge.sessions.onHistoryRepair = () => off;
+    await act(async () => void followHistoryRepairs());
+    try {
+      await mountCard();
+      expect(host.querySelector('[data-card-notice="history"]')?.textContent).toContain('“acme”');
+      expect(created).toBe(0);
+    } finally {
+      resetHistoryRepairsForTests();
+    }
+  });
+
   it('renders one, and does NOT start a session to get it', async () => {
     await mountCard();
     // the overlay is the suspended state, and it is still the body of the card

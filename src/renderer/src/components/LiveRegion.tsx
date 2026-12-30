@@ -12,8 +12,7 @@
 // autorepeat never reaches a command in the first place.)
 //
 // BOTH ARE IN THE DOM FROM THE FIRST FRAME and both start empty, which is the
-// same rule the rail's region (#253) and the events drawer's notices (#222, #358,
-// P2-E14-01) each had to learn: a region that is INSERTED already holding its
+// same rule the rail's region (#253) and the notices (#222, #358) each had to learn: a region that is INSERTED already holding its
 // text is announced by almost nothing. Always-mounted-and-empty is right for this
 // one specifically because it has no content of its own to be conditional on —
 // it is a channel, not a notice.

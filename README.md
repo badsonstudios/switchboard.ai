@@ -62,12 +62,10 @@ running, and docking it back puts it exactly where it was.
 
 ### Knowing which session needs you
 
-![The Events drawer open on the right, listing two sessions that need permission and three that have finished, with Allow and Deny buttons on one of them](docs/img/readme/events.png)
-
-When a session finishes, asks a question, or wants permission, you hear it, the
-row lights up, and it lands in the **Events drawer**, a to-do list of
-everything waiting on you, most urgent first. `Ctrl+Space` takes you to the
-next one.
+When a session finishes, asks a question, or wants permission, you hear it and its
+row lights up. Questions and requests for permission from every project also stand
+in **Needs you**, at the top of the list, where you can answer them. `Ctrl+Space` takes
+you to the next session that waits, most urgent first.
 
 You can also get desktop notifications, a spoken announcement, a sound of
 your own for each session, or a push to your phone. Quiet hours turn all of

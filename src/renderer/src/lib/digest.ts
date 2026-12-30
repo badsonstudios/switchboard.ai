@@ -14,9 +14,9 @@ import { SuppressedEvent } from '../../../shared/suppressed';
  * How many rows the digest draws before it stops naming them individually.
  *
  * The record's own cap is 200 (`SUPPRESSED_CAP`) — a long weekend of a busy
- * workspace — and 200 rows in a 300px drawer is not a digest, it is the wall of
- * stale toasts this feature exists to replace. Six is what fits the notice slot
- * without pushing the live events out of view; the rest become a count, and the
+ * workspace — and 200 rows in a banner is not a digest, it is the wall of
+ * stale toasts this feature exists to replace. Six is what fits
+ * without pushing the workspace out of view; the rest become a count, and the
  * count is what tells you whether to care.
  */
 export const DIGEST_ROWS = 6;
@@ -41,7 +41,7 @@ export interface DigestRow {
    *
    * The RECORD also carries `actions` and `ruleIds` (which channels were held,
    * which rules asked). They are deliberately NOT lifted onto the row: there is
-   * nowhere in a 300px drawer to put them without crowding out the one thing the
+   * nowhere in a banner to put them without crowding out the one thing the
    * row is for, and a reader who wants them is asking a different question. Read
    * them off the record when something is built to answer it.
    */

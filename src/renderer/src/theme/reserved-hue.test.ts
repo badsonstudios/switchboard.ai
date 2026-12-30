@@ -212,7 +212,7 @@ describe('every declared colour, in the stylesheet and in each theme', () => {
 describe('who paints with the "needs you" colours', () => {
   /**
    * The files that draw a session waiting for you, or a count of them: the
-   * question and approval panels, the events list, and the "N need you"
+   * question and approval panels, and the "N need you"
    * totals in the Sessions list, the strip and the status bar.
    *
    * ⚠️ ADDING A FILE HERE IS A CLAIM that what it paints in yellow is a session
@@ -226,8 +226,6 @@ describe('who paints with the "needs you" colours', () => {
     // sessions' bars too (issue 2195); it was drawn by FeedView.tsx before
     'components/ApprovalBar.tsx',
     'components/BatchApprovalBar.tsx',
-    'components/EventsDrawer.tsx',
-    'components/EventsPanel.tsx',
     'components/FeedView.tsx',
     'components/QuestionPanel.tsx',
     // the automatic WAITING note (#1544 part 4): the AI stopped needing

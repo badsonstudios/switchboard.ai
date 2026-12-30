@@ -28,7 +28,6 @@ import path from 'path';
 import {
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
   pollAsync,
   registerTempDir,
   sessionStatuses,
@@ -148,16 +147,6 @@ test.describe('dispatching a Code Reviewer onto another AI (#1296)', () => {
     expect(briefing).toContain('You are reviewing a change you did not write');
 
     // ── THE ROUND TRIP, exactly as `dispatch.spec.ts` asserts it ──────────
-    await openEventsDrawer(w);
-    const resultRow = w.locator(`[data-event-dispatch="${reviewer.id}"]`);
-    await expect(resultRow).toBeVisible({ timeout: 90_000 });
-    const authorRow = w.locator(`.event-row[data-event-kind="dispatch-result"]`).first();
-    await expect(authorRow).toContainText(author.title);
-    await expect(authorRow).toContainText('Code Reviewer');
-
-    await w.locator(`[data-event-inject="${reviewer.id}"]`).click();
-    await expect(authorRow).toContainText('waiting in this session', { timeout: 30_000 });
-
     const authorCard = await pollAsync(async () => {
       const cards = (await w.evaluate(() => window.switchboard.sessions.cards())) as Array<{
         cardId: string;
@@ -165,7 +154,14 @@ test.describe('dispatching a Code Reviewer onto another AI (#1296)', () => {
       }>;
       return cards.find((c) => c.liveId === author.id)?.cardId ?? null;
     }, 'the author card never reported a live id');
+    await expect(
+      w.locator('nav .rail-row', { has: w.locator(`[data-rail-open="${authorCard}"]`) })
+    ).toHaveAttribute('data-call', 'waiting', { timeout: 90_000 });
     await w.locator(`[data-rail-open="${authorCard}"]`).click();
+    const notice = w.locator('[data-card-notice="review"]');
+    await expect(notice).toContainText('Code Reviewer', { timeout: 15_000 });
+    await notice.locator(`[data-inject-findings="${reviewer.id}"]`).click();
+    await expect(notice).toContainText('waiting in this session', { timeout: 30_000 });
 
     // THE OTHER AI'S OWN WORDS, waiting in the CLAUDE session's composer.
     const held = w.locator('[data-sibling-message]');

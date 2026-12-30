@@ -24,7 +24,6 @@ import { test, expect } from '@playwright/test';
 import {
   launchApp,
   LaunchedApp,
-  openEventsDrawer,
   readWorkspaceFile,
   tempProjectFolder,
   writeWorkspaceFile,
@@ -79,12 +78,9 @@ test.describe('display reconnect offer (E8-06)', () => {
           .map((x) => x.getBounds().x)
       );
     expect((await popoutX()).every((x) => x < 50_000)).toBe(true); // rescued near main
-    // No offer yet — a rescue alone must not nag. Read off the events TAB
-    // rather than the offer's words: the drawer that holds it is collapsed by
-    // default now (P2-E14-01), so "the text is not on screen" would be true
-    // whether or not the app had decided to nag. The tab's notice marker is
-    // the app's own answer, and it is on screen either way.
-    await expect(w.getByTestId('events-tab')).not.toHaveAttribute('data-notice', 'true');
+    // No offer yet — a rescue alone must not nag.
+    const offer = w.locator('[data-shell-notice="reconnect"]');
+    await expect(offer).toHaveCount(0);
 
     // the synthetic display-added payload goes to the MAIN window's renderer
     const signalDisplays = () =>
@@ -96,21 +92,15 @@ test.describe('display reconnect offer (E8-06)', () => {
         main?.webContents.send('app:displaysChanged', areas);
       }, FAR);
 
-    // 4. the lost display "returns". The offer reaches a SHUT drawer, so the
-    // marker on the tab is what tells you to go and look — this is the third
-    // of the notice slot's tenants proving that route (update.spec.ts and
-    // service-health.spec.ts prove the other two), which is the #425
-    // coordination note's requirement that they rehomed TOGETHER.
+    // 4. the lost display "returns": a banner over the workspace offers it,
+    // with nothing to open first (issue 2334).
     await signalDisplays();
-    await expect(w.getByTestId('events-tab')).toHaveAttribute('data-notice', 'true', {
-      timeout: 15_000,
-    });
-    await openEventsDrawer(w);
-    await expect(w.getByText('A saved monitor is back — restore its pop-out layout?')).toBeVisible();
+    await expect(offer).toBeVisible({ timeout: 15_000 });
+    await expect(offer).toContainText('A saved monitor is back — restore its pop-out layout?');
 
     // 5a. "Not now" changes nothing — the popout stays where it is
     await w.getByRole('button', { name: 'Not now' }).click();
-    await expect(w.getByText('A saved monitor is back — restore its pop-out layout?')).toHaveCount(0);
+    await expect(offer).toHaveCount(0);
     expect((await popoutX()).every((x) => x < 50_000)).toBe(true);
 
     // 5b. offer again and ACCEPT -> the popout window is moved toward its old

@@ -152,9 +152,22 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   Sessions list and the strip across the top now count what a PM left for you too, for all projects. The
   number on the taskbar icon counts the same sessions as before, and a screen reader now hears what each of
   them is, such as "1 needs you, 1 crashed". What beeps, flashes or comes to the front is as it was. (Issue 2341)
-- **An approval or a question is counted until you answer it.** Dismissing its entry in Events no longer
-  takes it out of **N need you**. Dismissing a crash still takes it out of the counts; only its project's
-  box in the strip across the top goes on saying **1 crashed**. (Issue 2341)
+- **An approval or a question is counted until you answer it.** Nothing takes it out of **N need you**
+  before that. (Issue 2341)
+- **The Events panel on the right edge is gone, and so are its tab and its shortcut, `Ctrl+E`.** What it
+  told you is now where it belongs. On the session's own card, under its title bar: a review you sent for
+  has come back, with **Inject findings**; the session keeps hitting the same failure, with **Peek** and
+  **Stop**; the app moved the card to another conversation. In a banner over your sessions: a new version, a monitor
+  that is back, a dispatched session that was lost before it started, and what quiet hours held back, once
+  they are over. Requests and questions are in **Needs you** and on the session. Several notices on one
+  card scroll in a strip of their own, newest first, so the message box and an approval keep their room. On
+  a card too small for that, a mark in its header says how many there are.
+  (Issue 2334)
+- **"Mark as seen" also works for a session that crashed, keeps failing or has a review back.** Right-click
+  the session, or press the button on a crashed card. It leaves every count at once, also its project's
+  box in the strip across the top, and is still marked as what it is. (Issue 2334)
+- **The bottom bar says "provider incident"** when the AI's status page lists an incident that isn't
+  resolved while the page itself still says all is well. Point at the dot to read which. (Issue 2334)
 - **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
   names of your projects, sessions, branches, folders, repositories and of yourself are replaced
   first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and

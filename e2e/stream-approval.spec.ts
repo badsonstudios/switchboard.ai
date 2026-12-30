@@ -497,8 +497,8 @@ test.describe('Direct-mode permissions (P2-E18-14)', () => {
     //
     // ⚠️ SCOPED TO THE BAR, AND ORDERED BEHIND `heldIds` (#972). This read
     // `w.getByText(/second\.sh/)` across the whole window, and the permission's file
-    // path is ALSO rendered by the Events panel (`events-v2.ts` → `argumentDetail`) —
-    // so the locator could resolve against an Events row while the bar still showed
+    // path is ALSO rendered by "Needs you" at the top of the Sessions list —
+    // so the locator could resolve against that while the bar still showed
     // `first.sh` and the queue badge was still 1. That is precisely the state CI
     // caught: `second.sh` visible, `+1 more waiting` still there, 24 polls in a row.
     // It went green locally every time, because the bar happened to advance first.
@@ -508,7 +508,7 @@ test.describe('Direct-mode permissions (P2-E18-14)', () => {
     await expect.poll(() => heldIds(w), { timeout: 15_000 }).toHaveLength(1);
     // `.first()`: the bar names the path TWICE — once in its summary line and once
     // inside the CLI's own `decision_reason` — and both are the bar, which is the
-    // point. What matters is that neither is an Events row.
+    // point. What matters is that neither is "Needs you".
     await expect(w.locator('[data-approval-bar]').getByText(/second\.sh/).first()).toBeVisible();
     await expect(w.getByText('+1 more waiting')).toHaveCount(0);
     await w.getByRole('button', { name: 'Deny', exact: true }).click();

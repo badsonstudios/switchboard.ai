@@ -72,6 +72,12 @@ export interface FeedEvent {
   /** set on, and only on, `kind === 'looping'` (#1668) */
   looping?: LoopingDto;
   /**
+   * The user said "seen" to a crash, a loop or a returned review (issue 2334):
+   * the row stays, since the card still offers what can be done about it, and
+   * nothing counts it any more. What `ready` is to a `done`.
+   */
+  seen?: true;
+  /**
    * On a `done` only: the session's AI set itself a wakeup that is due at this
    * time (epoch ms), so the work goes on by itself (issue 2200). The window
    * does not bring the session forward for such a row; nothing displays it.
@@ -85,6 +91,11 @@ const ATTENTION: ReadonlySet<string> = new Set<FeedKind>([
   'needs-permission',
   'crashed',
 ]);
+
+/** The rows a card draws a notice for, with a "Got it" of its own (issue 2334). */
+const NOTICE_KINDS: ReadonlySet<FeedKind> = new Set<FeedKind>(['dispatch-result', 'looping']);
+/** The rows "Mark as seen" takes out of the counts, beside finished work. */
+const SEEN_KINDS: ReadonlySet<FeedKind> = new Set<FeedKind>(['crashed', ...NOTICE_KINDS]);
 
 export class EventFeed {
   private events: FeedEvent[] = [];
@@ -161,7 +172,7 @@ export class EventFeed {
     //
     // Every "N need you" readout counts this list: the Sessions list's
     // total, each group's own line, the strip's chip, the lit row and pill,
-    // the Events panel. So "cleared without a replacement" below was the
+    // the queue. So "cleared without a replacement" below was the
     // line that took an approval off every one of them at once, the moment
     // the CLI streamed its next frame and the status read `working` again:
     // 51 of 305 held requests in the owner's log, with the approval bar the
@@ -185,7 +196,7 @@ export class EventFeed {
     const removed = this.dropStatusFor(change.sessionId);
     if (!ATTENTION.has(change.to)) {
       // cleared without a replacement (e.g. permission granted) — tell
-      // subscribers the list changed so the panel drops the stale item
+      // subscribers the list changed, so the window drops the stale item
       if (removed) this.notify(null);
       return null;
     }
@@ -255,9 +266,9 @@ export class EventFeed {
 
   /**
    * The same episode went on: the row's count and Peek target move, IN PLACE.
-   * Same id, so nothing that acts once per row acts again. Does nothing when
-   * the row is not there (the user dismissed it): a dismissed episode stays
-   * dismissed. True when a row was updated.
+   * Same id, so nothing that acts once per row acts again, and a row marked
+   * seen stays seen. Does nothing when the row is not there (the user put it
+   * away): that episode stays away. True when a row was updated.
    */
   updateLooping(sessionId: string, looping: LoopingDto): boolean {
     const i = this.events.findIndex((e) => e.sessionId === sessionId && e.kind === 'looping');
@@ -301,16 +312,18 @@ export class EventFeed {
     if (this.drop((e) => e.sessionId === sessionId)) this.notify(null);
   }
 
-  /** Is a review that came back to this session still listed, and neither sent on nor seen (issue 2377)? */
+  /**
+   * Is a review that came back to this session still listed, and not sent on (issue
+   * 2377)? One that is marked as seen is: its notice stays until "Got it", and what
+   * it offers goes with the session (issue 2334).
+   */
   resultIsUp(authorSessionId: string, reviewer: string): boolean {
     return this.events.some(
       (e) =>
         e.kind === 'dispatch-result' &&
         e.sessionId === authorSessionId &&
         e.dispatch?.reviewer === reviewer &&
-        e.dispatch.outcome !== 'delivered' &&
-        // the mark issue 2334 adds
-        !('seen' in e && e.seen)
+        e.dispatch.outcome !== 'delivered'
     );
   }
 
@@ -348,15 +361,30 @@ export class EventFeed {
   }
 
   /**
-   * The user dismissed ONE row (P2-E13-05).
+   * The user has SEEN one crash, loop or returned review ("Mark as seen", issue
+   * 2334): the row stays, out of every count and out of the queue.
    *
-   * By event id, because a session can now own more than one row and
-   * `forget(sessionId)` would take the lot — dismissing "your reviewer finished"
-   * would silently also dismiss the author's own `needs-permission`. Unknown ids
-   * are ignored: the row is already gone, and there is nobody to tell.
+   * An approval or a question is refused: it is over when it is answered, and
+   * no "seen" makes that untrue. Finished work has `acknowledge`.
+   */
+  markSeen(eventId: number): void {
+    const i = this.events.findIndex((e) => e.id === eventId);
+    if (i < 0 || this.events[i].seen || !SEEN_KINDS.has(this.events[i].kind)) return;
+    this.events[i] = { ...this.events[i], seen: true };
+    // null: a change to the list, and nothing new to announce
+    this.notify(null);
+  }
+
+  /**
+   * The user put ONE notice away: "Got it" on a loop or a returned review
+   * (P2-E13-05, issue 2334).
+   *
+   * By event id, because a session can own more than one row. Only the two
+   * kinds that ARE a notice on a card: a session's own state is not something
+   * to put away, so an approval can never leave this way.
    */
   dismiss(eventId: number): void {
-    if (this.drop((e) => e.id === eventId)) this.notify(null);
+    if (this.drop((e) => e.id === eventId && NOTICE_KINDS.has(e.kind))) this.notify(null);
   }
 
   private add(body: Omit<FeedEvent, 'id'>): FeedEvent {

@@ -229,7 +229,7 @@ export const TEMPLATE_ID_CHAR_CAP = 200;
  * Dan's decision, his words: *"The Code Reviewer follows the project's REVIEW.md
  * when there is one and says in its first line whether it did."* These are that
  * first line. Declared once because two things read them: the role prompt that
- * asks for them, and `isReviewMdStatusLine`, which is how the Events row's
+ * asks for them, and `isReviewMdStatusLine`, which is how the notice's
  * headline (`dispatch-results.ts`) steps over them to the verdict.
  *
  * Worded after the CLI's own `/code-review` report ("Followed REVIEW.md from the

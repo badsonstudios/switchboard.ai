@@ -457,11 +457,11 @@ export class ServiceHealthService {
    * Incidents that appeared or went away since the last poll.
    *
    * Logged in main and — because the record itself is what the renderer draws —
-   * carried to the Events surface by the push below. §5.14 asks for "incident
+   * carried to the status bar by the push below. §5.14 asks for "incident
    * start/resolve emits Feed events"; the feed is one-item-per-session by
    * construction (§5.12, `events/feed.ts`), and a provider incident belongs to
-   * no session. So it rides the same road the update notice and the reconnect
-   * offer already ride: a notice in the Events panel, pushed on its own channel.
+   * no session. So it has a channel of its own, and the status bar says it in a
+   * word (issue 2334).
    * See the item's hand-off for why that beat inventing a sessionless FeedEvent.
    */
   private noteIncidentTransitions(incidents: ServiceIncident[], reason: string): void {

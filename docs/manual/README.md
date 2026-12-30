@@ -47,7 +47,7 @@ anywhere else.
 | [06 — Keyboard & commands](06-keyboard.md) | Shortcuts, the command list, the palette | draft |
 | [07 — Organizing your workspace](07-workspace.md) | The Sessions list (down the left or across the top), folding it, pop-out windows, layout, arranging cards with one click, the tab's right-click menu, bringing the window to the front | draft |
 | [08 — Changes & git](08-changes-and-git.md) | The Changes tab: the four groups, name-first rows, per-file line counts, the branch and push/pull line, filtering, giving a diff its own panel or window, syntax colouring | draft |
-| [09 — Notifications & events](09-notifications.md) | Sounds, the Events drawer, who needs you, the announcement voice, when you get told what | draft |
+| [09 — Notifications](09-notifications.md) | Sounds, who needs you, notices and banners, the announcement voice, when you get told what | draft |
 | [10 — Settings](10-settings.md) | The Settings window (`Ctrl+,`) and what is on each of its eight tabs, the chips that stayed on the title bar, and why | current |
 | [11 — Troubleshooting](11-troubleshooting.md) | The Help menu; when a session won't start, hangs, or vanishes; sending a problem report; asking for a feature | draft |
 | [12 — Direct mode](12-direct-mode.md) | How sessions talk to Claude: fixes the `.claude` double-prompt, costs you the terminal | draft |

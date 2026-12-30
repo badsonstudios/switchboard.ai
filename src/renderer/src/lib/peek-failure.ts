@@ -1,4 +1,4 @@
-// Peek on a "same failure again and again" Events row (#1668): go to the last
+// Peek on a "same failure again and again" notice (#1668): go to the last
 // failure in the session's conversation.
 //
 // Reuses the conversation view's own jump-to-block port (`prompt-port.ts`,
