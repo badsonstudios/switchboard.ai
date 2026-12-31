@@ -2,7 +2,7 @@
 //
 // No git process, and at once: it is asked for what goes along with a user's
 // message to a PM and for what a PM reads of its board, and neither can wait.
-// It reads three small files and changes nothing. What it cannot read is
+// It reads a few small files and changes nothing. What it cannot read is
 // `undefined`, never a guess: a repository that keeps its branches in a reftable
 // has a HEAD file that names a branch git cannot have, and nothing else in it.
 import fs from 'fs';
@@ -44,6 +44,19 @@ export function checkoutAt(folder: string): Checkout | undefined {
       dir = up;
     }
     return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Has the repository of this folder a remote, by its own config file? Undefined: that cannot be read. */
+export function hasRemoteAt(folder: string): boolean | undefined {
+  try {
+    const at = checkoutAt(folder);
+    const git = at && gitDirOf(at.path);
+    if (!git) return undefined;
+    const common = git.linked ? path.resolve(git.gitDir, fs.readFileSync(path.join(git.gitDir, 'commondir'), 'utf8').trim()) : git.gitDir;
+    return /^\s*\[remote\s+"/im.test(fs.readFileSync(path.join(common, 'config'), 'utf8'));
   } catch {
     return undefined;
   }

@@ -64,6 +64,7 @@ import {
 import {
   ITEMS_ARG,
   ITEM_ARG,
+  MERGE_ITEM_TOOL,
   ITEM_ENDING_ARG,
   ITEM_REASON_ARG,
   ITEM_STAGE_ARG,
@@ -75,8 +76,10 @@ import {
   JOB_WORDS_ARG,
   START_ITEM_ARG,
   START_PURPOSE_ARG,
+  USER_ASKED_ARG,
   WORKER_PURPOSES,
   isWorkerPurpose,
+  type ItemEndingKind,
   type WorkerPurpose,
 } from '../../shared/pm-tools';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
@@ -102,6 +105,8 @@ import type { PmHooks } from './job-hooks';
 import type { SleepHold } from '../../shared/worker-sleep';
 import { jobStanding, rulesOf } from './new-job';
 import { PmBranches } from './pm-branch';
+import { byPullRequest, cancelledWords, mergedWords, noPlace, placeOfWork, whyNot } from './item-merge';
+import type { ItemMerge, ItemMergeOutcome } from '../workspace/worktree-finish';
 import { pmPhoneName, projectFor, projectNameFor, workerPhoneName, type NamedProject } from './phone-name';
 import { JobPauses } from './job-pause';
 import { JobResume, type ResumeSessions } from './job-resume';
@@ -250,7 +255,7 @@ export type PmGate = Pick<
 >;
 
 /** What the bus host calls. */
-export type BusPm = Pick<PmSessions, 'startJob' | 'updateJob' | 'addItems' | 'updateItem' | 'endItem' | 'readJob' | 'setItemStage' | 'commandResult'>;
+export type BusPm = Pick<PmSessions, 'startJob' | 'updateJob' | 'addItems' | 'updateItem' | 'mergeItem' | 'endItem' | 'readJob' | 'setItemStage' | 'commandResult'>;
 
 export interface PmSessionsDeps {
   store: {
@@ -304,8 +309,12 @@ export interface PmSessionsDeps {
   /** the project's own rules as its file has them now; null = none that can be used */
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   isFolder(folder: string): boolean;
+  /** the app's own local merge, for an item (issue 2413); absent = there is none */
+  merge?(projectId: string, item: ItemMerge): Promise<ItemMergeOutcome>;
   /** the git checkout this folder is in, and its branch, read at once; absent = every PM counts as one in the main folder */
   checkout?(folder: string): Checkout | undefined;
+  /** has the repository of this folder a remote? read at once too; undefined, or absent = not known */
+  hasRemote?(folder: string): boolean | undefined;
   /** when the git checkout in this folder was made (ms); undefined = there is none, as after a half-done removal */
   treeMadeAt(folder: string): number | undefined;
   /** what a worker session is doing, in a word (`startedStateOf`), or 'closed' */
@@ -457,6 +466,7 @@ export class PmSessions {
     this.edits = new JobEditNews({
       book: this.book,
       ais: this.ais,
+      noRemote: (cardId) => this.noRemote(cardId),
       note: (cardId, jobId, f) => this.note(cardId, jobId, f),
       settings: () => this.deps.store.settings(),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
@@ -634,6 +644,12 @@ export class PmSessions {
     if (!r.standing) this.deps.store.setRecord({ ...this.recordOf(cardId), standing: true });
   }
 
+  /** Its repository has nowhere to push, so its items are merged on this computer (issue 2413). */
+  private noRemote(cardId: string): boolean {
+    const folder = this.deps.store.card(cardId)?.folder;
+    return folder !== undefined && this.deps.hasRemote?.(folder) === false;
+  }
+
   /** The project as its PM is told of it. */
   private project(cardId: string): { name: string; playbook: string } {
     const own = projectOfPm(this.deps.projects(), cardId);
@@ -657,7 +673,7 @@ export class PmSessions {
       const last = r.past.at(-1);
       return [...where, EMPTY_BOARD, ...(last ? [lastFinished(last, (c) => this.deps.stateOf(c), this.ais)] : []), ...(book.playbook ? [book.playbook] : [])].join('\n\n');
     }
-    return [...where, describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ais: this.ais, ...book })].join('\n\n');
+    return [...where, describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ais: this.ais, noRemote: this.noRemote(cardId), ...book })].join('\n\n');
   }
 
   // ── its first start ───────────────────────────────────────────────────────
@@ -1638,7 +1654,7 @@ export class PmSessions {
         const now = this.recordOf(cardId);
         // the ones that were there have a number by now
         const others = openJobs(now).filter((j) => j.id !== job.id);
-        return { ok: true, value: { text: jobOnBoard(job, others, settings, projectAtOnce(now, settings), this.ais) } };
+        return { ok: true, value: { text: jobOnBoard(job, others, settings, projectAtOnce(now, settings), this.ais, this.noRemote(cardId)) } };
       });
     } catch (err) {
       this.deps.log.error('start_job threw', { cardId, error: errorText(err) });
@@ -1689,7 +1705,7 @@ export class PmSessions {
               ? [
                   `${name[0].toUpperCase()}${name.slice(1)} now follows Settings and the project's rules as they are. A worker session that ` +
                     'is running keeps what it was started with; the next one you start gets the change.\n\nThe settings for this job:\n' +
-                    settingsBlock(settings, job, projectAtOnce(this.recordOf(cardId), settings), this.ais),
+                    settingsBlock(settings, job, projectAtOnce(this.recordOf(cardId), settings), this.ais, this.noRemote(cardId)),
                 ]
               : [`Nothing in Settings or in the project's rules is different from what ${name} goes by already. Its stages stay as they were when it began.`]
             : []),
@@ -1734,6 +1750,49 @@ export class PmSessions {
       this.ends.updated({ pmCard: r.cardId, jobId: job.id, itemId: v.item.id });
       return { ok: true, value: v.item };
     });
+  }
+
+  /**
+   * `merge_item`: the item's branch into the one it belongs on, in this PM's own
+   * checkout (issue 2413). The board does not change. Paused or stopped is no reason
+   * to refuse: no session is started by it, and a plain `git merge` was not held up either.
+   */
+  async mergeItem(callerId: string, args: Record<string, unknown>): Promise<QueryResult<{ text: string }>> {
+    const found = this.onItem(callerId, MERGE_ITEM_TOOL, args, (r, job): QueryResult<{ id: string; projectId: string; merge: ItemMerge; ended?: ItemEndingKind }> => {
+      const item = itemIn(job, args[ITEM_ARG])!;
+      const work = placeOfWork(item);
+      if (!work) return refuse(noPlace(job, item));
+      const asked = args[USER_ASKED_ARG] === true;
+      const ended = item.ending?.kind;
+      if (ended === 'cancelled' && !asked) return refuse(cancelledWords(item.id));
+      const top = (folder: string): string => this.deps.checkout?.(folder)?.path ?? folder;
+      const spelled = (folder: string): string => this.deps.spell?.(folder) ?? folder;
+      const mine = this.deps.store.card(r.cardId)?.folder;
+      const into = mine === undefined ? undefined : spelled(top(mine));
+      const folder = spelled(top(work.folder));
+      const projects = this.deps.projects();
+      const project = projectOfPm(projects, r.cardId) ?? projectFor(projects, mine ?? '');
+      if (into === undefined || !project) return refuse('switchboard does not know which project your folder belongs to. Tell the user');
+      if (this.key(folder) === this.key(into)) {
+        return refuse(`item "${item.id}" was worked on in your own folder and has no branch of its own, so there is nothing to merge`);
+      }
+      const prs = !asked && byPullRequest(effectivePolicy(this.deps.store.settings(), job));
+      const merge = { folder, into, prs, ...(work.branch ? { branch: work.branch } : {}), ...(item.from?.own ? { own: item.from.own } : {}) };
+      return { ok: true, value: { id: item.id, projectId: project.id, merge, ...(ended ? { ended } : {}) } };
+    });
+    if (!found.ok) return found;
+    const { id, projectId, merge, ended } = found.value;
+    try {
+      const r = await this.deps.merge?.(projectId, merge);
+      if (!r) return refuse('switchboard cannot merge here. Tell the user');
+      this.deps.log.info('pm: an item was to be merged', { item: id, outcome: r.kind === 'refused' ? r.code : r.kind });
+      return r.kind === 'merged' || r.kind === 'nothing'
+        ? { ok: true, value: { text: mergedWords(id, r, merge.into, ended) } }
+        : refuse(whyNot(id, r, merge, ended));
+    } catch (err) {
+      this.deps.log.error('merge_item threw', { sessionId: callerId, error: errorText(err) });
+      return refuse('switchboard could not merge it. Look at "git status" in your folder, and tell the user');
+    }
   }
 
   endItem(callerId: string, args: Record<string, unknown>): QueryResult<EndedItem> {

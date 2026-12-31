@@ -177,8 +177,8 @@ describe('claudeAdapter.buildSpawn — --mcp-config (P2-E11-03)', () => {
     // a name that is no tool of ours would allow nothing, and nobody would see it
     const names = TOOLS.map((tool) => tool.name);
     expect(allowed.filter((name) => !names.includes(name))).toEqual([]);
-    // the owner's line (issue 2172): what starts, ends, writes to or closes a session keeps asking...
-    for (const name of ['start_session', 'end_item', 'send_to_session', 'close_session']) {
+    // the owner's line (issue 2172): what starts, ends, writes to or closes a session keeps asking, and a merge (issue 2413)...
+    for (const name of ['start_session', 'merge_item', 'end_item', 'send_to_session', 'close_session']) {
       expect(names).toContain(name);
       expect(allowed).not.toContain(name);
     }

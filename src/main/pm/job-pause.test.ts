@@ -280,7 +280,7 @@ describe('Stop', () => {
     w.held.add('w1');
     expect(w.pm.control('pm', 'stop')).toEqual({ ok: true, asked: 1, held: ['w1'] });
     expect(w.told.map((m) => m.cardId)).toEqual(['w2', 'pm']);
-    expect(w.told[1].text).toContain('1 worker session still running was asked');
+    expect(w.told[1].text).toContain('Nothing new is started. 1 worker session still running was asked');
     expect(w.told[1].text).toContain('"w1" was NOT asked');
     expect(w.told[1].text).toContain('Do not wait for a report from it');
     expect(job(w).items[0].sessions[0]).not.toHaveProperty('wrapUp');
@@ -292,7 +292,7 @@ describe('Stop', () => {
     w.held.add('w1');
     expect(w.pm.control('pm', 'stop')).toEqual({ ok: true, asked: 0, held: ['w1'] });
     expect(w.told.map((m) => m.cardId)).toEqual(['pm']);
-    expect(w.told[0].text).toContain('"w1" was NOT asked');
+    expect(w.told[0].text).toContain('Nothing new is started. "w1" was NOT asked');
     expect(w.told[0].text).not.toMatch(/No worker session is running|wait for that/);
   });
 

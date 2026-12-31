@@ -2144,6 +2144,45 @@ export class GitService {
       .filter((l) => l !== '');
   }
 
+  /** Did `branch` have the name `was` before (`git branch -m`), also some names ago? By git's own log of it; false when that does not say so. */
+  async renamedFrom(folder: string, branch: string, was: string, budgetMs = WRITE_BUDGET_MS): Promise<boolean> {
+    const ref = `refs/heads/${branch}`;
+    if (!isRev(ref)) return false;
+    const r = await this.run(folder, ['log', '-g', '--no-show-signature', '--format=%gs', ref, '--'], budgetMs);
+    let name = ref;
+    for (const line of r.ok ? r.out.split(/\r?\n/) : []) {
+      const m = /^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/.exec(line);
+      if (m?.[2] === name) name = m[1];
+      if (name === `refs/heads/${was}`) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The hooks that look at a merge before it is made, and that a `git merge` typed in this top folder
+   * would run (issue 2413). `mergeRef` runs none: see `guardArgs`. Our own `core.hooksPath`
+   * is on this command too, as git's "command" scope. What cannot be read is not named.
+   */
+  async mergeHooks(top: string, budgetMs = WRITE_BUDGET_MS): Promise<string[]> {
+    const [set, common] = await Promise.all([
+      this.run(top, ['config', '--show-scope', '-z', '--type=path', '--get-all', 'core.hooksPath'], budgetMs),
+      this.commonDir(top, budgetMs),
+    ]);
+    const said = set.ok ? set.out.split('\0') : [];
+    const own = said.filter((_v, i) => i % 2 === 1 && said[i - 1] !== 'command').pop();
+    const dir = own ? path.resolve(top, own) : common && path.join(common, 'hooks');
+    if (!dir) return [];
+    return ['pre-merge-commit', 'commit-msg'].filter((name) => {
+      try {
+        // git passes over one that is not executable, where files can be that
+        fs.accessSync(path.join(dir, name), fs.constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
   /** How many commits `rev` has that `base` does not; null when unknown. */
   async countNotOn(folder: string, rev: unknown, base: unknown, budgetMs = WRITE_BUDGET_MS): Promise<number | null> {
     if (!isRev(rev) || !isRev(base)) return null;
@@ -3608,6 +3647,8 @@ export class GitService {
     // (here that is "Aborting"; the folder is in the line after this one)
     const inUse = said.findIndex((l) => l.startsWith('error: Refusing to remove the current working directory'));
     if (inUse >= 0) return refused(`git will not put a file in the place of the folder this session is in: ${said[inUse + 1]}`);
+    // of a commit it could not sign, git says why in the lines before its last
+    if (said[said.length - 1] === 'fatal: failed to write commit object') return refused(said.slice(-6).join(' '));
     return refused(said[said.length - 1] ?? 'git refused, and said nothing switchboard could pass on');
   }
 

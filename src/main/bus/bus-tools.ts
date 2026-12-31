@@ -67,6 +67,8 @@ import {
   COMMAND_OUTCOME_ARG,
   COMMAND_REASON_ARG,
   COMMAND_RESULT_TOOL,
+  MERGE_ITEM_TOOL,
+  USER_ASKED_ARG,
   ITEM_TITLE_ARG,
   JOB_ITEMS_MAX,
   JOB_PLAYBOOK_ARG,
@@ -138,6 +140,8 @@ export const SLOW_TOOLS: ReadonlySet<string> = new Set([
   'start_session',
   // waits up to `CLOSE_WAIT_MS` (8 s) for the window to close the card
   'close_session',
+  // a merge and the look before it: a score of git processes (issue 2413)
+  MERGE_ITEM_TOOL,
 ]);
 
 /** What a worker session's one report holds. */
@@ -669,6 +673,27 @@ export const TOOLS: readonly ToolDescriptor[] = [
         },
         [ITEM_TITLE_ARG]: { type: 'string', description: 'A new title.' },
         [ITEM_LINK_ARG]: { type: 'string', description: 'The http or https address of its ticket. Empty clears it.' },
+      },
+      required: [ITEM_ARG],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: MERGE_ITEM_TOOL,
+    description:
+      "Only for a project's PM in switchboard: merge the branch of one item into the branch you work on, in your own folder, on this " +
+      'computer. Use it wherever you would run "git merge" for an item, as in a repository without a remote: git writes over files it ' +
+      'ignores without a word, and this looks first. It refuses, and says why, when something is in the way; nothing is then changed. ' +
+      'It pushes nothing, deletes no branch, does not end the item, and runs no git hooks (pre-merge-commit, commit-msg), which "git merge" ' +
+      'would. Where the merge policy is a pull request and there is a remote, and for a cancelled item, it merges only when the user asked for it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        [ITEM_ARG]: { type: 'string', description: "The item's id." },
+        [USER_ASKED_ARG]: {
+          type: 'boolean',
+          description: 'true only when the user asked you to merge this item here, on this computer. Never decide that yourself; leave it out otherwise.',
+        },
       },
       required: [ITEM_ARG],
       additionalProperties: false,
@@ -1907,6 +1932,15 @@ const RENDERERS: Record<string, Renderer> = Object.assign(
       render: (r) => renderItem(r.item),
       refused: 'The item was NOT changed',
       failed: 'switchboard could not confirm whether the item was changed. Check with read_job',
+    },
+    [MERGE_ITEM_TOOL]: {
+      field: 'told',
+      render: (r) => asText(asRecord(r.told).text, 'switchboard could not tell what was merged. Look at the log of your branch.'),
+      refused: 'Nothing was merged',
+      // a merge goes on when its answer is late, and asking twice does no harm
+      failed:
+        'switchboard could not confirm the merge. It may be done, or still under way. Do not run git merge yourself. Wait a little ' +
+        'and call merge_item again: it says so when the branch is in already',
     },
     end_item: {
       field: 'ended',

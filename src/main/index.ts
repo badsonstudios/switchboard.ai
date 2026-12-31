@@ -103,7 +103,7 @@ import { WorkerRefusals } from './sessions/worker-refusals';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { pmInTurn } from './pm/job-ends';
 import { PmSessions } from './pm/pm-sessions';
-import { checkoutAt } from './pm/checkout';
+import { checkoutAt, hasRemoteAt } from './pm/checkout';
 import { ProjectPms } from './pm/project-pm';
 import { projectHolding } from './pm/phone-name';
 import { ProjectCommands } from './pm/project-commands';
@@ -4078,6 +4078,7 @@ app
         return p ? { id: p.id, name: p.name } : null;
       },
       projects: () => workspace.listProjects(),
+      merge: (projectId, item) => worktreeFinisher.mergeItem(projectId, item),
       rules: (projectId) => pmRules.read(projectId),
       isFolder: (folder) => {
         try {
@@ -4087,6 +4088,7 @@ app
         }
       },
       checkout: checkoutAt,
+      hasRemote: hasRemoteAt,
       treeMadeAt: (folder) => {
         try {
           return fs.statSync(path.join(folder, '.git')).birthtimeMs;

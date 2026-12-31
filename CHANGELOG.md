@@ -316,6 +316,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   look at. An update that would stop on a conflict is also not started while giving up on it later would
   delete such a file. (Issue 2399)
 - **The app reads Git's settings the same way in a subfolder as in the top folder of a repository.**
+- **A PM that merges an item on your computer no longer writes over your files that Git ignores.** In a
+  project without a remote a PM merged with a plain `git merge`, which does that without a word. It now has a
+  step of its own that looks first, as **Merge into main locally** does: when a file is in the way, nothing is
+  merged and the PM gets the names. (Issue 2413)
 
 ### Internal
 

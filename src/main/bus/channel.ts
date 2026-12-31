@@ -68,6 +68,7 @@ export const BUS_OPS = [
   'update_job',
   'add_items',
   'update_item',
+  'merge_item',
   'end_item',
   'read_job',
   // ...and a worker session moving its own item, both by the token rule

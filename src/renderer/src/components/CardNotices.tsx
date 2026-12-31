@@ -527,13 +527,13 @@ function FolderSettings(props: {
 }
 
 /** Nothing but the user writes to this one now (issue 2344). There as long as that is so: it has no button. */
-function OfHeld({ ai, pmGone, place }: { ai: string; pmGone: boolean; place: Place }): React.JSX.Element {
+function OfHeld({ ai, pmGone, pmLoose, place }: { ai: string; pmGone: boolean; pmLoose: boolean; place: Place }): React.JSX.Element {
   const { t } = useTranslation();
   return (
     <div data-card-notice="held" role="status" style={lineStyle}>
       <span style={wordsStyle}>
         <PlaceOf place={place} />
-        {t(pmGone ? 'workerNotice.heldPmGone' : 'workerNotice.held', { ai })}
+        {t(pmGone ? 'workerNotice.heldPmGone' : pmLoose ? 'workerNotice.heldPmLoose' : 'workerNotice.held', { ai })}
       </span>
     </div>
   );
@@ -628,6 +628,7 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
   const folder = useFolderSettings().filter((n) => n.cardId === cardId);
   const heldOn = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.getCardHeldOn(cardId));
   const pmGone = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isCardHeldForGood(cardId));
+  const pmLoose = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isPmOfNoProject(cardId));
   const said = useWorkerNotice(cardId);
   // that the limit is gone is said by the other one too
   const ofWorker = heldOn && said?.kind === 'limit-gone' ? undefined : said;
@@ -672,7 +673,7 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
       tabIndex={0}
       style={{ ...boxStyle(props.asking), ...(noRoom ? { display: 'none' } : {}) }}
     >
-      {heldOn && <OfHeld ai={heldOn} pmGone={pmGone} place={{ at: 1, of }} />}
+      {heldOn && <OfHeld ai={heldOn} pmGone={pmGone} pmLoose={pmLoose} place={{ at: 1, of }} />}
       {/* the answer to what the user just did here */}
       {ofWorker && <OfWorker cardId={cardId} notice={ofWorker} place={{ at: first + 1, of }} />}
       {rows.map((e, i) =>
