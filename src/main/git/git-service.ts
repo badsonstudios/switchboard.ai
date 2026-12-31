@@ -122,6 +122,7 @@ import {
   gitlinkPaths,
   type GitlinkEntry,
   type GuardOpts,
+  WHOLE_INDEX,
   guardArgs,
   overrideEnv,
   parseScopedConfig,
@@ -520,6 +521,9 @@ export const KILLED_WAIT_MS = 1_000;
 
 /** How much output one git invocation may produce before it is killed. */
 const MAX_GIT_OUTPUT = 32 * 1024 * 1024;
+
+/** `WHOLE_INDEX`: it takes a path of git's own kind, and in the biggest repositories (100 bytes a file) it is long. */
+const WHOLE_INDEX_OPTS: GitOpts = { guard: { pathspecs: 'magic' }, maxOutput: 4 * MAX_GIT_OUTPUT };
 
 /**
  * What "git" means to this service. Always the system git in production; a
@@ -977,7 +981,7 @@ interface Place {
 }
 
 /** `<tag> <mode> <blob> <stage>`, a tab, the path. A small letter: assume-unchanged. S: skip-worktree. */
-const MARKED_ARGS = ['ls-files', '-v', '-s', '-z'];
+const MARKED_ARGS = ['ls-files', '-v', '-s', '-z', ...WHOLE_INDEX];
 
 function markedIn(listing: string): MarkedFile[] {
   const out: MarkedFile[] = [];
@@ -991,6 +995,34 @@ function markedIn(listing: string): MarkedFile[] {
 /** The same listing as `ls-files --stage` gives it, of the submodules: all that the guard asks it for. */
 const withoutTags = (listing: string): string =>
   listing.split('\0').filter((l) => l.startsWith('160000', 2)).map((l) => `${l.slice(2)}\0`).join('');
+
+/** What was asked before the guard. `top`: the checkout's top folder, as git says it in the folder the guard is for. */
+interface Known {
+  at?: readonly string[];
+  top?: string;
+  /** set on the way, when the guard could not be made for a reason of its own */
+  why?: string;
+}
+
+/** The answer to `TREE_ARGS`: is this folder in a working tree, and which one is it? */
+const TREE_ARGS = ['rev-parse', '--is-inside-work-tree', '--show-toplevel'];
+
+/** `null`: git did not say. In a bare repository or inside a `.git` it says `false` and then fails, for there is no top. */
+function treeOf(r: GitRun): { inside: boolean; top?: string } | null {
+  const end = r.out.indexOf('\n');
+  const inside = (end < 0 ? r.out : r.out.slice(0, end)).trim();
+  if (!r.ok && !(inside === 'false' && r.failure === 'failed')) return null;
+  // all the rest is the one name, but for the end of its line: a name can have a line break in it
+  const top = end < 0 ? '' : r.out.slice(end + 1).replace(/\n$/, '');
+  return { inside: inside === 'true', ...(r.ok && path.isAbsolute(top) ? { top } : {}) };
+}
+
+/** Is this a folder by that name here? Not `/cygdrive/c/x` or `/c/x`, as a git from Cygwin or MSYS2 writes `C:/x`. */
+async function isHere(top: string): Promise<boolean> {
+  return path.resolve(top) === path.normalize(top) && (await exists(top));
+}
+
+const OTHER_NAMES = 'this Git writes the names of folders in a way switchboard cannot follow here (Git for Windows does not)';
 
 export class GitService {
   constructor(private readonly command: GitCommand = SYSTEM_GIT) {}
@@ -1079,8 +1111,10 @@ export class GitService {
    * the mechanism, upgrade it" — and lumping them was fine only while the one
    * consumer was a thrown string nobody had to act on.
    */
-  private async guardEnv(folder: string, left?: () => number, at: readonly string[] = []): Promise<GuardEnv> {
-    return this.guardFrom(await this.scopedConfig(folder, left, at), folder, left);
+  private async guardEnv(folder: string, left?: () => number, known: Known = {}): Promise<GuardEnv> {
+    const said = { ...known };
+    const entries = await this.scopedConfig(folder, left, said);
+    return entries || !said.why ? this.guardFrom(entries, folder, left) : { env: null, reason: said.why };
   }
 
   /** The guard for these settings: a repository's own and its submodules'. Null: they could not be read. */
@@ -1186,11 +1220,11 @@ export class GitService {
   private async scopedConfig(
     folder: string,
     left?: () => number,
-    at: readonly string[] = []
+    known: Known = {}
   ): Promise<ScopedConfigEntry[] | null> {
-    const own = await this.ownConfig(folder, left, at);
+    const own = await this.ownConfig(folder, left, known.at);
     if (!own) return null;
-    const submodules = await this.submoduleConfig(folder, left, 0, undefined, at);
+    const submodules = await this.submoduleConfig(folder, left, known);
     if (!submodules) return null;
     return [...own.entries, ...submodules];
   }
@@ -1203,10 +1237,10 @@ export class GitService {
     const deadline = Date.now() + (typeof limit === 'number' ? limit : 0);
     const left = typeof limit === 'function' ? limit : (): number => Math.max(1, deadline - Date.now());
     const own = this.ownConfig(top, left);
-    const files = this.run(top, MARKED_ARGS, left);
+    const files = this.run(top, MARKED_ARGS, left, undefined, WHOLE_INDEX_OPTS);
     const guard = async (): Promise<GuardEnv> => {
       const [mine, r] = [await own, await files];
-      const subs = mine && r.ok ? await this.submoduleConfig(top, left, 0, undefined, [], withoutTags(r.out)) : null;
+      const subs = mine && r.ok ? await this.submoduleConfig(top, left, { listing: withoutTags(r.out) }) : null;
       return this.guardFrom(mine && subs && [...mine.entries, ...subs], top, left);
     };
     return {
@@ -1285,19 +1319,45 @@ export class GitService {
    * drops a dirty submodule out of the answer entirely (measured, one changed
    * entry became zero) — a confident wrong answer about somebody's working tree
    * rather than a slower one.
+   *
+   * The same answer in every folder of the checkout (`WHOLE_INDEX`). Asked in `folder` itself, for
+   * git finds the repository from there. The names start at the top, so when there are any it matters
+   * where that is: `known.top`, or git is asked.
    */
   private async submoduleConfig(
     folder: string,
     left?: () => number,
+    known: Known & { listing?: string } = {},
     depth = 0,
-    budget = { left: MAX_SUBMODULES },
-    at: readonly string[] = [],
-    listing?: string
+    budget = { left: MAX_SUBMODULES }
   ): Promise<ScopedConfigEntry[] | null> {
-    const staged = listing === undefined ? await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left) : { ok: true, out: listing };
+    const at = known.at ?? [];
+    const staged =
+      known.listing === undefined
+        ? await this.run(folder, [...at, 'ls-files', '--stage', '-z', ...WHOLE_INDEX], left, undefined, WHOLE_INDEX_OPTS)
+        : { ok: true, out: known.listing };
     if (!staged.ok) return null;
     const paths = gitlinkPaths(staged.out);
     if (paths.length === 0) return [];
+    let top = known.top;
+    if (top === undefined) {
+      const r = await this.run(folder, [...at, ...TREE_ARGS], left);
+      const tree = treeOf(r);
+      if (!tree) return null;
+      // (a bare repository can have an index as well, and has no top)
+      top = tree.top ?? (r.ok ? undefined : folder);
+    }
+    if (top === undefined) return null;
+    if (!(await isHere(top))) {
+      // nothing on the way up: git runs in the top folder, whatever it calls it
+      const up = await this.run(folder, [...at, 'rev-parse', '--show-cdup'], left);
+      if (!up.ok) return null;
+      if (up.out.trim() !== '') {
+        known.why = OTHER_NAMES;
+        return null;
+      }
+      top = folder;
+    }
     // Over the cap, or nested deeper than anyone nests, the answer stops being
     // "these are the drivers" and becomes "these are some of them" — which is
     // the one thing a guard may not be. The caller refuses.
@@ -1305,7 +1365,7 @@ export class GitService {
 
     const entries: ScopedConfigEntry[] = [];
     for (const p of paths) {
-      const dir = path.resolve(folder, p);
+      const dir = path.resolve(top, p);
       // A submodule that was never checked out has no config, and git does not
       // recurse into it. `.git` is a file for a normal submodule and a
       // directory for an old-style embedded one; either answers "populated".
@@ -1314,7 +1374,7 @@ export class GitService {
       const own = await this.ownConfig(dir, left);
       if (!own) return null;
       entries.push(...own.entries);
-      const nested = await this.submoduleConfig(dir, left, depth + 1, budget);
+      const nested = await this.submoduleConfig(dir, left, {}, depth + 1, budget);
       if (!nested) return null;
       entries.push(...nested);
     }
@@ -1984,12 +2044,20 @@ export class GitService {
    * prints `lines` lines. `rest`: those, as far as it came; `all`: it could say them all. `no`: there is no checkout here.
    */
   private async placeOf(folder: string, more: readonly string[], lines: number, budgetMs: number): Promise<Place | { no: GitWriteResult }> {
-    const r = await this.run(folder, ['rev-parse', '--show-toplevel', '--show-prefix', ...more], budgetMs);
+    const r = await this.run(folder, ['rev-parse', '--show-toplevel', '--show-prefix', '--absolute-git-dir', ...more], budgetMs);
     if (r.failure === 'no-exec') return { no: refused('switchboard could not run git here') };
-    const [top, prefix, ...rest] = r.out.split(/\r?\n/);
+    const [top, prefix, gitDir, ...rest] = r.out.split(/\r?\n/);
     // (each line ends with a break, so there is an empty one after the last)
     if ((!r.ok && r.failure !== 'failed') || !path.isAbsolute(top) || (r.ok && rest.length !== lines + 1)) {
       return { no: refused(gitSaid(r.err) ?? 'git could not say where this repository is') };
+    }
+    // The step asks in the top folder what it then does in this one, so git has to find the same repository in both
+    if (!samePath(top, folder)) {
+      if (!(await isHere(top))) return { no: refused(OTHER_NAMES) };
+      const there = await this.run(top, ['rev-parse', '--absolute-git-dir'], budgetMs);
+      if (!there.ok || !samePath(there.out.replace(/\r?\n$/, ''), gitDir)) {
+        return { no: refused('the settings of this repository put its files in another folder, so switchboard leaves this step to you') };
+      }
     }
     return { top: path.normalize(top), real: path.join(top, prefix), inside: prefix !== '', rest, all: r.ok };
   }
@@ -2222,7 +2290,7 @@ export class GitService {
    * `guardEnv`.
    */
   async changedHidden(folder: string, budgetMs = WRITE_BUDGET_MS, at: readonly string[] = []): Promise<string[] | null> {
-    const guard = await this.guardEnv(folder, () => budgetMs, at);
+    const guard = await this.guardEnv(folder, () => budgetMs, { at });
     if (!guard.env) return null;
     const marks = await this.marked(folder, budgetMs, at, guard.env);
     return marks && this.changedOf(folder, marks, at, guard.env, budgetMs);
@@ -2235,7 +2303,7 @@ export class GitService {
     at: readonly string[] = [],
     env?: NodeJS.ProcessEnv
   ): Promise<MarkedFile[] | null> {
-    const r = await this.run(folder, [...at, ...MARKED_ARGS], budgetMs, env);
+    const r = await this.run(folder, [...at, ...MARKED_ARGS], budgetMs, env, WHOLE_INDEX_OPTS);
     return r.ok ? markedIn(r.out) : null;
   }
 
@@ -2280,7 +2348,7 @@ export class GitService {
    */
   async changedInRest(admin: string, folder: string, budgetMs = WRITE_BUDGET_MS): Promise<string[] | null> {
     const at = [`--git-dir=${admin}`, `--work-tree=${folder}`];
-    const guard = await this.guardEnv(folder, () => budgetMs, at);
+    const guard = await this.guardEnv(folder, () => budgetMs, { at });
     if (!guard.env) return null;
     const [r, staged, hidden] = await Promise.all([
       this.run(
@@ -2439,10 +2507,11 @@ export class GitService {
     withStats: boolean,
     bound?: GitBudget
   ): Promise<GitStatus> {
-    const probe = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], bound ?? 0, undefined, {
+    const probe = await this.run(folder, TREE_ARGS, bound ?? 0, undefined, {
       folderLine: !bound,
     });
-    if (!probe.ok) {
+    const tree = treeOf(probe);
+    if (!tree) {
       // git never started: no stderr to read, and the error cannot say whether
       // it was git or the folder that was missing.
       if (probe.failure === 'no-exec') {
@@ -2461,12 +2530,12 @@ export class GitService {
     }
     // `false` from a git that answered cleanly: a bare repository, or the
     // inside of a `.git` directory. Not a working tree, and not a failure.
-    if (!probe.out.trim().startsWith('true')) return { isRepo: false, files: [] };
+    if (!tree.inside) return { isRepo: false, files: [] };
 
     // `isRepo: true` from here down, on every branch: `rev-parse` has ALREADY
     // said this is a work tree, so answering `false` would be a second wrong
     // answer bolted onto the first. What we no longer have is a reading of it.
-    const guard = await this.guardEnv(folder, bound ?? gitBudget(guardBudgetMs));
+    const guard = await this.guardEnv(folder, bound ?? gitBudget(guardBudgetMs), { top: tree.top });
     if (!guard.env) return { isRepo: true, unreadable: guard.reason, files: [] };
 
     // quotePath=off: non-ASCII paths arrive literal, so fileVersions can find
@@ -2708,9 +2777,8 @@ export class GitService {
           '(the repository may be very large, or its disk slow to respond)'
       );
 
-    // One probe, and the same one `status()` uses — `--show-toplevel` was a
-    // second answer to a question this file already asks.
-    const inside = await this.run(folder, ['rev-parse', '--is-inside-work-tree'], left);
+    // One probe, and the same one `status()` uses.
+    const inside = await this.run(folder, TREE_ARGS, left);
     if (inside.failure === 'timeout') throw timedOut();
     // ⚠️ **THE SAME LIE #785 FIXED ON `status`, ON THE PATH A MODEL READS.**
     // This was `!inside.ok || … → { isRepo: false }`, which `renderDiff` turns
@@ -2721,11 +2789,12 @@ export class GitService {
     // because the reader is an agent that will act on it. A folder that really
     // is not a repository still answers plainly; see `saysNotARepo`.
     if (inside.failure === 'no-exec') throw new Error(await spawnReason(folder));
+    const tree = treeOf(inside);
     const insideSaid = gitSaid(inside.err);
-    if (!inside.ok && !saysNotARepo(insideSaid)) {
+    if (!tree && !saysNotARepo(insideSaid)) {
       throw new Error(insideSaid ?? 'git could not tell whether that folder is a repository');
     }
-    if (!inside.ok || inside.out.trim() !== 'true') return { isRepo: false, text: '' };
+    if (!tree?.inside) return { isRepo: false, text: '' };
     // git's canonical empty tree: the base every file is an addition against.
     // Shared with the guard, which points `--attr-source` at the same object.
     const head = await this.run(folder, ['rev-parse', '--verify', '-q', 'HEAD'], left);
@@ -2734,7 +2803,7 @@ export class GitService {
     // `left` ITSELF, not `left()` — the guard makes several invocations, and a
     // fixed number handed to each of them would turn one 10 s budget into one
     // per call, which is the bound #772 exists to set, undone.
-    const guard = await this.guardEnv(folder, left);
+    const guard = await this.guardEnv(folder, left, { top: tree.top });
     if (!guard.env) {
       if (left.over()) throw timedOut();
       throw new Error(guard.reason);
