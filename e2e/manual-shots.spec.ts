@@ -41,6 +41,17 @@ const OUT = process.env.SWITCHBOARD_MANUAL_SHOTS_DIR ?? path.join(__dirname, '..
 /** The window every picture is taken in — small enough to read in a column. */
 const WINDOW = { width: 1360, height: 860 };
 
+/**
+ * The version the build reports, and the one the pictures show. They differ only
+ * when the pictures are taken for a release before the version is bumped:
+ * `SWITCHBOARD_MANUAL_SHOTS_VERSION=1.2.3 npm run manual:shots`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const BUILD_VERSION = (require('../package.json') as { version: string }).version;
+const SHOWN_VERSION = process.env.SWITCHBOARD_MANUAL_SHOTS_VERSION || BUILD_VERSION;
+/** the release the update box offers: always newer than the one on show */
+const NEXT_VERSION = SHOWN_VERSION.replace(/\d+$/, (n) => String(Number(n) + 1));
+
 // ── the made-up world ────────────────────────────────────────────────────────
 
 const PROMPT_FEATURE = 'Add a dark mode toggle to the settings page';
@@ -399,6 +410,13 @@ function withCi(dir: string): void {
  * picture is edited, and it is edited to say what the real thing says.
  */
 async function tidy(w: Page, tempParent: string, also: Record<string, string> = {}): Promise<void> {
+  // the stand-in's version beside "Claude Code" in the status bar means nothing
+  const all: Record<string, string> = { ' 0.0.0': '', '=0.0.0': '', ...also };
+  if (SHOWN_VERSION !== BUILD_VERSION) {
+    // the title bar, and the update box's "You are running …"
+    all[`v${BUILD_VERSION}`] = `v${SHOWN_VERSION}`;
+    all[`running ${BUILD_VERSION}`] = `running ${SHOWN_VERSION}`;
+  }
   await w.evaluate(({ parent, swaps }) => {
     // A streamed reply arrives in pieces, and a word can be split across text
     // nodes — so a swap is tried on whole leaf elements first, then node by node.
@@ -434,7 +452,7 @@ async function tidy(w: Page, tempParent: string, also: Record<string, string> = 
       // whoever generated the pictures in it
       else if (text.includes(parent)) n.nodeValue = text.split(parent).join('C:\\Projects');
     }
-  }, { parent: tempParent, swaps: also });
+  }, { parent: tempParent, swaps: all });
 }
 
 /**
@@ -1104,13 +1122,13 @@ test.describe('manual screenshots (#1082)', () => {
     fs.writeFileSync(scriptFile, JSON.stringify(script(parent)), 'utf8');
     const feed = await serveJson(() => [
       {
-        tag_name: 'v0.9.0',
-        name: 'v0.9.0',
+        tag_name: `v${NEXT_VERSION}`,
+        name: `v${NEXT_VERSION}`,
         body:
           '### Added\n\n- **Hand work to a fresh session.** Pick a role, read the task, and a new session starts on it beside yours.\n' +
           '- The History tab shows which commits are waiting to be pushed.\n\n' +
           '### Fixed\n\n- A narrow session no longer draws its tabs over the numbers beside them.',
-        html_url: 'https://github.com/badsonstudios/switchboard.ai/releases/tag/v0.9.0',
+        html_url: `https://github.com/badsonstudios/switchboard.ai/releases/tag/v${NEXT_VERSION}`,
         draft: false,
         prerelease: false,
         published_at: '2026-10-01T10:00:00Z',
@@ -1707,6 +1725,122 @@ test.describe('manual screenshots (#1082)', () => {
     await take('pm-board-not-running', true);
   });
 
+  // One session in each state that wants telling apart, on its tab, its row in
+  // the list and its box on the strip, in a dark and a light theme (issue 1351).
+  // `e2e/waiting-states.spec.ts` is what asserts these; this only draws them.
+  test('the waiting states', async () => {
+    test.setTimeout(300_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const names = ['mobile-app', 'billing-api', 'search-service', 'docs-site', 'ci-pipelines'];
+    const [calm, approval, question, waiting, working] = names;
+    const dirs = Object.fromEntries(names.map((n) => [n, plainProject(parent, n, `# ${n}\n`)]));
+    const scriptFile = path.join(parent, 'script.json');
+    fs.writeFileSync(scriptFile, JSON.stringify(readmeScript(dirs[approval])), 'utf8');
+    a = await launchApp({
+      seedFolder: dirs[calm],
+      env: { SWITCHBOARD_FAKE_PROVIDER: 'stream', SWITCHBOARD_FAKE_SCRIPT: scriptFile },
+    });
+    const w = a.window;
+    const row = (name: string): Locator => w.locator('nav .rail-row').filter({ hasText: name }).first();
+    const tab = (name: string): Locator => w.locator('.dv-tabs-container .dv-tab').filter({ hasText: name });
+    await expect(row(calm)).toBeVisible({ timeout: 25_000 });
+    await setTheme(w, 'nordic');
+    for (const name of names.slice(1)) {
+      await a.app.evaluate(({ dialog }, d) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+      }, dirs[name]);
+      await w.getByRole('button', { name: '+ session' }).click();
+      await expect(row(name)).toBeVisible({ timeout: 25_000 });
+    }
+    const prompt = streamPrompter(a);
+    await prompt(approval, PROMPT_BUILD);
+    await prompt(question, PROMPT_SEARCH);
+    await prompt(waiting, PROMPT_LAUNCH);
+    await prompt(working, PROMPT_INDEX);
+    for (const [name, state] of [
+      [approval, 'approval'],
+      [question, 'question'],
+      [waiting, 'waiting'],
+    ]) {
+      await expect(row(name)).toHaveAttribute('data-wait-state', state, { timeout: 30_000 });
+    }
+    await expect(row(working)).toHaveAttribute('data-session-status', 'working', { timeout: 30_000 });
+
+    for (const theme of ['nordic', 'daylight']) {
+      await setTheme(w, theme);
+      await w.mouse.move(2, 2);
+      await w.waitForTimeout(500);
+      await tidy(w, parent);
+      // the list, down to the last of the five rows
+      const list = (await w.locator('nav').first().boundingBox())!;
+      const last = (await row(working).boundingBox())!;
+      await shot(w, `waiting-states-list-${theme}`, [], {
+        x: list.x,
+        y: list.y,
+        width: list.width,
+        height: last.y + last.height + 16 - list.y,
+      });
+      // the five tabs, wherever the grid put them
+      await shot(w, `waiting-states-tabs-${theme}`, [], await around(w, names.map(tab), 7));
+    }
+
+    await setTheme(w, 'nordic');
+    await w.locator('[data-placement="top"]').click();
+    const strip = w.getByTestId('sessions-strip');
+    await expect(strip).toBeVisible({ timeout: 10_000 });
+    for (const theme of ['nordic', 'daylight']) {
+      await setTheme(w, theme);
+      await w.mouse.move(2, 2);
+      await w.waitForTimeout(500);
+      await tidy(w, parent);
+      await shot(w, `waiting-states-strip-${theme}`, [], (await strip.boundingBox())!);
+    }
+  });
+
+  // The Review map (page 29): a change across a few folders, in a light theme.
+  test('the Review map', async () => {
+    test.setTimeout(180_000);
+    const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
+    const shop = storefront(parent);
+    git(shop, ['checkout', '-q', '-f', 'main']);
+    const write = (rel: string, lines: string[]): void => {
+      fs.mkdirSync(path.dirname(path.join(shop, rel)), { recursive: true });
+      fs.writeFileSync(path.join(shop, rel), `${lines.join('\n')}\n`, 'utf8');
+    };
+    const fn = (name: string, body: string): string => `export function ${name}(): number {\n  return ${body};\n}`;
+    // each file as it was committed, and as the session left it
+    const files: Array<[string, string[] | null, string[]]> = [
+      ['CHANGELOG.md', ['# Changes'], ['# Changes', '', '- Gift cards can pay for part of an order.']],
+      ['docs/checkout.md', ['# Checkout'], ['# Checkout', '', 'A gift card is used before the bank card.']],
+      ['src/cart/totals.ts', [fn('subtotal', '0'), fn('shipping', '5'), fn('oldDiscount', '0')], [fn('subtotal', '0'), fn('shipping', '4'), fn('giftCardShare', '1')]],
+      ['src/cart/giftCard.ts', null, [fn('balance', '25'), fn('redeem', '10'), fn('remaining', '15')]],
+      ['src/checkout/payment.ts', [fn('amountDue', '1'), fn('charge', '2')], [fn('amountDue', '0'), fn('charge', '2'), fn('splitPayment', '3')]],
+      ['src/checkout/receipt.ts', [fn('lines', '1')], [fn('lines', '2'), fn('giftCardLine', '1')]],
+      ['tests/giftCard.test.ts', null, ["describe('gift cards', () => {", "  it('pays part of an order', () => {});", '});']],
+    ];
+    for (const [rel, before] of files) if (before) write(rel, before);
+    git(shop, ['add', '.']);
+    git(shop, ['commit', '-q', '-m', 'Cart and checkout']);
+    for (const [rel, , after] of files) write(rel, after);
+
+    a = await launchApp({ seedFolder: shop });
+    const w = a.window;
+    await placeWindow(a, onTestDisplay(a, { x: 20, y: 20, width: 1540, height: 960 }));
+    await setTheme(w, 'daylight');
+    const mapTab = w.locator('[data-testid="view-tabs"] [data-vtab="review-map"]').first();
+    await expect(mapTab).not.toHaveAttribute('aria-disabled', 'true', { timeout: 25_000 });
+    await mapTab.click();
+    await expect(w.locator('[data-testid="rmap-box"][data-node="change"]')).toBeVisible({ timeout: 20_000 });
+    await w.mouse.move(2, 2);
+    await w.waitForTimeout(500);
+    await tidy(w, parent);
+    // not `around`: it stops at `WINDOW`, and this window is wider. The height
+    // ends under the last box, not at the bottom of the empty pane.
+    const map = (await w.locator('.rmap').boundingBox())!;
+    const bottom = await w.locator('[data-testid="rmap-box"]').evaluateAll((all) => Math.max(...all.map((e) => e.getBoundingClientRect().bottom)));
+    await shot(w, 'review-map', [], { ...map, height: Math.min(map.height, bottom + 16 - map.y) });
+  });
+
   test('the AI colours', async () => {
     test.setTimeout(180_000);
     const parent = registerTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-e2e-shots-')));
@@ -1743,7 +1877,9 @@ test.describe('manual screenshots (#1082)', () => {
         dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
       }, dir);
       await w.getByRole('button', { name: '+ session' }).click();
-      await expect(w.locator('.dv-tab', { hasText: s.title }).first()).toBeVisible({ timeout: 25_000 });
+      // its badge, not only its tab: the default must not move on until the
+      // session has been started on this AI
+      await expect(w.locator('.dv-tab', { hasText: s.title }).first().locator('.ai-badge')).toHaveAttribute('data-ai-badge', s.ai, { timeout: 25_000 });
     }
     expect((await setDefault('claude-code')).ok).toBe(true);
     const tabBadge = (title: string): Locator =>
@@ -1762,7 +1898,7 @@ test.describe('manual screenshots (#1082)', () => {
       await box.fill(text);
       await box.press('Enter');
     };
-    await send(sessions[0].title, '!ask');
+    await send(sessions[0].title, '!perm release.sh');
     await expect(tabBadge(sessions[0].title)).toHaveAttribute('data-ring', 'needs-permission', { timeout: 30_000 });
     // a turn that ticks for a minute: long enough for both pictures
     await send(sessions[2].title, '!cancel-slow');

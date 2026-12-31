@@ -474,7 +474,7 @@ filled in gold, and two waiting tabs side by side looked the same.)
 #### Dismissing "waiting"
 
 When you have seen that a session finished and do not want to answer it yet,
-**click the word "waiting"**: on its tab, on the pill in its card's header, on
+**click the words "waiting for you"**: on its tab, on the pill in its card's header, on
 its row in the Sessions list, or on its pill on the strip. The word goes, the
 ring goes back to grey, and the session looks calm everywhere at once.
 **N finished** drops by one, and across the top so does its project's box.
@@ -482,7 +482,7 @@ ring goes back to grey, and the session looks calm everywhere at once.
 - Clicking the word on a **tab** also opens that tab. On a row or a strip pill
   it only dismisses; click the name to open the session.
 - It lasts until that session's **next** turn finishes. Then it says
-  **waiting** again.
+  **waiting for you** again.
 - The **Focus** and **Queue** layouts let it go too: a dismissed session is no
   longer kept on screen as one that needs you, so it can fold away like any
   calm session (see [Arranging the whole workspace](07-workspace.md#arranging-the-whole-workspace)).
