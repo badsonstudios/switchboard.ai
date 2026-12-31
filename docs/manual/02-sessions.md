@@ -454,7 +454,7 @@ well. Approval is orange, question is yellow, and waiting is a softer gold, so
 a session that has simply finished does not shout as loudly as one that is
 stuck.
 
-**Waiting does not tint the whole tab, row or pill.** The tint is kept for the
+**Waiting for you does not tint the whole tab, row or pill.** The tint is kept for the
 session you have open, so two sessions that are both waiting never look alike:
 the open one is still the shaded one. (Before version 0.8.127 a waiting tab was
 filled in gold, and two waiting tabs side by side looked the same.)
@@ -471,7 +471,7 @@ filled in gold, and two waiting tabs side by side looked the same.)
 
 ![The strip in the light theme](img/waiting-states-strip-daylight.png)
 
-#### Dismissing "waiting"
+#### Dismissing "waiting for you"
 
 When you have seen that a session finished and do not want to answer it yet,
 **click the words "waiting for you"**: on its tab, on the pill in its card's header, on
@@ -493,12 +493,12 @@ ring goes back to grey, and the session looks calm everywhere at once.
   menu (right-click, or **Shift+F10**) and choose **Mark as seen**, which does
   the same thing.
 - **Opening a waiting session does not dismiss it.** Clicking its tab, going to
-  it with `Ctrl+Space` or typing in it leaves "waiting" where it is, so a
+  it with `Ctrl+Space` or typing in it leaves "waiting for you" where it is, so a
   session that finished while you were looking at it still tells you so. Only
   the word, **Mark as seen**, or **N finished** dismisses it.
-- It is kept while you switch tabs or pop a card out and back. "Waiting" itself
+- It is kept while you switch tabs or pop a card out and back. "Waiting for you" itself
   does not survive closing the app (a session comes back from a restart
-  suspended, not waiting), so there is nothing to keep across a restart.
+  suspended, not waiting for you), so there is nothing to keep across a restart.
 
 A session that is **working** says **working** quietly on its tab and its
 ring spins; a **calm** one has no word on its tab.
@@ -540,7 +540,7 @@ itself, says **working** while it reports back, and then **waiting for you**.
   reads **waiting for you**.
 
 A session that
-has **ended** (Claude Code closed, and did not crash) never says "waiting":
+has **ended** (Claude Code closed, and did not crash) never says "waiting for you":
 its tab, its row and its pill all say **ended** quietly,
 in grey, the same word as its card's header. It is never counted as
 waiting.
@@ -553,7 +553,7 @@ The Sessions list keeps **two counts** of your sessions, because they are two di
   permission or asking you a question. It is in yellow.
 - **N finished** is for a session that completed its work and that you have
   not looked at yet. Nothing is stuck. It is quieter, in the waiting gold.
-  Dismissing a session's **waiting** takes it out of this count too.
+  Dismissing a session's **waiting for you** takes it out of this count too.
 
 What else calls you is said beside them, in smaller letters and in its own words, such as
 **1 crashed · 2 waiting for you**: a session that crashed or keeps failing, a review you sent for that
@@ -566,7 +566,7 @@ it is on the left, on its first line when it is across the top. The counts and
 the highlighted rows always match.
 
 **A finished session leaves N finished when you look at it.** It still says
-**waiting** until you dismiss that (see above). Any of these counts as
+**waiting for you** until you dismiss that (see above). Any of these counts as
 looking:
 
 - you click it in the list, on the strip, or on its tab, or go to it with
@@ -587,8 +587,8 @@ You can also clear it without going to it: **right-click the session ▸ Mark as
 seen**. (The same works for a session that crashed, keeps failing or has a review back: see
 [Seen it, and want it out of the counts](09-notifications.md#seen-it-and-want-it-out-of-the-counts).) And the **N finished** total is a button: click it to mark every
 finished session as seen at once. Since version 0.8.128 these do exactly what
-clicking the word **waiting** does: the session leaves the count **and** stops
-saying "waiting" until its next turn finishes. There is one kind of "seen",
+clicking the words **waiting for you** does: the session leaves the count **and** stops
+saying "waiting for you" until its next turn finishes. There is one kind of "seen",
 not two.
 
 **A session that needs you never clears by being looked at.** It leaves the

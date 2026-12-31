@@ -138,201 +138,147 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ---
 
-## 0.9.2 — unreleased
+## 0.9.3 — unreleased
+
+## 0.9.2 — 2026-12-31
+
+### Added
+
+- **A PM can start a worker session on another AI, such as Codex.** Ask for it: "do ticket 14 with Codex",
+  "let Codex review this one". It works for an item, a review or a whole job, with the models and efforts of
+  that AI. The PM never picks another AI by itself, and if the one you asked for can't be used, it starts
+  nothing and tells you which ones you can use. You can also make another AI your default for worker
+  sessions, in **Settings ▸ PM sessions** or in a project's **Project rules**. The board shows by an icon
+  which AI is at work on an item. (Issue 2344)
+- **A worker session on Codex asks you before each commit, each push and anything on the internet**, unless its
+  PM is in full-auto, and it never has more permission than its PM. In ask and plan it also asks before it
+  changes a file. A question nobody answers for five minutes is a no. After a no it goes on without
+  that step, and after a second one in a row its PM is told. This also counts for a worker session you move to
+  Codex yourself. (Issues 2344 and 2430)
+- **An AI you added by hand can only be started by a PM in full-auto**, because Switchboard cannot limit what it does
+  without asking. Take the PM out of full-auto, and its sessions there get no more messages from it. Their
+  cards say why, with a button to choose another AI. (Issue 2344)
+- **You can remove a PM, also one that has worked.** Closing a PM now asks what you mean: **Close for now**,
+  which keeps its row in the Sessions list, or **Remove this PM**, which takes the row away. It says first what
+  you lose, such as a message you have not sent, and what stays: the conversation, which you can open from the
+  history as a plain session, and every file, branch and worktree. A PM with a job open can't be removed, and
+  the question says what to do about it. (Issue 2380)
+- **Finished worker sessions go to sleep, so a long job no longer fills your computer's memory.** A worker
+  session that has reported and has nothing to do for 15 minutes has its programs ended. Its row says
+  **sleeping**, and its conversation stays. It wakes by itself when its PM sends it more work, or when you
+  open it and write. Your PM and your own sessions stay awake. Turn it off in **Settings ▸ PM sessions**.
+  (Issue 2377)
+- **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
+  sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
+  viewer or in its own app. It is all there again after a restart, and a file that has been deleted since
+  says so. (Issue 2358)
+- **The plain sessions in the Sessions list fold away.** Click the **Plain sessions** heading to fold them to
+  one line, and again to open them. The line says how many there are, and when one of them calls you. It stays
+  as you left it, also after a restart. (Issue 2374)
+- **Point at a count in the Sessions list to read what it counts, and click it to go there.** With the
+  keyboard, press Tab from the project's heading. (Issue 2298)
+- **A Codex session can be handed over like a Claude one.** **Hand to the PM…**, **Dispatch…**, the
+  **context** chip, naming a session with `@` and a PM looking at its worker read what was said on any AI.
+  A hand-over says when it does not have the whole conversation. (Issue 2347)
 
 ### Changed
 
-- **"Needs you" now means one thing: a session asks for your approval or asks you a question.** With
-  nothing to approve and nothing to answer, it is nowhere in the window. An item that its PM left
-  for you, such as a pull request to merge, a sign-in or work you put on hold, says **Waiting for you**.
-  One where something broke, such as its finish command, says **Stuck**. A session that crashed or
-  keeps failing says so. The reason is beside the word on the board, and shows when you point at the
-  item in the Sessions list. (Issue 2341)
+- **"Needs you" now means one thing: a session asks for your approval or asks you a question**, and it is
+  counted until you answer. An item that its PM left for you, such as a pull request to merge, a sign-in or work
+  you put on hold, says **Waiting for you**. One where something broke, such as its finish command, says
+  **Stuck**. A session that crashed or keeps failing says so. The reason is beside the word on the board, and
+  shows when you point at the item in the Sessions list. (Issue 2341)
 - **The counts are apart as well**, such as **1 needs you · 1 stuck · 2 waiting for you**. The foot of the
-  Sessions list and the strip across the top now count what a PM left for you too, for all projects. The
-  number on the taskbar icon counts the same sessions as before, and a screen reader now hears what each of
-  them is, such as "1 needs you, 1 crashed". What beeps, flashes or comes to the front is as it was. (Issue 2341)
-- **An approval or a question is counted until you answer it.** Nothing takes it out of **N need you**
-  before that. (Issue 2341)
+  Sessions list and the strip across the top now count what a PM left for you too, for all projects. What beeps,
+  flashes or comes to the front is as it was. (Issue 2341)
 - **The Events panel on the right edge is gone, and so are its tab and its shortcut, `Ctrl+E`.** What it
   told you is now where it belongs. On the session's own card, under its title bar: a review you sent for
   has come back, with **Inject findings**; the session keeps hitting the same failure, with **Peek** and
-  **Stop**; the app moved the card to another conversation. In a banner over your sessions: a new version, a monitor
-  that is back, a dispatched session that was lost before it started, and what quiet hours held back, once
-  they are over. Requests and questions are in **Needs you** and on the session. Several notices on one
-  card scroll in a strip of their own, newest first, so the message box and an approval keep their room. On
-  a card too small for that, a mark in its header says how many there are.
-  (Issue 2334)
+  **Stop**; the app moved the card to another conversation. In a banner over your sessions: a new version, a
+  monitor that is back, a dispatched session that was lost before it started, and what quiet hours held back.
+  Requests and questions are in **Needs you** and on the session. (Issue 2334)
 - **"Mark as seen" also works for a session that crashed, keeps failing or has a review back.** Right-click
-  the session, or press the button on a crashed card. It leaves every count at once, also its project's
-  box in the strip across the top, and is still marked as what it is. (Issue 2334)
-- **The bottom bar says "provider incident"** when the AI's status page lists an incident that isn't
-  resolved while the page itself still says all is well. Point at the dot to read which. (Issue 2334)
-- **Codex sessions ask about a project's own Codex settings.** When a project has a `.codex` folder, a
-  card shows what is in it, and you choose: use it and open the session again, or leave it out. Your answer
-  is kept for that project until its settings change; **Settings → AIs** lists your answers. What you decided
-  in Codex itself stays.
+  the session, or press the button on a crashed card. It leaves every count at once, and still says what it is.
+  (Issue 2334)
+- **A closed PM says that it is closed, and its button is "Open this PM again"**, not "Resume". **Resume the
+  work** is now only for work that is paused. (Issue 2380)
 - **Claude sessions ask about a project's own Claude settings.** A project can bring its own Claude
   settings: hooks, tool servers and more. If you have not trusted the folder in Claude Code yet, the
   session opens without them, and its card shows what they are and lets you use them. If you have only
   ever worked in the app, you will meet this once in each of your projects that has such settings: press
   **Use them and open the session again**, and that project is settled for good.
-- **The tool server list says what is so about a project's shared servers.** When a session has started
-  the server, the row shows whether it is connected. Otherwise it says **no yes or no from you yet**, where it
-  said "waiting for your approval".
-- **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
-  names of your projects, sessions, branches, folders, repositories and of yourself are replaced
-  first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and
-  numbers stay, and so do error messages, without the names in them. The box and the ticket now say what is in the zip and that anyone can
-  read the ticket. (Issue 2378)
+- **Codex sessions ask about a project's own Codex settings.** When a project has a `.codex` folder, a
+  card shows what is in it, and you choose: use it and open the session again, or leave it out. Your answer
+  is kept for that project until its settings change; **Settings → AIs** lists your answers. What you decided
+  in Codex itself stays.
 - **Codex sessions run a current Codex, 0.180.0 (was 0.160.1), and every question still comes to
   you.** Newer versions of Codex let a second model approve things for you unless they are told not
-  to. Switchboard tells every Codex session that you are the one who approves, so ask, plan and
-  auto-edit still ask you. If Codex doesn't accept one of those three, the session doesn't start,
-  and says why. (Full-auto does start, in a mode that asks you more.) (Issue 2155)
+  to. Switchboard tells every Codex session that you are the one who approves. If Codex doesn't accept
+  ask, plan or auto-edit, the session doesn't start, and says why. The bottom bar shows this version, and
+  the one you installed when you point at it. (Issue 2155)
 - **A slow line no longer stops your first Codex session.** Codex is downloaded the first time, about
   175 MB, also once after this update. The session used to give up after a minute. It now waits up to
   20 minutes, and the card tells you what it is waiting for. (Issue 2155)
-- **A closed PM says that it is closed, and its button is "Open this PM again"**, not "Resume". **Resume the
-  work** is now only for work that is paused. (Issue 2380)
-- **The bottom bar shows the Codex your sessions run**, not the one you installed. Hover it to see
-  the installed one too, when it is a different version. (Issue 2155)
-- **A worker session on Codex never has more permission than its PM.** In ask and plan it asks you before it
-  changes a file, commits, pushes or uses the internet, also if you moved it to Codex yourself. In auto-edit it
-  changes files and runs commands in its own folder by itself, and asks about the rest. Your own Codex sessions
-  work as before. (Issue 2430)
-- **Switchboard no longer keeps "WMI Provider Host" busy.** It listed every program on your computer once a
-  minute, for its own log, and on Windows that made WMI Provider Host work for seconds each time. Now it does so
-  only when switchboard itself was slow, ten minutes apart at least, or when you report a problem, and in a way that
-  hardly uses WMI Provider Host. A problem report now says how many programs are running and which are
-  the most common. (Issue 2448)
-- **Closing the Report a problem box before the report has gone out takes it back.** It used to go out all the same.
-  Now a line says that nothing was sent, and what you typed is still there when you open the box again. A click beside
-  the box while a report is being sent does nothing. (Issue 2448)
-
-### Added
-
-- **A PM can start a worker session on another AI, such as Codex.** Ask for it: "do ticket 14 with Codex",
-  "let Codex review this one". It works for an item, for a review and for a whole job, with the models and
-  efforts of that AI. The PM never picks another AI by itself. If the one you asked for is not installed or not
-  signed in, nothing is started, and it tells you which ones you can use. (Issue 2344)
-- **Your worker default can be another AI too**, in **Settings ▸ PM sessions**, and for one project in its
-  **Project rules**. Until you change it, it is Claude, as before. The light option has a choice of its own. (Issue 2344)
-- **A worker session on Codex asks you before each commit, each push and anything on the internet**, unless its
-  PM is in full-auto. In ask and plan it also asks before it changes a file; in auto-edit it changes files and
-  runs commands in its own folder by itself. A question nobody answers for five minutes is a no. (Issue 2344)
-- **An AI you added by hand can only be started by a PM in full-auto**, because Switchboard cannot limit what it does
-  without asking. Take the PM out of full-auto, and its sessions there get no more messages from it and are not started
-  again. Each card says why, with a button to choose another AI. (Issue 2344)
-- **A worker session whose AI you removed from Settings no longer starts on another AI.** Its card says which AI it
-  was and lets you choose. (Issue 2344)
-- **The board shows which AI is at work on an item**, by its icon. (Issue 2344)
-- **A worker session you move to another AI is told how to work as one**, after a long conversation too. If you
-  move it to an AI that Switchboard cannot limit, or pick a mode that its PM does not have, its card says what that
-  means. (Issue 2344)
-- **Finished worker sessions go to sleep, so a long job no longer fills your computer's memory.** A worker
-  session that has reported and has nothing to do for 15 minutes has its programs ended. Its row says
-  **sleeping**, and its conversation stays. It wakes by itself when its PM sends it more work, or when you
-  open it and write. One that you wrote to last, that is on your screen, that has something unsent or that has a
-  schedule of its own stays awake, and so do your PM and your own sessions. Work you paused or stopped is not
-  started again by a message that waits. Turn it off in **Settings ▸ PM sessions**. (Issue 2377)
-- **A file or picture a session sends you shows in the session window.** A picture is drawn where it was
-  sent, with its caption, and a click opens it large. Any other file is a card, and a click opens it in the
-  viewer, or in its own app. Files in a temp folder work too, all of it is there again after a restart, and
-  a file that has been deleted since says so. (Issue 2358)
-- **Point at a count in the Sessions list to read what it counts, and click it to go there.** It names
-  each item with the reason, and opens the PM's board with the first one in view. With the keyboard, press
-  Tab from the project's heading. (Issue 2298)
-- **You can remove a PM, also one that has worked.** Closing a PM now asks what you mean: **Close for now**,
-  which keeps its row in the Sessions list, or **Remove this PM**, which takes the row away. Remove is in the
-  PM's menu and on its closed card too. It says first what you lose, such as a message you have not
-  sent or an item that is stuck, and what stays: the conversation, which you can open from the history as a plain session, and every
-  file, branch and worktree. A PM with a job open can't be removed, and the question says what to do
-  about it. (Issue 2380)
-- **The plain sessions in the Sessions list fold away.** Click the **Plain sessions** heading to fold them to
-  that one line, and again to open them. The line says how many there are, and when one of them calls you, such as
-  **1 needs you**. It stays as you left it, also after a restart. (Issue 2374)
-- **A Codex session can be handed over like a Claude one.** **Hand to the PM…**, **Dispatch…**, the
-  **context** chip, naming a session with `@` and a PM looking at its worker read what was said on any AI.
-  Before, only Claude's conversations could be read: the PM turned a Codex session down, and other sessions
-  were told that it held nothing. (Issue 2347)
-- **A hand-over says when it is not the whole story in two more cases**: when the AI could not reopen the
-  conversation after a restart, and when the session has run on another AI too. (Issue 2347)
-- **A Codex step shows what its command printed, and names every file it changed.** Before, the box had
-  only the exit code, and a change to several files showed only the first. (Issue 2347)
-- **A worker session that you moved to Codex goes on after you deny something.** A Deny ends Codex's turn, so
-  the session just sat there. Switchboard now tells it what you said no to, and to go on without it or
-  report. After a second no in a row it tells the PM instead. (Issue 2430)
+- **The tool server list says what is so about a project's shared servers.** When a session has started
+  the server, the row shows whether it is connected. Otherwise it says **no yes or no from you yet**, where it
+  said "waiting for your approval".
+- **A Codex step shows what its command printed, and names every file it changed.** (Issue 2347)
 - **Codex no longer asks before it writes the note on its card or reports to its PM**, as Claude doesn't.
-  Starting a session still asks. If another tool server also calls itself switchboard, its questions say
-  that it is not this app's. (Issue 2430)
+  Starting a session still asks. (Issue 2430)
+- **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
+  names of your projects, sessions, branches, folders, repositories and of yourself are replaced
+  first ("project 1", "folder 3"), and job texts, reports and notes are left out. The box and the ticket say
+  what is in the zip and that anyone can read the ticket. (Issue 2378)
+- **Closing the Report a problem box before the report has gone out takes it back.** It used to go out all the
+  same. What you typed is still there when you open the box again. (Issue 2448)
+- **The bottom bar says "provider incident"** when the AI's status page lists an incident that isn't
+  resolved while the page itself still says all is well. Point at the dot to read which. (Issue 2334)
 
 ### Fixed
 
-- **A PM is told when a worker session's last turn failed.** It used to hear only that the session had gone
-  quiet. A very long error no longer crowds out the rest of what the PM reads there. (Issue 2430)
-- **A mode you pick for a Codex session counts for the very next message.** Picked while the session
-  was still opening, it came into force after a message that was waiting, so that message could run in
-  full-auto after you had chosen ask. If Codex refuses the mode, the message isn't sent. (Issue 2155)
-- **Stop works while a Codex session is still opening, and a message that isn't sent is not lost.** Stop
-  did nothing then, and the message went out later. A message that was waiting when you pressed Stop, or
-  when the session failed or ended, is now on the card, marked **Not sent**, so that you can copy it or
-  use it again. (Issue 2155)
-- **A Codex question shows everything Codex asks for.** For a change to files the bar was empty, and
-  for a tool of a connected server it named neither the tool nor what it would do. (Issue 2155)
-- **A PM you never opened stays off the screen when you change the layout.** Focus and then Grid, picked
-  soon after the start or after you added a project, could put its card on the screen. It did not start.
-  (Issue 2326)
-- **The ✕ on a PM's row in the Sessions list works.** Something you could not see lay over it, so a
-  click on it opened the PM. (Issue 2380)
-- **A PM you closed stays closed.** One closed while it was still starting, one closed by its own window's ✕,
-  and one you closed after handing work to it could start by themselves at a click on the row or after a
-  restart. (Issue 2316)
-- **...also when its worker sessions still had something to do.** A restart opened it again then, and so did the
-  end of a usage limit. Now only you open it. A worker session that was in the middle of something
-  finishes that, its report is kept, and the number on the PM's row says how much waits. The PM gets it
-  all in one message when you open it. (Issue 2432)
-- **A finished worker session no longer stays awake, or goes to sleep, for a schedule that Switchboard misread.** A
-  timer that had run out while the app was closed kept it awake for good, and an unreadable list of
-  schedules put it to sleep with one still set. Point at the row of one that stays awake for a schedule, and
-  it says so. (Issue 2432)
-- **What you write to a sleeping session always goes in**, also when 20 messages from other sessions wait for
-  it already. One whose AI stopped while you were in it is no longer called **cannot wake**. (Issue 2432)
-- **Closing a maximized session brings back the sessions it had folded away.** They stayed folded, and
-  you had to open them one by one, in the project on screen and in one that was not. (Issue 2285)
-- **Switchboard no longer bogs down a computer with many worktrees.** It read the numbers of every
-  worktree of every project after each turn and each time you came back to the window, all at the same
-  time, and could have a hundred `git` programs running at once. Now at most 6 read at once. After a turn
-  only that session's project is read again, and coming back to the window doesn't read again what was
-  read in the last few seconds. What you ask for yourself, such as a commit or a merge, doesn't wait
-  for any of it. (Issue 2376)
 - **A notification has an Allow button only when it shows all you would be allowing.** It could say less
   than the approval bar, or only "needs permission", and still let you allow it. Now a short command, a
   web page or search, or a file read is shown whole, with **Allow** and **Deny**. For anything else, such
   as a file change, a plan, a connected server's tool or a long command, it has **Open session**, which
   takes you to the question, and **Deny**. (Issue 2397)
-- **Merge into main locally no longer writes over your files that Git ignores.** If the branch brings a
-  file where you have an ignored one, such as a local settings file, nothing is merged and the message
-  lists the files. The same goes for a file you changed and told Git not to look at. A merge you
-  stopped half way in the main folder yourself is left alone too. (Issue 2364)
-- **A local merge no longer stops because main renamed a folder.** A file the branch added under the
-  folder's old name stays there, and a box lists such files so that you can move them. Until now the
-  merge stopped as a conflict, or moved the file if Git was set to do that. (Issue 2364)
-- **Pull and Update from main no longer write over your files that Git ignores.** If one of
-  them brings a file where you have an ignored one, such as a local settings file,
-  nothing is changed and a box lists the files. The same goes for a file you changed and told Git not to
-  look at. An update that would stop on a conflict is also not started while giving up on it later would
-  delete such a file. (Issue 2399)
+- **Pull, Update from main, Merge into main locally and a new branch from the graph no longer write over your
+  files that Git ignores.** If one of them brings a file where you have an ignored one, such as a local settings
+  file, nothing is changed and a box lists the files. The same goes for a file you changed and told Git not to
+  look at. (Issues 2364 and 2399)
+- **A PM that merges an item on your computer no longer writes over your files that Git ignores.** It has a
+  step of its own for that now, which looks first, as **Merge into main locally** does: when a file is in the
+  way, nothing is merged and the PM gets the names. (Issue 2413)
+- **Switchboard no longer bogs down a computer with many worktrees.** It read the numbers of every
+  worktree of every project after each turn and each time you came back to the window, and could have a
+  hundred `git` programs running at once. Now it is 6 at most, only for what may have changed, and what you ask
+  for yourself, such as a commit or a merge, doesn't wait for them. (Issue 2376)
+- **Switchboard no longer keeps "WMI Provider Host" busy.** It listed every program on your computer once a
+  minute, for its own log. Now it does so only when Switchboard itself was slow or when you report a problem.
+  (Issue 2448)
+- **A PM you closed stays closed.** It could start by itself at a click on its row, after a restart or at the
+  end of a usage limit, also because its worker sessions still had something to do. Now only you open it. A
+  worker session that was in the middle of something finishes that, and the PM gets its report when you open
+  it. The number on the PM's row says how much waits. (Issues 2316 and 2432)
+- **A mode you pick for a Codex session counts for the very next message.** Picked while the session
+  was still opening, it came into force after a message that was waiting, so that message could run in
+  full-auto after you had chosen ask. If Codex refuses the mode, the message isn't sent. (Issue 2155)
+- **A Codex question shows everything Codex asks for.** For a change to files the bar was empty, and
+  for a tool of a connected server it named neither the tool nor what it would do. (Issue 2155)
+- **Stop works while a Codex session is still opening, and a message that isn't sent is not lost.** It is on
+  the card, marked **Not sent**, so that you can copy it or use it again. (Issue 2155)
+- **A worker session whose AI you removed from Settings no longer starts on another AI.** Its card says which
+  AI it was and lets you choose. (Issue 2344)
+- **A worker session you move to another AI is told how to work as one**, after a long conversation too.
+  (Issue 2344)
+- **A PM is told when a worker session's last turn failed.** It used to hear only that the session had gone
+  quiet. (Issue 2430)
+- **Closing a maximized session brings back the sessions it had folded away.** They stayed folded, and
+  you had to open them one by one. (Issue 2285)
+- **A PM you never opened stays off the screen when you change the layout.** (Issue 2326)
+- **The ✕ on a PM's row in the Sessions list works.** A click on it opened the PM. (Issue 2380)
 - **The app reads Git's settings the same way in a subfolder as in the top folder of a repository.**
-- **A PM that merges an item on your computer no longer writes over your files that Git ignores.** In a
-  project without a remote a PM merged with a plain `git merge`, which does that without a word. It now has a
-  step of its own that looks first, as **Merge into main locally** does: when a file is in the way, nothing is
-  merged and the PM gets the names. (Issue 2413)
-
-### Internal
-
-- The `cpu heartbeat` line in the log says how many `git` programs were started in that minute, how long
-  starting them held the app up, and the most that ran at once. (Issue 2376)
+- **A local merge no longer stops because main renamed a folder.** A file the branch added under the
+  folder's old name stays there, and a box lists such files so that you can move them. (Issue 2364)
 
 ## 0.9.1 — 2026-12-28
 

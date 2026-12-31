@@ -288,7 +288,7 @@ the session is doing, and a word after the name:
 | **suspended** | kept, but not running |
 | **closed** | a PM that is closed, until you open it again |
 
-The full list, and how to dismiss a **waiting** you have seen, is in
+The full list, and how to dismiss **waiting for you** once you have seen it, is in
 [Sessions › Status at a glance](02-sessions.md#status-at-a-glance).
 
 Yellow and orange mean a session is waiting for you, and the word says it
@@ -743,7 +743,7 @@ You get a push for **approvals**, **questions**, and **crashes** —
 and only while you're **away from switchboard**. If you're sitting in front of
 the app, your pocket stays quiet: the screen already told you.
 
-A finished turn (**waiting**) does *not* push. That's what the per-session
+A finished turn (**waiting for you**) does *not* push. That's what the per-session
 **Notify when done** checkbox above is for.
 
 The message is the same one a desktop pop-up would have shown: the session's
