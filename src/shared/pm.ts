@@ -10,6 +10,7 @@
 // entry must not cost the user their workspace). What comes from a person or a
 // tool goes through the same shapes, and the caller says what was refused.
 import { CLAUDE_AI_ID } from './ais';
+import type { PmAiNo } from './pm-ai';
 import { clipCodeUnits } from './clip-text';
 import { branchNameOf, itemFromOf, type ItemFrom } from './pm-branch';
 import { normalizeNewlines, stripUnsafeControls } from './sibling-message';
@@ -715,11 +716,28 @@ export interface JobPause {
   percent?: number;
   /** `week`: when it resets, and the job resumes by itself */
   resetsAt?: string;
+  /** `week`: the AI whose week it is, by id (issue 2345); absent = Claude's, as in every record from before */
+  ai?: string;
+  /** `week`: the weeks of other AIs that hold the work up as well; the work goes on when none does */
+  also?: WeekHeld[];
   /**
    * The user paused every PM of the project at once (issue 2353). Absent on a
    * pause of theirs: they gave it to this PM alone, and Resume all leaves it.
    */
   all?: true;
+}
+
+/** One AI's week that holds the work of a PM up. */
+export type WeekHeld = Pick<JobPause, 'ai' | 'percent' | 'resetsAt'>;
+
+/** Every week a pause is for, with the AI's id; none for a pause of the user's. */
+export function pausedWeeks(p: JobPause | undefined): (WeekHeld & { ai: string })[] {
+  if (p?.why !== 'week') return [];
+  return [p, ...(p.also ?? [])].map((w) => ({
+    ai: w.ai ?? CLAUDE_AI_ID,
+    ...(w.percent !== undefined ? { percent: w.percent } : {}),
+    ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
+  }));
 }
 
 /** The user paused this PM by itself: nothing that is said to all PMs of its project ends that. */
@@ -775,8 +793,10 @@ export interface Job {
   state: JobState;
   /** there exactly while `state` is `paused` */
   paused?: JobPause;
-  /** the user resumed it past the weekly threshold, until this reset */
+  /** the user resumed it past the weekly threshold of Claude, until this reset */
   weekOk?: string;
+  /** the same for the week of another AI, by its id (issue 2345): each is resumed past by itself */
+  weekOks?: Record<string, string>;
   /** only on a finished job, until its report is history */
   report?: ReportStep;
   /** what the message that asks for the report has to say about the wrap-up command, until it has gone */
@@ -825,14 +845,30 @@ export interface PmRecord {
   past: Job[];
   /** worker sessions this PM may have at once, set on its board; absent = as Settings says */
   atOnce?: number;
-  /** its conversation began with a PM's words in its system prompt; absent = it has to be told (`pmCatchUp`) */
+  /**
+   * Its conversation with Claude began with a PM's words in its system prompt; absent =
+   * it has to be told (`pmCatchUp`). Says nothing of its conversation with another AI: that
+   * one is given the words that are missing by its engine (`acp-brief.ts`).
+   */
   standing?: true;
+  /**
+   * The user moved it back to an AI it was on before (issue 2345): what this
+   * conversation last knew of the board is old. The name of the AI it was on
+   * meanwhile; gone once it has read the board.
+   */
+  back?: string;
   /**
    * The user made it a plain session (issue 2352), and what it was told as a PM is
    * still in its conversation: it is told beside their next message. Its jobs stay
    * here, for when it is made a PM again.
    */
   plain?: true;
+  /**
+   * Made a PM once more after that, on another AI than Claude (issue 2345): its engine sees
+   * that this conversation has been given a PM's words, and gives them no second time. It
+   * is told that they hold again. Gone once it has read the playbook.
+   */
+  again?: true;
   /**
    * The branch of its own it was last told it works on (issue 2355), which is how a
    * branch that was switched under it is noticed; absent = none, as in the main folder.
@@ -850,6 +886,27 @@ export function currentJobs(r: HasJobs | undefined): Job[] {
 /** ...the ones that are not over. A paused one is not. */
 export function openJobs(r: HasJobs | undefined): Job[] {
   return currentJobs(r).filter((j) => j.state !== 'finished');
+}
+
+/**
+ * The AIs in use on a PM's board, its own first (issue 2345): that one, and those its open
+ * worker sessions run on. Their weekly limits are the ones that pause its work.
+ *
+ * A worker session is open until it has reported. One that is not running counts too, or a
+ * relaunch would end a pause by itself; one that died or was closed does not, unless
+ * somebody has started it again. `card`: undefined when it is gone.
+ */
+export function aisInUse(
+  r: HasJobs | undefined,
+  own: string,
+  card: (cardId: string) => { ai: string; reported: boolean; running: boolean } | undefined
+): string[] {
+  const ais = new Set([own]);
+  for (const s of openJobs(r).flatMap((j) => j.items.filter((i) => !i.ending).flatMap((i) => i.sessions))) {
+    const c = card(s.cardId);
+    if (c && !c.reported && (c.running || (!s.failed && !s.closed))) ais.add(c.ai);
+  }
+  return [...ais];
 }
 
 /** Is one of the project's own commands under way for a job on the board: an item's finish command, or the job's wrap-up? */
@@ -1039,6 +1096,8 @@ export function webAddressOf(v: unknown): string | undefined {
 }
 
 const FOLDER_MAX = 1000;
+/** more AIs than this are not on one board */
+const WEEKS_MAX = 20;
 const folderOf = (v: unknown): string => (typeof v === 'string' && v.length <= FOLDER_MAX ? v : '');
 
 function leftOf(raw: unknown): ItemLeft | undefined {
@@ -1061,17 +1120,38 @@ function afterOf(raw: unknown): ItemAfter | undefined {
   return { step, rule, left, ...(r.userWrote === true ? { userWrote: true } : {}) };
 }
 
+const weekAiOf = (r: Record<string, unknown>): { ai?: string } => {
+  const ai = typeof r.ai === 'string' ? lineOf(r.ai, 100) : '';
+  return ai ? { ai } : {};
+};
+
+function weekHeldOf(raw: unknown): WeekHeld[] {
+  const r = recordOf(raw);
+  const percent = clampInt(r?.percent, 0, 100);
+  // without either there is nothing that could end it
+  if (!r || (percent === undefined && !isTime(r.resetsAt))) return [];
+  return [{ ...weekAiOf(r), ...(percent !== undefined ? { percent } : {}), ...(isTime(r.resetsAt) ? { resetsAt: r.resetsAt } : {}) }];
+}
+
+function weekOksOf(raw: unknown): Record<string, string> | undefined {
+  const kept = Object.entries(recordOf(raw) ?? {}).filter((e): e is [string, string] => e[0] !== '' && isTime(e[1]));
+  return kept.length > 0 ? Object.fromEntries(kept.slice(0, WEEKS_MAX)) : undefined;
+}
+
 function pauseOf(raw: unknown, startedAt: string): JobPause {
   const r = recordOf(raw);
   const why = oneOf(PAUSE_REASONS, r?.why);
   // paused and nobody can say why: the user's own pause, which only they end
   if (!r || !why) return { why: 'user', at: startedAt };
   const percent = clampInt(r.percent, 0, 100);
+  const also = why === 'week' && Array.isArray(r.also) ? (r.also as unknown[]).slice(0, WEEKS_MAX).flatMap(weekHeldOf) : [];
   return {
     why,
     at: isTime(r.at) ? r.at : startedAt,
     ...(percent !== undefined ? { percent } : {}),
     ...(isTime(r.resetsAt) ? { resetsAt: r.resetsAt } : {}),
+    ...(why === 'week' ? weekAiOf(r) : {}),
+    ...(also.length > 0 ? { also } : {}),
     ...(r.all === true && why !== 'week' ? { all: true as const } : {}),
   };
 }
@@ -1202,6 +1282,7 @@ export function jobOf(raw: unknown): Job | undefined {
   }
   const p = recordOf(r.project);
   const editedFrom = recordOf(r.editedFrom);
+  const weekOks = weekOksOf(r.weekOks);
   // a finished job none of whose items can be read is still finished: open and
   // empty, it could never be ended
   const ended = items.length > 0 ? items.every((i) => i.ending) : r.state === 'finished';
@@ -1224,6 +1305,7 @@ export function jobOf(raw: unknown): Job | undefined {
     state,
     ...(state === 'paused' ? { paused: pauseOf(r.paused, r.startedAt) } : {}),
     ...(isTime(r.weekOk) ? { weekOk: r.weekOk } : {}),
+    ...(weekOks ? { weekOks } : {}),
     ...(report ? { report } : {}),
     ...(report && typeof r.reportNote === 'string' && r.reportNote ? { reportNote: lineOf(r.reportNote, 1000) } : {}),
     ...(state !== 'finished' && r.turn === true ? { turn: true as const } : {}),
@@ -1249,8 +1331,10 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
     const past = (Array.isArray(r.past) ? (r.past as unknown[]) : []).flatMap((j) => jobOf(j) ?? []).slice(-PAST_JOBS_READ_MAX);
     const standing = r.standing === true;
     const plain = r.plain === true;
+    const again = r.again === true;
     const branch = branchNameOf(r.branch);
-    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing || plain || branch) {
+    const back = typeof r.back === 'string' ? lineOf(r.back, 100) : '';
+    if (jobs.length > 0 || past.length > 0 || atOnce !== undefined || standing || back || plain || again || branch) {
       out.push(
         withJobs(
           {
@@ -1258,7 +1342,9 @@ export function pmRecordsOf(raw: unknown, cardExists: (cardId: string) => boolea
             past,
             ...(atOnce !== undefined ? { atOnce } : {}),
             ...(standing ? { standing } : {}),
+            ...(back ? { back } : {}),
             ...(plain ? { plain } : {}),
+            ...(again ? { again } : {}),
             ...(branch ? { branch } : {}),
           },
           jobs
@@ -1293,8 +1379,10 @@ export type PmRefusal =
   | 'no-project'
   | 'no-worktree'
   | 'already-a-pm'
-  /** a PM runs on Claude alone, until issue 2345 */
+  /** its AI cannot be a PM, or not now; `ai` says why (issue 2345) */
   | 'other-ai'
+  /** its session is in a turn, and has to be started again to take the role (issue 2345) */
+  | 'at-work'
   /** another session started or dispatched it */
   | 'not-yours'
   | 'job-open'
@@ -1309,7 +1397,10 @@ export function isJobControl(v: unknown): v is JobControl {
   return oneOf(JOB_CONTROLS, v) !== undefined;
 }
 
-export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
+export type PmAnswer<T = object> =
+  | ({ ok: true } & T)
+  /** `ai`: with `other-ai`, which AI it is about and what is in the way */
+  | { ok: false; reason: PmRefusal; message: string; ai?: { no: PmAiNo; name: string } };
 
 /** What came of a button on one PM's board. */
 export interface JobControlled {

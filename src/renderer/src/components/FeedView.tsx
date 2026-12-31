@@ -5848,6 +5848,7 @@ const Composer = React.memo(function Composer({
         {providerId && onSwitchAi && (
           <AiSwitchChip
             key={`ai-${providerId}`}
+            cardId={cardId}
             providerId={providerId}
             aiName={aiControls?.ai}
             className={CHIP_CLASS}

@@ -84,7 +84,7 @@ describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
   const without = (j: Job, ...keys: (keyof Job)[]): Partial<Job> => Object.fromEntries(Object.entries(j).filter(([k]) => !keys.includes(k as keyof Job)));
   const asIs = (d: Upgraded): { projects: unknown; sessions: unknown; boards: Record<string, { atOnce: number; jobs: Partial<Job>[]; past: Partial<Job>[] }> } => {
     const { state } = d;
-    // the PM on Claude that is made beside one on another AI has another id each time
+    // the PM on Claude that 0.9.0 made beside one on another AI has another id each time
     const id = (cardId: string): string => (/^(new-\d+|[0-9a-f-]{36})$/.test(cardId) ? 'made' : cardId);
     return {
       projects: state.projects.map((p) => [p.id, p.pm, p.pms!.map(id)]),
@@ -108,12 +108,17 @@ describe('the same data straight from 0.8.167, and by way of 0.9.0', () => {
       ...HOW, products: '', newId: () => `new-${++made}`, unread: [],
     });
     const d = from090();
-    // the one difference there is meant to be: a PM on another AI does not get its open job
+    // the one difference there is meant to be: 0.9.0 had made a PM on Claude beside one on another
+    // AI, with its open job. That one stays; coming straight from 0.8.167 there is none (issue 2345)
     const [by090, by0167] = [asIs(d), asIs(straight)];
     const left = by0167.boards['blog-pm'].jobs;
     expect(left).toHaveLength(1);
     expect(by090.boards.made.jobs).toEqual(left);
     for (const x of [by090, by0167]) for (const id of ['made', 'blog-pm']) delete x.boards[id];
+    const without0 = (rows: unknown): unknown[] => (rows as unknown[][]).filter(([id]) => id !== 'made');
+    expect(without0(by090.sessions)).toHaveLength((by090.sessions as unknown[]).length - 1);
+    by090.sessions = without0(by090.sessions);
+    by090.projects = (by090.projects as [string, unknown, string[]][]).map(([id, pm, pms]) => [id, pm, pms.filter((p) => p !== 'made')]);
     expect(by090).toEqual(by0167);
     expect(d.pms('shop')).toEqual(['labels', 'build', 'design']);
     expect(d.state.version).toBe(6);
@@ -428,7 +433,7 @@ describe('a PM that runs on another AI', () => {
     expect(d.box('build')).toContain('Job 3 ("Build the front")');
     expect(d.box('build')).not.toMatch(/read_job|waits until/);
     // 0.9.0's text was taken out of this box, so what is left of it that is true is said
-    expect(d.box(KEPT)).toContain('This job on your board is from a PM on another AI, which cannot go on with it yet, so it stays with you:');
+    expect(d.box(KEPT)).toContain('This job on your board is from a PM that runs on another AI, so it stays with you:');
   });
 
   it('gets a job back that has finished since', () => {

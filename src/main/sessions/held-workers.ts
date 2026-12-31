@@ -30,6 +30,8 @@ export interface Held {
   ai: string;
   /** `limit`: the session that started it is not in the list any more, so no mode of its can end this */
   pmGone?: true;
+  /** `limit`: its PM takes a mode that is picked while it runs, as no session on Claude does (issue 2345) */
+  pmLive?: true;
 }
 
 export interface HeldWorkersDeps {
@@ -44,6 +46,8 @@ export interface HeldWorkersDeps {
   nameOf(ai: string): string;
   /** is this PM in full-auto now, or would it start in it? False when that cannot be read */
   inFullAuto(pmCard: string): boolean;
+  /** does this PM take a mode while it runs? Absent: no, as on Claude */
+  takesModes?(pmCard: string): boolean;
   /** its card is in the list, running or closed for now */
   pmThere(pmCard: string): boolean;
   /** the PM is not told now: its work is held up, or it is being told of everything after a restart */
@@ -63,6 +67,8 @@ export const HELD_TELL_AFTER_MS = 5_000;
 /** The way out by the PM, as a clause. Claude takes a mode that is picked only when it starts, so the chip alone frees nobody. */
 export const PM_BACK_TO_FULL_AUTO = 'put you back in full-auto and start you again, because you take a new mode only when you start';
 
+const backToFullAuto = (live: boolean | undefined): string => (live ? 'put you back in full-auto' : PM_BACK_TO_FULL_AUTO);
+
 /** Why, as the rest of a sentence about the session, for its PM. */
 export function heldWords({ why, ai }: Held): string {
   return why === 'missing'
@@ -74,7 +80,7 @@ export function heldWords({ why, ai }: Held): string {
 export function heldRefusal(held: Held): string {
   return (
     `that session ${heldWords(held)}. Nothing was sent to it. Tell the user: they can move it to another AI with its AI chip` +
-    `${held.why === 'limit' ? `, or ${PM_BACK_TO_FULL_AUTO}` : ''}. Start nothing in its place unless they ask`
+    `${held.why === 'limit' ? `, or ${backToFullAuto(held.pmLive)}` : ''}. Start nothing in its place unless they ask`
   );
 }
 
@@ -143,7 +149,8 @@ export class HeldWorkers {
     // one that runs goes on when its AI is taken out of the settings
     if (!there && !this.deps.running(c.cardId)) return { why: 'missing', ai: name };
     if (this.deps.limited(ai) || this.deps.inFullAuto(link.cardId)) return undefined;
-    return { why: 'limit', ai: name, ...(this.deps.pmThere(link.cardId) ? {} : { pmGone: true as const }) };
+    if (!this.deps.pmThere(link.cardId)) return { why: 'limit', ai: name, pmGone: true };
+    return { why: 'limit', ai: name, ...(this.deps.takesModes?.(link.cardId) ? { pmLive: true as const } : {}) };
   }
 
   private keepName(cardId: string, ai: string): void {
@@ -199,7 +206,7 @@ export class HeldWorkers {
         `[switchboard: you are not in full-auto any more, and switchboard cannot limit what ${ais} does without asking. So these ` +
           `sessions you started there are held: ${names(held)}. A turn that is running is finished. After that they get no message ` +
           'from you or from switchboard, also none that was waiting, and they are not started again. Tell the user, who can move one ' +
-          `to another AI with its AI chip, or ${PM_BACK_TO_FULL_AUTO}. Do not start their work again unless the user asks.]`
+          `to another AI with its AI chip, or ${backToFullAuto(this.deps.takesModes?.(pmCard))}. Do not start their work again unless the user asks.]`
       );
     }
     if (back.length > 0) {

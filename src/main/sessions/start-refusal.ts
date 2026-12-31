@@ -9,8 +9,6 @@ import { cleanSenderName } from '../../shared/sibling-message';
 export interface NotAPm {
   /** the project the session is in and what its PMs are called, which can be none; null = in no project; absent = not known */
   project?: { pms: readonly string[] } | null;
-  /** it IS a PM, its project's or not, but runs on another AI for now, where it has no part in a board */
-  onOtherAi?: boolean;
   /** its card has "Hand to the PM…" (issue 2259), and its conversation can be read for it */
   handOver?: boolean;
   /** it was started by another session itself */
@@ -28,9 +26,6 @@ const named = (names: readonly string[]): string => {
 };
 
 export function notAPmWords(c: NotAPm): string {
-  if (c.onOtherAi) {
-    return 'only a PM that runs on Claude starts worker sessions, and this PM is on another AI now. Tell the user: once it is back on Claude, it can start them again';
-  }
   const why = c.started ? 'this session was started by another one itself' : 'this session is not a PM';
   const pms = (c.project?.pms ?? []).map(cleanSenderName).filter((n) => n !== '');
   // the user closed or changed them all: nobody to give the work to until they add one

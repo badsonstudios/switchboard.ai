@@ -410,7 +410,7 @@ describe('a dispatched card whose AI is gone (#1318)', () => {
   // Issue 2344: a session a PM started, which goes on another AI only when the user says so
   it.each([
     // the chip alone frees nobody: Claude takes the mode when it starts
-    ['pm-stricter', { reason: 'pm-stricter', aiName: 'My Own' }, 'set the PM to full-auto and start it again', false, true],
+    ['pm-stricter', { reason: 'pm-stricter', aiName: 'My Own' }, 'set the PM to full-auto. A PM on Claude takes a new mode only when it starts', false, true],
     ['its PM gone', { reason: 'pm-stricter', aiName: 'My Own', pmGone: true }, 'that PM is gone', false, false],
     ['ai-missing', { reason: 'ai-missing', aiName: 'My Own', started: true }, 'is no longer set up here', true, true],
   ] as const)('a session a PM started, %s: the card says why and offers another AI', async (_why, notStarted, words, settings, again) => {
@@ -430,19 +430,31 @@ describe('a dispatched card whose AI is gone (#1318)', () => {
     expect(created).toBe(1);
   });
 
+  it('a PM whose AI is not set up any more: which one, that nothing is lost, and the way to another (issue 2345)', async () => {
+    const bridge = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions;
+    bridge.create = () => Promise.resolve({ notStarted: { reason: 'ai-missing', aiName: 'My Own', pm: true } });
+    sessionStore.setSessions([{ id: 'c1', title: 'acme', status: 'idle', providerId: 'custom:my-own' }]);
+    await mountCard();
+    const overlay = host.querySelector('[data-testid="card-overlay"]')!;
+    expect(overlay.textContent).toContain('This PM runs on My Own, which is not set up here any more');
+    expect(overlay.textContent).toContain('Its board, its jobs and its worker sessions are kept');
+    expect(overlay.querySelectorAll('[data-testid="card-other-ai"]')).toHaveLength(1);
+    expect(overlay.querySelector('[data-testid="card-open-ai-settings"]')).not.toBeNull();
+  });
+
   it('with a PM in no project it does not say to close that PM, which would remove it', async () => {
     const bridge = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions;
     bridge.create = () => Promise.resolve({ notStarted: { reason: 'pm-stricter', aiName: 'My Own' } });
     sessionStore.setSessions([{ id: 'c1', title: 'acme', status: 'idle', providerId: 'custom:my-own' }]);
     await mountCard();
     const text = (): string => host.querySelector('[data-testid="card-overlay"]')!.textContent;
-    expect(text()).toContain('close it for now, then open it');
+    expect(text()).toContain('close it for now and open it again');
     // known a moment later: the words follow
     await act(async () => {
       sessionStore.setProjects([]);
       sessionStore.setStarters(new Map([['c1', 'pm']]));
     });
-    expect(text()).toContain('then quit Switchboard and open it again');
+    expect(text()).toContain('so quit Switchboard and open it again after that');
     expect(text()).not.toContain('close it for now');
     await act(async () => sessionStore.setStarters(new Map()));
   });

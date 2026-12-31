@@ -10,6 +10,13 @@ it('is the first line with words of the last thing the session wrote, without it
   expect(reportLine([a('w'.repeat(300))])).toBe(`${'w'.repeat(200)}...`);
 });
 
+it('an error is nobody’s report, and neither is what was written before it (issue 2345)', () => {
+  expect(reportLine([a('Working on it'), { ...a('Codex failed: no answer'), fromApp: 'turn-failed' }])).toBeUndefined();
+  expect(reportLine([a('Working on it'), { ...a('API Error: 500'), cliNotice: 'api-error' } as never])).toBeUndefined();
+  // a line of the app's about something else is not one
+  expect(reportLine([a('The result'), { ...a('Moved to another folder'), fromApp: 'note' }])).toBe('The result');
+});
+
 it('is nothing when nothing was written', () => {
   expect(reportLine([])).toBeUndefined();
   expect(reportLine([{ kind: 'user', text: 'hello' }, a('***')])).toBeUndefined();

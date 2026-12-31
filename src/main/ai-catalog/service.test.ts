@@ -63,14 +63,18 @@ function setup(over: Partial<AiCatalogDeps> = {}, initial: ProviderView[] = []) 
 it('says of an AI whether a PM can limit a session on it (issue 2344)', () => {
   const view = (id: string, more: object = {}) => ({ id, displayName: id, ...more });
   const service = new AiCatalogService({
-    store: { defaultAi: () => undefined, customAis: () => [] },
-    providers: () => [view('codex', { pmLimits: true }), view('own')],
+    store: { defaultAi: () => undefined, customAis: () => [], cannotReopen: (id: string) => id === 'own' },
+    providers: () => [view('codex', { pmLimits: true, weekLimit: true }), view('own')],
     push: () => undefined,
     log: { info: () => undefined, warn: () => undefined },
   } as never);
   const by = (id: string) => service.list().find((i) => i.providerId === id);
   expect(by('codex')?.pmLimits).toBe(true);
   expect(by('own')).not.toHaveProperty('pmLimits');
+  // what a PM can do there, and whether it can be one (issue 2345)
+  expect(by('codex')).toMatchObject({ weekLimit: true });
+  for (const absent of ['remoteControl', 'noReopen']) expect(by('codex')).not.toHaveProperty(absent);
+  expect(by('own')).toMatchObject({ noReopen: true });
 });
 
 describe('the list with status', () => {

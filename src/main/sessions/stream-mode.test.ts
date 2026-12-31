@@ -100,6 +100,20 @@ describe('#1072 — following the session`s own announcements', () => {
     expect(store.modeFor('s1')).toBeNull();
   });
 
+  it('one whose card got another mode stays in the one it was started at, until it says otherwise (issue 2345)', () => {
+    const store = new ClaudeFedMode();
+    const heard = vi.fn();
+    store.onChange(heard);
+    store.stays('s1', 'full-auto');
+    expect(store.modeFor('s1')).toBe('full-auto');
+    expect(heard).toHaveBeenCalledWith('s1', 'full-auto');
+    store.offer('s1', leftPlanMode);
+    expect(store.modeFor('s1')).toBe('ask');
+    // what it said itself goes before it
+    store.stays('s1', 'plan');
+    expect(store.modeFor('s1')).toBe('ask');
+  });
+
   it('survives a listener that throws, and still tells the others', () => {
     const store = new ClaudeFedMode();
     const heard = vi.fn();

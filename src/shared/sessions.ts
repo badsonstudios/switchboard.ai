@@ -567,6 +567,8 @@ export interface NotStartedPmIdle {
 export interface NotStartedAiMissing {
   reason: 'ai-missing';
   aiName: string;
+  /** the card is a PM (issue 2345): it is not started on another AI by itself either */
+  pm?: true;
   /** a session a PM started (issue 2344), and no dispatch: nothing is kept for it but its card */
   started?: true;
 }
@@ -647,7 +649,7 @@ export function isSessionNotStarted(v: unknown): v is SessionNotStarted {
   if (typeof n !== 'object' || n === null) return false;
   const r = n as Record<string, unknown>;
   if (r.reason === 'pm-idle' || r.reason === 'asleep') return true;
-  if (r.reason === 'ai-missing') return typeof r.aiName === 'string' && (r.started === undefined || r.started === true);
+  if (r.reason === 'ai-missing') return typeof r.aiName === 'string' && (r.started === undefined || r.started === true) && (r.pm === undefined || r.pm === true);
   if (r.reason === 'pm-stricter') return typeof r.aiName === 'string' && (r.pmGone === undefined || r.pmGone === true);
   if (r.reason === 'folder-missing') {
     const flag = (v: unknown): boolean => v === undefined || v === true;

@@ -7,6 +7,7 @@ import { JOB_TEXT_MAX, openJobs } from '../../../shared/pm';
 import { loadDraft, saveDraft } from '../lib/composer-draft';
 import { registerDraftBox } from '../lib/draft-port';
 import { useUnsentToPm } from '../lib/hand-to-pm';
+import { PmAiPick } from './PmAiPick';
 import { beginFirst, registerFirstBox, sendFirstMessage } from '../lib/pm-first';
 import { usePmRecord } from '../lib/pm-records';
 import { owedToPm } from '../lib/pm-row-facts';
@@ -100,6 +101,7 @@ export function PmNotStarted(props: {
     >
       <h2>{t('pm.first.title')}</h2>
       <p>{t('pm.first.body')}</p>
+      <PmAiPick cardId={cardId} name={props.name} disabled={busy} onSaid={setError} />
       <textarea
         data-pm-first-text
         aria-label={t('feedView.composerLabel', { name: props.name, lists: 'off' })}

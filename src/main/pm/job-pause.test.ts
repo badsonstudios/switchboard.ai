@@ -19,6 +19,13 @@ async function world(items = ['a', 'b'], withHeld = false) {
     records: new Map<string, PmRecord>(),
     settings: pmDefaults(),
     limits: [] as PlanLimitReport[],
+    /** the PM's AI, and the week of the ones that are not Claude (issue 2345) */
+    ai: 'claude-code',
+    own: {} as Record<string, PlanLimitReport[]>,
+    /** the AI of a worker session, when that is not Claude; those that have reported; those that do not run */
+    on: new Map<string, string>(),
+    reported: new Set<string>(),
+    off: new Set<string>(),
     cards: new Map<string, string>(),
     states: new Map<string, string>(),
     told: [] as { cardId: string; text: string }[],
@@ -35,9 +42,14 @@ async function world(items = ['a', 'b'], withHeld = false) {
       store: {
         card: (id) =>
           id === 'pm'
-            ? { providerId: 'claude-code', name: 'Runner', folder: '/repo' }
+            ? { providerId: w.ai, name: 'Runner', folder: '/repo' }
             : w.cards.has(id)
-              ? { providerId: 'claude-code', name: id, folder: w.cards.get(id)!, startedBy: { cardId: 'pm' } }
+              ? {
+                  providerId: w.on.get(id) ?? 'claude-code',
+                  name: id,
+                  folder: w.cards.get(id)!,
+                  startedBy: { cardId: 'pm', ...(w.reported.has(id) ? { reported: 'done' } : {}) },
+                }
               : undefined,
         pmCards: () => w.roles,
         record: (id) => structuredClone(w.records.get(id)),
@@ -45,7 +57,7 @@ async function world(items = ['a', 'b'], withHeld = false) {
         settings: () => w.settings,
       },
       cardIdFor: (live) => live.replace(/^s-/, ''),
-      runningFor: (id) => (w.pmRuns ? `s-${id}` : null),
+      runningFor: (id) => (w.pmRuns && !w.off.has(id) ? `s-${id}` : null),
       tell: (cardId, say, onSent, _onLost, wanted) => {
         const text = typeof say === 'string' ? say : (say() ?? '');
         const wait = w.later.get(cardId);
@@ -58,6 +70,8 @@ async function world(items = ['a', 'b'], withHeld = false) {
       },
       closeWorker: () => Promise.resolve({ closed: true }),
       limits: () => w.limits,
+      limitsOf: (ai) => w.own[ai] ?? [],
+      aiName: (ai) => ({ 'claude-code': 'Claude Code', codex: 'Codex' })[ai] ?? ai,
       text: () => '',
       hasCi: () => Promise.resolve(true),
       projectOf: () => Promise.resolve(null),
@@ -340,6 +354,203 @@ describe('the pause for the week', () => {
     w.limits = [week({ state: 'reached', used: undefined })];
     w.pm.weekChanged();
     expect(job(w).paused?.percent).toBe(100);
+  });
+
+  // Each AI has a week of its own; those in use on the board pause it, and no others.
+  describe('whose week it is (issue 2345)', () => {
+    /** An open worker session on this AI; it has reported when `reported`. */
+    const workerOn = (w: World, id: string, ai: string, item = 'a'): void => {
+      w.on.set(id, ai);
+      worker(w, id, item, 'working');
+    };
+    const report = (w: World, id: string): void => {
+      w.reported.add(id);
+      w.pm.statusChanged(`s-${id}`, 'done');
+    };
+    const over = (w: World, ai: string, r: Partial<PlanLimitReport> = {}): void => {
+      if (ai === 'claude-code') w.limits = [week(r)];
+      else w.own[ai] = [week(r)];
+      w.pm.weekChanged();
+    };
+
+    it('that of the AI the PM runs on counts, and the pause says whose it is, on disk too', async () => {
+      const { w, relaunch } = await world();
+      over(w, 'codex', { used: 0.97 });
+      // nothing on this board runs on that AI
+      expect(job(w).state).toBe('running');
+      w.ai = 'codex';
+      w.pm.weekChanged();
+      expect(job(w).paused).toMatchObject({ why: 'week', percent: 97, ai: 'codex' });
+      expect(why(start(w))).toContain("the user's weekly usage limit with Codex is nearly used up (97% is used)");
+      w.own = {};
+      relaunch();
+      expect(job(w).paused).toMatchObject({ why: 'week', ai: 'codex' });
+    });
+
+    it('a PM on Codex with Codex workers is not paused by Claude’s week; only a start on Claude is refused', async () => {
+      const { w } = await world();
+      w.ai = 'codex';
+      workerOn(w, 'w1', 'codex');
+      over(w, 'claude-code');
+      expect(job(w).state).toBe('running');
+      expect(start(w, 'b').ok).toBe(true);
+      expect(w.pm.onHold('pm', 'codex')).toBeUndefined();
+      const no = w.pm.onHold('pm', 'claude-code');
+      expect(no).toContain("93% of the user's weekly usage limit with Claude Code is used");
+      expect(no).toContain('Go on with the rest');
+      // the same for more work to one that has reported, by the AI that one is on
+      w.on.set('old', 'claude-code');
+      w.cards.set('old', '/wt/old');
+      expect(w.pm.moreOnHold('pm', 'old')).toBe(no);
+      expect(w.pm.moreOnHold('pm', 'w1')).toBeUndefined();
+      expect(job(w).state).toBe('running');
+      // and that is over with the reset
+      vi.setSystemTime(RESET + 1);
+      expect(w.pm.onHold('pm', 'claude-code')).toBeUndefined();
+    });
+
+    it('the week of an open worker session’s AI pauses it, until that one has reported', async () => {
+      const { w } = await world();
+      w.ai = 'codex';
+      workerOn(w, 'w1', 'claude-code');
+      over(w, 'claude-code');
+      expect(job(w).paused).toMatchObject({ why: 'week', percent: 93 });
+      expect(job(w).paused).not.toHaveProperty('ai');
+      w.told.length = 0;
+      report(w, 'w1');
+      expect(job(w).state).toBe('running');
+      expect(w.told.map((t) => t.text).join()).toContain('the weekly usage limit with Claude Code no longer holds the work up');
+      expect(w.pm.onHold('pm', 'claude-code')).toBeDefined();
+    });
+
+    it('a PM on Claude: a Codex worker counts the same way, and one that is not running still does', async () => {
+      const { w } = await world();
+      workerOn(w, 'w1', 'codex');
+      over(w, 'codex', { used: 0.99 });
+      expect(job(w).paused).toMatchObject({ ai: 'codex', percent: 99 });
+      w.off.add('w1');
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('paused');
+      // the user closed it, or it died: nothing of it goes on
+      const jobs = job(w);
+      jobs.items[0].sessions[0].closed = true;
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('running');
+    });
+
+    it.each([
+      ['codex', 'claude-code'],
+      ['claude-code', 'codex'],
+    ])('Resume past the week of %s says nothing about that of %s', async (first, second) => {
+      const { w, relaunch } = await world();
+      w.ai = 'codex';
+      workerOn(w, 'w1', 'claude-code');
+      // the first resets last, which is what used to silence the other
+      over(w, first, { used: 0.97, resetsAt: RESET + 24 * HOUR });
+      expect(w.pm.control('pm', 'resume')).toEqual({ ok: true });
+      over(w, first, { used: 0.98, resetsAt: RESET + 24 * HOUR });
+      expect(job(w).state).toBe('running');
+      const saved = { claude: w.limits, own: w.own };
+      relaunch();
+      w.limits = saved.claude;
+      w.own = saved.own;
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('running');
+      over(w, second, { used: 0.91 });
+      expect(job(w).paused).toMatchObject({ why: 'week', percent: 91 });
+      expect(job(w).paused?.ai ?? 'claude-code').toBe(second);
+      // and going past that one as well leaves both alone
+      void w.pm.control('pm', 'resume');
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('running');
+    });
+
+    it('two at once: both are named, one Resume is for both, and by itself it goes on after the last', async () => {
+      const { w, relaunch } = await world();
+      w.ai = 'codex';
+      workerOn(w, 'w1', 'claude-code');
+      over(w, 'claude-code');
+      const at = job(w).paused?.at;
+      vi.setSystemTime(T0 + HOUR);
+      over(w, 'codex', { used: 0.99, resetsAt: RESET + 5 * HOUR });
+      expect(job(w).paused).toEqual({
+        why: 'week',
+        at,
+        percent: 99,
+        ai: 'codex',
+        resetsAt: new Date(RESET + 5 * HOUR).toISOString(),
+        also: [{ percent: 93, resetsAt: new Date(RESET).toISOString() }],
+      });
+      expect(why(start(w))).toContain('with Codex is nearly used up (99% is used) and the user\'s weekly usage limit with Claude Code is nearly used up (93% is used)');
+      expect(why(start(w))).toContain(`each of these limits has reset (${new Date(RESET + 5 * HOUR).toISOString()})`);
+      const before = structuredClone(job(w).paused);
+      const both = structuredClone(w.records);
+      relaunch();
+      expect(job(w).paused).toEqual(before);
+      // the first one resets: the other still holds
+      w.pm.statusChanged('s-pm', 'idle');
+      await vi.advanceTimersByTimeAsync(RESET + HOUR - Date.now());
+      expect(job(w).paused).toMatchObject({ ai: 'codex', percent: 99 });
+      expect(job(w).paused).not.toHaveProperty('also');
+      await vi.advanceTimersByTimeAsync(5 * HOUR);
+      expect(job(w).state).toBe('running');
+      // the other way: Resume
+      vi.setSystemTime(T0 + 2 * HOUR);
+      w.records = both;
+      void w.pm.control('pm', 'resume');
+      over(w, 'claude-code');
+      over(w, 'codex', { used: 0.99, resetsAt: RESET + 5 * HOUR });
+      expect(job(w).state).toBe('running');
+    });
+
+    it('moved to another AI, the week of the one it left does not hold it any more', async () => {
+      const { w } = await world();
+      w.ai = 'codex';
+      over(w, 'codex');
+      expect(job(w).state).toBe('paused');
+      w.ai = 'claude-code';
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('running');
+    });
+
+    it('a pause and a Resume saved by 0.9.2 are about Claude’s week', async () => {
+      const { w, relaunch } = await world();
+      over(w, 'claude-code');
+      // as 0.9.2 wrote it, to the letter
+      expect(job(w).paused).toEqual({ why: 'week', at: new Date(T0).toISOString(), percent: 93, resetsAt: new Date(RESET).toISOString() });
+      relaunch();
+      expect(why(start(w))).toContain('with Claude Code is nearly used up (93% is used)');
+      void w.pm.control('pm', 'resume');
+      expect(job(w)).toMatchObject({ weekOk: new Date(RESET).toISOString() });
+      expect(job(w)).not.toHaveProperty('weekOks');
+      relaunch();
+      over(w, 'claude-code');
+      expect(job(w).state).toBe('running');
+      // moved to Codex since: that one's week was never resumed past
+      w.ai = 'codex';
+      over(w, 'codex');
+      expect(job(w).paused).toMatchObject({ ai: 'codex' });
+    });
+
+    it('a week that cannot be read pauses nothing and refuses nothing', async () => {
+      const { w } = await world();
+      w.ai = 'mine';
+      workerOn(w, 'w1', 'mine');
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('running');
+      expect(w.pm.onHold('pm', 'mine')).toBeUndefined();
+    });
+
+    it('a second job goes by what the user said of each week', async () => {
+      const { w } = await world();
+      w.ai = 'codex';
+      over(w, 'codex');
+      void w.pm.control('pm', 'resume');
+      expect((await w.pm.startJob('s-pm', { words: 'More' })).ok).toBe(true);
+      expect(w.records.get('pm')!.also!.map((j) => j.state)).toEqual(['running']);
+      w.pm.weekChanged();
+      expect(job(w).state).toBe('running');
+    });
   });
 
   it('switched off, or under the threshold: no pause', async () => {

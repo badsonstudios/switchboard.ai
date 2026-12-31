@@ -511,8 +511,8 @@
     "title": "This session is sleeping",
     "body": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It wakes when the session that started it sends it a message, or when you do.",
     "bodyOnlyYou": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. Only you can wake it now: its item has ended, or the PM that started it is not there any more.",
-    "bodyHeld": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: that AI is not set up here any more, or Switchboard cannot limit what it does and the PM is not in full-auto. Move it to another AI. Or set the PM to full-auto and start it again (close it for now, then open it), because it takes a new mode only when it starts.",
-    "bodyHeldPmLoose": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: that AI is not set up here any more, or Switchboard cannot limit what it does and the PM is not in full-auto. Move it to another AI. Or set the PM to full-auto, then quit Switchboard and open it again, because the PM takes a new mode only when it starts. Closing that PM would remove it, for it is in no project.",
+    "bodyHeld": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: that AI is not set up here any more, or Switchboard cannot limit what it does and the PM is not in full-auto. Move it to another AI. Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts, so close it for now and open it again.",
+    "bodyHeldPmLoose": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: that AI is not set up here any more, or Switchboard cannot limit what it does and the PM is not in full-auto. Move it to another AI. Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts, so quit Switchboard and open it again after that. Closing that PM would remove it, for it is in no project.",
     "bodyHeldPmGone": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: Switchboard cannot limit what that AI does, and the PM that started it is gone. To go on, move it to another AI.",
     "waitingHeld": "{count, plural, one {# message waits for it and goes in when it can go on.} other {# messages wait for it and go in when it can go on.}}",
     "placeholder": "Your message wakes it",
@@ -718,7 +718,8 @@
       "noProject": "This session is in no project, so there is nothing it could be the PM of. Open its repository as a project first.",
       "noWorktree": "That folder is not a worktree of this project any more. Pick another one.",
       "alreadyAPm": "This session is a PM already.",
-      "otherAi": "Only a session that runs on Claude can be a PM.",
+      "otherAi": "The AI of this session cannot be a PM.",
+      "atWork": "This session is working. Its AI takes the role of a PM only when it starts again, so wait until it is done, or stop it first.",
       "notYours": "This session was started by another one, which waits for what it finds, so it cannot be a PM.",
       "jobOpen": "This PM has a job open, so it stays a PM until that job has finished. If you no longer want the work, ask the PM to cancel what is left.",
       "commandsRun": "This PM is running the last commands of a job. Try again when they are done.",
@@ -1144,12 +1145,13 @@
     "notStartedLooking": "It may only be waking up. switchboard goes on looking for a minute, and starts the session when it answers.",
     "notStartedDriveMissing": "The drive or network share its folder is on isn't there: {folder}. It may not be connected. Connect it and press Try again, or choose a new folder if this one has moved.",
     "notStartedAiMissing": "This was dispatched to {ai}, which is no longer set up on this computer. Add it again under Settings → AIs, with the same name, and press Try again soon (the briefing is kept for a few minutes), or close this card and dispatch it to another AI.",
-    "notStartedPmStricter": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and the PM is not. Nothing is lost. Move this session to another AI. Or set the PM to full-auto and start it again (close it for now, then open it), because it takes a new mode only when it starts. Then press Try again here.",
-    "notStartedPmLoose": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and the PM is not. Nothing is lost. Move this session to another AI. Or set the PM to full-auto, then quit Switchboard and open it again, because the PM takes a new mode only when it starts. Closing that PM would remove it, for it is in no project. Then press Try again here.",
+    "notStartedPmStricter": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and the PM is not. Nothing is lost. Move this session to another AI. Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts, so close it for now and open it again. Then press Try again here.",
+    "notStartedPmLoose": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and the PM is not. Nothing is lost. Move this session to another AI. Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts, so quit Switchboard and open it again after that. Closing that PM would remove it, for it is in no project. Then press Try again here.",
     "notStartedPmGone": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and that PM is gone. Nothing is lost. To go on, move this session to another AI.",
     "notStartedWorkerAiMissing": "A PM started this session on {ai}, which is no longer set up here. Switchboard does not start it on another AI by itself. Nothing is lost. Move it to another AI, or add {ai} again under Settings → AIs and press Try again.",
     "otherAi": "Choose another AI…",
     "openAiSettings": "Settings → AIs",
+    "notStartedPmAiMissing": "This PM runs on {ai}, which is not set up here any more. Switchboard does not start it on another AI by itself. Its board, its jobs and its worker sessions are kept. Move it to another AI, or add {ai} again under Settings → AIs and press Try again.",
     "notStartedBriefingExpired": "This was dispatched to {ai}, but its briefing — what the new session was going to be told — has expired. switchboard keeps a briefing for 15 minutes, and only while it stays open, and this card didn't start in time. Nothing has run here, and it won't start without its briefing. Dispatch it again from {from}, then close this card.",
     "notStartedBriefingExpiredNoSource": "This was dispatched to {ai}, but its briefing — what the new session was going to be told — has expired. switchboard keeps a briefing for 15 minutes, and only while it stays open, and this card didn't start in time. Nothing has run here, and it won't start without its briefing. Dispatch it again from the session that sent it, then close this card.",
     "dispatchAgain": "Dispatch again",
@@ -3344,11 +3346,31 @@
   },
   "workerNotice": {
     "limitGone": "A PM started this session, and its limit no longer holds: Switchboard cannot limit what {ai} does without asking. So it goes on only while the PM is in full-auto. Moved back, the limit holds again.",
-    "held": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is not in full-auto. The PM sends it nothing, and once it has ended it is not started again. To change that, move it to another AI. Or set the PM to full-auto and start it again (close it for now, then open it), because it takes a new mode only when it starts.",
-    "heldPmLoose": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is not in full-auto. The PM sends it nothing, and once it has ended it is not started again. To change that, move it to another AI. Or set the PM to full-auto, then quit Switchboard and open it again, because the PM takes a new mode only when it starts. Closing that PM would remove it, for it is in no project.",
+    "held": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is not in full-auto. The PM sends it nothing, and once it has ended it is not started again. To change that, move it to another AI. Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts, so close it for now and open it again.",
+    "heldPmLoose": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is not in full-auto. The PM sends it nothing, and once it has ended it is not started again. To change that, move it to another AI. Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts, so quit Switchboard and open it again after that. Closing that PM would remove it, for it is in no project.",
     "heldPmGone": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is gone. Once this session has ended, it is not started again on {ai}. To change that, move it to another AI.",
     "modeKept": "The mode stays at {mode}. A PM started this session, and on this AI it never gets more than its PM has now.",
     "gotIt": "Got it, hide this note about the PM's limit"
+  },
+  "pmAi": {
+    "label": "AI",
+    "of": "AI for {name}",
+    "asking": "Looking for AIs…",
+    "gone": "{ai} (not set up here)",
+    "dimmed": "Dimmed in the list: {why}",
+    "no": {
+      "not-set-up": "{ai} is not set up here any more. Pick another AI for this PM.",
+      "not-installed": "{ai} is not installed on this computer.",
+      "signed-out": "Sign in to {ai} first.",
+      "no-reopen": "{ai} cannot pick up a conversation after a restart, so it cannot be a PM."
+    },
+    "lack": {
+      "no-limits": "Switchboard cannot limit what {ai} does without asking, in any mode. It may also ask you before it writes to its own board.",
+      "no-remote-control": "A PM on {ai} cannot be opened in the Claude app on your phone (Remote Control).",
+      "no-week": "{ai} does not say how much of its week is used, so the work of a PM on it does not pause for that limit."
+    },
+    "model": "The PM’s model and effort in Settings are for Claude. {ai} starts on its own model, and you can change it under the message box.",
+    "failed": "Switchboard did not answer, so the PM is still on {ai}. Try again."
   },
   "aiSwitch": {
     "chipHint": "This session runs on {ai}. Click to switch this card to another AI.",
@@ -3357,6 +3379,7 @@
     "menuLabel": "AI for this session",
     "heading": "AI for this session",
     "explain": "Switching hands this card to another AI with a summary of this conversation. Coming back resumes where that AI left off.",
+    "explainPm": "Switching hands this PM to another AI with a summary of this conversation. It stays the PM, with its board, its jobs and its worker sessions, and the new AI reads the board first. Coming back resumes where that AI left off.",
     "currentMark": "✓",
     "loggedIn": "Logged in",
     "loggedInAs": "Logged in as {account}",
@@ -3867,7 +3890,7 @@
     "noEfforts": "This model has no effort levels.",
     "models": {
       "pm": "The PM’s model and effort",
-      "pmBlurb": "What a PM starts on. One that has already started keeps the model it has. You change that under its own message box.",
+      "pmBlurb": "What a PM on Claude starts on. A PM on another AI starts on that AI’s own model. One that has already started keeps the model it has. You change that under its own message box.",
       "worker": "Worker session model and effort",
       "workerBlurb": "What a worker session runs on, unless the PM picks the light option for its item.",
       "light": "Light option for easy items",
@@ -3883,7 +3906,7 @@
     },
     "slowDown": {
       "title": "Slow down near the weekly limit",
-      "blurb": "Once this much of your weekly usage limit is gone, Switchboard pauses every job: nothing new is started, and what is running finishes. A job goes on when the limit resets, or when you press Resume on its board.",
+      "blurb": "Once this much of your weekly usage limit with an AI is gone, Switchboard pauses the work of every PM that uses that AI: nothing new is started, and what is running finishes. A PM uses the AI it runs on and those its open worker sessions run on. A worker session on any other AI that is past this limit is not started, and the rest of the work goes on. The work goes on when the limit resets, or when you press Resume on the board.",
       "check": "Start nothing new near the weekly limit",
       "from": "From",
       "percent": "% of the weekly limit ({min} to {max})",
@@ -4024,7 +4047,7 @@
       "pmsBack": "{count, plural, one {1 session that was a PM before version 0.9.0 is a PM again, with a board of its own.} other {# sessions that were PMs before version 0.9.0 are PMs again, each with a board of its own.}}",
       "jobsBack": "{count, plural, one {1 job that is not finished went back to the PM it came from, as it stands now, with its worker sessions.} other {# jobs that are not finished went back to the PMs they came from, as they stand now, with their worker sessions.}}",
       "jobsPastBack": "{count, plural, one {1 finished job went back to the PM it came from.} other {# finished jobs went back to the PMs they came from.}}",
-      "jobsLeft": "{count, plural, one {1 job that is not finished stays with the PM that has it now: the PM it came from runs on another AI, and cannot go on with it yet.} other {# jobs that are not finished stay with the PMs that have them now: the PMs they came from run on another AI, and cannot go on with them yet.}}",
+      "jobsLeft": "{count, plural, one {1 job that is not finished stays with the PM that has it now: the PM it came from runs on another AI.} other {# jobs that are not finished stay with the PMs that have them now: the PMs they came from run on another AI.}}",
       "itemsBack": "{count, plural, one {1 item has the number again that it had before version 0.9.0.} other {# items have the numbers again that they had before version 0.9.0.}}",
       "pmsGone": "{count, plural, one {1 session that was a PM before version 0.9.0 is closed. Its jobs stay with the PM that has them now.} other {# sessions that were PMs before version 0.9.0 are closed. Their jobs stay with the PM that has them now.}}",
       "pmsNoCopy": "Sessions that were PMs before version 0.9.0 (at least {count}) stay plain sessions, and their jobs stay with the PM that has them now: the copy that says which jobs were whose is not there, or cannot be read. To make one a PM again, choose Make this a PM in its menu.",
@@ -4728,6 +4751,11 @@
       "hint": "The weekly limit of your plan, as your sessions last reported it",
       "resets": "Your plan's weekly limit, as your sessions last reported it. Resets {when}.",
       "used": "{n}% used",
+      "of": "Week on {ai}",
+      "hintOf": "The weekly limit of your plan with {ai}, as its sessions last reported it",
+      "resetsOf": "Your plan's weekly limit with {ai}, as its sessions last reported it. Resets {when}.",
+      "unreadable": "cannot be read",
+      "unreadableHint": "{ai} does not say how much of its week is used, so the work of this PM does not pause for that limit.",
       "unknown": "not reported yet",
       "under": "under its limit",
       "near": "close to its limit",
@@ -4749,7 +4777,9 @@
     "paused": {
       "user": "Paused {when}. Nothing new is started until you press Resume. Worker sessions that are running carry on.",
       "stop": "Stopped {when}. Nothing new is started. Worker sessions that were running were asked to wrap up, except any that only you can write to. Press Resume to go on, or tell the PM to cancel what is left to end a job.",
-      "week": "Paused {when}: {percent}% of your weekly limit is used. The work goes on by itself when the limit resets, {reset}. Press Resume to go on now."
+      "week": "Paused {when}: {weeks}. The work goes on by itself when the limit resets, {reset}. Press Resume to go on now.",
+      "weeks": "Paused {when}: {weeks}. The work goes on by itself when each of these limits has reset, {reset}. Press Resume to go on now.",
+      "weekOf": "{percent}% of your weekly limit with {ai} is used"
     },
     "left": {
       "label": "Not closed",

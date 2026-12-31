@@ -419,6 +419,7 @@ describe('the wrap-up command', () => {
 
   it.each([
     ['no such command', (w: World) => void (w.has = false), 'Claude has no command /wrap-up there'],
+    ['a PM on another AI (issue 2345)', (w: World) => void w.otherAi.add('pm'), 'because this PM is on another AI'],
     ['the PM session is not running', (w: World) => void w.live.delete('pm'), 'it is not running'],
   ])('%s: said to the PM session', async (_name, given, said) => {
     const w = world();

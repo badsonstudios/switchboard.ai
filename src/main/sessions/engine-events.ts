@@ -565,6 +565,17 @@ export type ScheduleEvent = { type: 'schedule'; id: string } & (
 );
 
 /**
+ * What the engine turned out to be able to do, said once as it starts (issue 2345).
+ * Nobody knows it of an AI that has never run here, and an AI that cannot open a
+ * conversation again cannot be a PM. Kept per AI by `AiCatalogService.learned`.
+ */
+export interface EngineInfoEvent {
+  type: 'engine-info';
+  /** it can go on with a conversation after its process has ended */
+  reopens: boolean;
+}
+
+/**
  * A tool call was made, or was answered (E43 step 6c, issue 2108). Every call and
  * every answer, whichever way it ended: `StreamFileEdits` needs the ones that
  * write nothing too, to know whose turn it is. Nothing else reads it.
@@ -582,6 +593,7 @@ export type ToolRunEvent = { type: 'tool-run'; callId: string } & (
 
 export type EngineEvent =
   | PlanLimitEvent
+  | EngineInfoEvent
   | ToolRunEvent
   | WakeupEvent
   | ScheduleEvent

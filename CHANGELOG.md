@@ -140,6 +140,36 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ## 0.9.3 — unreleased
 
+### Added
+
+- **A PM can run on another AI, such as Codex.** Pick it on the PM's card before your first message, or later with the
+  AI chip under its message box. It does everything a PM on Claude does: jobs, worker sessions, reports, merging, Pause
+  and Resume, and going on after a restart. A new PM starts on your default AI from **Settings ▸ AIs**; the PMs you
+  have stay on the AI they are on. An AI that can't be a PM is dimmed, with the reason, such as **Sign in to Codex
+  first.** (Issue 2345)
+- **You can move a PM to another AI in the middle of a job.** It stays the PM, with its board, its jobs and its running
+  worker sessions. The new AI gets a summary and where everything stands, and goes on from there. If the new AI does
+  not start, nothing is lost, and the card has a button to go back. (Issue 2345)
+- **A PM on Codex asks you before each commit, each push and anything on the internet**, unless it is in full-auto, and
+  in ask and plan also before it changes a file. The app says what a PM does without on another AI: Remote Control, for
+  example. (Issue 2345)
+- **Each AI's weekly limit counts for the work that uses it.** A PM pauses near the limit of the AI it runs on, and of those its
+  open worker sessions run on. A PM on Codex with only Codex worker sessions is not paused by Claude's limit. A worker session on any
+  other AI that is near its limit is not started, and the rest goes on. The board says whose limit it is, and
+  **Resume** goes past that one only. For an AI that doesn't say how much of its week is used, the board says so. (Issue 2345)
+
+### Changed
+
+- **Make this a PM** also works for a session on another AI. The session is opened again for it, in the same
+  conversation. (Issue 2345)
+
+### Fixed
+
+- **A worker session's report is no longer lost when its PM is moved to another AI before it has read it.** (Issue 2345)
+- **An error of an AI is no longer shown as the report of a finished job.** (Issue 2345)
+- **A worker session's card says at once that its PM got a stricter mode.** A card that was already open could go on
+  showing the old mode. (Issue 2345)
+
 ## 0.9.2 — 2026-12-31
 
 ### Added

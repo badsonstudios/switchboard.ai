@@ -208,7 +208,8 @@ Commit it like the first one. Then open **Project settings… ▸ Project rules*
 5. If the answer is yes, the session is closed and its worktree removed, or whatever your
    settings say.
 
-The **wrap-up command** is for the end of a whole job, such as writing the release notes. The
+The **wrap-up command** is for the end of a whole job, such as writing the release notes. It needs a PM on
+Claude: one on another AI does not run it, and says so in its report. The
 PM runs it once for each job, after the last finish command, and then writes its report. It can't have
 `{item}` in it.
 If you quit Switchboard while it runs, it is not run again, and the report says so.

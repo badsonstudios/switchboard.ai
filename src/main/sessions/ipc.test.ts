@@ -913,6 +913,8 @@ function harness(
     closeForGood: ipc.closeForGood,
     /** ending and opening a finished worker session (issue 2377) */
     putToSleep: ipc.putToSleep,
+    /** a mode main puts on a card itself (issue 2345) */
+    setCardMode: ipc.setCardMode,
     canResume: ipc.canResume,
     /** …and the two halves an ACTIONABLE toast needs (P2-E14-04) */
     pendingPermissionFor: ipc.pendingPermissionFor,
@@ -5686,6 +5688,25 @@ describe('a refused sessions call answers null and says why — it never throws 
         expect(h.call('sessions:setAutonomy', 'card-1', 'auto-edit')).toBe('ask');
         expect(h.upserted.at(-1)?.autonomy).toBe('ask');
         expect(h.controlCalls.at(-1)).toEqual(['setMode', expect.any(String), 'ask']);
+        // the window hears of both (issue 2345)
+        const said = { channel: 'sessions:cardMode', payload: { cardId: 'card-1', mode: 'ask' } };
+        expect(h.pushed.filter((p) => p.channel === 'sessions:cardMode')).toEqual([said, said]);
+      });
+
+      // Issue 2345: a card that is open keeps the mode it was started with on its screen
+      it('one main puts there itself: the window hears it, after it is stored, as it does of one the user picks', () => {
+        const cap = vi.fn((_pm: string, want?: string) => want ?? 'ask');
+        const h = harness(undefined, dir, { prior: card('generic', { startedBy }), startedSessions: starts(cap) });
+        const said = () => h.pushed.filter((p) => p.channel === 'sessions:cardMode').map((p) => p.payload);
+        h.call('sessions:create', { ...again, folder: dir });
+        expect(said()).toEqual([]); // nothing changed
+        h.setCardMode('card-1', 'plan');
+        expect(h.upserted.at(-1)?.autonomy).toBe('plan');
+        expect(said()).toEqual([{ cardId: 'card-1', mode: 'plan' }]);
+        h.call('sessions:setAutonomy', 'card-1', 'ask');
+        expect(said().at(-1)).toEqual({ cardId: 'card-1', mode: 'ask' });
+        h.setCardMode('nobody', 'plan');
+        expect(said()).toHaveLength(2);
       });
 
       it('the first start of one, too', () => {
@@ -8558,6 +8579,65 @@ describe('sessions:switchAi — one card, one conversation per AI (#1294)', () =
     start(h);
     expect(switchTo(h, 'other')).toEqual({ ok: true, changed: true });
     expect(ended[0]).toEqual(['live-1', 'switched-ai']);
+  });
+
+  // Issue 2345: a PM is moved as any card is, but only to an AI that can be a PM
+  describe('a PM', () => {
+    const pmStarts = (over: Record<string, unknown> = {}) => ({
+      peek: () => undefined,
+      claim: () => undefined,
+      began: () => undefined,
+      statusChanged: () => undefined,
+      ended: () => undefined,
+      isPmCard: () => true,
+      noPmOn: () => Promise.resolve(undefined),
+      ...over,
+    });
+
+    it('goes there with its conversation parked, and the PM side is told before anything can start it', async () => {
+      const moved: unknown[][] = [];
+      const h = make({ startedSessions: pmStarts({ pmMoved: (...a: unknown[]) => void moved.push([...a, card(h)?.identity.providerId]) }) });
+      start(h);
+      expect(await switchTo(h, 'other')).toEqual({ ok: true, changed: true });
+      expect(moved).toEqual([['card-1', 'generic', false, 'other']]);
+      expect(card(h)?.conversations?.generic).toBeDefined();
+      expect(await switchTo(h, 'generic')).toEqual({ ok: true, changed: true });
+      expect(moved[1]).toEqual(['card-1', 'other', true, 'generic']);
+    });
+
+    it('is not moved to one that cannot be, and nothing of it ends', async () => {
+      const h = make({ startedSessions: pmStarts({ noPmOn: () => Promise.resolve('signed-out') }) });
+      start(h);
+      expect(await switchTo(h, 'other', { stopFirst: true })).toEqual({ ok: false, reason: 'not-for-pm', no: 'signed-out' });
+      expect(card(h)?.identity.providerId).toBe('generic');
+      expect(card(h)?.aiSwitches).toBeUndefined();
+      // where it is already nobody asks
+      expect(await switchTo(h, 'generic')).toMatchObject({ ok: true });
+    });
+
+    it('that nobody has written to is just on another AI: no mark, nothing to go back to', async () => {
+      const moved = vi.fn();
+      const h = make({ prior: priorCard({ folder }), startedSessions: pmStarts({ isIdlePm: () => true, pmMoved: moved }) });
+      expect(await switchTo(h, 'other')).toEqual({ ok: true, changed: true });
+      expect(card(h)?.identity.providerId).toBe('other');
+      expect(card(h)?.aiSwitches).toBeUndefined();
+      expect(card(h)?.conversations).toBeUndefined();
+      expect(moved).not.toHaveBeenCalled();
+      // showing it still starts nothing
+      expect(start(h)).toEqual({ notStarted: { reason: 'pm-idle' } });
+    });
+
+    it('whose AI is not set up any more is started on no other one, and says which it was', () => {
+      const h = make({
+        prior: priorCard({ folder, identity: { title: 't', folder, providerId: 'gone' }, nativeSessionId: 'theirs' }),
+        startedSessions: pmStarts(),
+      });
+      const answer = start(h);
+      expect(answer).toEqual({ notStarted: { reason: 'ai-missing', aiName: 'gone', pm: true } });
+      expect(isSessionNotStarted(answer)).toBe(true);
+      expect(h.created).toEqual([]);
+      expect(card(h)?.nativeSessionId).toBe('theirs');
+    });
   });
 
   // Issue 2344: a PM's session on an AI nobody has checked is held to nothing

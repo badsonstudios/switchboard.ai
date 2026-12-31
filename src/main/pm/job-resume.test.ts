@@ -65,6 +65,8 @@ class World {
   onSubmit: (() => void) | undefined;
   /** cards only the user may write to; `tell` answers true for them all the same (issue 2344) */
   held = new Set<string>();
+  /** the AI of a card that is not on Claude (issue 2345) */
+  ai = new Map<string, string>();
   /** how often the list was told that what waits for a closed PM changed */
   redrawn = 0;
   private n = 0;
@@ -93,7 +95,7 @@ class World {
       store: {
         card: (id) => {
           const c = this.cards.get(id);
-          return c && { providerId: 'claude-code', name: id, folder: c.folder, ...(c.startedBy ? { startedBy: c.startedBy } : {}) };
+          return c && { providerId: this.ai.get(id) ?? 'claude-code', name: id, folder: c.folder, ...(c.startedBy ? { startedBy: c.startedBy } : {}) };
         },
         pmCards: () => this.pms,
         // off disk, through the reader: a mark it drops is a mark that is lost
@@ -158,7 +160,7 @@ class World {
       resolve: (ref) => {
         const l = this.live.get(ref);
         if (!l) return { ok: false, reason: 'no such session' };
-        const s: SessionSummary = { id: ref, name: l.cardId, folder: '/repo', providerId: 'claude-code', status: l.status, exited: false };
+        const s: SessionSummary = { id: ref, name: l.cardId, folder: '/repo', providerId: this.ai.get(l.cardId) ?? 'claude-code', status: l.status, exited: false };
         return { ok: true, value: s };
       },
       cardIdFor: (id) => this.live.get(id)?.cardId ?? null,
@@ -238,6 +240,16 @@ class World {
     const id = this.liveOf(cardId)!;
     this.both.ended(id, byUser === true ? 'torn-down' : byUser || undefined);
     this.live.delete(id);
+  }
+
+  /** `sessions:switchAi` on the PM: its session ends, its card is on the other AI, and nothing runs yet. */
+  switchTo(ai: string, back = false): void {
+    const from = this.ai.get('pm') ?? 'claude-code';
+    if (this.liveOf('pm')) this.exit('pm', 'switched-ai');
+    this.ai.set('pm', ai);
+    if (back) this.empty.delete('pm');
+    else this.empty.add('pm');
+    this.both.pmMoved?.('pm', from, back);
   }
 
   /** "Close for now", on a PM. */
@@ -340,6 +352,135 @@ async function running(atOnce = 3): Promise<World> {
 
 beforeEach(() => void vi.useFakeTimers({ now: T0 }));
 afterEach(() => void vi.useRealTimers());
+
+describe('the user moves the PM to another AI in the middle of a job (issue 2345)', () => {
+  const PLAYBOOK = 'Call read_job with playbook set to true';
+
+  it('its board, its items and its worker sessions stay, and it is told where everything stands, once', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.sent = [];
+    const before = structuredClone(w.job.items);
+    w.switchTo('codex');
+    expect(w.pm.isPm('pm')).toBe(true);
+    expect(w.job.state).toBe('running');
+    expect(w.liveOf('one')).not.toBeNull();
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.sent.map((s) => s.to)).toEqual(['pm']);
+    expect(w.to('pm')[0]).toContain("the user has moved you from claude-code to codex. You are still this project's PM, with the same board.");
+    expect(w.to('pm')[0]).toContain('worker session "one"');
+    expect(w.job.items).toEqual(before);
+    // and it goes on as before: the report reaches it there
+    w.status('pm', 'done');
+    w.report('one');
+    expect(w.to('pm')).toHaveLength(2);
+    expect(w.to('pm')[1]).toContain('Outcome: DONE');
+  });
+
+  it('a report that comes while nothing of it runs is in that message, and is not given twice', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.sent = [];
+    w.switchTo('codex');
+    w.report('one', 'done', 'Built and tested.');
+    expect(w.sent).toEqual([]);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('Built and tested.');
+    w.status('pm', 'done');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toHaveLength(1);
+  });
+
+  it('two switches one after the other are one message, about the last one', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.sent = [];
+    w.switchTo('codex');
+    w.open('pm');
+    // again, before the first one has got anywhere
+    w.switchTo('claude-code', true);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('moved you from codex to claude-code');
+  });
+
+  it('back where it was: what it remembers is old, and that is said beside every message until it has read the board', async () => {
+    const w = await running();
+    w.switchTo('codex');
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    // a fresh conversation has nothing old in it
+    expect(w.pm.context('pm') ?? '').not.toContain('moved this PM back');
+    w.switchTo('claude-code', true);
+    const s = w.pm.context('pm')!;
+    expect(s).toContain('In between it ran on codex');
+    expect(s).toContain(PLAYBOOK);
+    // a restart of the app right after it changes nothing about that
+    await w.relaunch('crash');
+    w.open('pm');
+    expect(w.pm.context('pm')).toContain('In between it ran on codex');
+    expect(w.pm.readJob(w.liveOf('pm')!, {}).ok).toBe(true);
+    expect(w.pm.context('pm')).toContain('In between it ran on codex');
+    expect(w.pm.readJob(w.liveOf('pm')!, { playbook: true }).ok).toBe(true);
+    expect(w.pm.context('pm') ?? '').not.toContain('In between');
+  });
+
+  it('the app closes right after the switch: the work is picked up on the new AI when it opens', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.switchTo('codex');
+    await w.relaunch('crash');
+    expect(w.started.sort()).toEqual(['one', 'pm']);
+    expect(w.pm.isPm('pm')).toBe(true);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.job.state).toBe('running');
+  });
+
+  it('paused work stays paused, and the switch costs no turn; Resume tells it then', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.pm.control('pm', 'pause');
+    w.sent = [];
+    w.switchTo('codex');
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.to('pm')).toEqual([]);
+    expect(w.job.state).toBe('paused');
+    await w.resume();
+    expect(w.job.state).toBe('running');
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('worker session "one"');
+  });
+
+  it('with no work open nothing is sent', async () => {
+    const w = new World();
+    w.open('pm');
+    w.switchTo('codex');
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(w.sent).toEqual([]);
+  });
+
+  it('one that ended at once on the new AI is still the PM with its board, and is told on the AI it had', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    w.sent = [];
+    w.switchTo('codex');
+    // it opens no conversation at all: nothing is told, nothing is lost
+    w.report('one', 'done', 'Built and tested.');
+    w.switchTo('claude-code', true);
+    w.open('pm');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.pm.isPm('pm')).toBe(true);
+    expect(w.to('pm')).toHaveLength(1);
+    expect(w.to('pm')[0]).toContain('Built and tested.');
+    expect(w.item('a').sessions).toHaveLength(1);
+  });
+});
 
 describe('a quit in the middle of a job', () => {
   it.each(['quit', 'crash'] as const)('%s: the cut-off sessions go on, and the rest of the record stands', async (how) => {

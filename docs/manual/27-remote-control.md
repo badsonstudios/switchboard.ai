@@ -83,6 +83,8 @@ what the session is:
 - A name you give yourself, with `/remote-control <name>`, always wins, until
   Remote Control is next turned on without one.
 
+A PM on [another AI](26-projects.md#which-ai-a-pm-runs-on) is not in the list: Remote Control is Claude's.
+
 A worker session is listed for a reason: when it asks for an approval, that
 session is the only place on your phone where you can answer it.
 

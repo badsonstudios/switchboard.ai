@@ -22,11 +22,27 @@ export function briefBlock(brief: string): string {
   return `${OPEN}\n\n${brief}\n\n${CLOSE}\n\n`;
 }
 
-/** A user message read back, without the block `briefBlock` put in front of it. */
+const BESIDE_OPEN = '[switchboard: a note from the app, not from the user]';
+const BESIDE_CLOSE = '[switchboard: end of the note]';
+
+/** What the app has to say beside one message (`ControlSession.beside`, issue 2345), the same way. */
+export function besideBlock(said: string): string {
+  return `${BESIDE_OPEN}\n\n${said}\n\n${BESIDE_CLOSE}\n\n`;
+}
+
+const FRAMES = [
+  [OPEN, CLOSE],
+  [BESIDE_OPEN, BESIDE_CLOSE],
+] as const;
+
+/** A user message read back, without the blocks the app put in front of it. */
 export function withoutBrief(text: string): string {
-  if (!text.startsWith(OPEN)) return text;
-  const end = text.indexOf(CLOSE);
-  return end < 0 ? text : text.slice(end + CLOSE.length).trimStart();
+  let rest = text;
+  for (const [open, close] of FRAMES) {
+    const end = rest.startsWith(open) ? rest.indexOf(close) : -1;
+    if (end >= 0) rest = rest.slice(end + close.length).trimStart();
+  }
+  return rest;
 }
 
 /** Which words a conversation was given: kept with it, so they are not given twice. */

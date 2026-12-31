@@ -37,6 +37,7 @@ import {
 } from '../../../shared/pm';
 import { boardColumns, boardRows, jobStands, rowKey, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
 import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
+import { useAisInUse, useWeeksOnAis } from '../lib/pm-ai-week';
 import type { PmAway } from '../extensibility/contributions';
 import { aiLook, getAisState, subscribeAis } from '../lib/ais-store';
 import { useActivity } from '../lib/live-activity';
@@ -235,6 +236,11 @@ function Head(props: {
   const { record } = props;
   const now = useMinuteNow(true);
   const week = weekWords(t, weekOf(usePlanReports(), now), now);
+  // the weeks that can pause this work: those of the AIs in use on the board (issue 2345)
+  const inUse = useAisInUse(record);
+  const others = useWeeksOnAis(inUse, now);
+  const ais = React.useSyncExternalStore(subscribeAis, getAisState);
+  const weekOn = (id: string): string => t('pmBoard.week.of', { ai: aiLook(ais, id, '').name });
   return (
     <header className="pmb-head">
       <div className="pmb-job-line">
@@ -242,9 +248,16 @@ function Head(props: {
           <Fact name={t('pmBoard.atOnce.label')} fact="at-once" hint={t('pmBoard.atOnce.hint')}>
             <AtOnce record={record} />
           </Fact>
-          <Fact name={t('pmBoard.week.label')} fact="week" hint={week.hint}>
-            {week.text}
-          </Fact>
+          {inUse.includes(CLAUDE_AI_ID) && (
+            <Fact name={others.length > 0 ? weekOn(CLAUDE_AI_ID) : t('pmBoard.week.label')} fact="week" hint={week.hint}>
+              {week.text}
+            </Fact>
+          )}
+          {others.map((o) => (
+            <Fact key={o.id} name={weekOn(o.id)} fact={`week-${o.id}`} hint={o.hint}>
+              {o.text}
+            </Fact>
+          ))}
         </dl>
         <JobButtons record={record} onSaid={props.onSaid} />
         <div role="group" aria-label={t('pmBoard.layout.label')} className="pmb-switch">

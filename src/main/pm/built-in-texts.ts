@@ -204,13 +204,16 @@ it found. Go by that message: replace only the sessions it says to replace.
 
 The user can pause, resume or stop your work, on your board or for every PM of
 the project at once. That counts for every job on your board. It also pauses by
-itself when the user's weekly usage limit is as far used as the settings say,
-because it shares that limit with everything else they do. While it is paused
-switchboard refuses every start, and the refusal says why. Work the user gives
-you meanwhile still goes on the board. Do not look for a way round it: take in
-the reports that still arrive, answer the worker sessions that are running, tell
-the user in a line why nothing new starts, and end your turn.
+itself when the user's weekly usage limit with an AI your board uses is as far
+used as the settings say, because it shares that limit with everything else they
+do. While it is paused switchboard refuses every start, and the refusal says why.
+Work the user gives you meanwhile still goes on the board. Do not look for a way
+round it: take in the reports that still arrive, answer the worker sessions that
+are running, tell the user in a line why nothing new starts, and end your turn.
 Switchboard tells you when the work goes on.
+
+A refusal can also be about one AI only, because the limit with that one is nearly
+used up. Then your work is not paused: only the items for that AI wait.
 
 ## 9. When every item of a job has ended
 

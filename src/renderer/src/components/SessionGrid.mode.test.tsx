@@ -45,9 +45,9 @@ vi.mock('./TerminalPane', () => ({
 }));
 // The stub RENDERS the prop — see the header.
 vi.mock('./FeedView', () => ({
-  FeedView: (p: { model?: string; liveAutonomy?: string; onSetAutonomy?: (mode: string) => void }): React.JSX.Element => {
+  FeedView: (p: { model?: string; autonomy?: string; liveAutonomy?: string; onSetAutonomy?: (mode: string) => void }): React.JSX.Element => {
     pickMode = p.onSetAutonomy ?? (() => {});
-    return <div data-testid="feed-view" data-feed-model={p.model ?? ''} data-live-autonomy={p.liveAutonomy} />;
+    return <div data-testid="feed-view" data-feed-model={p.model ?? ''} data-live-autonomy={p.liveAutonomy} data-card-autonomy={p.autonomy} />;
   },
 }));
 /** the composer's mode menu */
@@ -62,6 +62,11 @@ let startedAt: string;
 let pulledMode: string | null;
 /** the live push: the CLI announcing a mode change */
 let pushMode: (e: { sessionId: string; mode: string }) => void;
+/** main saying the mode it has stored on a card, to every card that listens */
+const cardModes = new Set<(e: { cardId: string; mode: string }) => void>();
+const pushCardMode = (mode: string, cardId = 'c1'): void => cardModes.forEach((l) => l({ cardId, mode }));
+/** what main does while it starts the session, before the answer is in */
+let whileStarting: () => void;
 /** what `sessions.create` was asked for (#1434: the autonomy a NEW card starts at) */
 let createdWith: { autonomy?: string } | null;
 /** main's standing grants for live-1, and the push that changes them (#1434) */
@@ -79,6 +84,8 @@ function installBridge(): void {
   startedAt = 'plan';
   pulledMode = null;
   pushMode = () => {};
+  cardModes.clear();
+  whileStarting = () => {};
   createdWith = null;
   grants = { allowAll: false, files: [] };
   pushGrants = () => {};
@@ -87,6 +94,7 @@ function installBridge(): void {
     sessions: {
       create: (opts: { autonomy?: string }) => {
         createdWith = opts;
+        whileStarting();
         if (refuseCreate) return Promise.resolve(null);
         return Promise.resolve({
           id: 'live-1',
@@ -120,6 +128,10 @@ function installBridge(): void {
       onMode: (cb: (e: { sessionId: string; mode: string }) => void) => {
         pushMode = cb;
         return off;
+      },
+      onCardMode: (cb: (e: { cardId: string; mode: string }) => void) => {
+        cardModes.add(cb);
+        return () => cardModes.delete(cb);
       },
       onStatus: () => off,
       onPermissionRequest: () => off,
@@ -270,6 +282,88 @@ describe('a mode that was picked and not taken', () => {
     expect(await pick('plan', 'plan')).toBeUndefined();
     // and main's plain answer of before, or none
     expect(await pick('ask', undefined)).toBeUndefined();
+  });
+});
+
+// Issue 2345: a PM got a stricter mode, and main put it on the card of its worker session
+describe('a mode that main puts on a card that is open', () => {
+  const shown = (): string | undefined => host.querySelector<HTMLElement>('[data-testid="feed-view"]')?.dataset.cardAutonomy;
+  const say = (mode: string, cardId?: string): Promise<void> => act(async () => pushCardMode(mode, cardId));
+  /** a pick whose answer has not come yet; what it gives back answers it */
+  const pickSlowly = async (mode: string): Promise<(kept?: string) => Promise<void>> => {
+    let answer: (kept?: string) => void = () => {};
+    (window.switchboard.sessions as { setAutonomy: unknown }).setAutonomy = () => new Promise((r) => (answer = r));
+    await act(async () => pickMode(mode));
+    return (kept) => act(async () => answer(kept));
+  };
+  const notice = (): Element | null => host.querySelector('[data-card-notice="worker"]');
+
+  it('is on its screen at once; another card’s, and one without a name, are not', async () => {
+    startedAt = 'full-auto';
+    await mountCard();
+    await say('plan', 'c2');
+    await say('dontAsk');
+    expect(shown()).toBe('full-auto');
+    await say('plan');
+    expect(shown()).toBe('plan');
+  });
+
+  it('one stored just before the user picks another does not come back over the pick', async () => {
+    startedAt = 'full-auto';
+    await mountCard();
+    const answer = await pickSlowly('ask');
+    await say('plan'); // on its way when the pick was made
+    expect(shown()).toBe('ask');
+    await say('ask'); // the pick itself
+    await answer('ask');
+    expect(shown()).toBe('ask');
+  });
+
+  it('one stored after the pick is what the card has, in whatever order the answer comes', async () => {
+    await mountCard();
+    let answer = await pickSlowly('full-auto');
+    await say('full-auto');
+    await say('plan');
+    await answer('full-auto');
+    expect(shown()).toBe('plan');
+    answer = await pickSlowly('full-auto');
+    await say('full-auto');
+    await answer('full-auto');
+    await say('plan');
+    expect(shown()).toBe('plan');
+  });
+
+  it('of two picks right after each other the second stays, and a pick that got no answer blocks nothing', async () => {
+    await mountCard();
+    const one = await pickSlowly('ask');
+    const two = await pickSlowly('auto-edit');
+    await say('ask');
+    await one('ask');
+    expect(shown()).toBe('auto-edit');
+    await say('auto-edit');
+    await two('auto-edit');
+    expect(shown()).toBe('auto-edit');
+    (window.switchboard.sessions as { setAutonomy: unknown }).setAutonomy = () => Promise.reject(new Error('gone'));
+    await act(async () => pickMode('ask'));
+    await say('plan');
+    expect(shown()).toBe('plan');
+  });
+
+  it('one stored while the session starts is newer than the answer of the start', async () => {
+    startedAt = 'full-auto';
+    whileStarting = () => pushCardMode('plan');
+    await mountCard();
+    expect(shown()).toBe('plan');
+  });
+
+  it('takes away a "stays at" that is no longer so, and only then', async () => {
+    await mountCard();
+    await (await pickSlowly('full-auto'))('ask');
+    expect(notice()).not.toBeNull();
+    await say('ask');
+    expect(notice()).not.toBeNull();
+    await say('plan');
+    expect(notice()).toBeNull();
   });
 });
 

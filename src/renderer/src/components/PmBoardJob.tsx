@@ -9,8 +9,9 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { answered } from '../../../shared/ipc/refusal';
-import { effectivePolicy, openJobs, ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem, type PmRecord } from '../../../shared/pm';
+import { effectivePolicy, openJobs, pausedWeeks, ranInOwnTree, type ItemLeft, type Job, type JobControl, type JobItem, type PmRecord } from '../../../shared/pm';
 import { jobControls, jobCounts, jobStands, type UserMove, type WaitingOf } from '../../../shared/pm-board';
+import { aiLook, getAisState, subscribeAis } from '../lib/ais-store';
 import { resetWhen } from '../lib/plan-limit-view';
 import { usePmSettings } from '../lib/pm-records';
 import { pmRefusalWords } from '../lib/pm-refusals';
@@ -69,14 +70,17 @@ export function JobButtons(props: { record: PmRecord; onSaid: (words: string) =>
 /** Why nothing new is started, and what ends that. */
 export function PausedLine(props: { record: PmRecord; now: number }): React.JSX.Element | null {
   const { t } = useTranslation();
+  const ais = React.useSyncExternalStore(subscribeAis, getAisState);
   const p = openJobs(props.record).find((j) => j.state === 'paused')?.paused;
   if (!p) return null;
+  const weeks = pausedWeeks(p);
   return (
     <p className="pmb-paused" data-pm-paused={p.why}>
-      {t(`pmBoard.paused.${p.why}`, {
+      {t(weeks.length > 1 ? 'pmBoard.paused.weeks' : `pmBoard.paused.${p.why}`, {
         when: time(p.at, props.now),
-        percent: p.percent ?? 0,
-        reset: time(p.resetsAt, props.now),
+        // whose week it is, each on its own (issue 2345)
+        weeks: weeks.map((w) => t('pmBoard.paused.weekOf', { percent: w.percent ?? 0, ai: aiLook(ais, w.ai, '').name })).join('; '),
+        reset: time(weeks.flatMap((w) => w.resetsAt ?? []).sort().at(-1), props.now),
       })}
     </p>
   );

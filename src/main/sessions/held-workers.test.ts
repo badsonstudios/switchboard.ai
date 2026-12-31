@@ -18,6 +18,8 @@ function world() {
     running: new Set(['own', 'codex', 'claude']),
     full: true,
     pmThere: true,
+    /** its AI takes a mode while it runs */
+    live: false,
     waits: false,
     over: new Set<string>(),
     pm: 'now' as 'now' | 'queued' | 'gone',
@@ -40,6 +42,7 @@ function world() {
     nameOf: (ai) => ({ 'my-own': 'My Own', codex: 'Codex', 'claude-code': 'Claude Code' })[ai] ?? ai,
     inFullAuto: () => w.full,
     pmThere: () => w.pmThere,
+    takesModes: () => w.live,
     waits: () => w.waits,
     itemOver: (id) => w.over.has(id),
     tell: (_pm, text, sent, lost, wanted) => {
@@ -110,6 +113,17 @@ describe('a worker session on an AI nothing limits', () => {
     await wait();
     for (const words of [x.w.told[0], heldRefusal(x.held.held('own')!)]) {
       expect(words).toContain('put you back in full-auto and start you again, because you take a new mode only when you start');
+    }
+  });
+
+  it('a PM that takes a mode while it runs is not said to have to be started again (issue 2345)', async () => {
+    const x = world();
+    x.w.live = true;
+    x.mode(false);
+    await wait();
+    for (const words of [x.w.told[0], heldRefusal(x.held.held('own')!)]) {
+      expect(words).toContain('or put you back in full-auto. ');
+      expect(words).not.toContain('start you again');
     }
   });
 

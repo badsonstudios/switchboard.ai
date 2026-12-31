@@ -72,10 +72,11 @@ describe('Make this a PM, Make this a plain session, Remove this PM (issue 2352)
     sessionStore.setSessions([]);
   });
 
-  it('a session of the user’s in a project can be made one; not one in no project, on another AI, not started, or somebody else’s', () => {
+  it('a session of the user’s in a project can be made one; not one in no project, not started, or somebody else’s', () => {
     expect(names()).toEqual(['pm-make']);
     expect(names({ id: 'loose' })).toEqual([]);
-    expect(names({ providerId: 'codex-acp' })).toEqual([]);
+    // on any AI: main says when that one cannot be a PM (issue 2345)
+    expect(names({ providerId: 'codex-acp' })).toEqual(['pm-make']);
     expect(names({ status: 'not-started' })).toEqual([]);
     setStartedBy({ cardId: 'a', startedBy: { cardId: 'pm', name: 'pm', at: 'x' } });
     expect(names()).toEqual([]);
@@ -163,8 +164,8 @@ describe('the PM item on a session menu', () => {
     // stopped: there is nothing left to stop
     hold({ job: { ...job('paused'), paused: { why: 'stop', at: '2026-12-22T10:00:00Z' } } });
     expect(ids()).toEqual(['board', 'pm-resume']);
-    // on another AI main could only refuse
-    expect(ids({ providerId: 'codex-acp' })).toEqual([]);
+    // on another AI too (issue 2345)
+    expect(ids({ providerId: 'codex-acp' })).toEqual(['board', 'pm-resume']);
   });
 
   it('asks main, and says in the window the menu was in what main would not do', async () => {
@@ -266,9 +267,9 @@ describe('all PMs of a project at once (issue 2353)', () => {
     expect(projectWorkItems('p', t)[1].title).toContain('by itself');
     holdOn('a', { state: 'paused', paused: { why: 'user', at: AT, all: true } });
     expect(menu()).toEqual(['all-resume', 'all-stop']);
-    // on another AI it is no PM, so there is one left
+    // one on another AI counts as any other (issue 2345)
     sessionStore.setSessions([{ id: 'a', title: 'PM: Shop', status: 'idle' }, { id: 'b', title: 'x', status: 'idle', providerId: 'codex-acp' }]);
-    expect(menu()).toEqual([]);
+    expect(menu()).toEqual(['all-resume', 'all-stop']);
   });
 
   it('what is about one of several says which: its board, and what came of a button', async () => {

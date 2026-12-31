@@ -132,7 +132,10 @@ export const MAX_PENDING_STARTS = 32;
 /** Messages waiting for one starter that is not ready to take them. */
 export const MAX_QUEUED_NOTICES = 20;
 
-/** Statuses in which a starter takes a report at once (queued behind a running turn). */
+/**
+ * Statuses in which a starter takes a report at once (queued behind a running turn,
+ * by a CLI that does that itself: `takes`).
+ */
 const READY: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'done', 'working']);
 
 /** A start main is holding until the window's card asks for it. */
@@ -410,8 +413,6 @@ export interface StartedSessionsDeps {
   };
   /** the PMs (issue 2143). Absent: there is none, so nobody starts a session */
   pm?: PmGate;
-  /** has this card the PM mark, whichever AI it runs on? For a refusal: `pm.isPm` also asks for Claude */
-  hasPmMark?(cardId: string): boolean;
   /** was this card dispatched by another one? Such a one has no "Hand to the PM…" (issue 2259) */
   dispatched?(cardId: string): boolean;
   /** the project this folder is in and what its PMs are called, for a refusal (issue 2258); null = no project */
@@ -428,7 +429,10 @@ export interface StartedSessionsDeps {
   startJob(req: NewWorktreeRequest): Promise<WorktreeJob | null>;
   /** ask the window for a card; FALSE when there is no window */
   pushCard(req: StartCardRequest): boolean;
-  submit(liveId: string, text: string): boolean;
+  /** `promptId`: a uuid of ours, which comes back (`promptsOver`) when the turn that took it is over */
+  submit(liveId: string, text: string, promptId: string): boolean;
+  /** a message sent to it during a turn only waits in the engine, and is gone if the session ends first */
+  queuesPrompts?(liveId: string): boolean;
   /**
    * Ask the window to close a started session's card (#1844); FALSE when
    * there is no window. The answer comes back through `closeDone`. Absent:
@@ -672,6 +676,16 @@ export class StartedSessions {
   private stopped = false;
   /** starter card → messages it was not ready for, oldest first */
   private readonly outbox = new Map<string, Notice[]>();
+  /**
+   * The reports that went in to a starter whose turn with them is not known to be over, by
+   * starter card (issue 2345). When the user moves it to another AI before that, nobody
+   * has acted on them, and the new AI never saw them: they are owed again. One that went
+   * in during a turn may be read in the next one, so it is that prompt's own end that
+   * counts (`promptsOver`), not the end of a turn.
+   */
+  private readonly inTurn = new Map<string, { news: KeptNews; promptId: string | undefined }[]>();
+  /** starter card → the id of the last message that went in to it */
+  private readonly lastPrompt = new Map<string, string>();
   /** worker cards whose starter has been told it ended without reporting */
   private readonly toldEnded = new Set<string>();
   /** how the last run of a started session ended, where that is known (issue 2223); this run of the app only */
@@ -920,7 +934,6 @@ export class StartedSessions {
     this.deps.log.info('start_session was refused: the caller is not a PM', { sessionId: caller.id, cardId: byCard });
     return notAPmWords({
       ...(project !== undefined ? { project } : {}),
-      onOtherAi: this.deps.hasPmMark?.(byCard) === true,
       handOver: caller.providerId === CLAUDE_PROVIDER_ID && this.deps.dispatched?.(byCard) !== true,
       started: cards.some((c) => c.cardId === byCard),
       earlier: mine.length,
@@ -1002,15 +1015,15 @@ export class StartedSessions {
     const { startId, byCard } = held;
     const callerId = caller.id;
 
-    // ── another AI: is it there, and signed in? (issue 2344) Claude is not asked: the PM runs on it ──
+    // ── is its AI there, and signed in? (issue 2344) Claude is not asked for a PM that runs on it ──
     const ai = held.ai ?? CLAUDE_PROVIDER_ID;
-    if (ai !== CLAUDE_PROVIDER_ID) {
+    if (ai !== CLAUDE_PROVIDER_ID || caller.providerId !== CLAUDE_PROVIDER_ID) {
       const no = await this.deps.ais?.refusal(ai);
       if (no) return { ok: false, reason: no };
     }
 
     // ── the model and effort, checked before anything is built (#1809) ──
-    const wanted = await this.pmSettingsFor(callerId, args, held.pm, held);
+    const wanted = await this.pmSettingsFor(caller, args, held.pm, held);
     if (!wanted.ok) return wanted;
     const settings = wanted.value;
     if (settings) held.settings = settings;
@@ -1036,7 +1049,7 @@ export class StartedSessions {
     const baseArg = typeof args.base === 'string' ? args.base.trim() : '';
     // Asked right before something is opened or built: Pause may have been pressed
     // while this start was being checked. From there on it is under way (issue 2147).
-    const onHold = (): string | undefined => (held.pm.item ? this.deps.pm?.onHold(byCard) : undefined);
+    const onHold = (): string | undefined => (held.pm.item ? this.deps.pm?.onHold(byCard, ai) : undefined);
 
     // ── an existing worktree ──
     const inMain = held.pm.inMain === true;
@@ -1442,8 +1455,9 @@ export class StartedSessions {
    * nothing; `claude-effort.ts`.)
    *
    * The caller's list stands in for the new session's: a started session runs
-   * on the same install. Where that guess is wrong, the session itself has the
-   * last word when it starts (`applyStartSettings`), and the starter is told.
+   * on the same install. A PM on another AI has no such list (issue 2345): then that
+   * of any running session on Claude does, and with none the name goes in unchecked.
+   * Where that guess is wrong, the session itself has the last word when it starts (`applyStartSettings`), and the starter is told.
    *
    * AN EFFORT GIVEN ALONE IS NOT CHECKED AGAINST ANY ONE MODEL (issue 1860).
    * It is for the user's default model, and the list cannot say which that is:
@@ -1455,7 +1469,7 @@ export class StartedSessions {
    * reported as not taken.
    */
   private async settingsFor(
-    callerId: string,
+    caller: Pick<SessionSummary, 'id' | 'providerId'>,
     args: Record<string, unknown>,
     ai: string = CLAUDE_PROVIDER_ID
   ): Promise<QueryResult<StartSettings | undefined>> {
@@ -1463,14 +1477,19 @@ export class StartedSessions {
     const askedEffort = typeof args.effort === 'string' ? args.effort.trim() : '';
     if (!askedModel && !askedEffort) return { ok: true, value: undefined };
     const onClaude = ai === CLAUDE_PROVIDER_ID;
+    const byClaude = caller.providerId === CLAUDE_PROVIDER_ID;
     const who = onClaude ? 'this install' : this.nameOfAi(ai);
     let offers: StartOffer[] | null = null;
     try {
-      offers = (await (onClaude ? this.deps.offers?.(callerId) : this.deps.ais?.offers(ai))) ?? null;
+      offers = (await (onClaude && byClaude ? this.deps.offers?.(caller.id) : this.deps.ais?.offers(ai))) ?? null;
     } catch {
       offers = null;
     }
     if (!offers || offers.length === 0) {
+      if (onClaude && !byClaude) {
+        this.deps.log.info('started-sessions: no session on Claude runs, so a model goes in unchecked', { model: askedModel, effort: askedEffort });
+        return { ok: true, value: { ...(askedModel ? { model: askedModel } : {}), ...(askedEffort ? { effort: askedEffort } : {}) } };
+      }
       return {
         ok: false,
         reason:
@@ -1522,7 +1541,7 @@ export class StartedSessions {
    * nobody is watching: the session starts without it, and the PM is told.
    */
   private async pmSettingsFor(
-    callerId: string,
+    caller: Pick<SessionSummary, 'id' | 'providerId'>,
     args: Record<string, unknown>,
     pm: PmStart,
     held: PendingStart
@@ -1544,13 +1563,13 @@ export class StartedSessions {
       (held.notes ??= []).push(`the worker default ${what} in Settings could not be used (${reason}), so it runs without it`);
     };
     if (!asked.model && model) {
-      const alone = await this.settingsFor(callerId, { model }, ai);
+      const alone = await this.settingsFor(caller, { model }, ai);
       if (!alone.ok) {
         drop(`model "${model}"`, alone.reason);
         model = '';
       }
     }
-    const both = await this.settingsFor(callerId, { model, effort }, ai);
+    const both = await this.settingsFor(caller, { model, effort }, ai);
     if (!both.ok && asked.model) {
       // the light option of another AI, passed without that AI
       const owner = [pm.light, pm.worker].filter(names).map(aiOf).find((a) => a !== undefined && a !== ai);
@@ -1562,7 +1581,7 @@ export class StartedSessions {
       }
     }
     if (both.ok || asked.effort || !effort) return both;
-    const bare = await this.settingsFor(callerId, { model }, ai);
+    const bare = await this.settingsFor(caller, { model }, ai);
     // with the model refused as well, that is the refusal to give
     if (bare.ok) drop(`effort "${effort}"`, both.reason);
     return bare;
@@ -1870,6 +1889,7 @@ export class StartedSessions {
       let owed = false;
       const told = this.tell(link.cardId, formatSiblingPrompt(from, body, 'report', markerRef(crypto.randomUUID())), () => {
         given = true;
+        this.heardNow(link.cardId, { cardId, name: from.name, reported: outcome, untold: text });
         // ...wherever it is kept by then: the card closed while this waited
         // moved it to the starter's card (issue 1865)
         if (owed) this.given(cardId, link.cardId, 'report');
@@ -2307,7 +2327,7 @@ export class StartedSessions {
       if (!mine || link?.cardId !== mine || !link.reported || link.untold !== undefined || !this.isPm(mine)) return null;
       // more work is new work, and a job that is held up gives out none (issue 2147);
       // a session that was given nothing to do yet is no exception
-      const held = accepted ? undefined : this.deps.pm?.onHold(mine);
+      const held = accepted ? undefined : this.deps.pm?.moreOnHold(mine, workerCard);
       if (held) return { refused: held };
       if (link.noTask) return null;
       return {
@@ -2334,13 +2354,27 @@ export class StartedSessions {
     }
   }
 
+  /** The turn that took these prompts is over: what they said has been read. */
+  promptsOver(liveId: string, ids: readonly string[]): void {
+    if (this.inTurn.size === 0) return;
+    const cardId = this.deps.cardIdFor(liveId);
+    const kept = cardId === null ? undefined : this.inTurn.get(cardId);
+    if (cardId === null || !kept) return;
+    const left = kept.filter((n) => n.promptId === undefined || !ids.includes(n.promptId));
+    if (left.length > 0) this.inTurn.set(cardId, left);
+    else this.inTurn.delete(cardId);
+  }
+
   /** A session's status moved. */
   statusChanged(liveId: string, to: SessionStatus): void {
     try {
       const cardId = this.deps.cardIdFor(liveId);
       if (!cardId) return;
       // a starter that became ready takes what was waiting for it
-      if (READY.has(to) && this.outbox.has(cardId)) this.flush(cardId, liveId);
+      // quiet for a while, so nothing it was sent is still to be read; one that is given a
+      // message only between its turns has read it with the turn that just ended
+      if (to === 'idle' || (to === 'done' && this.waitsForTurn(liveId))) this.inTurn.delete(cardId);
+      if (this.takes(liveId, to) && this.outbox.has(cardId)) this.flush(cardId, liveId);
       if (READY.has(to)) this.armResume(cardId, liveId);
       if (this.pending.size > 0) this.sweep();
       let link = this.deps.store.cardStartedBy(cardId);
@@ -2393,6 +2427,9 @@ export class StartedSessions {
       const lost = this.outbox.get(cardId) ?? [];
       this.outbox.delete(cardId);
       for (const e of lost) this.run(e.onLost, 'recording a lost notice');
+      if (why === 'switched-ai') this.oweAgain(cardId);
+      this.inTurn.delete(cardId);
+      this.lastPrompt.delete(cardId);
       this.clearIdle(cardId);
       this.clearHeld(cardId);
       this.clearResume(cardId);
@@ -2560,12 +2597,38 @@ export class StartedSessions {
    * the news is not there.
    */
   private given(workerCard: string, starterCard: string, what: 'report' | 'ended'): void {
-    if (what === 'report') this.relink(workerCard, (l) => without(l, 'untold'));
-    else {
+    if (what === 'report') {
+      const link = this.deps.store.cardStartedBy(workerCard);
+      const kept = this.deps.store.keptNews(starterCard).find((k) => k.cardId === workerCard);
+      const news = link?.untold !== undefined ? { ...link, cardId: workerCard, name: this.deps.store.startedCards().find((c) => c.cardId === workerCard)?.title ?? '' } : kept;
+      if (news?.untold !== undefined) this.heardNow(starterCard, news);
+      this.relink(workerCard, (l) => without(l, 'untold'));
+    } else {
       this.toldEnded.add(workerCard);
       this.relink(workerCard, (l) => ({ ...l, toldEnded: true }));
     }
     this.dropKept(starterCard, [workerCard]);
+  }
+
+  /** A report has gone in to this starter, with the last message it was sent. */
+  private heardNow(starterCard: string, { cardId, name, reported, untold }: KeptNews): void {
+    const others = (this.inTurn.get(starterCard) ?? []).filter((n) => n.news.cardId !== cardId);
+    const news = { cardId, name, ...(reported ? { reported } : {}), ...(untold !== undefined ? { untold } : {}) };
+    this.inTurn.set(starterCard, [...others, { news, promptId: this.lastPrompt.get(starterCard) }]);
+  }
+
+  /** The user moved this starter to another AI in the middle of a turn: what went into that turn is still to be told. */
+  private oweAgain(starterCard: string): void {
+    for (const { news: n } of this.inTurn.get(starterCard) ?? []) {
+      const link = this.deps.store.cardStartedBy(n.cardId);
+      if (link?.cardId === starterCard) {
+        if (link.reported && link.untold === undefined) this.relink(n.cardId, (l) => ({ ...l, untold: n.untold }));
+      } else if (!link) {
+        // the worker session's card was closed meanwhile
+        const list = this.deps.store.keptNews(starterCard).filter((e) => e.cardId !== n.cardId);
+        this.deps.store.setKeptNews(starterCard, [...list, n].slice(-MAX_KEPT_NEWS));
+      }
+    }
   }
 
   /** Take entries for `workerCards` off a starter's kept list. */
@@ -2948,7 +3011,7 @@ export class StartedSessions {
     // question and then lost (the starter closed, the app quit), it is
     // still owed.
     const told = this.tell(starterCard, [head, ...reports.map((r) => r.text)].join('\n\n'), () => {
-      for (const r of reports) this.relink(r.cardId, (l) => without(l, 'untold'));
+      for (const r of reports) this.given(r.cardId, starterCard, 'report');
       for (const id of stoppedCards) {
         this.toldEnded.add(id);
         this.relink(id, (l) => ({ ...l, toldEnded: true }));
@@ -3124,13 +3187,13 @@ export class StartedSessions {
       this.deps.log.info('a starter is not running; it was not told', { cardId: starterCard });
       return false;
     }
-    if (READY.has(s.value.status)) {
+    if (this.takes(liveId, s.value.status)) {
       const words = this.wordsOf(text);
       if (words === undefined) {
         this.run(onLost, 'recording a lost notice');
         return true;
       }
-      if (this.send(liveId, words)) {
+      if (this.send(starterCard, liveId, words)) {
         this.run(onSent, 'recording a sent notice');
         return true;
       }
@@ -3143,6 +3206,25 @@ export class StartedSessions {
     while (q.length > MAX_QUEUED_NOTICES) this.run(q.shift()?.onLost, 'recording a lost notice');
     this.outbox.set(starterCard, q);
     return true;
+  }
+
+  /**
+   * Does a message that is sent now go in? Not during a turn of a session whose engine
+   * would only keep it until that is over: it is kept here for so long, where what it
+   * says is still owed if the session ends first (issue 2345).
+   */
+  private takes(liveId: string, status: SessionStatus): boolean {
+    return READY.has(status) && (status !== 'working' || !this.waitsForTurn(liveId));
+  }
+
+  /** Is a message sent to it during a turn only read after that (`queuesPrompts`)? */
+  private waitsForTurn(liveId: string): boolean {
+    try {
+      return this.deps.queuesPrompts?.(liveId) === true;
+    } catch (err) {
+      this.deps.log.warn('started-sessions: asking whether a message goes in now threw', { sessionId: liveId, error: errorText(err) });
+      return false;
+    }
   }
 
   /** Run a notice's bookkeeping; what it throws is logged, never passed on. */
@@ -3168,7 +3250,7 @@ export class StartedSessions {
     this.outbox.delete(starterCard);
     if (q.length === 0) return;
     // one prompt, so a starter that was away for five reports takes one turn
-    if (!this.send(liveId, q.map((n) => n.words).join('\n\n'))) {
+    if (!this.send(starterCard, liveId, q.map((n) => n.words).join('\n\n'))) {
       // what it says is asked for again when it does go in
       this.outbox.set(starterCard, [...q.map((n) => n.e), ...(this.outbox.get(starterCard) ?? [])]);
       return;
@@ -3196,9 +3278,12 @@ export class StartedSessions {
     }
   }
 
-  private send(liveId: string, text: string): boolean {
+  private send(starterCard: string, liveId: string, text: string): boolean {
     try {
-      return this.deps.submit(liveId, text) === true;
+      const promptId = crypto.randomUUID();
+      if (this.deps.submit(liveId, text, promptId) !== true) return false;
+      this.lastPrompt.set(starterCard, promptId);
+      return true;
     } catch (err) {
       this.deps.log.error('could not submit to a starter', { sessionId: liveId, error: errorText(err) });
       return false;

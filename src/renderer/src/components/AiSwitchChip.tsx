@@ -27,11 +27,18 @@ import { MENU_EDGE_MARGIN, placeMenu, type MenuPlacement } from '../lib/menu-pla
 import { directionOf } from '../lib/writing-direction';
 import { useAiList } from '../lib/ai-list';
 import { aiMenuRows, MANAGE_AIS_TAB, type AiMenuRow, type SwitchAiNext } from '../lib/ai-switch-view';
+import { isPmCard } from '../lib/hand-to-pm';
+import { pmAiNotes } from '../lib/pm-ai-choices';
 import { openSettingsFrom } from '../lib/settings-port';
+import { sessionStore } from '../store/session-store';
 import { STOP_ARM_MS } from './SessionHistoryDialog';
 import { AiIcon } from './AiIcon';
 
+const subscribeStore = (l: () => void): (() => void) => sessionStore.subscribe(l);
+
 export interface AiSwitchChipProps {
+  /** the card: on a PM's, only an AI that can be a PM can be picked (issue 2345) */
+  cardId?: string;
   /** the provider this card is on now */
   providerId: string;
   /** what that AI is called, as the session reports it (`sessions:controls`) */
@@ -83,9 +90,14 @@ export function AiSwitchChip(props: AiSwitchChipProps): React.JSX.Element {
   const [busy, setBusy] = React.useState(false);
   // the list is asked for once the chip exists, so the chip can wear the icon
   const items = useAiList(true);
+  const pm = React.useSyncExternalStore(subscribeStore, () => isPmCard(props.cardId));
   const rows = React.useMemo(
-    () => aiMenuRows(items ?? [], providerId, aiName ?? providerId),
-    [items, providerId, aiName]
+    () => aiMenuRows(items ?? [], providerId, aiName ?? providerId, pm),
+    [items, providerId, aiName, pm]
+  );
+  const notes = React.useMemo(
+    () => (pm ? (items ?? []).filter((i) => rows.some((r) => r.selectable && r.providerId === i.providerId)).flatMap((i) => pmAiNotes(t, i)) : []),
+    [t, items, rows, pm]
   );
   const current = rows.find((r) => r.current);
   const name = current?.name || aiName || providerId;
@@ -129,6 +141,8 @@ export function AiSwitchChip(props: AiSwitchChipProps): React.JSX.Element {
           anchor={anchor}
           rows={rows}
           listKnown={items !== null}
+          pm={pm}
+          notes={notes}
           currentName={name}
           onClose={close}
           onBusyChange={setBusy}
@@ -144,6 +158,10 @@ interface MenuProps {
   rows: AiMenuRow[];
   /** the catalog answered; false = only the card's own AI is known */
   listKnown: boolean;
+  /** the card is a PM's */
+  pm?: boolean;
+  /** what a PM does without on the AIs that can be picked, a sentence each */
+  notes?: readonly string[];
   currentName: string;
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
@@ -430,7 +448,28 @@ export function AiSwitchMenu(props: MenuProps): React.JSX.Element {
           // menu's non-item children are a reader's to prune.
           <div role="menu" aria-label={t('aiSwitch.menuLabel')} aria-describedby={explainId}>
             {props.rows.map((row) =>
-              row.missing ? (
+              row.noPm ? (
+                // cannot be a PM: the whole reason, on as many lines as it takes. Where the
+                // user can put it right, a click goes to where that is done.
+                <button
+                  key={row.key}
+                  type="button"
+                  role="menuitem"
+                  data-ai-row={row.key}
+                  data-no-pm={row.noPm}
+                  aria-disabled={row.noPm === 'no-reopen'}
+                  disabled={busy !== null}
+                  onClick={() => row.noPm !== 'no-reopen' && manage()}
+                  style={{ ...item, color: 'var(--muted)', ...(row.noPm === 'no-reopen' ? { cursor: 'default' } : {}) }}
+                >
+                  <span aria-hidden style={{ display: 'inline-block', inlineSize: 12 }} />
+                  <AiGlyph row={row} size={16} />
+                  <span style={{ flex: 1, minInlineSize: 0 }}>
+                    <span>{row.name}</span>
+                    <span style={{ ...sub, whiteSpace: 'normal' }}>{t(row.sub.key, row.sub.vars)}</span>
+                  </span>
+                </button>
+              ) : row.missing ? (
                 // DIMMED, NOT DEAD: it says why and offers the way to fix it.
                 // `--muted` ink, never opacity (the house rule
                 // `opacity-dims.test.ts` enforces), and the words carry the
@@ -486,8 +525,17 @@ export function AiSwitchMenu(props: MenuProps): React.JSX.Element {
               data-ai-switch-explain
               style={{ margin: 0, padding: '2px 9px 4px', fontSize: 10.5, color: 'var(--muted)', whiteSpace: 'normal' }}
             >
-              {props.listKnown ? t('aiSwitch.explain') : t('aiSwitch.noList', { ai: props.currentName })}
+              {props.listKnown ? t(props.pm ? 'aiSwitch.explainPm' : 'aiSwitch.explain') : t('aiSwitch.noList', { ai: props.currentName })}
             </p>
+            {props.notes?.map((note) => (
+              <p
+                key={note}
+                data-pm-ai-note
+                style={{ margin: 0, padding: '2px 9px 4px', fontSize: 10.5, color: 'var(--muted)', whiteSpace: 'normal' }}
+              >
+                {note}
+              </p>
+            ))}
             <div role="separator" style={rule} />
             <button
               type="button"

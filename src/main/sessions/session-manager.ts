@@ -166,6 +166,7 @@ export class SessionManager {
     | null = null;
   private heldRequestProbe: ((sessionId: string) => boolean) | null = null;
   private refusalAnswer: RefusalAnswer | null = null;
+  private beside: ((sessionId: string) => string | undefined) | undefined;
   /** Does the user want the AI's suggested next prompt (#1635)? Asked at each spawn. */
   private promptSuggestionsWanted: () => boolean = () => false;
   /**
@@ -1095,6 +1096,16 @@ export class SessionManager {
     return true;
   }
 
+  /** Would a prompt sent during a turn only wait in our own process (`SessionControls.queuesPrompts`)? */
+  queuesPrompts(id: string): boolean {
+    return this.sessionControls.get(id)?.controls.queuesPrompts === true;
+  }
+
+  /** Is the mode on its card only the app's own rule (`SessionControls.noModes`)? */
+  hasNoModes(id: string): boolean {
+    return this.sessionControls.get(id)?.controls.noModes === true;
+  }
+
   /** Did this app send the prompt with this id? Yes when the engine cannot tell. */
   isOwnPrompt(id: string, echoId: string): boolean {
     return this.sessionControls.get(id)?.controls.isOwnPrompt?.(echoId) ?? true;
@@ -1294,7 +1305,13 @@ export class SessionManager {
       return undefined;
     }
     try {
-      return cap.createControls({ id, send: (frame) => this.sendToTransport(id, frame), loopback, ...(acceptFolder ? { acceptFolder } : {}) });
+      return cap.createControls({
+        id,
+        send: (frame) => this.sendToTransport(id, frame),
+        loopback,
+        beside: () => this.besidePrompt(id),
+        ...(acceptFolder ? { acceptFolder } : {}),
+      });
     } catch (err) {
       this.log.error('session controls could not be created', { sessionId: id, error: errorText(err) });
       return undefined;
@@ -1562,6 +1579,21 @@ export class SessionManager {
    */
   setRefusalAnswer(answer: RefusalAnswer): void {
     this.refusalAnswer = answer;
+  }
+
+  /** What is said beside a session's messages (`ControlSession.beside`, issue 2345). */
+  setBeside(says: (sessionId: string) => string | undefined): void {
+    this.beside = says;
+  }
+
+  private besidePrompt(id: string): string | undefined {
+    try {
+      return this.beside?.(id);
+    } catch (err) {
+      // fail-open: the user's message goes without it
+      this.log.error('asking what goes beside a message threw', { sessionId: id, error: errorText(err) });
+      return undefined;
+    }
   }
 
   private answersRefusal(id: string, ev: TurnEndEvent): boolean {

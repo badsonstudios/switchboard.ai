@@ -48,7 +48,7 @@ export interface AiWords {
   /** the AI a session is on, by id */
   of(session: Pick<ItemSession, 'cardId' | 'ai'>): string;
   /** what an AI is called */
-  name(ai: string): string;
+  name: (ai: string) => string;
 }
 const BY_ID: AiWords = { of: (s) => s.ai ?? CLAUDE_AI_ID, name: (ai) => ai };
 
@@ -225,7 +225,7 @@ export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnc
       ? 'Permission mode of worker sessions: the same as yours.'
       : `Permission mode of worker sessions: ${p.workerMode}, or yours if that is stricter.`,
     p.slowDown.on
-      ? `Weekly limit: from ${p.slowDown.percent}% used, switchboard pauses the work by itself and refuses every start until the limit resets or the user resumes it.`
+      ? `Weekly limit: from ${p.slowDown.percent}% used, switchboard pauses the work by itself and refuses every start until the limit resets or the user resumes it. Each AI has a limit of its own. What pauses the work is that of the AI you run on, and those of your open worker sessions; for any other AI only the starts on that one are refused.`
       : 'Weekly limit: no slow-down.',
     `When an item is Done: ${AFTER_WORDS[p.whenDone]}. When it is Failed or Cancelled: ${AFTER_WORDS[p.whenFailed]}. ` +
       'Switchboard does this by itself; do not close the sessions of an item before it has ended.',
@@ -333,7 +333,7 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string, ais: 
     return `- [${i.id}] ${i.title}: ${bits.join('; ')}`;
   };
   const open = job.items.filter((i) => !i.ending).length;
-  const held = pausedWords(job);
+  const held = pausedWords(job, ais?.name);
   return (
     `${job.no === undefined ? 'The job' : `Job ${job.no}`}, ${job.state}, started ${job.startedAt}:\n${job.text}\n\n` +
     (job.instruction ? `One-off instruction, for this job only: ${job.instruction}\n\n` : '') +
@@ -358,15 +358,46 @@ export function describeJob(job: Job, stateOf: (cardId: string) => string, ais: 
  * on is said here too: a message with new work opens a job, and a conversation
  * that knows nothing reads the board first.
  */
-export function pmStanding(project: string, playbook: string, branch?: string): string {
-  return (
+export function pmStanding(project: string, playbook: string, branch?: string, on?: PmOn): string {
+  return shortNames(
     `# You are a PM of the project "${project}"\n\n` +
     'This is a switchboard session with a standing role: a PM of this project, with a board of its own. The user types to you directly, and ' +
     'nobody hands you a form.\n\n' +
     `${PM_ROLE}\n` +
     (branch ? `\n## The branch you work on\n\n${branch}\nThis is how it was when this conversation began; read_job says how it is now.\n` : '') +
-    `\n${playbook.trim()}`
+    (on ? `\n${pmOnLines(on)}\n` : '') +
+    `\n${playbook.trim()}`,
+    on
   );
+}
+
+/** The AI a PM runs on, when that is not Claude (issue 2345). */
+export interface PmOn {
+  ai: WorkerAi;
+  /** the computer runs Windows */
+  windows: boolean;
+}
+
+/** The long names of our tools are Claude's own. */
+const shortNames = (text: string, on: unknown): string =>
+  on ? text.replace('Their full names begin with mcp__switchboard__.', 'You may see them under a longer name.').replaceAll('mcp__switchboard__', '') : text;
+
+/** What holds for a PM on another AI than Claude: what was measured, as in `otherAiLines`. */
+function pmOnLines({ ai, windows }: PmOn): string {
+  return [
+    `## While you run on ${ai.name}`,
+    '',
+    ...rulesFileLines(ai).map((l) => `- ${l}`),
+    ...(windows ? [`- ${WINDOWS_FIRST}`] : []),
+    ai.mayAsk
+      ? `- Switchboard does not know what ${ai.name} asks the user before it does it. Any switchboard tool can be a question, also ` +
+        'one that only keeps the board. Ask in the normal way, by trying it.'
+      : '- The switchboard tools that keep the board need no approval. The others are a question to the user, start_session, ' +
+        'merge_item, end_item and get_session_diff among them, and so are commands that change something or need the network, ' +
+        'unless this session is in full-auto. Ask in the normal way, by trying it.',
+    '- A no can end your turn. When it does, switchboard writes to you what was refused: go on with the rest of your work without ' +
+      'it, and say in your answer to the user what is left undone. Do not try to get the same thing done another way.',
+  ].join('\n');
 }
 
 /**
@@ -374,13 +405,29 @@ export function pmStanding(project: string, playbook: string, branch?: string): 
  * began before `pmStanding` was in its system prompt: the CLI goes on with the
  * one it recorded, whatever a later start passes.
  */
-export function pmCatchUp(project: string): string {
+export function pmCatchUp(project: string, again = false): string {
   return (
-    `[switchboard: this session is a PM of the project "${project}", with a board of its own. That is new since this conversation ` +
-    'began. There is no job form: the user types to you, and you have the work done by worker sessions.\n' +
+    `[switchboard: this session is a PM of the project "${project}", with a board of its own. ` +
+    (again
+      ? 'It was one before, then the user made it a plain session, and now it is a PM once more. '
+      : 'That is new since this conversation began. ') +
+    'There is no job form: the user types to you, and you have the work done by worker sessions.\n' +
     `${PM_ROLE}\n` +
     '- Your instructions, the playbook, have changed too. Before you act on new work, read them once with read_job and ' +
     'playbook set to true.]'
+  );
+}
+
+/**
+ * Beside the next message of a PM the user moved back to an AI it was on before
+ * (issue 2345): its conversation goes on where it left off then, and knows nothing
+ * of what happened since. `meanwhile`: the AI it was on in between.
+ */
+export function pmBack(meanwhile: string): string {
+  return (
+    `[switchboard: the user has moved this PM back to you. In between it ran on ${meanwhile}, in a conversation you cannot see. The board ` +
+    'went on: jobs, items and worker sessions may have come, changed or ended since you last looked. What you remember of them is ' +
+    'old. Call read_job with playbook set to true before you do or answer anything else, and carry on from what it says.]'
   );
 }
 
@@ -451,7 +498,7 @@ export function lastFinished(job: Job, stateOf: (cardId: string) => string, ais?
 
 /** What `start_job` answers. `beside`: the jobs that were open already. */
 export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number, ais?: AiWords, noRemote = false): string {
-  const held = pausedWords(job);
+  const held = pausedWords(job, ais?.name);
   return (
     `This is job ${job.no} on the board now.${job.instruction ? ` Its one-off instruction: ${job.instruction}` : ''}\n` +
     (beside.length > 0
@@ -488,6 +535,8 @@ export interface WorkerAi {
   name: string;
   /** the instruction files it reads by itself in a project's folder; absent = not known */
   reads?: readonly string[];
+  /** the app cannot limit what it does, so it may ask before it uses a switchboard tool too */
+  mayAsk?: true;
 }
 
 /** The file with a project's rules for Claude: what a worker on another AI has to be sent to. */
@@ -498,23 +547,25 @@ const PROJECT_RULES_FILE = 'CLAUDE.md';
  * `spike/findings/2343-other-ais.md`). It says which AI it speaks of, because the
  * card keeps these words and the user can move it to another one.
  */
+function rulesFileLines(ai: WorkerAi): string[] {
+  if (ai.reads?.includes(PROJECT_RULES_FILE)) return [];
+  return [
+    `This project may keep its rules in ${PROJECT_RULES_FILE}, which ${ai.name} does not read by itself. Before anything else, ` +
+      `look for ${PROJECT_RULES_FILE} and .claude/${PROJECT_RULES_FILE} in the project's folder, and read what is there and ` +
+      'the files it names as rules. They hold for you too. What they say about tools or commands that only Claude has does not.',
+  ];
+}
+
+const WINDOWS_FIRST =
+  'On Windows the first command of a session can hang for some minutes without any output, while its safety is set up. ' +
+  'That is normal: wait for it, and do not start it again or go around it.';
+
 function otherAiLines(ai: WorkerAi, windows: boolean): string[] {
   return [
     `The switchboard tools you have for this are ${REPORT_TOOL}, ${SET_STAGE_TOOL}, set_session_note and set_waiting_note. ` +
-      `${ai.name} may show them under a longer name; they need no approval.`,
-    ...(ai.reads?.includes(PROJECT_RULES_FILE)
-      ? []
-      : [
-          `This project may keep its rules in ${PROJECT_RULES_FILE}, which ${ai.name} does not read by itself. Before anything else, ` +
-            `look for ${PROJECT_RULES_FILE} and .claude/${PROJECT_RULES_FILE} in the project's folder, and read what is there and ` +
-            'the files it names as rules. They hold for you too. What they say about tools or commands that only Claude has does not.',
-        ]),
-    ...(windows
-      ? [
-          'On Windows the first command of a session can hang for some minutes without any output, while its safety is set up. ' +
-            'That is normal: wait for it, and do not start it again or go around it.',
-        ]
-      : []),
+      `${ai.name} may show them under a longer name; ${ai.mayAsk ? 'the user may be asked before one is used' : 'they need no approval'}.`,
+    ...rulesFileLines(ai),
+    ...(windows ? [WINDOWS_FIRST] : []),
     'Unless this session is in full-auto, a commit, a push and everything that needs the network is a question to the user; ' +
       'in plan and ask mode so is a change to a file. Ask in the normal way, by trying it.',
     'A no can end your turn. When it does, switchboard writes to you what was refused: go on without it then, or report. ' +

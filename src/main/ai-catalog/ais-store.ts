@@ -27,6 +27,8 @@ interface AisFile {
   version: number;
   /** the provider id the user chose for new sessions; absent = never chosen */
   defaultAi?: string;
+  /** provider ids of the AIs that said they cannot open a conversation again (issue 2345) */
+  noReopen?: string[];
   custom: CustomAi[];
 }
 
@@ -80,10 +82,12 @@ export class AisStore {
       if (ok && !custom.some((x) => x.id === ok.id)) custom.push(ok);
       else this.log.warn('an AI in ais.json was unusable and was skipped', { entry: JSON.stringify(c)?.slice(0, 200) });
     }
+    const noReopen = Array.isArray(o.noReopen) ? [...new Set(o.noReopen.filter((id): id is string => typeof id === 'string' && id !== ''))] : [];
     this.state = {
       version: VERSION,
       custom,
       ...(typeof o.defaultAi === 'string' && o.defaultAi ? { defaultAi: o.defaultAi } : {}),
+      ...(noReopen.length > 0 ? { noReopen } : {}),
     };
     this.log.info('AIs settings loaded', { custom: custom.length, defaultAi: this.state.defaultAi ?? null });
   }
@@ -118,6 +122,21 @@ export class AisStore {
     if (id) this.state.defaultAi = id;
     else delete this.state.defaultAi;
     return this.save();
+  }
+
+  cannotReopen(id: string): boolean {
+    return this.state.noReopen?.includes(id) === true;
+  }
+
+  /** True when that is news. Whether it could be saved is the log's: memory has it either way. */
+  setReopens(id: string, reopens: boolean): boolean {
+    if (this.cannotReopen(id) !== reopens) return false;
+    const rest = (this.state.noReopen ?? []).filter((x) => x !== id);
+    const next = reopens ? rest : [...rest, id];
+    if (next.length > 0) this.state.noReopen = next;
+    else delete this.state.noReopen;
+    this.save();
+    return true;
   }
 
   addCustom(ai: CustomAi): boolean {

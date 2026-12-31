@@ -142,6 +142,12 @@ export class ProjectCommands implements PmHooks {
     // there is no item any more for the slot to stand for
     const command = job.wrapUp.includes(ITEM_SLOT) ? null : fillCommand(job.wrapUp, '');
     if (!command) return Promise.resolve(this.unusable('wrap-up', job.wrapUp));
+    if (this.deps.otherAi?.(pmCard)) {
+      return Promise.resolve({
+        ok: false,
+        needsYou: `The wrap-up command ${short(command)} was not run in the PM's session, because this PM is on another AI. ${onlyOnClaude(commandName(command))}`,
+      });
+    }
     return this.run(
       'wrap-up',
       pmCard,

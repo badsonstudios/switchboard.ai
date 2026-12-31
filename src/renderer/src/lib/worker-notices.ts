@@ -34,6 +34,12 @@ export function sayOfWorkerMode(cardId: string, kept: AutonomyMode | null): void
   else if (said.get(cardId)?.kind === 'mode-kept') sayOfWorker(cardId, null);
 }
 
+/** The app has put a mode on the card itself: "stays at" another one is no longer so. */
+export function workerModeNow(cardId: string, mode: AutonomyMode): void {
+  const notice = said.get(cardId);
+  if (notice?.kind === 'mode-kept' && notice.mode !== mode) sayOfWorker(cardId, null);
+}
+
 export function useWorkerNotice(cardId: string): WorkerNotice | undefined {
   const read = (): WorkerNotice | undefined => said.get(cardId);
   return React.useSyncExternalStore(subscribe, read, read);

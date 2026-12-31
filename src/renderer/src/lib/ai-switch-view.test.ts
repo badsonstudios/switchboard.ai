@@ -57,6 +57,26 @@ describe('aiMenuRows (#1294, screen 2)', () => {
     expect(notFound.find((r) => r.name === 'Codex')).toMatchObject({ selectable: true, missing: false, sub: { key: 'aiSwitch.notFound' } });
   });
 
+  it('on a PM’s card one that cannot be a PM is greyed with the reason, and the one it is on never is (issue 2345)', () => {
+    const own: AiItemLike = { kind: 'custom', entry: { id: 'custom:mine', name: 'My Own' }, providerId: 'custom:mine', registered: true, noReopen: true };
+    const rows = aiMenuRows([claude, codex, own, gemini], 'claude-code', '', true);
+    expect(rows.map((r) => [r.name, r.selectable, r.noPm, r.providerId])).toEqual([
+      ['Claude Code', true, undefined, 'claude-code'],
+      ['Codex', false, 'signed-out', undefined],
+      ['My Own', false, 'no-reopen', undefined],
+      ['Gemini CLI', false, undefined, undefined],
+    ]);
+    expect(rows[1].sub).toEqual({ key: 'pmAi.no.signed-out', vars: { ai: 'Codex' } });
+    // no other session is held to that
+    expect(aiMenuRows([claude, codex, own], 'claude-code', '').every((r) => r.selectable && !r.noPm)).toBe(true);
+    expect(aiMenuRows([claude, codex], 'codex', '', true).find((r) => r.current)).toMatchObject({ name: 'Codex', selectable: true });
+  });
+
+  it('main’s own no to moving a PM is said in the same words', () => {
+    expect(afterSwitchAiAnswer({ ok: false, reason: 'not-for-pm', no: 'signed-out' }, false)).toEqual({ kind: 'notice', key: 'pmAi.no.signed-out' });
+    expect(afterSwitchAiAnswer({ ok: false, reason: 'not-for-pm' }, true)).toEqual({ kind: 'notice', key: 'aiSwitch.refusedFailed' });
+  });
+
   it('a card always shows the AI it is on, even one the catalog does not list', () => {
     const rows = aiMenuRows([codex], 'fake-acp', 'Fake ACP');
     expect(rows[0]).toMatchObject({ providerId: 'fake-acp', name: 'Fake ACP', current: true });
@@ -98,8 +118,12 @@ describe('the divider (§5.5 honesty rule)', () => {
     expect(strings.explain).toBe(
       'Switching hands this card to another AI with a summary of this conversation. Coming back resumes where that AI left off.'
     );
+    // the same two halves for a PM (issue 2345)
+    expect(strings.explainPm).toBe(
+      'Switching hands this PM to another AI with a summary of this conversation. It stays the PM, with its board, its jobs and its worker sessions, and the new AI reads the board first. Coming back resumes where that AI left off.'
+    );
     for (const [k, v] of Object.entries(strings)) {
-      if (k === 'explain') continue;
+      if (k === 'explain' || k === 'explainPm') continue;
       expect(v.toLowerCase(), k).not.toMatch(/resum/);
     }
   });

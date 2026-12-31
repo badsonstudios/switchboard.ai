@@ -53,7 +53,8 @@ A project's PMs, and your own sessions in it, have
 
 ## The project's PM
 
-A new project comes with a **PM**. It is a Claude session that runs whole jobs for you. You
+A new project comes with a **PM**. It is a session that runs whole jobs for you, on Claude or on
+[another AI](#which-ai-a-pm-runs-on). You
 write to it what you want done, such as "tickets 12 to 20". It splits the job into
 pieces, gives each piece to a session of its own, checks what comes back, and keeps a
 board that shows where everything stands.
@@ -114,8 +115,8 @@ The PM starts, puts the job on its board in your words, splits it into items and
 worker sessions straight away. **Nothing asks you to approve the plan first**, so say in
 the message what it should leave alone.
 
-There is no form to fill in. If the job is about tickets or pull requests, Claude has to
-be able to reach them, just as in an ordinary session.
+There is no form to fill in. If the job is about tickets or pull requests, the PM has to
+be able to reach them, just as an ordinary session does.
 
 **Not every message is a job.** The PM decides which one is new work:
 
@@ -124,6 +125,52 @@ be able to reach them, just as in an ordinary session.
 - "Now the import tickets" is new work, and a job of its own.
 
 If it takes one for the other, say so. It can put that right.
+
+### Which AI a PM runs on
+
+A PM starts on your default AI, the one new sessions start on ([Settings ▸ AIs](24-ais.md)). If you have
+more than one AI set up, you can choose:
+
+- **Before its first message**, with the **AI** menu on the PM's card.
+- **After that**, with the [AI chip](25-switching-ais.md) under its message box, at any time, also in
+  the middle of a job.
+
+An AI that can't be a PM is dimmed in both, and the reason is there: you have to sign in to it first, it is
+not installed, or it cannot pick up a conversation after a restart. PMs you already had stay on the AI they are on.
+
+**When you move a PM to another AI, it stays the PM.** Its board, its jobs and its worker sessions stay as they
+are, and they go on working. The new AI gets a summary of the conversation, as with
+[any switch](25-switching-ais.md). If a job is open, it also gets where everything stands, with the
+reports that came in on the way, and goes on from there. If you paused the work, it gets that when you press **Resume**.
+
+**If the new AI does not start**, the PM and its board are still there. Its card says what is wrong. Put that right
+and press **Try again**, or press **Choose another AI…** and go back to the one it was on, which
+picks up its own conversation.
+
+**What is different when a PM is not on Claude:**
+
+- **Remote Control is Claude's.** A PM on another AI can't be opened in the Claude app on your phone.
+  Its worker sessions on Claude can.
+- **The weekly limit.** Each AI has its own, and only the AIs that a PM's board uses pause its work. Switchboard can read
+  that of Claude and of Codex. For another AI the board says that the week **cannot be read**, and the work does not
+  pause for it. See [Near your weekly limit](#near-your-weekly-limit).
+- **If a usage limit stops it in the middle of a job**, it is not tried again by itself when the limit
+  resets, as on Claude. Write to it, or move it to another AI.
+- **Its model.** The [PM's model and effort](32-pm-session-settings.md) in Settings are for Claude. Another
+  AI starts on its own model. Change it under the message box.
+- **Commands that start with a slash are Claude's.** The project's
+  [wrap-up command](33-project-rules.md#a-finish-command-and-a-wrap-up-command) is not run, and the PM's report says so.
+- **An AI you added by hand**: Switchboard cannot limit what it does without asking, whatever mode its card shows. That
+  is said where you choose it. The mode only decides what the PM may start and whether its worker sessions on such an AI are
+  held, and one that you pick counts at once. Such a PM may also ask you before it writes to its own board.
+- **Worker sessions never have more permission than their PM** when the PM, the worker session or both are on another AI than
+  Claude. If you move the PM to another AI or give it a stricter mode, that counts for those worker sessions too. One on Claude that is
+  running takes the stricter mode when it starts again, and its card shows both modes until then.
+- **With the PM and the worker session both on Claude** that is checked only when the worker session is started. If you
+  give the PM a stricter mode later, the worker session keeps the mode it has, also after a restart. The same goes for a PM you move back
+  to Claude. Change the mode of such a worker session on its own card.
+
+What a PM on Codex asks you is in [A PM on Codex](23-using-codex.md#a-pm-on-codex).
 
 ### Give it another while it works
 
@@ -217,7 +264,9 @@ them all together. Drag a PM's row to
 
 **To make a session of yours a PM:** right-click it in the Sessions list and choose **Make this a
 PM**. It keeps its conversation, gets a board, and can start worker sessions from then on. It has
-to be in the project's folder or one of its worktrees, and it has to run on Claude.
+to be in the project's folder or one of its worktrees, on an AI that [can be a PM](#which-ai-a-pm-runs-on).
+A session on another AI than Claude is opened again for it, in the same conversation, so wait until it has finished
+what it is doing.
 
 **To make a PM a plain session again:** right-click it and choose **Make this a plain session**. It
 keeps its conversation. Its board is put away, and is there again if you make it a PM once more.
@@ -391,7 +440,8 @@ At the top is what counts for all the jobs on it:
 - **At once**: how many worker sessions have not reported yet, and how many may be
   open like that. One that waits for your answer counts. Type another number to
   change it for this PM. Nothing is stopped if you lower it.
-- **Week**: how much of your plan's weekly limit is used, once Claude has said.
+- **Week**: how much of your plan's weekly limit is used, once Claude has said. When the board uses another AI, there is one for
+  each AI it uses, with its name. See [Near your weekly limit](#near-your-weekly-limit).
 - **Pause**, **Stop** and **Resume**.
 
 #### Jobs
@@ -587,7 +637,8 @@ card. Point at it for the name.
   worker that began with a start command to Codex, it goes on in the way the command had begun.
 - **Its models are its own.** Name one of Codex's, or none and it uses its default. A name it does not
   have is refused, and the PM gets the list.
-- **It uses your Codex plan**, not Claude's. A job slows down near Claude's weekly limit only.
+- **It uses your Codex plan**, not Claude's. While it is open, the work of its PM also
+  [pauses near Codex's weekly limit](#near-your-weekly-limit).
 
 **An AI you added by hand** can only be started by a PM in **full-auto**: Switchboard cannot limit what it
 does without asking. If you take the PM out of full-auto later, its sessions on that AI are held:
@@ -595,9 +646,9 @@ does without asking. If you take the PM out of full-auto later, its sessions on 
 - One that is in the middle of its work finishes that turn. After that, the PM and Switchboard send it
   nothing. You can still write to it yourself, and the line under its title bar says so.
 - Once it has ended, for example because you closed Switchboard, it is not started again. Its card says why.
-- **To let it go on**, press **Choose another AI…** on its card. Or set the PM to full-auto and start the PM
-  again: close it for now, then open it. It takes a new mode only when it starts, so the chip alone is not
-  enough. Then press **Try again** on the session's card. A PM that is in no project, because you took its project
+- **To let it go on**, press **Choose another AI…** on its card. Or set the PM to full-auto, and then press
+  **Try again** on the session's card. A PM on Claude takes a new mode only when it starts, so the chip alone is not
+  enough there: close it for now, then open it again. A PM on Claude that is in no project, because you took its project
   out of the list, can't be closed for now: set it to full-auto, then quit Switchboard and open it again.
 - **If its PM is gone**, because you removed it, moving the session to another AI is the only way.
 - **Stop** can't ask it to save its work. The board names the ones that were not asked.
@@ -796,14 +847,25 @@ the only paused ones, **Resume all** is dimmed.
 
 #### Near your weekly limit
 
-The work of every PM also pauses by itself when 90% of your plan's weekly limit is used, so that
-some is left for you. The board says how much is used and when the limit resets. The
+The work of a PM also pauses by itself when 90% of your plan's weekly limit is used, so that
+some is left for you. The board says whose limit it is, how much is used and when it resets. The
 work goes on by itself at the reset. To go on sooner, press **Resume**: it is not paused
-for the limit again before then. With several PMs, **Resume all** does that for all of them.
+for that limit again before then. With several PMs, **Resume all** does that for all of them.
+
+Each AI has a limit of its own. The ones that count are those of the AIs the board uses: the AI the PM
+runs on, and the AIs of its worker sessions that have not reported yet.
+
+- **A PM on Codex with only Codex worker sessions** is not paused by Claude's limit. With a worker session on
+  Claude it is, until that one has reported.
+- **When the PM wants a worker session on any other AI** that is near its limit, only that one is not started. The PM is
+  told which AI it is and tells you, and goes on with the rest. You can have the item done on another AI, or raise the number
+  in the settings. The PM is not called when that limit resets: ask it to go on with the item then.
+- **Two limits at once**: the board names both, and the work goes on when both have reset. **Resume** goes past the ones that
+  the board names, and no others.
 
 You can change the number, or turn this off, in
-[the settings](32-pm-session-settings.md#running-a-job). If Claude has not said how
-much is used, nothing is paused.
+[the settings](32-pm-session-settings.md#running-a-job). If an AI has not said how
+much is used, nothing is paused for it.
 
 ### When an item ends
 
@@ -956,7 +1018,7 @@ open Switchboard again, or tell the PM what to do with the item.
   up when you opened Switchboard, each session is tried once more when that limit resets. After
   that, click it yourself.
 
-**Good to know:** the PM is Claude, following instructions. It can misread a job, and so can a
+**Good to know:** the PM is an AI, following instructions. It can misread a job, and so can a
 worker session. Read the final report and try the result, as you would with anybody's work.
 
 ## Project settings

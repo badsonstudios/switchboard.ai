@@ -28,7 +28,6 @@ import {
   type WorkerWait,
 } from '../../../shared/pm-board';
 import { pmsOf } from '../../../shared/project-pms';
-import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { sessionStore } from '../store/session-store';
 import { shownStatus } from './rail-view';
 import { pmWork, reviewTargets } from './session-tree';
@@ -315,11 +314,9 @@ export function useListStands(): ProjectStanding {
   return useStanding(() => factsOf(sessionStore.getState().projects.flatMap(pmsOf), 'all'));
 }
 
-/** What Pause all, Stop all and Resume all would do now. One on another AI is no PM while it is there, as in main. */
+/** What Pause all, Stop all and Resume all would do now. */
 export function projectControlsNow(projectId: string): ProjectControls {
-  const { sessions } = sessionStore.getState();
-  const ai = (cardId: string): string | undefined => sessions.find((s) => s.id === cardId)?.providerId;
-  return projectControls(pmsIn(projectId).filter((id) => (ai(id) ?? CLAUDE_PROVIDER_ID) === CLAUDE_PROVIDER_ID).map(pmRecordFor));
+  return projectControls(pmsIn(projectId).map(pmRecordFor));
 }
 
 /** Tests only. */

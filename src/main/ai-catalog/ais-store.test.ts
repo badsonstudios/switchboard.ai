@@ -57,6 +57,26 @@ describe('AisStore', () => {
     expect(b.defaultAi()).toBeUndefined();
   });
 
+  it('an AI that said it cannot open a conversation again is remembered, until it says it can (issue 2345)', () => {
+    const a = new AisStore(dir, log());
+    expect(a.setReopens('mine', true)).toBe(false);
+    expect(a.setReopens('mine', false)).toBe(true);
+    expect(a.setReopens('mine', false)).toBe(false);
+    const b = new AisStore(dir, log());
+    b.load();
+    expect([b.cannotReopen('mine'), b.cannotReopen('codex')]).toEqual([true, false]);
+    expect(b.setReopens('mine', true)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, AIS_FILE), 'utf8'))).not.toHaveProperty('noReopen');
+  });
+
+  it('a list of those that is not one is none', () => {
+    fs.writeFileSync(path.join(dir, AIS_FILE), JSON.stringify({ version: 1, custom: [], defaultAi: 'codex', noReopen: 'mine' }));
+    const s = new AisStore(dir, log());
+    s.load();
+    expect(s.cannotReopen('mine')).toBe(false);
+    expect(s.defaultAi()).toBe('codex');
+  });
+
   it('saves atomically: no tmp file is left behind', () => {
     const a = new AisStore(dir, log());
     a.addCustom(qwen);

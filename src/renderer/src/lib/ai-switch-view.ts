@@ -8,10 +8,12 @@
 // sentence about switching on screen comes from here, so the rule has one
 // place to be wrong in.
 import type { AiSwitchMark } from '../../../shared/ai-switch';
+import { whyNoPm, type PmAiNo } from '../../../shared/pm-ai';
 import type { SettingsSection } from './settings-sections';
 
 import { AI_ICON_BASE } from '../../../shared/ais';
 import { aiInk } from './ai-ink';
+import { pmAiNoKey } from './pm-ai-choices';
 
 /**
  * The Settings tab "Manage AIs…" opens: the AIs tab (#1292). ONE constant, so
@@ -97,6 +99,11 @@ export interface AiItemLike {
     account?: string;
     plan?: string;
   };
+  /** what it can do as a PM (issue 2345), as `AiListItem` has it */
+  noReopen?: true;
+  pmLimits?: true;
+  remoteControl?: true;
+  weekLimit?: true;
 }
 
 /** One row of the switch menu. */
@@ -116,6 +123,8 @@ export interface AiMenuRow {
   selectable: boolean;
   /** drawn dimmed, with "set it up…" — not installed, or not available in this run */
   missing: boolean;
+  /** the card is a PM and this AI cannot be one now (issue 2345): drawn dimmed, with `sub` as the reason */
+  noPm?: PmAiNo;
   /** the second line: an i18n key and its values */
   sub: { key: string; vars?: Record<string, string> };
 }
@@ -150,27 +159,33 @@ function subOf(item: AiItemLike, missing: boolean): AiMenuRow['sub'] {
  *
  * The card's own AI is always listed and always marked, even if the catalog
  * does not name it, so the menu can never show a session on "nothing".
+ *
+ * On a PM's card (`pm`) an AI that cannot be a PM now is there too, with the
+ * reason in place of its login. The one the PM is on is never dimmed.
  */
 export function aiMenuRows(
   items: readonly AiItemLike[],
   currentProviderId: string,
-  currentName: string
+  currentName: string,
+  pm = false
 ): AiMenuRow[] {
   const rows: AiMenuRow[] = [];
   for (const item of items) {
     const providerId = item.providerId;
     const current = !!providerId && providerId === currentProviderId;
     const missing = !current && (!item.registered || !providerId);
+    const noPm = pm && !current && !missing ? whyNoPm(item) : undefined;
     rows.push({
       key: providerId ?? `catalog:${item.entry.id}`,
-      providerId: missing ? undefined : providerId,
+      providerId: missing || noPm ? undefined : providerId,
       name: item.entry.name,
       icon: item.entry.icon ? AI_ICON_BASE + item.entry.icon : undefined,
       ...(item.kind === 'catalog' ? { ink: aiInk(item.entry.id) } : {}),
       current,
-      selectable: !missing,
+      selectable: !missing && !noPm,
       missing,
-      sub: subOf(item, missing),
+      ...(noPm ? { noPm } : {}),
+      sub: noPm ? { key: pmAiNoKey(noPm), vars: { ai: item.entry.name } } : subOf(item, missing),
     });
   }
   if (!rows.some((r) => r.current)) {
@@ -185,7 +200,7 @@ export function aiMenuRows(
     });
   }
   // the AIs you can switch to first, the missing ones after — the mockup's order
-  return [...rows.filter((r) => !r.missing), ...rows.filter((r) => r.missing)];
+  return [...rows.filter((r) => r.selectable), ...rows.filter((r) => !r.selectable)];
 }
 
 /**
@@ -205,12 +220,13 @@ export type SwitchAiNext =
   | { kind: 'rearm' };
 
 export function afterSwitchAiAnswer(
-  answer: { ok: boolean; changed?: boolean; reason?: string; busy?: 'working' | 'waiting' } | null | undefined,
+  answer: { ok: boolean; changed?: boolean; reason?: string; busy?: 'working' | 'waiting'; no?: PmAiNo } | null | undefined,
   stopFirst: boolean
 ): SwitchAiNext {
   if (!answer) return { kind: 'notice', key: 'aiSwitch.refusedFailed' };
   if (answer.ok) return answer.changed ? { kind: 'rearm' } : { kind: 'close' };
   if (answer.reason === 'busy' && answer.busy && !stopFirst) return { kind: 'ask', busy: answer.busy };
+  if (answer.reason === 'not-for-pm' && answer.no) return { kind: 'notice', key: pmAiNoKey(answer.no) };
   if (answer.reason === 'unavailable') return { kind: 'notice', key: 'aiSwitch.refusedUnavailable' };
   return { kind: 'notice', key: 'aiSwitch.refusedFailed' };
 }

@@ -49,7 +49,7 @@ interface World {
   pms: Set<string>;
   /** what the project of a refused caller is said to be */
   project: { pms: string[] } | null;
-  submitted: { liveId: string; text: string }[];
+  submitted: { liveId: string; text: string; promptId?: string }[];
   pushed: StartCardRequest[];
   changes: StartedByChange[];
   jobs: NewWorktreeRequest[];
@@ -58,7 +58,7 @@ interface World {
 }
 
 function session(id: string, name: string, status: SessionStatus = 'working', folder = '/repo'): SessionSummary {
-  return { id, name, folder, providerId: 'claude', status, exited: false };
+  return { id, name, folder, providerId: 'claude-code', status, exited: false };
 }
 
 /** PMs with no job open: nothing about them is held here but that they are PMs. started-sessions-pm.test.ts has the real one. */
@@ -74,6 +74,7 @@ function anyPm(pms: Set<string>): PmGate {
     userIsIn: () => false,
     isAsking: () => false,
     onHold: () => undefined,
+    moreOnHold: () => undefined,
     startsFrom: () => ({ ok: true, value: {} }),
     ownBranch: () => undefined,
     finishing: () => false,
@@ -95,7 +96,7 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
     gone: new Set<string>(),
     pms: new Set<string>(['card-orch']),
     project: { pms: ['PM: Repo'] },
-    submitted: [] as { liveId: string; text: string }[],
+    submitted: [] as { liveId: string; text: string; promptId?: string }[],
     pushed: [] as StartCardRequest[],
     changes: [] as StartedByChange[],
     jobs: [] as NewWorktreeRequest[],
@@ -151,8 +152,8 @@ function world(over: Partial<StartedSessionsDeps> = {}): World {
       w.pushed.push(req);
       return true;
     },
-    submit: (liveId, text) => {
-      w.submitted.push({ liveId, text });
+    submit: (liveId, text, promptId) => {
+      w.submitted.push({ liveId, text, promptId });
       return true;
     },
     push: (c) => w.changes.push(c),
@@ -1222,6 +1223,81 @@ describe('an idle notice the starter was not running for (issue 1872)', () => {
     expect(idleNews(w)).toHaveLength(1);
   });
 
+  describe('a report that comes in during a turn of a starter the user then moves to another AI (issue 2345)', () => {
+    const report = (w: World) => w.starts.report('sb-w1', 'done', 'It is merged.');
+    const moved = (w: World, why?: 'switched-ai'): void => {
+      w.starts.ended('sb-orch', why);
+      w.sessions.delete('sb-orch');
+      w.cards.delete('sb-orch');
+    };
+
+    it('an AI that takes it at once: it is owed again, and the new AI is given it', async () => {
+      const w = await withWorker(quick);
+      report(w);
+      expect(w.submitted).toHaveLength(1);
+      expect(w.links.get('card-w1')?.untold).toBeUndefined();
+      moved(w, 'switched-ai');
+      expect(w.links.get('card-w1')?.untold).toBe('It is merged.');
+      starterBack(w, 'sb-orch-2');
+      await vi.waitFor(() => expect(w.submitted).toHaveLength(2));
+      expect(w.submitted[1]).toMatchObject({ liveId: 'sb-orch-2' });
+      expect(w.submitted[1].text).toContain('It is merged.');
+      // and moved again before that turn is over: owed once more
+      w.starts.ended('sb-orch-2', 'switched-ai');
+      expect(w.links.get('card-w1')?.untold).toBe('It is merged.');
+    });
+
+    it('its card closed meanwhile: it is kept with the starter', async () => {
+      const w = await withWorker(quick);
+      report(w);
+      w.links.delete('card-w1');
+      moved(w, 'switched-ai');
+      expect(w.kept.get('card-orch')).toMatchObject([{ cardId: 'card-w1', reported: 'done', untold: 'It is merged.' }]);
+    });
+
+    it('sent during a turn, it may be read in the next one: owed until the turn that took it is over', async () => {
+      const w = await withWorker(quick);
+      w.starts.statusChanged('sb-orch', 'working');
+      report(w);
+      expect(w.submitted).toHaveLength(1);
+      // the turn it came in during ends, and another one's prompt with it; the next turn begins
+      w.starts.promptsOver('sb-orch', ['another']);
+      w.starts.statusChanged('sb-orch', 'done');
+      w.starts.statusChanged('sb-orch', 'working');
+      moved(w, 'switched-ai');
+      expect(w.links.get('card-w1')?.untold).toBe('It is merged.');
+    });
+
+    it.each([
+      ['the turn that took it is over', (w: World) => w.starts.promptsOver('sb-orch', [w.submitted[0].promptId!]), 'switched-ai' as const],
+      ['it has been quiet since', (w: World) => w.starts.statusChanged('sb-orch', 'idle'), 'switched-ai' as const],
+      ['the session ended another way, where the conversation comes back', () => {}, undefined],
+    ])('not when %s', async (_n, before, why) => {
+      const w = await withWorker(quick);
+      report(w);
+      before(w);
+      moved(w, why);
+      expect(w.links.get('card-w1')?.untold).toBeUndefined();
+    });
+
+    it('an AI that would keep it until its turn is over: it waits here, owed until it goes in', async () => {
+      const w = await withWorker({ ...quick, queuesPrompts: () => true });
+      w.starts.statusChanged('sb-orch', 'working');
+      report(w);
+      expect(w.submitted).toHaveLength(0);
+      expect(w.links.get('card-w1')?.untold).toBe('It is merged.');
+      w.sessions.set('sb-orch', session('sb-orch', 'Orchestrator', 'done'));
+      w.starts.statusChanged('sb-orch', 'done');
+      expect(w.submitted).toHaveLength(1);
+      expect(w.links.get('card-w1')?.untold).toBeUndefined();
+      // it has a turn of its own there, and the end of that one is the end of it
+      w.starts.statusChanged('sb-orch', 'working');
+      w.starts.statusChanged('sb-orch', 'done');
+      moved(w, 'switched-ai');
+      expect(w.links.get('card-w1')?.untold).toBeUndefined();
+    });
+  });
+
   it('a catch-up queued behind a question and lost still owes it; said once when the starter is back again', async () => {
     const w = await withWorker(quick);
     starterGone(w);
@@ -2030,7 +2106,7 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
   /** A world with a session that is no PM. */
   function plain(over: Partial<StartedSessionsDeps> = {}): World {
     const w = world(over);
-    w.sessions.set('sb-plain', session('sb-plain', 'Notes'));
+    w.sessions.set('sb-plain', { ...session('sb-plain', 'Notes'), providerId: 'codex' });
     w.cards.set('sb-plain', 'card-plain');
     return w;
   }
@@ -2130,17 +2206,6 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
     }
   });
 
-  it('a PM that is on another AI for now is told that, its project’s or not, and in no project too', async () => {
-    const w = plain({ hasPmMark: (cardId) => cardId === 'card-plain' });
-    for (const project of [{ pms: ['PM: Repo'] }, null]) {
-      w.project = project;
-      expect(await refusal(w)).toBe(
-        'only a PM that runs on Claude starts worker sessions, and this PM is on another AI now. Tell the user: once it ' +
-          'is back on Claude, it can start them again'
-      );
-    }
-  });
-
   it('a PM that another session once started is a PM like any other', async () => {
     const w = world();
     w.links.set('card-orch', { cardId: 'card-gone', name: 'Notes', at: 'then', reported: 'done' });
@@ -2168,7 +2233,7 @@ describe("only a project's PM starts sessions (issue 2258)", () => {
       before(w, 'b');
       expect(w.starts.owns('sb-plain', 'card-a')).toBe(true);
       expect(w.starts.report('a', 'done', 'All merged.')).toMatchObject({ ok: true, value: { told: true } });
-      expect(w.submitted).toEqual([{ liveId: 'sb-plain', text: expect.stringContaining('All merged.') as string }]);
+      expect(w.submitted).toMatchObject([{ liveId: 'sb-plain', text: expect.stringContaining('All merged.') as string }]);
       expect(w.starts.report('a', 'done', 'Again.').ok).toBe(false);
       w.starts.ended('b');
       expect(w.submitted).toHaveLength(2);
@@ -2914,7 +2979,9 @@ describe('a session on another AI (issues 2430 and 2344)', () => {
           ? { displayName: 'Codex', capabilities: { startedModes: { ask: 'read-only' }, instructionFiles: ['AGENTS.md'], startOffers: () => Promise.resolve(CODEX_MODELS) } }
           : ai === 'mine'
             ? { displayName: 'My AI' }
-            : undefined,
+            : ai === 'claude-code'
+              ? { displayName: 'Claude Code' }
+              : undefined,
       runningOn: () => [],
       offersOf: () => Promise.resolve(null),
       log,
@@ -2942,6 +3009,40 @@ describe('a session on another AI (issues 2430 and 2344)', () => {
     const r = await got;
     return r.ok ? 'STARTED' : r.reason;
   };
+
+  describe('for a PM that runs on another AI itself (issue 2345)', () => {
+    const byCodex = (over: Partial<StartedSessionsDeps> = {}, pm: Partial<PmStart> = {}) => {
+      const s = setup({ offers: () => Promise.reject(new Error('Claude is not asked by the id of another AI')), ...over }, pm);
+      s.w.sessions.set('sb-orch', { ...session('sb-orch', 'Orchestrator'), providerId: 'codex' });
+      return s;
+    };
+    const withClaude = (login: 'logged-in' | 'logged-out', offers: { value: string; efforts: string[] }[] | null): WorkerAis => {
+      const a = ais();
+      vi.spyOn(a, 'refusal').mockImplementation((ai) => Promise.resolve(ai === 'claude-code' && login === 'logged-out' ? 'Claude Code is not signed in' : undefined));
+      vi.spyOn(a, 'offers').mockImplementation(() => Promise.resolve(offers));
+      return a;
+    };
+
+    it('a worker is on Claude as Settings say, with the model checked against a running session of it', async () => {
+      const a = withClaude('logged-in', [{ value: 'opus', efforts: ['high'] }]);
+      const { start, held } = byCodex({ ais: a });
+      expect(await start()).toMatchObject({ ok: true, value: { settings: CLAUDE } });
+      expect(held()).toMatchObject({ ai: 'claude-code', settings: CLAUDE });
+      expect(await refused(start({ model: 'gpt-big' }))).toContain('is not a model this install offers');
+    });
+
+    it('with no session on Claude to ask, the model goes in as it was given', async () => {
+      const { start, held } = byCodex({ ais: withClaude('logged-in', null) });
+      expect((await start()).ok).toBe(true);
+      expect(held()?.settings).toEqual(CLAUDE);
+    });
+
+    it('is refused while Claude is not signed in, which nobody has to ask of a PM on Claude', async () => {
+      const a = withClaude('logged-out', null);
+      expect(await refused(byCodex({ ais: a }).start())).toContain('Claude Code is not signed in');
+      expect((await setup({ ais: a }).start()).ok).toBe(true);
+    });
+  });
 
   it('starts on the AI the PM names, on that AI’s own default, and says so', async () => {
     const { start, held } = setup();

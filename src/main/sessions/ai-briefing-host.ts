@@ -52,6 +52,8 @@ export interface BriefingHostDeps {
   capabilitiesOf: (providerId: string) => ProviderCapabilities | undefined;
   /** the card's title, for the briefing's header */
   cardTitle: (cardId: string) => string | undefined;
+  /** a PM is told to go by its board (issue 2345). Absent: no card is one */
+  isPm?: (cardId: string) => boolean;
   log: Logger;
 }
 
@@ -218,6 +220,7 @@ export function createBriefingHost(deps: BriefingHostDeps): BriefingHost {
         goalFromHead: source.goalFromHead,
         cut: source.cut,
         sinceStart: source.sinceStart,
+        isPm: deps.isPm?.(req.cardId) === true,
       });
       if (!briefing) {
         // nothing said since an AI that could not reopen its conversation was

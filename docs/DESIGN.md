@@ -7609,8 +7609,8 @@ standing **PMs**: one when it is added, and as many or few as the user wants aft
 **worker sessions** on them. Beside all of that are **plain sessions**, which
 the user starts by hand and nobody manages. The words are in `GLOSSARY.md`.
 
-**The constitution holds.** The Operator and the PM are Claude Code sessions
-with a role, not an agent engine of ours (P7). Nothing here needs an API key.
+**The constitution holds.** The Operator and the PM are sessions of the real
+CLI with a role (Claude Code, and for a PM any AI that can be one, issue 2345), not an agent engine of ours (P7). Nothing here needs an API key.
 Nothing depends on the Operator, so a broken or unused Operator blocks no work
 (fail-open). Approvals and questions are always answered at the real CLI's own
 prompt, by a person.
@@ -7911,7 +7911,7 @@ field. What this left open was settled so:
 - **An older record is read, not rewritten.** One that names one PM (`pm`) is a list of one, and every
   session in the project that has the mark is added to it. The one it names counts wherever its folder is by now. The one-time update of old files is issue 2356's.
 - **Added** in the main folder or in one of the project's worktrees. Making a worktree for it on the
-  way is left out: **＋** does that. Which AI a new PM runs on is issue 2345's.
+  way is left out: **＋** does that. Which AI a new PM runs on: "As built (issue 2345)" below.
 - **Made a PM**: the session keeps its conversation, which began without the playbook. So Switchboard puts
   it beside the next message, as context the user does not see in their own words. The session has to be in the
   project and on Claude, the only AI the PM's tools reach.
@@ -7973,9 +7973,9 @@ open was settled so:
   pause saved before this, and it keeps that when **Stop all** follows it: only that PM's own
   Resume ends it. The name of the PM that stays is said in a message box and to a screen reader.
   When there is no other pause, **Resume all** is dimmed and says why.
-- **The weekly limit holds every PM** and each goes on by itself at the reset. **Resume all**
+- **The weekly limit of an AI holds every PM that uses it** (issue 2345) and each goes on by itself at the reset. **Resume all**
   ends that pause too. **Pause all** over it makes it the user's, so the reset starts nothing.
-- **All** is every PM of the project that runs on Claude and has a job open. Main does it in
+- **All** is every PM of the project that has a job open. Main does it in
   one call (`pm:controlProject`), which asks every PM before it waits for any. One that can't
   go on, because its folder is gone for example, is named, stays paused, and holds up none of
   the others.
@@ -8228,7 +8228,8 @@ settled so:
   0.1. A session that stayed open that long pays the same.
 
 **As built (issue 2344, 2026-12-30): a PM starts a worker session on another AI.** On the groundwork of issue
-2430 (§5.3, Codex). A PM itself still runs on Claude.
+2430 (§5.3, Codex). A PM itself ran on Claude only then *(2026-12-31, issue 2345: it runs on the AI the user picks, see
+the next entry)*.
 
 - **Which AI** is decided in one place (`StartedSessions.start`): the one named in `start_session`'s `ai`; else, for a
   new try or more work on an item, the one its last session was on; else the worker default of the job; else Claude.
@@ -8266,6 +8267,52 @@ settled so:
   command gets the words of one that was started there (`movedWords`) as its standing instructions
   at its first start on the new AI, and keeps them, so that a shortened conversation does not lose them. When the new AI
   cannot be limited, or a mode is not taken, its card says so (`worker-notices.ts`).
+
+**As built (issue 2345, 2026-12-31): a PM runs on the AI the user picks.** Until here a session was a PM only while its card was on
+Claude. Now the mark alone makes it one.
+
+- **Who can be one** is asked by what the AI can do, never by its name (`shared/pm-ai.ts`; main refuses and the window greys by the
+  same rule): it is set up, installed, not known to be signed out, and can go on with a conversation after its process has ended
+  (`loadSession`). An ACP agent says the last one when it first starts here, and it is kept (`AiCatalogService.learned`); not known
+  is no refusal. An AI whose modes the app does not know CAN be a PM: that is the user's to decide, and is said where they choose it.
+- **The choice** is on the card: a list on the page of a PM nobody has written to, and the AI chip after that. A new PM is on the user's
+  default AI, unless that one can never be a PM. There is no second default, and **+ PM…** does not ask. PMs from before stay where they are.
+- **Its brief** goes in as `systemPrompt`, the same one with every reopening. An agent that had a conversation before it became a PM, or
+  whose brief has changed, gets it in front of its next message (`acp-brief.ts`). What Claude is told through its hook beside a message goes
+  the same way for the others (`ControlSession.beside`): that is how a PM that comes back to an AI is told to read its board again.
+- **Its modes** are the strict table of issue 2430, as for a session a PM started, and with the network closed. A worker session's most is its
+  PM's mode when either is on another AI than Claude. A stricter PM lowers its workers' modes at once where the AI takes that live, and for
+  Claude at the next start; the chip shows both until then (`StreamMode.stays`). Main says every mode it stores on a card
+  (`sessions:cardMode`), in order, so a card that is open, in its own window too, shows it without being opened again. With both on Claude nothing changed: the mode is
+  checked at the start only.
+- **An AI added by hand has no modes the app knows** (`SessionControls.noModes`). The mode on its card is then nothing but the app's own rule for what
+  the PM may start, so a pick counts at once: the chip, `start_session` and the messages to held workers read one answer (`mode-now.ts`). Nobody
+  has approved our tools on it either, and the brief says that any of them can be a question.
+- **Made a plain session, and a PM again.** Each conversation the card has hears both. `PmRecord.plain` stays while there is one parked
+  with another AI; `PmRecord.again` tells an engine that has given the same brief before, and so gives it no second time, to say it.
+- **A no to a command** ends the turn of an agent like Codex. The PM is told once what was refused and goes on; after a second
+  one in a row it is sent nothing (`pm-refused.ts`), because its user is right there.
+- **Moved in the middle of a job.** The card keeps its mark, board, jobs and worker sessions. The new AI gets the summary of any switch first
+  and then one message with where everything stands (`JobResume.aiMoved`). That one is owed until it goes in: over two switches in a row, a
+  restart and a start that fails. Paused work waits for Resume. With no job open there is only the summary.
+- **A report is owed until the turn it went into is over.** Seen in the real app: a report that came in while the old AI was in a turn died
+  with that turn, and the new AI saw only that the item had reported. So a report is owed again when a switch comes before the turn that took it is over. It is the
+  prompt's own end that counts (`prompt-over`), because Claude may take a message that came in during one turn with the next. Told twice is all
+  right, lost is not. And an engine that keeps a message until its turn is over (`SessionControls.queuesPrompts`; ACP) is not given one during a turn: it waits
+  with `StartedSessions`, where it is saved, so a restart does not lose it either.
+- **A new AI that does not start** leaves the PM on it, with its board. Its card offers Restart, the way back to the AI it came from, and any other.
+  Nothing moves it by itself. One that is gone from Settings answers `ai-missing`, as a worker session's does.
+- **The week.** Each AI has one. A PM is paused by those of the AIs in use on its board (`aisInUse` in `shared/pm.ts`, for main and the window):
+  the one it runs on, and those of its worker sessions that have not reported, running or not. A start, or more work to one that has
+  reported, on any other AI whose week is over the line is refused by itself (`JobPauses.weekOf`), and the rest goes on. The pause names every week it
+  is for (`JobPause.ai`, `also`), and it is over when none of them holds. Resume counts for the weeks it names and no other
+  (`Job.weekOk` for Claude, `weekOks` for the rest). One without an AI is Claude's, as 0.9.2 wrote it. A week that cannot be read (`readsLimits`)
+  pauses nothing, and the board says so.
+- **Only Claude has**, and the app says so: Remote Control, the PM's model and effort from Settings, a project's wrap-up command, and
+  a second try by itself when a usage limit resets. The context meter works on the others.
+- **Make this a PM** on another AI starts that session again in the same conversation, because the modes and the brief count from a
+  start. Refused while it is at work.
+- **The Operator** (issues 2261 to 2263) must not take a PM for a session on Claude: `isPmCard` and the record are what to ask.
 
 **As built (issue 2355, 2026-12-27; design in issue 2350 part 4, settles issue 2328):** a PM
 works on the branch it is on. It goes before step 9 and step 12 where they say that items
@@ -8681,8 +8728,8 @@ additions from the tickets on products (2243) and workspaces (2244).
   touched: jobs, numbers, at once, a pause and a turn that was cut off are each PM's own.
 - **Which repository a PM is in** is read from `.git` directly, with a time limit, because git itself could
   hold up the start. A PM whose folder cannot be read, or is in no repository, stays a PM of no project, and is counted.
-- **A project whose PMs all run on another AI** gets one on Claude beside them, as `ProjectPms.ensure` does: those
-  cannot start work yet.
+- **A project whose PMs all run on another AI** got one on Claude beside them. *(2026-12-31, issue 2345: not any more. A PM on
+  another AI is one like any other.)*
 - **What waits in a message box is not sent.** The reports a starter had not
   read and the names of the sessions that had not reported go behind what the user had typed. More than
   a box holds is in a file, and the box says which.
@@ -8708,8 +8755,8 @@ read, and only asked who and whose: how a job stands is what the file says now.
 - **Its jobs go back as they stand now**, open or finished. An item `12.2` is `12` again when that is free on its board. Numbers of
   jobs stay as the user knows them. A finished job that the shared list had no room for comes back too, from the file or the copy.
   An open one that is not in the file any more is not made again.
-- **A PM on another AI** is one again, and its open jobs stay with the PM on Claude that has them: it cannot work on them
-  yet, and that one can. The summary counts them, and both boxes say it. Its finished jobs go back.
+- **A PM on another AI** is one again, and its open jobs stay with the PM on Claude that has them. It could not work on them
+  when this was built. Since issue 2345 it can, but the job has gone on over there, so this stayed. The summary counts them, and both boxes say it. Its finished jobs go back.
 - **Each PM has its own number at once again**, the one that stayed too, unless somebody has set another one since.
 - **A pause stays**, also one that came from another job: nothing the user stopped goes on by itself.
   0.9.0 had one pause for a project, so on each board it counts as given to all PMs, and Resume all ends it.

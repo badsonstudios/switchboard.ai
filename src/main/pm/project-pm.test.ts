@@ -44,6 +44,11 @@ function world(projects: ProjectRecord[], sessions: PersistedSession[] = [], rec
     projects: structuredClone(projects),
     sessions: structuredClone(sessions),
     records: new Map(records.map((r) => [r.cardId, r])),
+    /** what the AIs can do (issue 2345) */
+    forNew: 'claude-code',
+    cannot: new Set<string>(),
+    atWork: new Set<string>(),
+    restarted: [] as string[],
     git: new Map<string, string>(),
     asked: [] as string[],
     idle: new Set<string>(),
@@ -74,6 +79,13 @@ function world(projects: ProjectRecord[], sessions: PersistedSession[] = [], rec
       pmRecord: (id) => w.records.get(id),
       isReadOnly: () => w.readOnly,
     },
+    ais: {
+      forNew: () => w.forNew,
+      refusal: (ai) =>
+        Promise.resolve(w.cannot.has(ai) ? { ok: false, reason: 'other-ai', message: 'Sign in first.', ai: { no: 'signed-out', name: ai } } : undefined),
+    },
+    atWork: (id) => w.atWork.has(id),
+    restart: (id) => void w.restarted.push(id),
     commonDir: (folder) => {
       w.asked.push(folder);
       return Promise.resolve(w.git.get(folder) ?? null);
@@ -99,6 +111,13 @@ const isPm = (w: ReturnType<typeof world>, id: string) => w.sessions.find((s) =>
 const why = (r: { ok: boolean }): string | undefined => (r as { reason?: string }).reason;
 
 describe('a project with no PM', () => {
+  it('gets one on the AI the user’s sessions start on (issue 2345)', async () => {
+    const w = world([project('a')]);
+    w.forNew = 'codex';
+    await w.pms.ensure('a');
+    expect(w.sessions[0].identity.providerId).toBe('codex');
+  });
+
   it('gets one: a card in its main folder, with the role and nothing else', async () => {
     const w = world([project('a')]);
     const id = await w.pms.ensure('a');
@@ -162,7 +181,7 @@ describe('a project that had PM sessions in version 0.8.167', () => {
     expect([...pmsOf(w)!].sort()).toEqual(['one', 'three', 'two']);
   });
 
-  it('one in another project, in no project, on another AI, or with no role is not it', async () => {
+  it('one in another project, in no project, or with no role is not it; one on another AI is (issue 2345)', async () => {
     const w = world(
       [project('a'), project('b')],
       [
@@ -173,10 +192,9 @@ describe('a project that had PM sessions in version 0.8.167', () => {
       ]
     );
     const made = await w.pms.ensure('a');
-    expect(['b1', 'loose', 'other-ai', 'plain']).not.toContain(made);
-    expect(w.sessions).toHaveLength(5);
-    // the one on another AI is listed with it: it has the role, and is a PM again on Claude
-    expect(pmsOf(w)).toEqual([made, 'other-ai']);
+    expect(made).toBe('other-ai');
+    expect(w.sessions).toHaveLength(4);
+    expect(pmsOf(w)).toEqual(['other-ai']);
     expect(await w.pms.ensure('b')).toBe('b1');
   });
 
@@ -360,6 +378,7 @@ describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
       ]
     );
     w.dispatched.add('sent');
+    w.cannot.add('codex');
     const before = structuredClone(w.sessions);
     const said = await Promise.all([7, 'gone', 'one', 'loose', 'codex', 'worker', 'sent'].map((id) => w.pms.make(id)));
     expect(said.map(why)).toEqual(['bad-request', 'no-session', 'already-a-pm', 'no-project', 'other-ai', 'not-yours', 'not-yours']);
@@ -367,6 +386,20 @@ describe('Make this a PM, and Make this a plain session (issue 2352)', () => {
     expect(why(await w.pms.make('loose'))).toBe('read-only');
     expect(w.sessions).toEqual(before);
     expect(pmsOf(w)).toEqual(['one']);
+  });
+
+  it('one on another AI is made one, and starts again with a PM’s instructions; not in the middle of a turn (issue 2345)', async () => {
+    const codex = session('codex', '/a', { pm: undefined, identity: { title: 'x', folder: '/a', providerId: 'codex' } });
+    const w = world([project('a', { pms: [] })], [codex, session('claude', '/a', { pm: undefined })]);
+    w.atWork = new Set(['codex', 'claude']);
+    expect(why(await w.pms.make('codex'))).toBe('at-work');
+    expect(isPm(w, 'codex')).toBe(false);
+    // Claude hears it beside the next message, so it need not wait
+    expect((await w.pms.make('claude')).ok).toBe(true);
+    w.atWork.clear();
+    expect((await w.pms.make('codex')).ok).toBe(true);
+    expect(w.restarted).toEqual(['codex']);
+    expect(pmsOf(w)).toEqual(['claude', 'codex']);
   });
 
   it('one that closed while git was asked is not made a PM', async () => {

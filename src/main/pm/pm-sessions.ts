@@ -32,6 +32,7 @@ import {
   JOB_TEXT_MAX,
   PAST_JOBS_MAX,
   YOU_CLOSED_IT,
+  aisInUse,
   allJobs,
   atOnceOf,
   commandIdOf,
@@ -146,6 +147,7 @@ import {
   jobName,
   jobOnBoard,
   lastFinished,
+  pmBack,
   pmCatchUp,
   pmStanding,
   settingsBlock,
@@ -154,8 +156,11 @@ import {
   workerInstructions,
   workerPrompt,
   type AiWords,
+  type PmOn,
   type WorkerAi,
 } from './prompts';
+import type { PmAiNo } from '../../shared/pm-ai';
+import type { PmAiRefusal, PmAis } from './pm-ais';
 
 /**
  * A first message whose session nobody started is forgotten after this. The window
@@ -244,6 +249,7 @@ export type PmGate = Pick<
   | 'userIsIn'
   | 'isAsking'
   | 'onHold'
+  | 'moreOnHold'
   | 'startsFrom'
   | 'ownBranch'
   | 'finishing'
@@ -265,9 +271,11 @@ export interface PmSessionsDeps {
           providerId: string;
           name: string;
           folder: string;
-          startedBy?: { cardId: string };
+          startedBy?: { cardId: string; reported?: string };
           /** it has had a conversation */
           begun?: boolean;
+          /** it has a conversation with another AI than the one it is on */
+          others?: boolean;
         }
       | undefined;
     /** every card with the role */
@@ -293,11 +301,17 @@ export interface PmSessionsDeps {
   closeWorker(pmCard: string, workerCard: string, removeWorktree?: string): Promise<ItemClose>;
   /** the plan limit as every session last reported it */
   limits(): Iterable<PlanLimitReport>;
+  /** the same of another AI's plan, for a PM that runs on it (issue 2345) */
+  limitsOf?(ai: string): Iterable<PlanLimitReport>;
   /** a project's own commands around an ending (issue 2145); absent = none */
   hooks?: PmHooks;
   /** what picking a job up after a relaunch needs (issue 2148); absent = it is left as it is */
   resume?: ResumeSessions;
   text(key: PmTextKey): string;
+  /** can this AI be a PM's (issue 2345)? Absent = every one can */
+  pmAis?: Pick<PmAis, 'why' | 'answer' | 'refusal'>;
+  /** what a session on another AI than Claude has to be told about it (`WorkerAis.words`) */
+  aiWords?(ai: string): WorkerAi | undefined;
   /** what an AI is called, by its id (issue 2344); absent = the id */
   aiName?(ai: string): string;
   /** ...and the id of the one somebody calls this; undefined = none that is set up here */
@@ -445,7 +459,13 @@ export class PmSessions {
     this.pauses = new JobPauses({
       book: this.book,
       slowDown: () => this.deps.store.settings().slowDown,
-      limits: () => this.deps.limits(),
+      limits: (ai) => (ai === CLAUDE_PROVIDER_ID ? this.deps.limits() : (this.deps.limitsOf?.(ai) ?? [])),
+      uses: (cardId) =>
+        aisInUse(this.deps.store.record(cardId), this.deps.store.card(cardId)?.providerId ?? CLAUDE_PROVIDER_ID, (id) => {
+          const c = this.deps.store.card(id);
+          return c && { ai: c.providerId, reported: c.startedBy?.reported !== undefined, running: this.deps.runningFor(id) !== null };
+        }),
+      nameOf: this.ais.name,
       isRunning: (cardId) => this.deps.runningFor(cardId) !== null,
       stateOf: (cardId) => this.deps.stateOf(cardId),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
@@ -498,10 +518,10 @@ export class PmSessions {
 
   // ── the role ──────────────────────────────────────────────────────────────
 
-  /** Is this card a PM session now? A card switched to another AI is not one while it is there. */
+  /** Is this card a PM? The mark says so, whichever AI it is on (issue 2345). */
   isPm(cardId: string): boolean {
     try {
-      return this.deps.store.pmCards().includes(cardId) && this.deps.store.card(cardId)?.providerId === CLAUDE_PROVIDER_ID;
+      return this.deps.store.pmCards().includes(cardId) && this.deps.store.card(cardId) !== undefined;
     } catch (err) {
       this.deps.log.warn('pm: reading the role threw', { cardId, error: errorText(err) });
       return false;
@@ -571,7 +591,7 @@ export class PmSessions {
     try {
       if (!this.isPm(cardId)) return undefined;
       const { name, playbook } = this.project(cardId);
-      return pmStanding(name, playbook, this.branches.words(cardId));
+      return pmStanding(name, playbook, this.branches.words(cardId), this.pmOn(cardId));
     } catch (err) {
       this.deps.log.warn('pm: the instructions of a PM could not be made; it starts without them', { cardId, error: errorText(err) });
       return undefined;
@@ -592,8 +612,12 @@ export class PmSessions {
         return PLAIN_NOW;
       }
       if (!this.isPm(cardId)) return undefined;
+      const { back, standing } = this.recordOf(cardId);
+      const on = this.pmOn(cardId);
+      const told = this.caughtUp.has(cardId) || standing || (on !== undefined && !this.recordOf(cardId).again);
       const says = [
-        this.caughtUp.has(cardId) || this.recordOf(cardId).standing ? undefined : pmCatchUp(this.project(cardId).name),
+        back === undefined ? undefined : pmBack(back),
+        told ? undefined : pmCatchUp(this.project(cardId).name, on !== undefined),
         this.branches.news(cardId),
       ].filter((s) => s !== undefined);
       return says.length > 0 ? says.join('\n\n') : undefined;
@@ -601,6 +625,53 @@ export class PmSessions {
       this.deps.log.warn('pm: telling a PM what has changed threw', { cardId, error: errorText(err) });
       return undefined;
     }
+  }
+
+  /** The AI this PM is on, when it is not Claude. */
+  private pmOn(cardId: string): PmOn | undefined {
+    const ai = this.deps.store.card(cardId)?.providerId;
+    if (ai === undefined || ai === CLAUDE_PROVIDER_ID) return undefined;
+    return { ai: this.deps.aiWords?.(ai) ?? { name: this.ais.name(ai) }, windows: process.platform === 'win32' };
+  }
+
+  /**
+   * The user moved this card to another AI (issue 2345): the store has it there, and
+   * nothing runs yet. `back`: to a conversation it has there. Its board, its jobs and
+   * its worker sessions stay as they are; only what the conversation knows changes.
+   *
+   * With a job open it is told where everything stands as soon as it is there, whether
+   * or not something happened meanwhile: the turn the switch cut off is not coming back.
+   */
+  aiMoved(cardId: string, from: string, back: boolean): void {
+    this.quietly('a PM on another AI', () => {
+      if (!this.isPm(cardId)) {
+        // made a plain session, and the conversation it has there has not heard that
+        this.toldPlain.delete(cardId);
+        return;
+      }
+      const to = this.deps.store.card(cardId)?.providerId ?? '';
+      this.cleared(cardId);
+      const r = { ...this.recordOf(cardId) };
+      delete r.back;
+      if (back) r.back = this.ais.name(from);
+      this.deps.store.setRecord(r);
+      this.resume?.aiMoved(
+        cardId,
+        `the user has moved you from ${this.ais.name(from)} to ${this.ais.name(to)}. You are still this project's PM, with the same board.`
+      );
+      this.push(cardId);
+    });
+  }
+
+  /** Whether the AI of this PM can be one now; undefined = it can. It may take a look first, which can last a moment. */
+  async aiRefusal(cardId: unknown): Promise<PmAiRefusal | undefined> {
+    const ai = typeof cardId === 'string' && this.isPm(cardId) ? this.deps.store.card(cardId)?.providerId : undefined;
+    return ai === undefined ? undefined : this.deps.pmAis?.refusal(ai);
+  }
+
+  /** What stands in the way of moving a PM to this AI; undefined = nothing. */
+  async noPmOn(ai: string): Promise<PmAiNo | undefined> {
+    return (await this.deps.pmAis?.refusal(ai))?.ai?.no;
   }
 
   /**
@@ -621,10 +692,13 @@ export class PmSessions {
   roleMoved(cardId: string, on: boolean): void {
     this.quietly('a role that moved', () => {
       this.cleared(cardId);
-      const { standing, plain, ...r } = this.recordOf(cardId);
+      const { standing, plain, again, ...r } = this.recordOf(cardId);
       // a card that is gone has nobody to tell, and one with no conversation knows nothing yet
       const tell = !on && this.deps.store.card(cardId)?.begun === true;
-      if (standing || plain || tell) this.deps.store.setRecord({ ...r, ...(tell ? { plain: true } : {}) });
+      const once = on && plain && this.pmOn(cardId) !== undefined;
+      if (standing || plain || again || tell) {
+        this.deps.store.setRecord({ ...r, ...(tell ? { plain: true } : {}), ...(once ? { again: true } : {}) });
+      }
     });
     if (on) this.quietly('a report that is owed', () => this.ends.back(cardId));
     this.push(cardId);
@@ -633,15 +707,28 @@ export class PmSessions {
   /** A PM's session has begun. `resumed`: in the conversation it had, which knows only what it was told then. */
   private hasStanding(cardId: string, resumed: boolean): void {
     if (resumed) return;
+    // a new conversation remembers nothing that could be old
+    this.readBoard(cardId);
     const { plain, ...r } = this.recordOf(cardId);
     if (!this.isPm(cardId)) {
-      // a new conversation, which was never told it is a PM
-      if (plain) this.deps.store.setRecord(r);
+      // a new conversation, which was never told it is a PM. One it has with another AI may
+      // have been, and hears it when the user goes back there
+      if (plain && this.deps.store.card(cardId)?.others) this.toldPlain.add(cardId);
+      else if (plain) this.deps.store.setRecord(r);
       return;
     }
     // its system prompt says which branch it works on
     this.branches.told(cardId);
-    if (!r.standing) this.deps.store.setRecord({ ...this.recordOf(cardId), standing: true });
+    if (!r.standing && this.pmOn(cardId) === undefined) this.deps.store.setRecord({ ...this.recordOf(cardId), standing: true });
+  }
+
+  /** It has read the board: what it knows is no longer from before it was moved. */
+  private readBoard(cardId: string): void {
+    const r = { ...this.recordOf(cardId) };
+    if (r.back === undefined && !r.again) return;
+    delete r.back;
+    delete r.again;
+    this.deps.store.setRecord(r);
   }
 
   /** Its repository has nowhere to push, so its items are merged on this computer (issue 2413). */
@@ -720,7 +807,11 @@ export class PmSessions {
     this.sweep();
     // one conversation has one first message, whatever the window sends
     if (this.isStarting(cardId)) return no('starting', 'This PM is being started with another message.');
-    const { model, effort } = this.deps.store.settings().pm;
+    const ai = this.deps.store.card(cardId)?.providerId ?? CLAUDE_PROVIDER_ID;
+    const cannot = this.deps.pmAis?.why(ai);
+    if (cannot) return this.deps.pmAis!.answer(ai, cannot);
+    // the model and effort for PMs in Settings are Claude's own names; another AI starts on its own
+    const { model, effort } = ai === CLAUDE_PROVIDER_ID ? this.deps.store.settings().pm : { model: '', effort: '' };
     const startId = crypto.randomUUID();
     this.pending.set(startId, {
       startId,
@@ -728,7 +819,7 @@ export class PmSessions {
       at: this.now(),
       claimed: false,
       prompt: words,
-      ai: CLAUDE_PROVIDER_ID,
+      ai,
       ...(model || effort ? { settings: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) } } : {}),
     });
     return { ok: true, startId };
@@ -810,6 +901,7 @@ export class PmSessions {
     // the pause is the PM's, and so is the user's word to go on past the week
     if (beside?.paused) job = pauseJob(job, beside.paused);
     if (beside?.weekOk) job.weekOk = beside.weekOk;
+    if (beside?.weekOks) job.weekOks = beside.weekOks;
     this.save(withJobs(r, [...currentJobs(r), job]), job);
     this.deps.log.info('pm: a job began', { cardId, jobId: job.id, no: job.no, template: job.template.name, beside: currentJobs(r).length });
     if (!beside) {
@@ -922,7 +1014,11 @@ export class PmSessions {
       if (to === 'working') this.resume?.turnBegan(cardId);
       else if (to === 'idle' || to === 'done') this.resume?.turnOver(cardId, liveId);
       const starter = this.deps.store.card(cardId)?.startedBy?.cardId;
-      if (starter !== undefined) this.waitsMoved(starter);
+      if (starter !== undefined) {
+        this.waitsMoved(starter);
+        // it began, or has reported: the AI it is on may be in use on that board now, or not any more
+        if (to === 'working' || to === 'idle' || to === 'done') this.pauses.week(starter);
+      }
       if (allJobs(this.deps.store.record(cardId)).length > 0) {
         this.ends.moved(cardId, to);
         this.makeRoom(cardId);
@@ -1199,7 +1295,7 @@ export class PmSessions {
     let job: Job | undefined;
     let last: ItemSession | undefined;
     const board = boardJob(r);
-    const held = board && pausedWords(board);
+    const held = board && pausedWords(board, this.ais.name);
     if (held) return refuse(held);
     if (open.length > 0) {
       if (!named) {
@@ -1533,12 +1629,20 @@ export class PmSessions {
     return sessionIn(this.jobOfSession(cardId)?.job, cardId)?.failed === 'died';
   }
 
-  /** Why this PM gives out no work now: its work is held up. Undefined when it may. */
-  onHold(cardId: string): string | undefined {
+  /**
+   * Why this PM gives out no work now: its work is held up, or, for work on this `ai`,
+   * that one's week is (issue 2345). Undefined when it may.
+   */
+  onHold(cardId: string, ai?: string): string | undefined {
     // asked here too, for the reason `admit` gives
     this.pauses.week(cardId);
     const board = boardJob(this.recordOf(cardId));
-    return board && pausedWords(board);
+    return board && (pausedWords(board, this.ais.name) ?? (ai === undefined ? undefined : this.pauses.weekOf(cardId, ai)));
+  }
+
+  /** The same for more work to a worker session that has reported: it goes to the AI that one is on. */
+  moreOnHold(cardId: string, workerCard: string): string | undefined {
+    return this.onHold(cardId, this.deps.store.card(workerCard)?.providerId);
   }
 
   /**
@@ -1830,7 +1934,10 @@ export class PmSessions {
       const text = this.boardWords(who.value, playbook);
       this.branches.told(who.value);
       // it knows how work reaches it from here on
-      if (playbook) this.caughtUp.add(who.value);
+      if (playbook) {
+        this.caughtUp.add(who.value);
+        this.readBoard(who.value);
+      }
       return { ok: true, value: { text } };
     });
   }

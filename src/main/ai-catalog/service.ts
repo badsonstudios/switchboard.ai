@@ -30,8 +30,10 @@ export interface ProviderView {
   id: string;
   displayName: string;
   detect?: DetectCapability;
-  /** `AiListItem.pmLimits` */
+  /** `AiListItem`'s fields of these names */
   pmLimits?: true;
+  remoteControl?: true;
+  weekLimit?: true;
 }
 
 export interface AiCatalogLog {
@@ -133,7 +135,15 @@ export class AiCatalogService {
     const byId = new Map(providers.map((p) => [p.id, p]));
     const covered = new Set<string>();
     const items: AiListItem[] = [];
-    const limits = (id: string | undefined): { pmLimits?: true } => (id && byId.get(id)?.pmLimits ? { pmLimits: true } : {});
+    const abilities = (id: string | undefined): Pick<AiListItem, 'pmLimits' | 'noReopen' | 'remoteControl' | 'weekLimit'> => {
+      const p = id === undefined ? undefined : byId.get(id);
+      return {
+        ...(p?.pmLimits ? { pmLimits: true } : {}),
+        ...(p?.remoteControl ? { remoteControl: true } : {}),
+        ...(p?.weekLimit ? { weekLimit: true } : {}),
+        ...(p && this.deps.store.cannotReopen(p.id) ? { noReopen: true } : {}),
+      };
+    };
     for (const entry of catalogEntries()) {
       const providerId = entry.providerId;
       const registered = !!providerId && byId.has(providerId);
@@ -144,14 +154,14 @@ export class AiCatalogService {
         entry,
         ...(providerId ? { providerId } : {}),
         registered,
-        ...limits(providerId),
+        ...abilities(providerId),
         ...(detection ? { detection } : {}),
       });
     }
     for (const ai of this.deps.store.customAis()) {
       covered.add(ai.id);
       const detection = this.runner.result(ai.id);
-      items.push({ kind: 'custom', entry: ai, providerId: ai.id, registered: byId.has(ai.id), ...limits(ai.id), ...(detection ? { detection } : {}) });
+      items.push({ kind: 'custom', entry: ai, providerId: ai.id, registered: byId.has(ai.id), ...abilities(ai.id), ...(detection ? { detection } : {}) });
     }
     for (const p of providers) {
       if (covered.has(p.id)) continue;
@@ -161,7 +171,7 @@ export class AiCatalogService {
         entry: { id: p.id, name: p.displayName },
         providerId: p.id,
         registered: true,
-        ...limits(p.id),
+        ...abilities(p.id),
         ...(detection ? { detection } : {}),
       });
     }
@@ -170,6 +180,16 @@ export class AiCatalogService {
 
   snapshot(): AisSnapshot {
     return { items: this.list(), default: this.defaultState(), detecting: this.runner.running };
+  }
+
+  /**
+   * An AI has started here and said what it can do (issue 2345). Kept, so that it is
+   * known before it is next started; said again each time, since an update may change it.
+   */
+  learned(providerId: string, can: { reopens: boolean }): void {
+    if (!this.deps.store.setReopens(providerId, can.reopens)) return;
+    this.deps.log.info('an AI said whether it can open a conversation again', { id: providerId, reopens: can.reopens });
+    this.changed();
   }
 
   private changed(): void {
@@ -291,6 +311,7 @@ export class AiCatalogService {
     // A default that named it would fall back on every read and warn about a
     // choice the user just undid; forget the choice instead.
     if (this.deps.store.defaultAi() === id) this.deps.store.setDefaultAi(undefined);
+    this.deps.store.setReopens(id, true);
     this.runner.forget(id);
     this.deps.log.info('custom AI removed', { id });
     this.changed();

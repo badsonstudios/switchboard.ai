@@ -197,6 +197,17 @@ export interface SessionControls {
    */
   prompt?: (text: string, attachments: readonly PromptAttachment[], promptId?: string, goes?: () => boolean) => boolean;
   /**
+   * A prompt sent while a turn runs waits HERE until that turn is over, and is gone
+   * when the session ends first (issue 2345). Absent: the CLI takes it at once.
+   */
+  queuesPrompts?: true;
+  /**
+   * This AI has no modes the app knows (one added by hand). The mode on its card is then
+   * nothing but the rule the APP goes by, for what a PM on it may start, so one that is
+   * picked holds from that moment (issue 2345).
+   */
+  noModes?: true;
+  /**
    * Is this the id of a prompt `prompt` sent (`MessageEvent.echoId`)? One that
    * is not was typed somewhere else, such as on the user's phone (issue 2147).
    * Absent: this engine cannot tell.
@@ -242,6 +253,13 @@ export interface ControlSession {
    * need not supply it.
    */
   loopback?(frame: Record<string, unknown>): void;
+  /**
+   * What the host wants said beside the message that is going in now, in its own
+   * words (issue 2345): that the session has become a PM, say. Asked once for each
+   * message as it is SENT, not when it is queued. For an engine whose agent has no
+   * hook the host could answer; Claude's has, and its controls do not ask.
+   */
+  beside?(): string | undefined;
   /** `SpawnRecipe.acceptFolder`: the user's yes to this folder, and who hears whether it was kept */
   readonly acceptFolder?: { directory: string; saved(ok: boolean): void };
 }

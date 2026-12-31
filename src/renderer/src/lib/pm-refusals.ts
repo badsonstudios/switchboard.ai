@@ -1,5 +1,6 @@
 // Main's refusals of what is asked about a PM, in the window's words (issue 2143).
-import type { PmRefusal } from '../../../shared/pm';
+import type { PmAnswer, PmRefusal } from '../../../shared/pm';
+import { pmAiNoKey } from './pm-ai-choices';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -27,6 +28,7 @@ const REFUSED: Record<PmRefusal, string> = {
   'no-worktree': 'pm.refused.noWorktree',
   'already-a-pm': 'pm.refused.alreadyAPm',
   'other-ai': 'pm.refused.otherAi',
+  'at-work': 'pm.refused.atWork',
   'not-yours': 'pm.refused.notYours',
   'job-open': 'pm.refused.jobOpen',
   'commands-run': 'pm.refused.commandsRun',
@@ -35,8 +37,9 @@ const REFUSED: Record<PmRefusal, string> = {
 export const PM_REFUSALS = Object.keys(REFUSED) as PmRefusal[];
 
 /** `null`: no answer came back at all. */
-export function pmRefusalWords(t: Translate, refusal: { reason: PmRefusal; message?: string } | null): string {
+export function pmRefusalWords(t: Translate, refusal: Pick<Extract<PmAnswer, { ok: false }>, 'reason' | 'ai'> & { message?: string } | null): string {
   if (!refusal) return t('pm.refused.noAnswer');
   if (refusal.reason === 'bad-request' && refusal.message) return refusal.message;
+  if (refusal.ai) return t(pmAiNoKey(refusal.ai.no), { ai: refusal.ai.name });
   return t(REFUSED[refusal.reason] ?? 'pm.refused.noAnswer');
 }

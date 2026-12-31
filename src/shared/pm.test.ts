@@ -346,6 +346,22 @@ describe('a job off disk', () => {
     expect(pmRecordsOf(JSON.parse(JSON.stringify(saved)), () => true)).toEqual(saved);
   });
 
+  it('whose week paused it, and the AI the PM was moved back from, are read back; a record without them is as it was (issue 2345)', () => {
+    const paused = job({ state: 'paused', paused: { why: 'week', at: AT, percent: 91, resetsAt: AT, ai: 'codex' } });
+    const saved = [
+      { cardId: 'pm', job: paused, past: [], back: 'Codex' },
+      { cardId: 'alone', past: [], back: 'Codex' },
+      // as 0.9.0, 0.9.1 and 0.9.2 write it
+      { cardId: 'old', past: [], standing: true },
+    ];
+    expect(pmRecordsOf(JSON.parse(JSON.stringify(saved)), () => true)).toEqual(saved);
+    const broken = [{ cardId: 'pm', job: { ...paused, paused: { ...paused.paused, ai: 7 } }, past: [], back: { x: 1 } }];
+    const [got] = pmRecordsOf(broken, () => true);
+    expect(got).not.toHaveProperty('back');
+    expect(got.job?.paused).toMatchObject({ why: 'week', percent: 91 });
+    expect(got.job?.paused).not.toHaveProperty('ai');
+  });
+
   // dropped, the job would go on by the merge policy in Settings, which nobody chose for it
   it('a start command that cannot be read is still one, so nothing is merged for it', () => {
     const back = (start: unknown): Job | undefined =>

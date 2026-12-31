@@ -100,6 +100,70 @@ afterEach(async () => {
   delete (window as unknown as { switchboard?: unknown }).switchboard;
 });
 
+describe('the week, for a PM on another AI (issue 2345)', () => {
+  const RESET = new Date(Date.now() + 3 * 24 * 3600_000).toISOString();
+  const usage = (sessionId: string, usedPercent: number): object => ({ sessionId, usage: {}, limits: [{ id: 'secondary', usedPercent, windowMinutes: 10080, resetsAt: RESET }] });
+  const item2 = (id: string, name: string, more: object = {}): object => ({ kind: 'provider', entry: { id, name }, providerId: id, registered: true, ...more });
+  const facts = (): string[] => all('[data-pm-fact^="week"]').map((f) => f.textContent);
+  let push: ((snap: unknown) => void) | undefined;
+  const on = async (providerId: string): Promise<void> => {
+    resetAisStoreForTests({ items: [item2('claude-code', 'Claude Code', { weekLimit: true }), item2('codex', 'Codex', { weekLimit: true }), item2('mine', 'My Own')] as never, defaultId: null });
+    Object.assign((window as unknown as { switchboard: object }).switchboard, {
+      sessions: {
+        usageAll: () => Promise.resolve([usage('live-w2', 11), usage(`live-${PM}`, 41.7)]),
+        onUsage: (f: (snap: unknown) => void) => {
+          push = f;
+          return () => (push = undefined);
+        },
+      },
+    });
+    sessionStore.setSessions([{ ...session(PM), providerId }, { ...session('w2'), providerId: 'claude-code' }]);
+    await show(job());
+  };
+  afterEach(() => resetAisStoreForTests());
+
+  it('shows that one’s, from any session on it, and follows it; Claude’s as long as an open worker session runs on it', async () => {
+    await on('codex');
+    expect(facts()).toEqual(['Week on Claude Codenot reported yet', 'Week on Codex41% used']);
+    await act(async () => push!(usage('live-w2', 99)));
+    expect(facts()[1]).toBe('Week on Codex41% used');
+    await act(async () => push!(usage(`live-${PM}`, 100)));
+    expect(facts()[1]).toBe('Week on Codexlimit reached');
+    await act(async () => setStartedBy({ cardId: 'w2', startedBy: { cardId: PM, name: 'PM', at: AT, reported: 'done' } }));
+    expect(facts()).toEqual(['Week on Codexlimit reached']);
+  });
+
+  it('says so when it cannot be read, and what that means', async () => {
+    await on('mine');
+    expect(facts()[1]).toBe('Week on My Owncannot be read');
+    expect($('[data-pm-fact="week-mine"]').title).toContain('the work of this PM does not pause for that limit');
+  });
+
+  it('a PM on Claude has the one week it always had', async () => {
+    await on('claude-code');
+    expect(facts()).toEqual(['Weeknot reported yet']);
+  });
+
+  it('a worker session on Codex under a PM on Claude shows both', async () => {
+    await on('claude-code');
+    await act(async () => sessionStore.setSessions([{ ...session(PM), providerId: 'claude-code' }, { ...session('w2'), providerId: 'codex' }]));
+    expect(facts()).toEqual(['Week on Claude Codenot reported yet', 'Week on Codex11% used']);
+  });
+
+  it('a pause says whose week it was', async () => {
+    await on('codex');
+    await show(job({ state: 'paused', paused: { why: 'week', at: AT, percent: 93, resetsAt: RESET, ai: 'codex' } }));
+    const line = (): string => $('[data-pm-paused="week"]').textContent;
+    expect(line()).toMatch(/: 93% of your weekly limit with Codex is used\. The work goes on by itself when the limit resets/);
+    // one without an AI is Claude's: that is how 0.9.2 wrote it
+    await show(job({ state: 'paused', paused: { why: 'week', at: AT, percent: 91, resetsAt: RESET } }));
+    expect(line()).toContain('91% of your weekly limit with Claude Code is used');
+    const also = [{ percent: 91, resetsAt: new Date(Date.now() + 3600_000).toISOString() }];
+    await show(job({ state: 'paused', paused: { why: 'week', at: AT, percent: 93, resetsAt: RESET, ai: 'codex', also } }));
+    expect(line()).toMatch(/93% of your weekly limit with Codex is used; 91% of your weekly limit with Claude Code is used\. .*when each of these limits has reset/);
+  });
+});
+
 describe('the two layouts are one record', () => {
   it('the list: what is the user\u2019s move first, then what is open, then what ended', async () => {
     await show(job());
@@ -577,7 +641,7 @@ describe('Pause, Resume and Stop (issue 2147)', () => {
     expect(buttons()).toEqual(['resume', 'stop']);
     expect($('[data-pm-paused="user"]').textContent).toContain('until you press Resume');
     await show(job({ state: 'paused', paused: { why: 'week', at: AT, percent: 93, resetsAt: '2026-12-24T10:00:00.000Z' } }));
-    expect($('[data-pm-paused="week"]').textContent).toMatch(/93% of your weekly limit is used.*goes on by itself when the limit resets/);
+    expect($('[data-pm-paused="week"]').textContent).toMatch(/93% of your weekly limit with claude-code is used\. The work goes on by itself when the limit resets/);
     await show(job({ state: 'paused', paused: { why: 'stop', at: AT } }));
     // stopped already: there is no second Stop
     expect(buttons()).toEqual(['resume']);
