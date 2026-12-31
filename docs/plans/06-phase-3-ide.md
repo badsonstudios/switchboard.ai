@@ -496,6 +496,10 @@ indented under it. Overall control is the Operator's job, later.
 review, and released together as **0.9.1**. What the workers decided where the
 tickets were silent is in `PROGRESS.md`.
 
+**The rest of the epic #2333 but for #2345 went out as 0.9.2** (2026-12-31): "Needs you" only for
+approvals and questions, no Events panel, PMs that can be removed, worker sessions that sleep or
+run on another AI, and the fixes beside them. #2345 comes after it.
+
 ## Order
 
 **Before any epic: the owner's dogfood sitting.** 116 untested features, all of

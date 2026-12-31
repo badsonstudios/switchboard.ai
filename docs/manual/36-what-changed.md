@@ -4,9 +4,59 @@
 
 > Status: current
 
-This page is for somebody who used an older version yesterday. Look up which one: **0.8.167** or
-**0.9.0**. Switchboard changed its own records to fit the new version, once, the first time you
-started it.
+This page is for somebody who used an older version yesterday. Look up which one: **0.9.1**,
+**0.9.0** or **0.8.167**.
+
+## If you had 0.9.1
+
+Your sessions, PMs, jobs and settings are as you left them, and what you had closed stays closed. There is
+no list of changes at the first start.
+
+**One question you may meet, once in a project.** A project can bring its own settings for Claude, such as
+hooks and tool servers, in its `.claude` folder and in `.mcp.json`. If you have not trusted that folder in
+Claude Code yet, a session there opens without them, and its card shows what they are. If you have only ever
+worked in the app, you will meet this in each of your projects that has such settings.
+
+- Press **Use them and open the session again**, and the project is settled, with its worktrees. The
+  conversation goes on.
+- Until you do, your own tool servers that run on this computer are off in that session too. It works
+  without them, and does not wait for your answer.
+- There is more in [A project with Claude settings of its own](04-approvals-and-autonomy.md#a-project-with-claude-settings-of-its-own).
+  Codex sessions ask in the same way about
+  [a project's settings for Codex](23-using-codex.md#a-folder-with-codex-settings-of-its-own).
+
+There is nothing else to do. This is what looks or works differently since 0.9.2, also if you come from an
+older version:
+
+| You knew | Now |
+|---|---|
+| **Needs you** on everything that was your move | Only when a session [asks for your approval or asks you a question](09-notifications.md#needs-you-everything-that-waits-in-one-place). What a PM left for you, such as a pull request to merge, says **Waiting for you**. Where something broke it says **Stuck**. Each has [its own count](09-notifications.md#waiting-for-you-and-what-else-calls-you): point at it to read what it counts, and click it to go there |
+| The **Events** panel on the right edge, and `Ctrl+E` | Gone. Requests and questions are in **Needs you**, at the top of the Sessions list. What a session has to tell you, such as a review that came back, is [on its own card](09-notifications.md#what-a-session-has-to-tell-you). What the app has to tell you is in [a banner over your sessions](09-notifications.md#what-the-app-itself-has-to-tell-you) |
+| **Allow** on every notification about a permission | [Only when the notification shows all you would allow](09-notifications.md#answering-a-permission-from-the-pop-up-itself). Otherwise it has **Open session**, which takes you to the question |
+| Closing a PM left its row in the list | You are asked: **Close for now** or **Remove this PM**. [Both are explained here](26-projects.md#closing-or-removing-a-pm) |
+| A PM you had closed could start again by itself | It stays closed until you press **Open this PM again** on its card. That button was called **Resume** |
+| A PM merged an item on your computer with `git merge` | It has [a step of its own](35-worktrees.md#merge-into-main-locally) for that, which merges nothing when a file of yours that Git ignores is in the way. In **ask** and **auto-edit** you are asked about a tool called **merge_item** |
+| Finished worker sessions stayed open until their item ended | After 15 quiet minutes they [go to sleep](26-projects.md#finished-ones-go-to-sleep) and free their memory. They wake by themselves when there is more to do. You can turn this off in **Settings ▸ PM sessions** |
+| Plain sessions were always all in the list | Click the **Plain sessions** heading to [fold them](34-sessions-list.md#folding-the-plain-sessions) to one line |
+| Codex 0.160.1 | Codex 0.180.0. The first Codex session after the update downloads it, about 175 MB, and [its card says so](23-using-codex.md#starting-a-codex-session) while it waits |
+
+**New, when you want it:**
+
+- **A PM can start worker sessions on another AI**, such as Codex. Say so in your message to it: "do
+  ticket 14 with Codex". Until you ask, everything runs on Claude Code as before. See
+  [Worker sessions on another AI](26-projects.md#worker-sessions-on-another-ai).
+- **A Codex session can be handed to the PM** as well, with
+  [Hand to the PM…](20-dispatch.md#handing-work-to-the-projects-pm).
+- **Pictures and files a session sends you** [show in its window](03-session-view.md#files-a-session-sends-you).
+
+**To go back to 0.9.1**, close Switchboard and install that version over this one. Your sessions, PMs, jobs
+and settings stay. Only what that version doesn't know is dropped: new worker sessions start on Claude Code
+again, and finished ones don't sleep.
+
+## If you had 0.9.0 or 0.8.167
+
+Switchboard changed its own records to fit the new version, once, the first time you started it. The rest
+of this page is about that.
 
 In both cases every session that was a [PM](26-projects.md#the-projects-pm) is a PM now, with a board
 of its own. A project can have any number of them.
@@ -14,7 +64,7 @@ of its own. A project can have any number of them.
 **No session was closed, no message was sent, and none of your files, branches or worktrees was
 touched.**
 
-## The first start
+### The first start
 
 1. Before it changes anything, Switchboard copies what it had saved to a folder of its own. When
    another program, such as a virus scanner, has one of those files open, it can take some seconds
@@ -26,7 +76,7 @@ touched.**
 
 There is no list when there was nothing to change.
 
-## If you had 0.8.167
+### If you had 0.8.167
 
 | You had | Now |
 |---|---|
@@ -47,7 +97,7 @@ There is no list when there was nothing to change.
 The next job of a project goes through the stages of its last one. You can choose others in
 **Project settings… ▸ Project rules**.
 
-## If a PM of yours works in a worktree
+### If a PM of yours works in a worktree
 
 This is new for both versions. A PM whose folder is a worktree starts its new work from **that
 worktree's branch**, and the pull requests go to that branch, also in a job that is under way. Before,
@@ -57,7 +107,7 @@ changes for a PM in the project's main folder.
 The branch stands beside the PM's name in the list. If you want its work to go to the main branch
 all the same, tell the PM so, or write it in **Project settings… ▸ Project rules**.
 
-## If you had 0.9.0
+### If you had 0.9.0
 
 That version gave every project one PM. When a project had several PM sessions, it kept one,
 made the others plain sessions, and put their jobs on the one board. This is undone:
@@ -84,7 +134,7 @@ start. So some things cannot come back, and the list says so:
 **You use such a session for something else now?** It is a PM again all the same. When it has no job open,
 right-click it and choose **Make this a plain session**.
 
-## If you were in the middle of something
+### If you were in the middle of something
 
 **A job that was running.** It is picked up as after any restart: a worker session that was cut off
 in the middle goes on, and the PM is told what it had not heard yet, such as a report. That is the
@@ -108,7 +158,7 @@ their own conversations. A report the first session had not read yet is in its m
 anything you had typed there, and was not sent. The box also names the sessions that had not
 reported yet. When one of those is done, it says so in its own conversation, so look there.
 
-## Going back
+### Going back
 
 1. In the list of what changed, look up the folder with the copy. Its name begins with
    `backup-before-0.9.1`, and it is beside Switchboard's own files (on Windows in
@@ -125,7 +175,7 @@ nothing, and [says so](07-workspace.md#when-your-workspace-cant-be-saved).
 A folder that begins with `backup-before-0.9.0` is the copy from the update to 0.9.0. Keep it until you
 have started this version once: it says which jobs were whose.
 
-## If something goes wrong
+### If something goes wrong
 
 - **The window says "Nothing you do now will be saved".** Switchboard could not update what it had saved, and
   changed nothing. Do not start working yet: sessions you open, jobs you give, and items, notes and

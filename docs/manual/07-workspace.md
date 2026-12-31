@@ -41,7 +41,7 @@ colour of what the session is doing (see
 | a yellow ring and **question** | it asked you a question |
 | a gold ring and **waiting for you** | it finished its turn, and the next prompt is yours |
 | **background**, in blue | it finished its turn, but something it started is still running; it picks up by itself when that ends (rest the pointer on the word in the Sessions list to see what) |
-| a grey ring and no word | calm: nothing has run in it yet, or you have dismissed its "waiting" |
+| a grey ring and no word | calm: nothing has run in it yet, or you have dismissed its "waiting for you" |
 | a grey ring and **ended** | its AI has closed, and the session needs a **Restart** |
 | **crashed** | it crashed |
 
@@ -57,13 +57,13 @@ its turn. A session that is still on your plate also bolds its name and
 thickens its edge bar. A screen reader hears the longer ask — *Asked you a
 question*, *Wants permission to run*, *Finished its turn — waiting for you*,
 *Crashed — needs restart*. Calm sessions stay plain and quiet, and so does
-a session that has **ended**: it is never tinted, never says "waiting", and a
+a session that has **ended**: it is never tinted, never says "waiting for you", and a
 folded project never counts it as waiting. That contrast
 is the whole point: you should be able to spot the ones that need you from
 across the room. See [A session that is waiting on
 you](02-sessions.md#a-session-that-is-waiting-on-you). To put a **waiting for
 you** row back to normal without answering it, click the words **waiting for
-you** (see [Dismissing "waiting"](02-sessions.md#dismissing-waiting)); every
+you** (see [Dismissing "waiting for you"](02-sessions.md#dismissing-waiting-for-you)); every
 count it was in drops by one straight away.
 
 A project that is **folded shut** still says how many things in it need you or wait for you, and is
@@ -246,8 +246,8 @@ Along the top of the strip, in this order:
   [what the words mean](09-notifications.md#waiting-for-you-and-what-else-calls-you).
 - **N finished** appears beside that when sessions have completed and you have
   not looked at them yet. Click it to mark them all as seen: each one also
-  stops saying **waiting**, as if you had clicked the word on it (see
-  [Dismissing "waiting"](02-sessions.md#dismissing-waiting)), until its next
+  stops saying **waiting for you**, as if you had clicked the words on it (see
+  [Dismissing "waiting for you"](02-sessions.md#dismissing-waiting-for-you)), until its next
   turn finishes.
 
 Under those, your **projects**, in the same order as the list on the left. Each
@@ -686,7 +686,7 @@ keep a card, so with seven or eight agents running you're looking at your to-do
 list rather than a wall of tiles. A session's card appears the moment it asks
 permission, asks a question, or finishes — and folds away again once you've dealt
 with it and moved on. A finished session you don't want to answer yet can be let
-go without opening it: [dismiss its **waiting**](02-sessions.md#dismissing-waiting)
+go without opening it: [dismiss its **waiting for you**](02-sessions.md#dismissing-waiting-for-you)
 and its card folds away like any calm session's, until its next turn finishes.
 
 ### Changing it
@@ -708,8 +708,8 @@ the way you left it.
 Four kinds of session are never folded away, whatever the mode:
 
 - **A session that needs you.** If it's holding a permission, has asked a
-  question or has finished and still says **waiting**, it keeps its card. Once
-  you dismiss its **waiting**, a finished session is calm here too, and a
+  question or has finished and still says **waiting for you**, it keeps its card. Once
+  you dismiss its **waiting for you**, a finished session is calm here too, and a
   layout may fold it away. This is
   the same promise the rest of this page makes — a session that needs you always
   comes back — and a layout mode isn't allowed to break it.
@@ -1015,7 +1015,7 @@ list has, plus a few things that are about the tab:
   you can see which is which.
 - **Open changes**, **Pin session** / **Unpin session** and **Mark as seen** (only
   when the session has finished and you have not looked, or still says
-  **waiting**; it does what clicking the word does) work exactly as they do in the Sessions list.
+  **waiting for you**; it does what clicking the words does) work exactly as they do in the Sessions list.
 - **Pop out to a new window** puts the session in a window of its own. On a
   popped-out tab it says **Return to main window** instead.
 - **Copy folder path** copies the session's folder to the clipboard.

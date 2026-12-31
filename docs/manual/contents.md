@@ -65,5 +65,5 @@ page at a time.
 | [Troubleshooting](11-troubleshooting.md) | The Help menu; when a session won't start, hangs, or vanishes; sending a problem report; asking for a feature |
 | [Is it me or is it them?](14-provider-status.md) | The status dot, provider incidents, and the "several sessions just hit errors" strip |
 | [When it feels slow](19-performance.md) | The performance summary (`Ctrl+Shift+P`), the detailed capture switch in Settings, what it records and what it never touches, and how to send the file |
-| [What the update changed](36-what-changed.md) | For somebody who used 0.8.167 or 0.9.0: what became of your PMs, their jobs, your groups and the sessions that other sessions had started, and how to go back |
+| [What the update changed](36-what-changed.md) | For somebody who used 0.9.1 or older: what looks or works differently now. And from 0.8.167 or 0.9.0: what became of your PMs, their jobs, your groups and the sessions that other sessions had started, and how to go back |
 | [Updates](13-updates.md) | When it checks for a new version, what the release box offers, what Skip means, beta releases |
