@@ -8222,7 +8222,21 @@ start from the project's base. What was left open was settled so:
   that is merged. Git moves a file added in a folder that the other side renamed, or stops there; here it stays under
   the old name, and the result lists such files. A refusal changes nothing. Files that only a merge which fails would cost
   (`git/merge-keep.ts`) are copied into the repository's `.git` first, and without a copy the merge does not start.
-  Update from main, Pull and switching branches do not have the check yet (issue 2399).
+  Since issue 2399 (2026-12-30) Update from main, Pull, switching branches and a new branch from a commit have the
+  check too, with the same box. Git's own `--no-overwrite-ignore` was measured and left alone: it does nothing for a
+  real merge, and for the others it also refuses a file with the same text, and names none.
+  **Pull** is a fetch, the check, and a fast-forward to the commit that was fetched and checked, in place of `git pull`, which
+  fetches again; `pull.twohead` and `branch.<name>.mergeOptions` do not count for it. With
+  `submodule.recurse` on, the files in a submodule that moves along are looked at as well. All of it is asked in the
+  checkout's top folder, for git names what it writes from there and a session can be in a subfolder. A submodule that a
+  file takes the place of is deleted by git with all that is in it: ignored, new and changed files in it count too.
+  The check adds few starts of git (issue 2376): the settings and the list of files that the config guard reads anyway
+  answer it as well (`GitService.ready`), once per step. Per step, git's own children included: Pull 8, with nothing
+  new 6, a switch 5, an update 24 (without the check 7, 7, 3 and 20).
+  **Update** stays stopped on a conflict, and git's abort then deletes an ignored file that had the same text as
+  the incoming one, whoever aborts and whenever. So an update that would stop while there is such a file is refused
+  beforehand (`here-same`), and nothing has to be remembered over a restart. Update keeps the user's
+  `merge.directoryRenames`, unlike the local merge: the check asks `merge-tree` with the same setting.
 - **A branch that moves under the PM** is told to it beside its next message (`PmRecord.branch` is what
   it was last told). Until then a new worktree is refused. A branch that is gone, and a folder on no
   branch, are refused too, never replaced by the project's base.

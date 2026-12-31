@@ -85,7 +85,7 @@ describe('the commands', () => {
     // started a merge the user now has to finish, with no surface for it. With
     // `--ff-only` the button either works completely or changes nothing, and git
     // says which.
-    expect(pullArgs()).toEqual(['pull', '--ff-only']);
+    expect(pullArgs('abc1234')).toEqual(['--ff-only', 'abc1234']);
   });
 
   it('push sets an upstream only when asked', () => {

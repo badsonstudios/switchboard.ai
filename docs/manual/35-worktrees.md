@@ -262,6 +262,10 @@ you have already pushed, or opened a pull request for, never needs a force-push.
 - **Changes that aren't committed** stop it before anything happens, and the
   dialog lists the files. Commit them (or ask the session to), then try again.
   Nothing is stashed for you.
+- **A file of yours that main would write over** stops it too, before anything happens: a file
+  that Git ignores here, such as a local settings file, or one you changed and told Git not to
+  look at. The dialog lists them. Move or rename them, then try again. The rules are the ones under
+  [Merge into main locally](#merge-into-main-locally), also for a Git older than 2.38.
 - **If both sides changed the same lines,** git stops half-way and Switchboard
   leaves the folder exactly like that, so nothing is lost. The dialog lists the
   files and offers three ways on:
@@ -270,6 +274,11 @@ you have already pushed, or opened a pull request for, never needs a force-push.
   - **Abort the update** puts the worktree back exactly as it was.
   - **I'll do it myself** just closes the dialog. The merge stays in progress
     until you finish it (resolve, then commit) or run `git merge --abort`.
+
+There is one case in which a conflict is not left for you: when main brings a file that
+you already have here with the same text and that Git ignores. If you gave up on that merge later, Git
+would delete your file. So nothing is changed, and the dialog lists the files. Delete or move them (the
+update brings the same text), then update again.
 
 Switchboard never resolves a conflict for you.
 

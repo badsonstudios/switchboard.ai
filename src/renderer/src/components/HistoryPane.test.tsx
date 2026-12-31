@@ -974,7 +974,7 @@ describe('the History tab', () => {
     // only a mounted row can answer is that the ⑂ does not also toggle the row
     // open, and that the SHA it sends is the one it is beside.
     let made: Array<{ name: string; from?: string }>;
-    let answer: { ok: boolean; reason?: string; applied: number };
+    let answer: { ok: boolean; reason?: string; applied: number; inTheWay?: { hidden: boolean; files: string[] } };
     let asked: string[];
     let reply: string | null;
 
@@ -1082,6 +1082,17 @@ describe('the History tab', () => {
       await click(one('[data-testid="history-branch-here"]'));
       expect(one('.history-branch-error')?.textContent).toContain('already exists');
       expect(one('.history-branch-error')?.getAttribute('role')).toBe('status');
+    });
+
+    it('a branch that would write over files says which, in a box (issue 2399)', async () => {
+      answer = { ok: false, reason: 'in the way: set.json', applied: 0, inTheWay: { hidden: true, files: ['set.json'] } };
+      const { readLog } = recorder(logOf([commit({ id: 'aaaa1111' })]));
+      await mountGraph(readLog);
+      await click(one('[data-testid="history-branch-here"]'));
+      expect(one('[data-testid="update-stopped-dialog"]')?.textContent).toContain("Couldn't make the branch feature/from-the-graph");
+      expect(one('[data-update-words]')?.textContent).toContain('Git was told not to look at them');
+      expect(one('[data-update-files]')?.textContent).toBe('set.json');
+      expect(one('.history-branch-error')).toBeNull();
     });
 
     it('⚠️ WITH NO SYNC CHANNELS THERE IS NO ⑂ AT ALL', async () => {

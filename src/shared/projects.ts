@@ -174,6 +174,11 @@ export type FinishRefusal =
   | 'primary-overwrites'
   /** ...or changes files the user changed there and told git not to look at */
   | 'primary-hidden'
+  /** the same two for an update, in the worktree itself (issue 2399); a pull and another branch say them too */
+  | 'here-overwrites'
+  | 'here-hidden'
+  /** an update that stops on a conflict, whose abort would delete files git ignores that have the text that comes */
+  | 'here-same'
   /** no copy could be made first of files that a merge which fails would cost the user */
   | 'not-kept'
   /** it failed, and they could not be put back; `detail` is the folder with the copies */

@@ -45,7 +45,7 @@ import {
   emptyMessageRefusal,
   isCommittableMessage,
 } from './git-commit';
-import { type MergeLosses, holdsBlob } from './merge-keep';
+import { type MergeHow, type MergeLosses, holdsBlob, listed } from './merge-keep';
 import { type Hunk, applyArgs, hunkDiffArgs, isZeroContext, parseDiff } from './git-hunks';
 import {
   type GitBudget,
@@ -616,6 +616,8 @@ interface NetworkOpts {
   moving?: GitOpts['moving'];
   index?: string;
   config?: ReadonlyArray<[string, string]>;
+  /** asked for already, for the whole step (`Ready`) */
+  guard?: Promise<GuardEnv>;
 }
 
 function git(
@@ -907,6 +909,30 @@ export type RepoAt =
 /** `hash-object --stdin-paths` takes a name a line, and one that begins with a quote for a quoted one. */
 const CAN_BE_A_LINE = (name: string): boolean => !/^"|[\r\n]/.test(name);
 
+const NO_BRANCH = 'git could not say which branch is checked out there';
+
+/** A tracked file that git was told not to look at; `assumed`: with `--assume-unchanged`, else `--skip-worktree`. */
+interface MarkedFile {
+  name: string;
+  mode: string;
+  oid: string;
+  assumed: boolean;
+}
+
+/**
+ * What git says about a checkout, asked once for all that one step needs: every start of a
+ * git is dear on a computer with a slow antivirus (issue 2376). For one step, and never kept:
+ * `git pull` itself reads the settings once and then fetches and merges by them.
+ */
+export interface Ready {
+  /** the checkout's top folder */
+  top: string;
+  guard: Promise<GuardEnv>;
+  marks: Promise<MarkedFile[] | null>;
+  /** every setting that counts there. Null: this git cannot list them all */
+  config: Promise<ScopedConfigEntry[] | null>;
+}
+
 /** Names on one command line, which Windows ends at 32,000 characters. */
 const OVERWRITES_AT_ONCE = 100;
 
@@ -934,6 +960,37 @@ async function asOnDisk(folder: string, rel: string, seen: Map<string, Promise<s
   }
   return at;
 }
+
+/** The branch in `refs/heads/<branch>`; null for a detached head. */
+const branchIn = (ref: string): string | null => /^refs\/heads\/(.+)$/.exec(ref)?.[1] ?? null;
+
+/**
+ * Where a step is asked for (`placeOf`). `real`: that folder where git sees it, which a relative answer of git's
+ * starts from: the one asked for can be a junction to it. `inside`: it is a subfolder of the checkout.
+ */
+interface Place {
+  top: string;
+  real: string;
+  inside: boolean;
+  rest: string[];
+  all: boolean;
+}
+
+/** `<tag> <mode> <blob> <stage>`, a tab, the path. A small letter: assume-unchanged. S: skip-worktree. */
+const MARKED_ARGS = ['ls-files', '-v', '-s', '-z'];
+
+function markedIn(listing: string): MarkedFile[] {
+  const out: MarkedFile[] = [];
+  for (const l of listing.split('\0')) {
+    const m = /^([a-zS]) (\d+) ([0-9a-f]+) \d\t([\s\S]+)$/.exec(l);
+    if (m && m[2] !== '160000') out.push({ name: m[4], mode: m[2], oid: m[3], assumed: m[1] !== 'S' });
+  }
+  return out;
+}
+
+/** The same listing as `ls-files --stage` gives it, of the submodules: all that the guard asks it for. */
+const withoutTags = (listing: string): string =>
+  listing.split('\0').filter((l) => l.startsWith('160000', 2)).map((l) => `${l.slice(2)}\0`).join('');
 
 export class GitService {
   constructor(private readonly command: GitCommand = SYSTEM_GIT) {}
@@ -1023,7 +1080,11 @@ export class GitService {
    * consumer was a thrown string nobody had to act on.
    */
   private async guardEnv(folder: string, left?: () => number, at: readonly string[] = []): Promise<GuardEnv> {
-    const entries = await this.scopedConfig(folder, left, at);
+    return this.guardFrom(await this.scopedConfig(folder, left, at), folder, left);
+  }
+
+  /** The guard for these settings: a repository's own and its submodules'. Null: they could not be read. */
+  private async guardFrom(entries: readonly ScopedConfigEntry[] | null, folder: string, left?: () => number): Promise<GuardEnv> {
     if (!entries) return { env: null, reason: GUARD_CONFIG_UNREADABLE };
     const overrides = filterGuardOverrides(entries);
     // Nothing repo-authored: the common case, and it skips the check below.
@@ -1131,7 +1192,37 @@ export class GitService {
     if (!own) return null;
     const submodules = await this.submoduleConfig(folder, left, 0, undefined, at);
     if (!submodules) return null;
-    return [...own, ...submodules];
+    return [...own.entries, ...submodules];
+  }
+
+  /**
+   * The guard, the files git was told not to look at and the settings of the checkout whose TOP folder this is
+   * (a worktree's folder is one), in two gits for the three of them.
+   */
+  ready(top: string, limit: number | (() => number) = WRITE_BUDGET_MS): Ready {
+    const deadline = Date.now() + (typeof limit === 'number' ? limit : 0);
+    const left = typeof limit === 'function' ? limit : (): number => Math.max(1, deadline - Date.now());
+    const own = this.ownConfig(top, left);
+    const files = this.run(top, MARKED_ARGS, left);
+    const guard = async (): Promise<GuardEnv> => {
+      const [mine, r] = [await own, await files];
+      const subs = mine && r.ok ? await this.submoduleConfig(top, left, 0, undefined, [], withoutTags(r.out)) : null;
+      return this.guardFrom(mine && subs && [...mine.entries, ...subs], top, left);
+    };
+    return {
+      top,
+      guard: guard(),
+      marks: files.then((r) => (r.ok ? markedIn(r.out) : null)),
+      config: own.then((c) => (c?.all ? c.entries : null)),
+    };
+  }
+
+  /** What a setting says there, the last one counts. Undefined: it is not set. Null: it has no value, or git could not say. */
+  private async setting(folder: string, key: string, budgetMs: number, ready?: Ready): Promise<string | null | undefined> {
+    const all = await ready?.config;
+    if (all) return all.filter((e) => e.key.toLowerCase() === key).pop()?.value;
+    const r = await this.run(folder, ['config', '--get', key], budgetMs);
+    return r.ok ? r.out.trim() : r.failure === 'failed' ? undefined : null;
   }
 
   /**
@@ -1149,9 +1240,9 @@ export class GitService {
     folder: string,
     left?: () => number,
     at: readonly string[] = []
-  ): Promise<ScopedConfigEntry[] | null> {
+  ): Promise<{ entries: ScopedConfigEntry[]; all: boolean } | null> {
     const scoped = await this.run(folder, [...at, ...CONFIG_LIST_SCOPED], left);
-    if (scoped.ok) return parseScopedConfig(scoped.out);
+    if (scoped.ok) return { entries: parseScopedConfig(scoped.out), all: true };
 
     const local = await this.run(folder, [...at, ...configListForScope('local')], left);
     if (!local.ok) return null;
@@ -1161,10 +1252,11 @@ export class GitService {
     // the duplication is harmless; it is listed separately for the repository
     // that HAS `extensions.worktreeConfig` on, where the two really differ.
     const worktree = await this.run(folder, [...at, ...configListForScope('worktree')], left);
-    return [
+    const entries = [
       ...parseUnscopedConfig(local.out, 'local'),
       ...(worktree.ok ? parseUnscopedConfig(worktree.out, 'worktree') : []),
     ];
+    return { entries, all: false };
   }
 
   /**
@@ -1199,9 +1291,10 @@ export class GitService {
     left?: () => number,
     depth = 0,
     budget = { left: MAX_SUBMODULES },
-    at: readonly string[] = []
+    at: readonly string[] = [],
+    listing?: string
   ): Promise<ScopedConfigEntry[] | null> {
-    const staged = await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left);
+    const staged = listing === undefined ? await this.run(folder, [...at, 'ls-files', '--stage', '-z'], left) : { ok: true, out: listing };
     if (!staged.ok) return null;
     const paths = gitlinkPaths(staged.out);
     if (paths.length === 0) return [];
@@ -1220,7 +1313,7 @@ export class GitService {
       if (budget.left-- <= 0) return null;
       const own = await this.ownConfig(dir, left);
       if (!own) return null;
-      entries.push(...own);
+      entries.push(...own.entries);
       const nested = await this.submoduleConfig(dir, left, depth + 1, budget);
       if (!nested) return null;
       entries.push(...nested);
@@ -1308,6 +1401,28 @@ export class GitService {
   async deleteBranch(repo: string, branch: unknown, budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
     if (!isBranchName(branch)) return refusedBranch();
     return this.network(repo, ['branch', '-D', branch], budgetMs, { network: false });
+  }
+
+  /**
+   * The commit a rev names now, and what git calls it in the message of a merge, when it
+   * is a branch. `on`: the branch that is checked out here, null for none. Null when the rev names no commit.
+   */
+  async namedCommit(
+    folder: string,
+    rev: unknown,
+    budgetMs = WRITE_BUDGET_MS
+  ): Promise<{ sha: string; called?: string; on: string | null } | null> {
+    if (!isRev(rev)) return null;
+    const r = await this.run(folder, ['rev-parse', `${rev}^{commit}`, '--symbolic-full-name', rev, 'HEAD'], budgetMs);
+    const lines = r.out.trim().split(/\r?\n/);
+    if (!r.ok || lines.length < 2 || !/^[0-9a-f]{40,64}$/.test(lines[0])) return null;
+    // (git prints nothing for a rev that is no name)
+    const m = lines.length === 3 ? /^refs\/(heads|remotes)\/(.+)$/.exec(lines[1]) : null;
+    return {
+      sha: lines[0],
+      on: branchIn(lines[lines.length - 1]),
+      ...(m ? { called: `${m[1] === 'heads' ? 'branch' : 'remote-tracking branch'} '${m[2]}'` } : {}),
+    };
   }
 
   /** The commit a rev names, or null when it names none. */
@@ -1524,51 +1639,65 @@ export class GitService {
    * `asNamed`: every file lands under the name it has on its own branch, whatever the
    * repository's settings say, for `mergeOverwrites` goes by those names. Git otherwise
    * moves what `ref` added in a folder that this branch renamed, and there it can write
-   * over a file nobody looked for (issue 2355). `called`: the branch `ref` was the tip of, for the
-   * merge's message; merging the commit that was checked, it would otherwise name that.
+   * over a file nobody looked for (issue 2355). `checked`: only the settings that `mergeOverwrites` cannot
+   * follow do not count (`asNamedPins`). `called`: what `ref` was the tip of (`branch 'x'`), for the
+   * merge's message; merging the commit that was checked, it would otherwise name that. `ready` and `branch`: what
+   * was asked already, for the check, and the branch checked out here.
    */
   async mergeRef(
     folder: string,
     ref: unknown,
-    opts: { noFf?: boolean; asNamed?: boolean; called?: string } = {},
+    opts: { noFf?: boolean; asNamed?: boolean; checked?: boolean; called?: string; ready?: Ready; branch?: string | null } = {},
     budgetMs = WRITE_BUDGET_MS
   ): Promise<GitWriteResult> {
     if (!isRev(ref)) return refusedBranch();
-    const said = opts.called === undefined ? null : await asUserStep(() => this.mergeTitle(folder, ref, opts.called!, budgetMs));
+    // side by side: none of them needs another
+    const guard = opts.ready?.guard ?? asUserStep(() => this.guardEnv(folder, () => budgetMs));
+    const [said, pins] = await asUserStep(() =>
+      Promise.all([
+        opts.called === undefined ? null : this.mergeTitle(folder, ref, opts.called, budgetMs),
+        opts.asNamed || opts.checked ? this.asNamedPins(folder, budgetMs, opts) : { args: [], config: [] },
+      ])
+    );
+    if (!pins) return refused(NO_BRANCH);
     const args = ['--no-edit', ...(opts.noFf ? ['--no-ff'] : []), ...(said ? ['-m', said] : []), ref];
-    if (!opts.asNamed) return this.network(folder, ['merge', ...args], budgetMs, { network: false });
-    const pins = await asUserStep(() => this.asNamedPins(folder, budgetMs));
-    if (!pins) return refused('git could not say which branch is checked out there');
-    return this.network(folder, ['-c', 'merge.directoryRenames=false', 'merge', ...pins.args, ...args], budgetMs, {
+    const names = opts.asNamed ? ['-c', 'merge.directoryRenames=false'] : [];
+    return this.network(folder, [...names, 'merge', ...pins.args, ...args], budgetMs, {
       network: false,
       config: pins.config,
+      guard,
     });
   }
 
-  /** What git itself would call the merge of that branch here: `Merge branch 'x' into y`. */
-  private async mergeTitle(folder: string, sha: string, branch: string, budgetMs: number): Promise<string> {
+  /** What git itself would call the merge of that here: `Merge branch 'x' into y`. */
+  private async mergeTitle(folder: string, sha: string, called: string, budgetMs: number): Promise<string> {
     const r = await this.run(folder, ['fmt-merge-msg', '--no-log'], budgetMs, undefined, {
-      input: `${sha}\t\tbranch '${branch}' of .\n`,
+      input: `${sha}\t\t${called} of .\n`,
     });
-    return (r.ok && r.out.trim()) || `Merge branch '${branch}'`;
+    return (r.ok && r.out.trim()) || `Merge ${called}`;
   }
 
   /**
    * Two more settings that put a merge's files under other names (measured, issue 2364):
    * `branch.<name>.mergeOptions`, with `-X subtree=<folder>`, and `pull.twohead`, which says how
    * to merge when nobody does. The first can also hold `--no-commit`: a merge git calls
-   * done with nothing committed. Null when git could not say which branch it is.
+   * done with nothing committed. Either can also make a merge commit of a fast-forward, `--ff-only`
+   * or not (measured, issue 2399). Null when git could not say which branch it is.
+   * `known`: what was asked already (`branch`: null for a detached head).
    */
   private async asNamedPins(
     folder: string,
-    budgetMs: number
+    budgetMs: number,
+    known: { ready?: Ready; branch?: string | null } = {}
   ): Promise<{ args: string[]; config: Array<[string, string]> } | null> {
-    const head = await this.run(folder, ['symbolic-ref', '--quiet', 'HEAD'], budgetMs);
-    if (!head.ok && head.failure !== 'failed') return null;
-    const branch = /^refs\/heads\/(.+)$/.exec(head.out.trim())?.[1];
-    const how = await this.run(folder, ['config', '--get', 'pull.twohead'], budgetMs);
-    // not set is a refusal of its own; anything else that went wrong counts as set
-    const set = how.ok ? how.out.trim() : how.failure === 'failed' ? 'ort' : '';
+    const [head, how] = await Promise.all([
+      known.branch === undefined ? this.run(folder, ['symbolic-ref', '--quiet', 'HEAD'], budgetMs) : null,
+      this.setting(folder, 'pull.twohead', budgetMs, known.ready),
+    ]);
+    if (head && !head.ok && head.failure !== 'failed') return null;
+    const branch = head ? branchIn(head.out.trim()) : known.branch;
+    // what could not be read counts as set
+    const set = how === undefined ? 'ort' : (how ?? '');
     return {
       // (`ort` is what `merge-tree` goes by, and git's own choice since 2.34)
       args: set === 'ort' || set === 'recursive' ? [] : ['-s', 'ort'],
@@ -1582,59 +1711,107 @@ export class GitService {
    * `asNamed`: as `mergeRef` with that does it, else as the user's settings say. No
    * `tree`: this git does not know how. Null when it could not say.
    */
-  private async mergedTree(folder: string, ref: string, asNamed: boolean, budgetMs: number): Promise<{ tree?: string } | null> {
-    const deadline = Date.now() + budgetMs;
-    const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
-    if (!guard.env) return null;
+  private async mergedTree(
+    folder: string,
+    ref: string,
+    asNamed: boolean,
+    env: NodeJS.ProcessEnv,
+    budgetMs: number
+  ): Promise<{ tree?: string; stops?: boolean } | null> {
     const r = await this.run(
       folder,
       [...(asNamed ? ['-c', 'merge.directoryRenames=false'] : []), 'merge-tree', '--write-tree', '--no-messages', 'HEAD', ref],
-      Math.max(1, deadline - Date.now()),
-      guard.env
+      budgetMs,
+      env
     );
     if (!r.ok && r.failure !== 'failed') return null;
     // (conflicts are an exit code of 1, with the tree all the same)
-    return { tree: /^([0-9a-f]{40,64})\r?\n/.exec(r.out)?.[1] };
+    const tree = /^([0-9a-f]{40,64})\r?\n/.exec(r.out)?.[1];
+    return tree ? { tree, stops: !r.ok } : {};
   }
 
   /**
-   * What merging `ref` here (`asNamed`) would cost the user without a word (issues 2355
-   * and 2364): files it writes that this branch does not have, where the folder has
+   * What merging `ref` here, or going to that commit (`how`), would cost the user without a word (issues 2355,
+   * 2364 and 2399): files it writes that this branch does not have, where the folder has
    * something by that name that git does not track. In a clean checkout that is a file
    * git ignores, and git counts those as expendable. Which file is ignored, and by what, is not
-   * asked: no setting can make one of them look like nothing. Null when git could not say.
+   * asked: no setting can make one of them look like nothing. In a folder with changes, which only
+   * `exact` is for, also a new file, which git would refuse by itself. Null when git could not say.
    *
    * What it writes is what `mergedTree` has that HEAD has not. A git that cannot make that tree gets
    * `ref` itself instead, which has everything the merge can write and more: a file that
    * only this side removed since the branch was made is then refused as well.
+   *
+   * ⚠️ **ALL OF IT IN THE CHECKOUT'S TOP FOLDER**, wherever `asked` is in it: git names what it writes from there, and a
+   * session can have a subfolder. So the names in the answer start at `top`.
+   *
+   * `within`: a submodule that git takes along (`submodule.recurse`), so those in it go along too.
+   * `ready`: what the step itself needs as well; without it the top folder and the rest are asked here.
    */
-  async mergeOverwrites(folder: string, ref: unknown, budgetMs = WRITE_BUDGET_MS): Promise<MergeLosses | null> {
+  async mergeOverwrites(
+    asked: string,
+    ref: unknown,
+    how: MergeHow = 'named',
+    { budgetMs = WRITE_BUDGET_MS, within = false, ready }: { budgetMs?: number; within?: boolean; ready?: Ready } = {}
+  ): Promise<MergeLosses | null> {
     if (!isRev(ref)) return null;
     const deadline = Date.now() + budgetMs;
     const left = (): number => Math.max(1, deadline - Date.now());
-    const made = await this.mergedTree(folder, ref, true, left());
-    if (!made) return null;
+    const top = ready?.top ?? (await this.root(asked, left()));
+    if (!top) return null;
+    const folder = top;
+    const at = ready ?? this.ready(top, left);
+    const guarded = async (): Promise<NodeJS.ProcessEnv | null> => (await at.guard).env;
+    const read = async (args: string[]): Promise<GitRun | null> => {
+      const env = await guarded();
+      const r = env && (await this.run(folder, args, left(), env));
+      return r && r.ok ? r : null;
+    };
+    let made: { tree?: string; stops?: boolean } = { tree: ref, stops: false };
+    if (how !== 'exact') {
+      const env = await guarded();
+      const m = env && (await this.mergedTree(folder, ref, how === 'named', env, left()));
+      if (!m) return null;
+      made = m;
+    }
     const { tree } = made;
-    const r = await this.run(
-      folder,
-      ['diff-tree', '-r', '--raw', '--no-abbrev', '-z', '--no-renames', '--ignore-submodules=none', 'HEAD', tree ?? ref, '--'],
-      left()
-    );
+    const changes = async (from: string): Promise<GitRun> =>
+      this.run(
+        folder,
+        ['diff-tree', '-r', '--raw', '--no-abbrev', '-z', '--no-renames', '--ignore-submodules=none', from, tree ?? ref, '--'],
+        left()
+      );
+    let r = await changes('HEAD');
+    if (r.failure === 'failed' && how === 'exact') {
+      // a repository with no commit yet: everything is new
+      const none = await this.emptyTreeIfUnborn(folder, left());
+      if (none) r = await changes(none);
+    }
     if (!r.ok) return null;
     // `:<mode> <mode> <blob> <blob> <letter>`, then the name
     const fields = r.out.split('\0');
-    const changed = new Map<string, { how: string; mode: string; oid: string }>();
+    const changed = new Map<string, { how: string; was: string; mode: string; oid: string }>();
     const folders = new Set<string>();
     for (let i = 0; i + 1 < fields.length; i += 2) {
-      const [, mode, , oid, how] = fields[i].split(' ');
+      const [was, mode, , oid, how] = fields[i].split(' ');
       const parts = fields[i + 1].split('/');
-      changed.set(fields[i + 1], { how, mode, oid });
+      changed.set(fields[i + 1], { how, was: was.slice(1), mode, oid });
       for (let n = 1; n < parts.length; n++) folders.add(parts.slice(0, n).join('/'));
     }
 
     /** what lies where the merge writes; `oid`: a plain file, and the text that would replace it */
     const inTheWay = new Map<string, { dir: boolean; oid?: string }>();
-    for (const [file, { how, mode, oid }] of changed) {
+    /** where a folder has to be: is there one, nothing, or something else, which is replaced */
+    const above = new Map<string, 'folder' | 'nothing' | 'else'>();
+    const lead = async (rel: string): Promise<'folder' | 'nothing' | 'else'> => {
+      const known = above.get(rel);
+      if (known) return known;
+      const s = await lies(folder, rel);
+      const is = !s ? 'nothing' : s.isDirectory() ? 'folder' : 'else';
+      above.set(rel, is);
+      return is;
+    };
+    for (const [file, { how, was, mode, oid }] of changed) {
       // Where one side has a file and the other a folder, or a link, git keeps both and
       // gives one of them such a name, and writes over what has it already. (The tree has them.)
       if (!tree && (how === 'T' || folders.has(file))) {
@@ -1643,19 +1820,22 @@ export class GitService {
           if (s) inTheWay.set(`${file}~${side}`, { dir: s.isDirectory() });
         }
       }
-      if (how !== 'A') continue;
+      if (how === 'D') continue;
+      // a file, or a link, where a folder has to be is replaced as well: also where git has a folder that the user deleted
       const parts = file.split('/');
-      // a file, or a link, where a folder has to be is replaced as well
-      for (let i = 1; i <= parts.length; i++) {
+      let is: 'folder' | 'nothing' | 'else' = 'folder';
+      for (let i = 1; i < parts.length && is === 'folder'; i++) {
         const rel = parts.slice(0, i).join('/');
-        const s = await lies(folder, rel);
-        if (!s) break;
-        const whole = i === parts.length;
-        if (whole || !s.isDirectory()) {
-          inTheWay.set(rel, { dir: s.isDirectory(), ...(whole && s.isFile() && mode.startsWith('100') ? { oid } : {}) });
-          break;
-        }
+        is = await lead(rel);
+        if (is !== 'else') continue;
+        // A junction in the place of a tracked folder is one to git, and it writes through it: no loss while the file it
+        // changes is there. (A symbolic link, which is what the other systems have, it replaces: measured, issue 2399.)
+        const there = how !== 'A' && process.platform === 'win32' ? await lies(folder, file) : null;
+        if (there?.isDirectory() !== (was === '160000')) inTheWay.set(rel, { dir: false });
       }
+      if (is !== 'folder' || how !== 'A') continue;
+      const s = await lies(folder, file);
+      if (s) inTheWay.set(file, { dir: s.isDirectory(), ...(s.isFile() && mode.startsWith('100') ? { oid } : {}) });
     }
 
     // What git tracks is no loss: it is in this branch. So a name that changed only its
@@ -1668,25 +1848,21 @@ export class GitService {
     const files = new Set<string>();
     for (let i = 0; i < all.length; i += OVERWRITES_AT_ONCE) {
       const some = all.slice(i, i + OVERWRITES_AT_ONCE);
-      const k = await this.guardedRead(folder, ['ls-files', '-z', '--', ...some], left());
+      const k = await read(['ls-files', '-z', '--', ...some]);
       if (!k) return null;
       const has = new Set(k.out.split('\0'));
       for (const f of some) if (!names.get(f)!.dir && !has.has(f)) files.add(f);
       // of a folder, what in it is not tracked; one that has nothing else is one name, not a list of 100,000
       const dirs = some.filter((f) => names.get(f)!.dir);
       if (dirs.length === 0) continue;
-      const u = await this.guardedRead(
-        folder,
-        ['ls-files', '--others', '--directory', '--no-empty-directory', '-z', '--', ...dirs],
-        left()
-      );
+      const u = await read(['ls-files', '--others', '--directory', '--no-empty-directory', '-z', '--', ...dirs]);
       if (!u) return null;
       for (const f of u.out.split('\0')) if (f !== '') files.add(f.replace(/\/$/, ''));
     }
 
     // Git tracks `config/a` and the disk says `Config`: one file, whatever its letters
     if (files.size > 0 && process.platform !== 'linux') {
-      const k = await this.guardedRead(folder, ['ls-files', '-z'], left());
+      const k = await read(['ls-files', '-z']);
       if (!k) return null;
       const byLetters = new Map(k.out.split('\0').map((n) => [fold(n), n]));
       for (const f of [...files]) {
@@ -1698,26 +1874,58 @@ export class GitService {
     }
 
     // The same text as the one that comes: nothing is written over
-    const keep: string[] = [];
+    const same: string[] = [];
     for (const f of [...files]) {
       const oid = names.get(f)?.oid;
       if (oid === undefined || !(await holdsBlob(folder, f, oid))) continue;
       files.delete(f);
-      keep.push(f);
+      same.push(f);
     }
-    const secret = await this.changedHidden(folder, left());
-    if (!secret) return null;
     // A merge that git refuses resets the ones marked `assume-unchanged`, not those marked `skip-worktree`
-    const others = secret.filter((f) => !changed.has(f));
-    for (let i = 0; i < others.length; i += OVERWRITES_AT_ONCE) {
-      const v = await this.guardedRead(folder, ['ls-files', '-v', '-z', '--', ...others.slice(i, i + OVERWRITES_AT_ONCE)], left());
-      if (!v) return null;
-      for (const l of v.out.split('\0')) if (/^[a-z] /.test(l)) keep.push(l.slice(2));
+    const hiddenOnes = (await at.marks)?.filter((m) => changed.has(m.name) || (how !== 'exact' && m.assumed));
+    if (!hiddenOnes) return null;
+    let secret: string[] = [];
+    if (hiddenOnes.length > 0) {
+      const env = await guarded();
+      const differ = env && (await this.changedOf(folder, hiddenOnes, [], env, left()));
+      if (!differ) return null;
+      secret = differ;
     }
+    const hidden = secret.filter((f) => changed.has(f));
+    const reset = secret.filter((f) => !changed.has(f));
+
+    // A submodule that a file, or a link, takes the place of: git deletes its folder with all that is in it
+    for (const [name, c] of changed) {
+      if (c.was !== '160000' || c.how !== 'T') continue;
+      const env = await guarded();
+      const its = env && (await this.lostWith(path.join(folder, name), env, left));
+      if (!its) return null;
+      for (const f of its) files.add(f === '' ? name : `${name}/${f}`);
+    }
+
+    // One that git takes along to another commit has files of its own in the way
+    let moved: string[] = [];
+    if (how === 'exact') {
+      const subs = [...changed].filter(([, c]) => c.mode === '160000' && c.how !== 'D').map(([name, c]) => ({ name, oid: c.oid }));
+      const out = subs.filter((s) => fs.existsSync(path.join(folder, s.name, '.git')));
+      if (out.length > 0 && (within || (await this.recursesInto(at, left())))) {
+        moved = out.map((s) => s.name);
+        for (const s of out) {
+          const sub = path.join(folder, s.name);
+          const its = await this.mergeOverwrites(sub, s.oid, 'exact', { budgetMs: left(), within: true, ready: this.ready(sub, left) });
+          if (!its) return null;
+          for (const f of its.files) files.add(`${s.name}/${f}`);
+          hidden.push(...its.hidden.map((f) => `${s.name}/${f}`));
+        }
+      }
+    }
+    const found = { top, files: [...files].sort(), hidden, same, reset, moved, strays: [], ...(made.stops === undefined ? {} : { stops: made.stops }) };
+    if (how !== 'named') return found;
 
     // Under the old name of a folder this side renamed: with the user's own settings they are not in that place
     let strays: string[] = [];
-    const usual = tree ? await this.mergedTree(folder, ref, false, left()) : made;
+    const env = await guarded();
+    const usual = tree ? env && (await this.mergedTree(folder, ref, false, env, left())) : made;
     if (!usual) return null;
     if (tree && usual.tree && usual.tree !== tree) {
       const d = await this.run(
@@ -1728,7 +1936,82 @@ export class GitService {
       if (!d.ok) return null;
       strays = d.out.split('\0').filter((f) => f !== '');
     }
-    return { files: [...files].sort(), hidden: secret.filter((f) => changed.has(f)), keep, strays };
+    return { ...found, strays };
+  }
+
+  /** The tree of nothing, when no commit has been made here; null when there is one, or git could not say. */
+  private async emptyTreeIfUnborn(folder: string, budgetMs: number): Promise<string | null> {
+    const head = await this.run(folder, ['rev-parse', '--verify', '--quiet', 'HEAD'], budgetMs);
+    if (head.failure !== 'failed') return null;
+    const none = await this.run(folder, ['hash-object', '-t', 'tree', '--stdin'], budgetMs, undefined, { input: '' });
+    return none.ok ? none.out.trim() : null;
+  }
+
+  /** Do a checkout and a pull take submodules along here? What could not be read is a yes. */
+  private async recursesInto(at: Ready, budgetMs: number): Promise<boolean> {
+    const set = await this.setting(at.top, 'submodule.recurse', budgetMs, at);
+    return set !== undefined && !/^(?:false|no|off|0*)$/i.test(set ?? 'true');
+  }
+
+  /**
+   * What goes when this submodule's folder is deleted: whatever git has nowhere else (measured, issue 2399). Its commits are
+   * in the repository's `.git`, unless its own `.git` is a folder. An empty name: all of it. Null when git could not say.
+   */
+  private async lostWith(dir: string, env: NodeJS.ProcessEnv, left: () => number): Promise<string[] | null> {
+    const s = await lies(dir, '');
+    if (!s) return [];
+    const own = s.isDirectory() ? await lies(dir, '.git') : null;
+    if (!own) return s.isDirectory() && (await fs.promises.readdir(dir)).length === 0 ? [] : [''];
+    if (own.isDirectory()) return [''];
+    const [st, hidden, staged] = await Promise.all([
+      this.run(dir, ['status', '--porcelain', '-z', '--no-renames', '--ignored', '--untracked-files=normal'], left, env),
+      this.changedHidden(dir, left()),
+      this.run(dir, ['ls-files', '--stage', '-z'], left),
+    ]);
+    if (!st.ok || !hidden || !staged.ok) return null;
+    const subs = gitlinkPaths(staged.out);
+    const names = st.out.split('\0').map((l) => l.slice(3).replace(/\/$/, '')).filter((n) => n !== '' && !subs.includes(n));
+    for (const sub of subs) {
+      const its = await this.lostWith(path.join(dir, sub), env, left);
+      if (!its) return null;
+      names.push(...its.map((f) => (f === '' ? sub : `${sub}/${f}`)));
+    }
+    return [...new Set([...names, ...hidden])];
+  }
+
+  /**
+   * Where in which checkout a step is asked for, and what else `rev-parse` can say in the same go: `more`, which
+   * prints `lines` lines. `rest`: those, as far as it came; `all`: it could say them all. `no`: there is no checkout here.
+   */
+  private async placeOf(folder: string, more: readonly string[], lines: number, budgetMs: number): Promise<Place | { no: GitWriteResult }> {
+    const r = await this.run(folder, ['rev-parse', '--show-toplevel', '--show-prefix', ...more], budgetMs);
+    if (r.failure === 'no-exec') return { no: refused('switchboard could not run git here') };
+    const [top, prefix, ...rest] = r.out.split(/\r?\n/);
+    // (each line ends with a break, so there is an empty one after the last)
+    if ((!r.ok && r.failure !== 'failed') || !path.isAbsolute(top) || (r.ok && rest.length !== lines + 1)) {
+      return { no: refused(gitSaid(r.err) ?? 'git could not say where this repository is') };
+    }
+    return { top: path.normalize(top), real: path.join(top, prefix), inside: prefix !== '', rest, all: r.ok };
+  }
+
+  /**
+   * `no`: going to that commit would write over something of the user's, or git could not say: the refusal, with the
+   * names (issue 2399). `moved`: the submodules that go along.
+   */
+  private async lookAt(place: Place, ready: Ready, commit: string, budgetMs: number): Promise<{ no?: GitWriteResult; moved: string[] }> {
+    // (a file that nobody may look at throws)
+    const losses = await this.mergeOverwrites(place.top, commit, 'exact', { budgetMs, ready }).catch(() => null);
+    if (!losses) return { no: refused('git could not say which files that would write over, so nothing was changed'), moved: [] };
+    const hidden = losses.files.length === 0;
+    const files = hidden ? losses.hidden : losses.files;
+    if (files.length === 0) return { moved: losses.moved };
+    return {
+      no: {
+        ...refused('it would write over files of yours that Git does not have, so nothing was changed'),
+        inTheWay: { hidden, ...listed(files), ...(place.inside ? { from: place.top } : {}) },
+      },
+      moved: losses.moved,
+    };
   }
 
   /**
@@ -1941,20 +2224,36 @@ export class GitService {
   async changedHidden(folder: string, budgetMs = WRITE_BUDGET_MS, at: readonly string[] = []): Promise<string[] | null> {
     const guard = await this.guardEnv(folder, () => budgetMs, at);
     if (!guard.env) return null;
-    const env = guard.env;
-    // `<tag> <mode> <blob> <stage>`, a tab, the path. A small letter: assume-unchanged. S: skip-worktree
-    const listed = await this.run(folder, [...at, 'ls-files', '-v', '-s', '-z'], budgetMs, env);
-    if (!listed.ok) return null;
+    const marks = await this.marked(folder, budgetMs, at, guard.env);
+    return marks && this.changedOf(folder, marks, at, guard.env, budgetMs);
+  }
+
+  /** The files git was told not to look at, changed or not. Null when git could not say. */
+  private async marked(
+    folder: string,
+    budgetMs: number,
+    at: readonly string[] = [],
+    env?: NodeJS.ProcessEnv
+  ): Promise<MarkedFile[] | null> {
+    const r = await this.run(folder, [...at, ...MARKED_ARGS], budgetMs, env);
+    return r.ok ? markedIn(r.out) : null;
+  }
+
+  /** ...and the changed ones of these. */
+  private async changedOf(
+    folder: string,
+    marks: readonly MarkedFile[],
+    at: readonly string[],
+    env: NodeJS.ProcessEnv,
+    budgetMs: number
+  ): Promise<string[] | null> {
     const blobs = async (args: string[], input: string): Promise<string[] | null> => {
       const r = await this.run(folder, [...at, 'hash-object', ...args], budgetMs, env, { input });
       return r.ok ? r.out.trim().split('\n') : null;
     };
     const changed: string[] = [];
     const files: Array<{ name: string; oid: string }> = [];
-    for (const l of listed.out.split('\0')) {
-      const m = /^[a-zS] (\d+) ([0-9a-f]+) \d\t([\s\S]+)$/.exec(l);
-      if (!m || m[1] === '160000') continue;
-      const [, mode, oid, name] = m;
+    for (const { name, mode, oid } of marks) {
       const p = path.join(folder, name);
       const now = await fs.promises.lstat(p).catch(() => null);
       if (!now) continue;
@@ -3055,9 +3354,57 @@ export class GitService {
     });
   }
 
-  /** Fast-forward this branch to the remote. See `pullArgs` for why `--ff-only`. */
-  async pull(folder: string, budgetMs = NETWORK_BUDGET_MS): Promise<GitWriteResult> {
-    return this.network(folder, pullArgs(), budgetMs);
+  /**
+   * Fast-forward this branch to the remote. See `pullArgs` for why `--ff-only`.
+   *
+   * In the steps `git pull` has itself (issue 2399): its fetch, then a merge of what that brought. In
+   * between, that commit is looked at, and it is the one that is merged: nothing is fetched twice.
+   */
+  pull(folder: string, budgetMs = NETWORK_BUDGET_MS): Promise<GitWriteResult> {
+    return asUserStep(() => this.pullNow(folder, budgetMs));
+  }
+
+  private async pullNow(folder: string, budgetMs: number): Promise<GitWriteResult> {
+    const deadline = Date.now() + budgetMs;
+    const left = (): number => Math.max(1, deadline - Date.now());
+    // (nothing in these is changed by a fetch)
+    const place = await this.placeOf(folder, ['--git-path', 'FETCH_HEAD', 'HEAD', '--symbolic-full-name', 'HEAD'], 3, left());
+    if ('no' in place) return place.no;
+    const [fetchHead, mine, name] = place.rest;
+    const ready = this.ready(place.top, left);
+    const f = await this.network(folder, ['fetch'], left(), { guard: ready.guard });
+    if (!f.ok) return f;
+    const heads = await this.fetchedHeads(path.resolve(place.real, fetchHead));
+    if (!heads) return refused('git could not say what it fetched, so nothing was changed');
+    if (heads.length === 0) return refused('this branch follows no branch on the remote, or that one is gone');
+    if (heads.length > 1) return refused('this branch follows more than one branch, and switchboard only pulls one');
+    const [sha] = heads;
+    if (place.all && sha === mine) return { ok: true, applied: 1 };
+    const { no, moved } = await this.lookAt(place, ready, sha, left());
+    if (no || moved.length > 0) {
+      const stands = await this.aheadBehind(folder, sha, left());
+      if (stands?.behind === 0) return { ok: true, applied: 1 };
+      // both have moved: git refuses, and nothing is written
+      if (no && !(stands && stands.ahead > 0)) return no;
+    }
+    // (a repository with no commit yet cannot say its branch in the same go)
+    const pins = await this.asNamedPins(folder, left(), { ready, ...(place.all ? { branch: branchIn(name) } : {}) });
+    if (!pins) return refused(NO_BRANCH);
+    const r = await this.network(folder, ['merge', ...pins.args, ...pullArgs(sha)], left(), { config: pins.config, guard: ready.guard });
+    if (!r.ok || moved.length === 0) return r;
+    // the last thing `git pull` does with that setting; the names start at the top
+    return this.network(place.top, ['submodule', 'update', '--recursive', '--checkout', '--', ...moved], left());
+  }
+
+  /** What `git fetch` has just brought for this branch to go to: the lines `git pull` goes by. Null when they could not be read. */
+  private async fetchedHeads(fetchHead: string): Promise<string[] | null> {
+    try {
+      const said = await fs.promises.readFile(fetchHead, 'utf8');
+      const heads = said.split('\n').flatMap((l) => /^([0-9a-f]{40,64})\t\t/.exec(l)?.[1] ?? []);
+      return [...new Set(heads)];
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -3076,10 +3423,39 @@ export class GitService {
     return this.network(folder, pushArgs(opts), budgetMs);
   }
 
-  /** Switch branches. Local, but it goes through the same reporting. */
+  /**
+   * Switch branches. Local, but it goes through the same reporting.
+   *
+   * Git's own `--no-overwrite-ignore` covers a checkout (measured, issue 2399), but it also refuses for a file with the
+   * very text that comes, and says no names we could show.
+   */
   async checkout(folder: string, branch: unknown, budgetMs = WRITE_BUDGET_MS): Promise<GitWriteResult> {
     if (!isBranchName(branch)) return refusedBranch();
-    return this.network(folder, checkoutArgs(branch), budgetMs, { network: false });
+    return asUserStep(async () => {
+      const place = await this.placeOf(folder, [`refs/heads/${branch}^{commit}`], 1, budgetMs);
+      if ('no' in place) return place.no;
+      const ready = this.ready(place.top, () => budgetMs);
+      const goesTo = place.all ? [place.rest[0]] : await this.checkoutGoesTo(folder, branch, budgetMs);
+      if (!goesTo) return refused('git could not say which commit that branch is at');
+      for (const commit of goesTo) {
+        const { no } = await this.lookAt(place, ready, commit, budgetMs);
+        if (no) return no;
+      }
+      return this.network(folder, checkoutArgs(branch, goesTo.length > 0), budgetMs, { network: false, guard: ready.guard });
+    });
+  }
+
+  /**
+   * The commit `git checkout <name>` goes to when there is no branch of that name here: whatever else has it, then one of the
+   * remotes' branches of that name, which it makes a branch of. More than one: several remotes have it, and git chooses or
+   * refuses. Empty: there is none we know of. Null when git could not say.
+   */
+  private async checkoutGoesTo(folder: string, name: string, budgetMs: number): Promise<string[] | null> {
+    const other = await this.run(folder, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`], budgetMs);
+    if (other.ok) return [other.out.trim()];
+    if (other.failure !== 'failed') return null;
+    const r = await this.run(folder, ['for-each-ref', '--format=%(objectname)', `refs/remotes/*/${name}`], budgetMs);
+    return r.ok ? [...new Set(r.out.split(/\r?\n/).filter((l) => l !== ''))] : null;
   }
 
   /** Make a branch — optionally at a commit the graph pointed at — and switch to it. */
@@ -3097,7 +3473,17 @@ export class GitService {
     if (from !== undefined && !isRev(from)) return refusedBranch();
     // `isRev` is a type guard, so `from` is already narrowed to `string |
     // undefined` here — no assertion needed, and lint says so.
-    return this.network(folder, createBranchArgs(name, from), budgetMs, { network: false });
+    const go = (guard?: Promise<GuardEnv>): Promise<GitWriteResult> =>
+      this.network(folder, createBranchArgs(name, from), budgetMs, { network: false, guard });
+    if (from === undefined) return go();
+    return asUserStep(async () => {
+      const place = await this.placeOf(folder, [`${from}^{commit}`], 1, budgetMs);
+      if ('no' in place) return place.no;
+      // a commit that is not there: git says so itself
+      if (!place.all) return go();
+      const ready = this.ready(place.top, () => budgetMs);
+      return (await this.lookAt(place, ready, place.rest[0], budgetMs)).no ?? go(ready.guard);
+    });
   }
 
   /**
@@ -3117,7 +3503,7 @@ export class GitService {
     opts: NetworkOpts
   ): Promise<GitWriteResult> {
     const deadline = Date.now() + budgetMs;
-    const guard = await this.guardEnv(folder, () => Math.max(1, deadline - Date.now()));
+    const guard = await (opts.guard ?? this.guardEnv(folder, () => Math.max(1, deadline - Date.now())));
     if (!guard.env) return refused(guard.reason ?? 'switchboard could not make git safe to run here');
     const base =
       opts.network === false
@@ -3150,6 +3536,9 @@ export class GitService {
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l !== '');
+    // (here that is "Aborting"; the folder is in the line after this one)
+    const inUse = said.findIndex((l) => l.startsWith('error: Refusing to remove the current working directory'));
+    if (inUse >= 0) return refused(`git will not put a file in the place of the folder this session is in: ${said[inUse + 1]}`);
     return refused(said[said.length - 1] ?? 'git refused, and said nothing switchboard could pass on');
   }
 
@@ -3562,7 +3951,7 @@ function pointerOf(from: string | null, to: string | null): SubmodulePointer {
  * arrives WITH its reason (#785): `status()` puts it on the pane and `diff()`
  * throws it, and neither can invent it after the fact.
  */
-type GuardEnv = { env: NodeJS.ProcessEnv; reason?: undefined } | { env: null; reason: string };
+export type GuardEnv = { env: NodeJS.ProcessEnv; reason?: undefined } | { env: null; reason: string };
 
 /**
  * ⚠️ **THE SUBMODULE CAP LANDS HERE TOO, AND THE WORDING ADMITS IT.**

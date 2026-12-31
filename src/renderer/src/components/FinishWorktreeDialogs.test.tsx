@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { initI18nForTests } from '../i18n/test-i18n';
 import i18next from 'i18next';
-import { PullRequestDialog, refusalWords, RemoveWorktreeDialog, UpdateStoppedDialog } from './FinishWorktreeDialogs';
+import { PullRequestDialog, refusalWords, RemoveWorktreeDialog, StepRefusedDialog, UpdateStoppedDialog } from './FinishWorktreeDialogs';
 import type { PullRequestContext, RemoveCheck } from '../../../shared/projects';
 
 declare global {
@@ -352,6 +352,62 @@ describe('UpdateStoppedDialog', () => {
     expect(q('[data-update-words]')?.textContent).toMatch(/another name on main.*still under the old one/);
     expect(q('[data-update-files]')?.textContent).toBe('lib/a.txt');
     expect(q('[data-update-abort]')).toBeNull();
+  });
+
+  it.each([
+    ['here-overwrites', /^Nothing was changed.*would write over them.*Move or rename them first/],
+    ['here-hidden', /^Nothing was changed.*Git was told not to look at them/],
+    ['here-same', /^Nothing was changed.*aborted later, Git would delete these files/],
+  ] as const)('an update that would cost the user a file here says why (%s, issue 2399)', async (code, words) => {
+    await render(
+      <UpdateStoppedDialog
+        branch="feat/x"
+        outcome={{ kind: 'refused', code, files: ['local.cfg'] }}
+        sessionName="Queue fix"
+        onAskSession={() => {}}
+        onAbort={() => {}}
+        onClose={() => {}}
+      />
+    );
+    expect(q('[data-update-words]')?.textContent).toMatch(words);
+    expect(q('[data-update-files]')?.textContent).toBe('local.cfg');
+    // nothing is stopped there: nothing to abort, nothing to resolve
+    expect(q('[data-update-abort]')).toBeNull();
+    expect(q('[data-update-ask-session]')).toBeNull();
+    expect(q('[data-update-from]')).toBeNull();
+  });
+
+  it('the box of a pull or a new branch: its own title, the names, and it opens in the window it is in (issue 2399)', async () => {
+    // a card in a window of its own: rendered by this one, in the document of the other
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const other = frame.contentDocument!;
+    const host = other.createElement('div');
+    other.body.appendChild(host);
+    const there = createRoot(host);
+    let closed = 0;
+    await act(async () =>
+      there.render(
+        <StepRefusedDialog
+          title="Couldn't pull into main"
+          inTheWay={{ hidden: false, files: ['a.cfg', 'b.cfg'], more: 3, from: 'C:/repo' }}
+          onClose={() => void closed++}
+        />
+      )
+    );
+    expect(document.querySelector('[data-testid="update-stopped-dialog"]')).toBeNull();
+    const box = other.querySelector('[data-testid="update-stopped-dialog"]');
+    expect(box?.textContent).toContain("Couldn't pull into main");
+    expect([...other.querySelectorAll('[data-update-files] li')].map((l) => l.textContent)).toEqual(['a.cfg', 'b.cfg']);
+    expect(other.querySelector('[data-update-more]')?.textContent).toBe('… and 3 more');
+    // the session is in a subfolder: where the names start
+    expect(other.querySelector('[data-update-from]')?.textContent).toContain("top folder, C:/repo");
+    expect(other.querySelector('[data-update-words]')?.textContent).toContain('Move or rename them first');
+    const close = [...other.querySelectorAll('button')].find((b) => b.textContent === 'Close');
+    await act(async () => close!.click());
+    expect(closed).toBe(1);
+    await act(async () => there.unmount());
+    frame.remove();
   });
 
   it('files that could not be put back: it says where the copies are (issue 2364)', async () => {

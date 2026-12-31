@@ -53,6 +53,13 @@ export interface GitWriteResult {
    * done. `running`: whether everything it had started has ended is not certain.
    */
   stopped?: 'ended' | 'running';
+  /**
+   * It was not started, for it would write over files of the user's that git does not
+   * have (issue 2399); `hidden`: that git was told not to look at. The first of them, and how many more.
+   * Their names start at the top of the repository, as on the Changes tab; `from`: that folder, when the step was
+   * asked for in a subfolder.
+   */
+  inTheWay?: { hidden: boolean; files: string[]; more?: number; from?: string };
 }
 
 /** A refusal we can state without running anything. */

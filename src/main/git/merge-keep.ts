@@ -1,5 +1,6 @@
-// What a merge into a folder somebody works in would cost them (issues 2355 and 2364), and
-// the files that only a merge which does NOT go through would cost them.
+// What a step that writes into a folder somebody works in would cost them (a merge: issues 2355 and
+// 2364; an update, a pull, another branch: issue 2399), and the files that only a merge which
+// does NOT go through would cost them.
 // `GitService.mergeOverwrites` finds both; this file has the parts that need no git.
 //
 // Measured (git 2.51, `git merge --no-ff`):
@@ -8,6 +9,7 @@
 //    text, which the merge itself does not harm, is then gone;
 //  - a merge git refuses by itself (exit 2) ends in a reset that puts a file marked
 //    `assume-unchanged` back to the committed text, whether the branch touches it or not.
+// A fast-forward and a checkout do only the first of these: when they are refused, nothing has changed.
 //
 // Nobody can say beforehand that git will not refuse (another program may hold a file open), so the
 // files of the last two kinds are copied before the merge starts. On the disk, for the app
@@ -23,16 +25,39 @@ export const SAME_TEXT_MAX_BYTES = 32 * 1024 * 1024;
 /** The folder in the repository's `.git`. */
 export const KEPT_DIR = 'switchboard-kept';
 
+/**
+ * How the folder gets there. `named`: `mergeRef` with `asNamed`. `usual`: a merge as the user's settings
+ * do it. `exact`: it becomes that very commit (a fast-forward, another branch).
+ */
+export type MergeHow = 'named' | 'usual' | 'exact';
+
 export interface MergeLosses {
-  /** what the merge would write over: files and links (whole folders as one name) that git does not have */
+  /** the checkout's top folder, where every name below starts, also when it was asked in a subfolder */
+  top: string;
+  /** what the step would write over: files and links (whole folders as one name) that git does not have */
   files: string[];
-  /** files the merge changes, and the user has too, where git was told not to look at them */
+  /** files the step changes, and the user has too, where git was told not to look at them */
   hidden: string[];
-  /** safe from the merge itself, not from one that does not go through: `keepCopies` first */
-  keep: string[];
+  /** the text that comes is the text that is there. The step does not harm these; an abort of a merge deletes them */
+  same: string[];
+  /** hidden files the merge does not touch, which one that git refuses resets */
+  reset: string[];
+  /** the submodules that go along to another commit (`submodule.recurse`), only for `exact` */
+  moved: string[];
   /** files that stay under the old name of a folder this side renamed, where git's own setting moves them or stops */
   strays: string[];
+  /** will it stop on a conflict? Undefined: this git cannot say, and only an `asNamed` merge writes what was looked at */
+  stops?: boolean;
 }
+
+/** How many names a refusal lists. */
+export const FILES_MAX = 50;
+
+/** The first of these files, and how many more there are. */
+export const listed = (files: readonly string[]): { files: string[]; more?: number } => ({
+  files: files.slice(0, FILES_MAX),
+  ...(files.length > FILES_MAX ? { more: files.length - FILES_MAX } : {}),
+});
 
 export interface Kept {
   dir: string;

@@ -329,6 +329,17 @@ describe('Merge into main locally keeps the user’s own files (issue 2364)', { 
     expect(fs.readFileSync(path.join(elsewhere, 'x.txt'), 'utf8')).toBe('mine\n');
   });
 
+  // (elsewhere the link is a symbolic one, which git would replace: that is refused, `steps-keep.test.ts`)
+  it.runIf(process.platform === 'win32')('a folder of the repository that is a junction: git changes the file through it, and so does the merge', async () => {
+    const elsewhere = path.join(base, 'elsewhere');
+    fs.renameSync(path.join(repo, 'lib'), elsewhere);
+    await linkDir(elsewhere, path.join(repo, 'lib'));
+    brings({ 'lib/1.txt': 'theirs\n' });
+    await merges();
+    expect(fs.readFileSync(path.join(elsewhere, '1.txt'), 'utf8')).toBe('theirs\n');
+    expect(fs.lstatSync(path.join(repo, 'lib')).isSymbolicLink()).toBe(true);
+  });
+
   // Windows; macOS too, but not each of its disks
   it.runIf(process.platform === 'win32')('a name in other letters, of the file or of its folder', async () => {
     ignore('Local.cfg', 'Config/');

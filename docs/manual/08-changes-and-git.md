@@ -413,6 +413,18 @@ half-way with a conflict. A one-click button that left you in the middle of a me
 with no screen in switchboard for finishing it, would be worse than a button that
 declines. So: it tells you, and you deal with it where you normally would.
 
+**It also stops for a file of yours that it would write over.** If the pull brings a file where you
+have one that Git ignores, such as a local settings file, Git itself would write over yours without a
+word. Switchboard looks first, changes nothing, and lists the files in a box (the first 50, and how many more
+there are). Move or rename yours, then pull again. A file with the same text as the one that comes (up
+to 32 MB) is no reason to stop. It also stops when the pull changes a file that you changed too and told Git not to
+look at (`git update-index --assume-unchanged` or `--skip-worktree`), and when it puts a file in the place of a
+submodule that has work of yours in it.
+
+This holds for the whole repository, also when your session is in a subfolder of it: a pull brings files
+everywhere. The names in the box start at the repository's top folder, as they do in the list of changes, and
+the box says which folder that is.
+
 ### Publishing a new branch
 
 A branch you've never pushed has no "upstream", and git refuses to guess which
@@ -424,7 +436,8 @@ press**: switchboard won't publish a branch because you pressed Push once.
 
 On the **History** tab, every commit row has a **⑂** — *"New branch from here"*.
 It asks for a name and starts the branch at that commit, which is what the commit
-graph is for.
+graph is for. Your folder then holds that commit's files, so the same check is made as for
+a pull: if one of them would replace a file that Git ignores, no branch is made and a box lists the files.
 
 Names are checked before git sees them: letters, digits, `.` `_` `/` `-`, and not
 starting with a dash.

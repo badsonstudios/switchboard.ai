@@ -108,7 +108,8 @@ export function fetchArgs(): string[] {
 }
 
 /**
- * Bring the remote's commits INTO this branch.
+ * Bring the remote's commits INTO this branch: what `git merge` is given, once they are fetched
+ * and looked at (`GitService.pull`).
  *
  * ⚠️ **`--ff-only`, AND THAT IS THE WHOLE DESIGN OF THIS BUTTON.** A plain `pull`
  * either merges or rebases depending on the user's config, and both can stop
@@ -118,8 +119,8 @@ export function fetchArgs(): string[] {
  * git says which: *"Not possible to fast-forward"*. That refusal is useful
  * information; a half-finished merge is not.
  */
-export function pullArgs(): string[] {
-  return ['pull', '--ff-only'];
+export function pullArgs(commit: string): string[] {
+  return ['--ff-only', commit];
 }
 
 /**
@@ -139,11 +140,11 @@ export function pushArgs(opts: { setUpstream?: boolean } = {}): string[] {
   return opts.setUpstream ? ['push', '--set-upstream', 'origin', 'HEAD'] : ['push'];
 }
 
-/** Switch branches. */
-export function checkoutArgs(branch: string): string[] {
+/** Switch branches. `known`: we know where that goes; else git is not to find a branch we did not look at. */
+export function checkoutArgs(branch: string, known = true): string[] {
   // `--` so a branch name can never be read as a pathspec, which is the one way
   // `checkout` can quietly do something entirely different from what was asked.
-  return ['checkout', branch, '--'];
+  return ['checkout', ...(known ? [] : ['--no-guess']), branch, '--'];
 }
 
 /**
