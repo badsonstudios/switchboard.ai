@@ -1,5 +1,6 @@
 // The user's answers about folders' own Codex settings (`folder-settings.ts`),
-// in `codex-folders.json` under the app's data folder.
+// in `codex-folders.json` under the app's data folder. The answers about Claude's that
+// the app keeps itself (`claude-folder-settings.ts`) are in a file of their own.
 //
 // AN ANSWER IS FOR ONE REPOSITORY AND ONE TEXT. It holds in the repository's
 // worktrees too, for as long as the settings there are the same; any other text is
@@ -46,9 +47,11 @@ export class FolderDecisions implements FolderAnswers {
   private file: string | undefined;
   private warn: (msg: string, data?: Record<string, unknown>) => void = () => {};
 
+  constructor(private readonly of: { file: string; ai: string } = { file: FOLDER_DECISIONS_FILE, ai: 'Codex' }) {}
+
   /** Without this the answers last as long as the app runs. Never throws. */
   open(dir: string, log: { warn(msg: string, data?: Record<string, unknown>): void }): void {
-    this.file = path.join(dir, FOLDER_DECISIONS_FILE);
+    this.file = path.join(dir, this.of.file);
     this.warn = (msg, data) => log.warn(msg, data);
     this.kept = this.saved = [];
     try {
@@ -56,7 +59,7 @@ export class FolderDecisions implements FolderAnswers {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as { folders?: unknown } | null;
       if (Array.isArray(raw?.folders)) this.kept = this.saved = raw.folders.filter(isKept).map(({ key, folder, digest, use }) => ({ key, folder, digest, use }));
     } catch (err) {
-      this.warn('the answers about Codex folder settings could not be read; folders are asked about again', { error: errorText(err) });
+      this.warn(`the answers about ${this.of.ai} folder settings could not be read; folders are asked about again`, { error: errorText(err) });
     }
   }
 
@@ -80,8 +83,8 @@ export class FolderDecisions implements FolderAnswers {
    */
   list(): FolderSettingsDecision[] {
     const out = new Map<string, FolderSettingsDecision>();
-    for (const { key, folder, digest, use } of this.saved) if (use && this.answer(key, digest) !== 'use') out.set(key, { key, folder, use, returns: true });
-    for (const { key, folder, use } of [...this.kept].reverse()) if (!out.has(key)) out.set(key, { key, folder, use });
+    for (const { key, folder, digest, use } of this.saved) if (use && this.answer(key, digest) !== 'use') out.set(key, { key, ai: this.of.ai, folder, use, returns: true });
+    for (const { key, folder, use } of [...this.kept].reverse()) if (!out.has(key)) out.set(key, { key, ai: this.of.ai, folder, use });
     return [...out.values()];
   }
 
@@ -97,7 +100,7 @@ export class FolderDecisions implements FolderAnswers {
       writeFileDurable(this.file, `${this.file}.tmp`, JSON.stringify({ version: 1, folders: this.kept }, null, 2));
       this.saved = this.kept;
     } catch (err) {
-      this.warn('the answers about Codex folder settings could not be saved; they last until the app closes', { error: errorText(err) });
+      this.warn(`the answers about ${this.of.ai} folder settings could not be saved; they last until the app closes`, { error: errorText(err) });
     }
   }
 }

@@ -20,6 +20,19 @@ import { HookEntry, hookSpawnFor } from './fake-stream-hook';
 import { asDisplayString } from '../../shared/display-string';
 import { slugForCwd } from '../transcripts/paths';
 import { claudeProjectsRoot } from './claude';
+import { FakeTrust, fakeFolderStart, folderWords } from './fake-claude-folder';
+
+const trust = new FakeTrust(path.dirname(claudeProjectsRoot()));
+// a CLI from before the question and the flag: it ends on either
+if (process.env.SWITCHBOARD_FAKE_CLAUDE_OLD && ['--trust-only', '--ignore-persisted-trust'].some((a) => process.argv.includes(a))) {
+  process.stderr.write('error: unknown option\n');
+  process.exit(1);
+}
+if (process.argv.includes('workspace-trust')) {
+  process.stdout.write(`${trust.answer(process.cwd())}\n`);
+  process.exit(0);
+}
+let folder = fakeFolderStart(process.cwd(), process.argv, trust.trusts(process.cwd()));
 
 /**
  * Run one hook the way the real CLI runs it (#313).
@@ -153,6 +166,12 @@ const proto = new FakeStreamProtocol(
     systemPrompt: () => {
       const i = process.argv.indexOf('--append-system-prompt-file');
       return i < 0 ? '' : fs.readFileSync(process.argv[i + 1], 'utf8');
+    },
+    folder: () => folderWords(folder),
+    acceptFolder: (directory) => {
+      const saved = trust.accept(directory);
+      if (!folder.used) folder = fakeFolderStart(process.cwd(), process.argv, true);
+      return saved;
     },
     stderr: (line) => process.stderr.write(line + '\n'),
     exit: (code) => process.exit(code),

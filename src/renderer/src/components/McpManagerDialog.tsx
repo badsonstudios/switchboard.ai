@@ -126,10 +126,12 @@ const SCOPE_ORDER: readonly McpScope[] = ['project', 'local', 'user'];
  * The status word for one row, and the ramp position it paints on.
  *
  * TWO FACTS, ONE COLUMN, and the precedence is the interesting part. Approval
- * BEATS health, because an unapproved `.mcp.json` server is one the CLI has
- * deliberately not connected to — reporting "not connected" for it would be
+ * BEATS health, because `claude mcp list` does not connect to a `.mcp.json`
+ * server nobody has said yes or no to — reporting "not connected" for it would be
  * true and useless, describing the symptom instead of the cause. Health only
- * gets to speak once approval has nothing to say.
+ * gets to speak once approval has nothing to say. A SESSION is another matter:
+ * it starts such a server with the rest of the project's settings, and the row
+ * says so (`mcp.approveHint`).
  *
  * Exported and pure so the precedence is unit-tested rather than asserted
  * through a rendered tree.
@@ -193,15 +195,17 @@ export function runtimeStatus(server: McpRuntimeServer): {
    */
   toggle: 'off' | 'on' | 'none';
 } {
-  // APPROVAL STILL BEATS CONNECTION STATE, exactly as `rowStatus` argues: an
-  // unapproved `.mcp.json` server is one the CLI has deliberately not connected
-  // to, and reporting "not connecting" for it is true and useless — the symptom
-  // instead of the cause. The state comes from the config entry `merge.ts`
-  // folded in, because `mcp_status` has no field for it. Review caught the
-  // version without this: it silently dropped "waiting for your approval" from
-  // the path most sessions are on.
+  // A REJECTION BEATS THE CONNECTION STATE, exactly as `rowStatus` argues. It
+  // comes from the config entry `merge.ts` folded in, because `mcp_status` has no
+  // field for it.
   //
-  // …BUT A PENDING GUESS DOES NOT BEAT WHAT THE SESSION SAYS (#1500). The
+  // A SERVER WITH NO YES OR NO IS WHAT THE SESSION SAYS IT IS. Measured on
+  // 2.1.358: a session lists a project's server only when it uses the project's
+  // settings, and then it starts it; in one that left them out it is not listed at
+  // all. So "connecting" and "not connecting" are the truth here, and "waiting for
+  // you" is not. It keeps its missing switch: that is another lock.
+  //
+  // A PENDING GUESS DOES NOT BEAT WHAT THE SESSION SAYS (#1500) either. The
   // approval is read from files, the status from the CLI that made the call.
   // If the server is connected or wants a sign-in, the CLI started it, so it
   // WAS approved — in a file we did not read, or by the CLI's own
@@ -210,7 +214,7 @@ export function runtimeStatus(server: McpRuntimeServer): {
   // your approval" with 34 tools live beside it, through every Reconnect. The
   // same goes for a stale rejection: a running server was not rejected.
   if (approvalSpeaks(server) && server.approval === 'pending') {
-    return { labelKey: 'mcp.statePending', token: 'pending', toggle: 'none' };
+    return { ...connectionWord(server.status), toggle: 'none' };
   }
   if (approvalSpeaks(server) && server.approval === 'disabled') {
     return { labelKey: 'mcp.stateDisabled', token: 'disabled', toggle: 'none' };
@@ -446,9 +450,8 @@ export function provenRunning(status: McpRuntimeStatus | McpHealth): boolean {
 }
 
 /**
- * Whether a runtime row's approval word ("waiting for your approval", or
- * "turned off" for a rejected server) still stands — only while the session
- * has not shown the server running.
+ * Whether a runtime row's approval (none given yet, or a rejection) still counts —
+ * only while the session has not shown the server running.
  */
 export function approvalSpeaks(server: McpRuntimeServer): boolean {
   if (server.approval !== 'pending' && server.approval !== 'disabled') return false;
@@ -1605,9 +1608,8 @@ export function McpManagerDialog(props: McpManagerDialogProps): React.JSX.Elemen
               {t('mcp.carries', { keys: [...s.envKeys, ...s.headerKeys].join(', ') })}
             </div>
           )}
-          {/* THE HAND-OFF, on the row it applies to. There is no approve verb;
-              what there is, is the CLI's own picker, and Reconnect is how you
-              get to it. Saying so here beats a state word the user cannot act on. */}
+          {/* what follows from that, on the row it applies to: a session starts the
+              server with the rest of the project's settings, or not at all */}
           {s.approval === 'pending' && (
             <div style={{ fontSize: 10, color: 'var(--status-working-ink)', marginBlockStart: 2 }}>
               {t('mcp.approveHint')}

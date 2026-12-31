@@ -577,6 +577,45 @@ contract differs in three ways, each deliberate:
       count by their hash, and not as something to show.
     - `check:codex-folder` asks the real adapter and Codex in CI, with no login and no
       turn.
+  - **Claude sessions ask about a project's own Claude settings** *(2026-12-30)*, by the
+    same card, and by Claude Code's own answer about the folder.
+    `providers/claude-folder-settings.ts` says how a session starts:
+    - *The files first:* `claude-folder-contents.ts` looks where Claude Code takes
+      settings from: `.claude/settings.json`, `settings.local.json` and
+      `scheduled_tasks.json` of the session's folder, plugins in its `.claude/skills`
+      (a folder with a `.claude-plugin`), `.mcp.json` there and in every folder above,
+      skills, commands and agents up to the repository's root and in a worktree's main checkout. With nothing in them to
+      decide about, the session starts as ever and Claude Code is asked nothing. What is
+      plain (a model, a refusal, a skill that only instructs) is a short list; a key that
+      is not on it counts.
+    - *The card shows what a yes is for*, which is the whole project: also the settings of
+      the folders above in the repository, and the name of whatever else is in a `.claude`
+      (workflows, a file we do not know, a plugin of another folder). These alone are no
+      question.
+    - *Then Claude Code:* `workspace-trust --json --trust-only` with the user's settings
+      alone. Trusted: as ever, no argument different, and not asked again while the app
+      runs. A "no" is shared while it is on its way and for 5 seconds, so that twenty
+      sessions coming back at once ask once for each project.
+    - *Not trusted:* `--ignore-persisted-trust`. The user's hooks, our own and our tool
+      server stay on; the user's local tool servers are off too, which the card says. The
+      project's tool servers go by name into `disabledMcpjsonServers` of the settings we
+      hand over: a user's own setting may approve servers by name, or all of them, and
+      that is no answer about this project's.
+    - *"Use them"* is handed over as `workspaceTrust` in `initialize`
+      (`SpawnRecipe.acceptFolder`), and Claude Code saves it for the project and its
+      worktrees. The app never writes that file. It clears the notice on every card of
+      the project. *"Leave them out"* is kept by the app for exactly that text
+      (`claude-folders.json`).
+    - *No answer about trust* (an older CLI, one that fails, one nobody can read), or a
+      `.mcp.json` whose servers cannot be named:
+      `--setting-sources user`, and the card says what that leaves out as well. The newer
+      option never goes to a CLI that has not answered, because an unknown one ends the
+      session. A yes is kept by the app then, for exactly that text, and so it is for the
+      home folder, which Claude Code does not remember.
+    - *Known:* Claude Code loads a plugin of the project's before it takes the yes, so
+      the plugin is there from the next session on.
+    - `check:claude-folder` drives the real CLI in CI, one version of it from npm, with a
+      service that stands in: no login and no turn.
   - **Registration:** after Claude, so Claude stays the first and default
     provider, and only when `npx` is on PATH (a PATH scan, no child process).
     That is nearly every machine with Node, Codex installed or not; with no

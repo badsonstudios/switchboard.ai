@@ -671,14 +671,15 @@ describe('reconnect — the pane does not decide what it means', () => {
     expect(text()).toContain('not running');
   });
 
-  it('points a pending project server at it, since there is no approve verb', async () => {
+  it('is not what a project server with no yes or no waits for: a session starts it with the rest', async () => {
     listAnswer = (folder) => ({
       folder,
       servers: [server({ name: 'shared', scope: 'project', approval: 'pending' })],
       unreadable: [],
     });
     await mount();
-    expect(text()).toContain('use Reconnect below');
+    expect(text()).not.toContain('use Reconnect below');
+    expect(text()).toContain("A session here starts it once you use this project's own settings.");
   });
 });
 
@@ -707,7 +708,7 @@ describe('resetting project approvals', () => {
   it('warns what it does before doing it — it is project-wide and blunt', async () => {
     await withProject();
     await click(button('Reset approvals'));
-    expect(text()).toContain('ask about every shared server again');
+    expect(text()).toContain('clears every yes and no you gave');
     expect(calls.filter((c) => c.channel === 'resetApprovals')).toHaveLength(0);
     await click(button('Reset them'));
     expect(calls.filter((c) => c.channel === 'resetApprovals')[0].args).toEqual(['C:/p/acme']);
@@ -1251,24 +1252,28 @@ describe('a transient poll failure does not throw away a good list', () => {
   });
 });
 
-describe('approval beats connection state on the runtime path while the server is not running', () => {
-  it('says "waiting for your approval" rather than reporting the symptom', async () => {
-    // The precedence `rowStatus` documents at length, which the first runtime
-    // renderer silently dropped: an unapproved `.mcp.json` server is one the CLI
-    // deliberately has not connected to, so "not connecting" describes the
-    // symptom instead of the cause. Only while the session has NOT shown it
-    // running (#1500) — here, still `pending`.
-    useStatus(ok([runtimeServer({ name: 'shared', scope: 'project', status: 'pending', approval: 'pending' })]));
+describe('a server with no yes or no is what the session says it is', () => {
+  it.each([['pending', 'connecting…'], ['failed', 'not connecting']] as const)('%s reads "%s", and nobody is waited for', async (status, word) => {
+    // Measured on 2.1.358: a session lists a project's server only when it uses the
+    // project's settings, and then it starts it.
+    useStatus(ok([runtimeServer({ name: 'shared', scope: 'project', status, approval: 'pending' })]));
     await mount();
-    expect(rowFor('shared').dataset.mcpState).toBe('pending');
-    expect(text()).toContain('waiting for your approval');
+    expect(rowFor('shared').textContent).toContain(word);
+    expect(text()).not.toContain('no yes or no from you');
+  });
+
+  it('with no session to ask, the row says that there is no answer yet, and what a session does then', async () => {
+    listAnswer = (folder) => ({ folder, servers: [server({ name: 'shared', scope: 'project', approval: 'pending' })], unreadable: [] });
+    await mount();
+    expect(rowFor('shared').textContent).toContain('no yes or no from you yet');
+    expect(rowFor('shared').textContent).toContain("A session here starts it once you use this project's own settings. A session that leaves them out does not.");
   });
 });
 
 describe('a live status beats a pending approval guess (#1500)', () => {
-  it('THE ASHENFALL ROW: connected with tools reads "connected", not "waiting for your approval"', async () => {
+  it('THE ASHENFALL ROW: connected with tools reads "connected", not "no yes or no yet"', async () => {
     // Dan's `ado`: approved in `.claude/settings.local.json`, 34 tools live,
-    // and the row said "waiting for your approval" through every Reconnect.
+    // and the row said it was waiting for him through every Reconnect.
     useStatus(
       ok([
         runtimeServer({
@@ -1282,7 +1287,7 @@ describe('a live status beats a pending approval guess (#1500)', () => {
     );
     await mount();
     expect(rowFor('ado').dataset.mcpState).toBe('connected');
-    expect(text()).not.toContain('waiting for your approval');
+    expect(text()).not.toContain('no yes or no from you');
     // and, being a working row, it gets its ordinary switch back
     expect(button('Turn off')).not.toBeNull();
   });
@@ -1290,10 +1295,10 @@ describe('a live status beats a pending approval guess (#1500)', () => {
   it.each([
     ['connected', 'connected', 'off'],
     // `failed` is not proof the CLI started it (see `provenRunning`)
-    ['failed', 'pending', 'none'],
+    ['failed', 'failed', 'none'],
     ['needs-auth', 'pending', 'off'],
     ['pending', 'pending', 'none'],
-    ['unknown', 'pending', 'none'],
+    ['unknown', 'unknown', 'none'],
   ])('a pending approval with status %s reads as %s (switch %s)', (status, token, toggle) => {
     const r = runtimeStatus(runtimeServer({ name: 'x', approval: 'pending', status: status as never }));
     expect(r.token).toBe(token);
@@ -1766,17 +1771,16 @@ describe('the two off-switches must not be confused (found in review)', () => {
     expect(labels).not.toContain('Turn on');
   });
 
-  it('offers NO toggle on a row still waiting for approval', async () => {
-    // Reachable today. Pressing Turn off here writes a persistent entry that
-    // Reset approvals will NOT undo, while the row keeps saying "waiting for
-    // your approval" — a second lock closing with no feedback at all.
+  it('offers NO toggle on a row with no yes or no, until it runs', async () => {
+    // Pressing Turn off here writes a persistent entry that Reset approvals will
+    // NOT undo — a second lock closing with no feedback at all.
     useStatus(ok([runtimeServer({ name: 'shared', scope: 'project', approval: 'pending', status: 'pending' })]));
     await mount();
     const labels = Array.from(rowFor('shared').querySelectorAll('button')).map((b) =>
       b.textContent?.trim()
     );
     expect(labels).not.toContain('Turn off');
-    expect(text()).toContain('waiting for your approval');
+    expect(text()).toContain('connecting…');
   });
 
   it('DOES offer it once approval has nothing to say', async () => {

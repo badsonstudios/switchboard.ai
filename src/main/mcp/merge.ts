@@ -107,10 +107,9 @@ export function enrichRuntime(
       // APPROVAL COMES FROM THE FILE AND ONLY THE FILE. `mcp_status` has no
       // field for it — `claude-mcp-config.ts` derives it from the settings
       // files and `~/.claude.json` the way the CLI does (#1500), and the dialog
-      // lets a status that proves the server running outrank it. Without carrying it across, "waiting for your approval" would
-      // stop rendering on the path most sessions are on, and an unapproved
-      // `.mcp.json` server would report "not connected" — the symptom instead
-      // of the cause, which is the precedence `rowStatus` documents at length.
+      // shows what the session says for one with no yes or no. Without carrying it
+      // across, a declined server would report "not connected", the symptom
+      // instead of the cause, and a row would offer a switch that is not its lock.
       approval: c.approval,
     };
   });

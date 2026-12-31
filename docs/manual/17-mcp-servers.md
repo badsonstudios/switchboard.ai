@@ -118,7 +118,7 @@ broken. You're seeing what's on disk rather than what the session has.
 | **connecting…** | Still shaking hands. Normal for a few seconds after a session starts |
 | **not connecting** | It tried and couldn't — a wrong command, a server that isn't running, a network it can't reach |
 | **needs sign-in** | It's waiting for you to authorise it — see **Signing in to a server** |
-| **waiting for your approval** | See below |
+| **no yes or no from you yet** | See below |
 | **turned off** | Switched off for this project — by you with **Turn off**, or by declining a shared server |
 | **status unknown** | We haven't heard back yet, or couldn't tell |
 
@@ -131,11 +131,10 @@ expected.** Servers connect a few seconds after the session comes up, and the
 panel re-checks on its own until they settle — you don't need to close and
 reopen it.
 
-**"waiting for your approval" only happens to shared project servers.** When a
-repo carries its own `.mcp.json`, Claude Code won't connect to it just because
-you cloned the repo — someone else wrote that file, and it can start a program
-on your machine. It waits for you to say yes. See **Approving a shared server**
-below.
+**"no yes or no from you yet" only happens to shared project servers**, the ones in
+a repo's own `.mcp.json`, when no session has started the server. It means that
+Claude Code has no answer from you about this one server. See **Approving a shared
+server** below.
 
 On a session that isn't running, the status column takes longer to fill in, and
 that's deliberate: with no session to ask, switchboard has to connect to every
@@ -314,11 +313,15 @@ You have three ways, and none of them needs a restart any more:
 ## Approving a shared server
 
 **Approving is not the same as turning on**, even though they sound alike.
-*Turn off* is your switch for a server you already trust. *Approval* is the
-question Claude Code asks before it will run a server a repo brought with it —
-someone else wrote that file. So **Turn on** won't approve a shared server:
-click **Reconnect** on its row and answer Claude Code's own picker in the
-session.
+*Turn off* is your switch for a server you already use. *Approval* is about a server
+a repo brought with it, in its `.mcp.json`.
+
+**In a session here, a shared server starts once you use the project's own
+settings.** The session's card asks you about them, all together: see
+[A project with Claude settings of its own](04-approvals-and-autonomy.md#a-project-with-claude-settings-of-its-own).
+A session that leaves them out does not start the server, and does not list it. In a
+terminal, Claude Code also asks about each shared server by itself. A no you gave there
+counts here as well: the server stays **turned off**.
 
 **Where your yes is kept.** Claude Code saves it in the project's
 `.claude/settings.local.json` (older versions kept it in your home folder's
@@ -328,14 +331,15 @@ approves every shared server at once. The project's **committed**
 `.claude/settings.json` can say no to a server but can't say yes for you: a repo
 doesn't get to approve the programs it brings with it.
 
-**A server that is actually running never says "waiting for your approval".**
-If the session reports it connected, or asking you to sign in, Claude Code has
-started it, so it was approved. The row shows what the session says.
+**When a running session has started the server, the row shows what the session
+says**: connected, connecting, or asking you to sign in. That is so with and without a
+yes for this one server.
 
 If you want to be asked about *all* the project's shared servers again — because
 you said no to one by mistake, or the repo's `.mcp.json` has changed — click
 **Reset approvals**. It asks first. This clears every yes and every no for this
-project at once; it doesn't approve anything by itself.
+project's shared servers at once. A server you had said no to can start again in the
+sessions that use the project's settings.
 
 ## When something's wrong
 

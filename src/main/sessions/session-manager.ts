@@ -401,9 +401,12 @@ export class SessionManager {
    * What the AIs have to read before a session can start in `folder`, by AI. Asked
    * before `create`, which waits for nothing. `undefined`: there is nothing to wait for.
    * Never rejects: an AI without an answer here starts as `buildSpawn` sees fit.
+   * `ai`: the one the session will run, where that is known; no other is asked then.
    */
-  lookBefore(folder: string): Promise<ReadonlyMap<string, unknown>> | undefined {
-    const looks = this.registry.list('provider-adapter').flatMap((a) => {
+  lookBefore(folder: string, ai?: string): Promise<ReadonlyMap<string, unknown>> | undefined {
+    const all = this.registry.list('provider-adapter');
+    const only = all.filter((a) => a.manifest.id === ai);
+    const looks = (only.length > 0 ? only : all).flatMap((a) => {
       try {
         const look = a.lookBefore?.(folder);
         return look ? [look.then((got) => [[a.manifest.id, got] as const], () => [])] : [];
@@ -697,14 +700,16 @@ export class SessionManager {
     // path an engine frame does. Undefined for a byte-only handle and after the
     // session is gone, when a loopback is a no-op.
     let pump: ((m: Record<string, unknown>) => void) | undefined;
-    const controls = this.controlsFor(id, adapter.capabilities?.controls, !!proc.onMessage, (frame) => {
+    const loopback = (frame: Record<string, unknown>): void => {
       if (this.handles.has(id)) pump?.(frame);
-    });
+    };
+    const controls = this.controlsFor(id, adapter.capabilities?.controls, !!proc.onMessage, loopback, recipe.acceptFolder);
     if (controls) this.sessionControls.set(id, { controls, ai: adapter.manifest.displayName });
     // The AI's suggested next prompt (#1635), asked for NOW: before this
     // returns, so before any prompt can be written to the session. An AI that
     // declares no such control is simply not asked.
     if (controls?.promptSuggestions) this.enablePromptSuggestions(id, controls.promptSuggestions);
+    if (recipe.acceptFolder) controls?.acceptFolder?.();
 
     // Stream mode's lifecycle wiring (P2-E18-05). Two things happen here that
     // have no PTY equivalent, and both rest on the same measurement: the CLI
@@ -1279,7 +1284,8 @@ export class SessionManager {
     id: string,
     cap: ControlCapability | undefined,
     typed: boolean,
-    loopback: (frame: Record<string, unknown>) => void
+    loopback: (frame: Record<string, unknown>) => void,
+    acceptFolder: SpawnRecipe['acceptFolder']
   ): SessionControls | undefined {
     if (!cap) {
       // Said only for a handle that carries typed messages, as the translator's
@@ -1288,7 +1294,7 @@ export class SessionManager {
       return undefined;
     }
     try {
-      return cap.createControls({ id, send: (frame) => this.sendToTransport(id, frame), loopback });
+      return cap.createControls({ id, send: (frame) => this.sendToTransport(id, frame), loopback, ...(acceptFolder ? { acceptFolder } : {}) });
     } catch (err) {
       this.log.error('session controls could not be created', { sessionId: id, error: errorText(err) });
       return undefined;

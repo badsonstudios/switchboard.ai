@@ -653,7 +653,9 @@ an **ask** session in that folder won't ask you about file changes. That isn't a
 fault: it's your settings speaking, and Switchboard never overrides them or
 changes those files. If a session isn't asking about something you expected it
 to, check those files for an allow rule (`/permissions` in a Claude Code session
-lists them), and check the mode chip for **allow all**.
+lists them), and check the mode chip for **allow all**. The project's own settings
+count once you use them: see
+[A project with Claude settings of its own](#a-project-with-claude-settings-of-its-own).
 
 > **⚠️ This changed, and it changed in the direction of FEWER prompts.**
 > Switchboard used to keep its own table of which tools to stop for, because of
@@ -679,6 +681,63 @@ lists them), and check the mode chip for **allow all**.
 > — it could not answer some questions at all, and Claude Code asked you a second
 > time in the terminal when it tried. Removing the terminal removed both halves.
 > See [Direct mode](12-direct-mode.md).
+
+### A project with Claude settings of its own
+
+A project can bring its own settings for Claude Code: hooks, tool servers, allow
+rules, prompts that start at a set time, plugins, skills and more. They are in its
+`.claude` folder and in `.mcp.json`.
+
+**If you have not trusted the folder in Claude Code yet, the session opens without
+them, and its card shows what they are.** It is not held up, and neither is a worker
+session that a PM starts there. If you have trusted the folder, everything is as ever
+and there is no notice.
+
+The notice lists the programs the settings would start and the servers they would
+connect to, with the exact command, and prompts that start at a set time. Then comes
+every other setting with its value, an environment and addresses first, and then the
+names of the other files and folders in `.claude`, whose contents it does not show or
+does not show in full. When there is more than fits, it says so, and
+**Show all of it** opens the rest. A line break shows as `↵`, and a character you could
+not see as its number, like `<U+200B>`. You have two choices:
+
+- **Use them and open the session again.** The session closes and opens again with the
+  settings, and the conversation goes on. If it is busy, you are asked first.
+- **Leave them out.** The session goes on as it is, and the notice is gone.
+
+Good to know:
+
+- **"Use them" is the same answer as trusting the folder in Claude Code in a
+  terminal.** Claude Code keeps it itself. It holds for the whole project and its
+  worktrees, here and in a terminal: settings in other folders of the project count
+  then as well. You are not asked again when any of them change. In a session that
+  started in a folder further down, the notice also shows the settings of the folders
+  above it.
+- **A plugin in the project's `.claude/skills` comes one session later.** It is not yet
+  in the session that opens again with "Use them", but it is in the next one that starts
+  there.
+- **"Leave them out" is for the settings as they are now.** Switchboard keeps that
+  answer. When the settings change, you are asked again. To take it back, go to
+  **Settings → AIs → Folders with Codex or Claude settings of their own** and press
+  **Ask again**.
+- **While they are left out, your own tool servers that run on this computer are off
+  in that session too.** Claude Code leaves both out together. Servers on the web, and
+  your own hooks and settings, stay on, and so does what Switchboard gives a session.
+- **The project's `CLAUDE.md` is still read.** So are skills and agents that are
+  nothing but instructions, and those are no reason to ask. Neither are settings that
+  only pick a model or say what is refused.
+- **One answer is enough for a project.** With several sessions open there, "Use them"
+  takes the notice off all their cards. The sessions that were already open get the
+  settings when they next start.
+- **Only you can answer, in the app.** A PM or another session cannot, and there is no
+  button for it in a notification.
+- **Settings that cannot be read are left out**, and so are settings that are too large
+  or too many to show. The card says which it was, and what to do.
+- **With an older Claude Code, when it gives no answer, or when the project's tool
+  servers cannot be read,** the project's `CLAUDE.md`, skills and agents are off as
+  well, and your own tool servers stay on. The card says so. If your Claude Code is an
+  older one, update it and start the session again. Until then Switchboard keeps a "Use them" itself, for the settings as they are now. It does
+  the same for your home folder, which Claude Code does not remember.
 
 ### When Claude Code's auto mode blocked a step
 

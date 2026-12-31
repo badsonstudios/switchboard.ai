@@ -22,7 +22,7 @@ page at a time.
 | [Sessions](02-sessions.md) | Creating, naming, resuming, opening a conversation you had before, what each status word means and dismissing 'waiting', the three looks of the list, suspending, closing sessions, and how sessions read each other's work and send each other messages |
 | [The Sessions list](34-sessions-list.md) | What is in the column on the left, from top to bottom: what needs you, your projects with their PMs, running work and your own sessions, and your plain sessions. What a project's heading and a PM's row say and what a click on them does, sessions under other sessions, helpers, moving a project, the keys |
 | [The session view](03-session-view.md) | Reading the conversation, folded steps, pictures and mock-ups in replies, Prompt History, sticky notes and waiting notes, the prompt box, detail levels, cost and the context meter |
-| [Approvals & autonomy](04-approvals-and-autonomy.md) | Allowing/denying tool use, answering Claude's questions, the four autonomy modes |
+| [Approvals & autonomy](04-approvals-and-autonomy.md) | Allowing/denying tool use, answering Claude's questions, the four autonomy modes, a project with Claude settings of its own |
 | [Slash commands](05-slash-commands.md) | `/clear`, `/compact`, autocomplete, the Clear and Compact buttons, the ⋯ menu |
 | [Direct mode](12-direct-mode.md) | How sessions talk to Claude: fixes the `.claude` double-prompt, costs you the terminal |
 | [Choosing a model](18-model.md) | Switching a session between Opus, Sonnet and Haiku mid-conversation — the one-click menu on the model name and the fuller `/model` picker, why the tick is sometimes missing, and the effort button that sets how hard the model thinks |

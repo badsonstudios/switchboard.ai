@@ -250,6 +250,10 @@ export interface FakeStreamHost {
   commands?(): string[];
   /** what the launch added to the system prompt (issue 2145), for `!system-prompt` */
   systemPrompt?(): string;
+  /** what this session has of the project's own settings, for `!folder` */
+  folder?(): string;
+  /** the user's yes to the folder, in `initialize`; true when it is saved */
+  acceptFolder?(directory: string): boolean;
   /** for `!slowedit`, which runs until a test puts a file down */
   exists?(absPath: string): boolean;
   stderr(line: string): void;
@@ -787,6 +791,11 @@ export class FakeStreamProtocol {
     // what this launch added to the system prompt (issue 2145)
     if (text === '!system-prompt') {
       this.emitAssistantText(`FAKE-SYSTEM: ${this.host.systemPrompt?.() ?? ''}`);
+      this.emitResult();
+      return;
+    }
+    if (text === '!folder') {
+      this.emitAssistantText(this.host.folder?.() ?? '');
       this.emitResult();
       return;
     }
@@ -1956,11 +1965,14 @@ export class FakeStreamProtocol {
       // command list (issue 2145) must not switch them off
       const wanted = (req as { promptSuggestions?: unknown }).promptSuggestions;
       if (wanted !== undefined) this.promptSuggestions = wanted === true;
+      const trust = (req as { workspaceTrust?: { accepted?: unknown; directory?: unknown } }).workspaceTrust;
+      const recorded = trust?.accepted === true && typeof trust.directory === 'string' ? this.host.acceptFolder?.(trust.directory) === true : undefined;
       this.emit({
         type: 'control_response',
         response: { subtype: 'success', request_id: requestId, response: {
             commands: ['clear', 'compact', ...(this.host.commands?.() ?? [])].map((name) => ({ name, description: '' })),
             models: FAKE_MODELS,
+            ...(recorded === undefined ? {} : { workspace_trust_recorded: recorded }),
           },
         },
       });

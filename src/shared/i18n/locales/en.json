@@ -3497,7 +3497,7 @@
     "stateConnecting": "connecting…",
     "stateNeedsAuth": "needs sign-in",
     "stateFailed": "not connecting",
-    "statePending": "waiting for your approval",
+    "statePending": "no yes or no from you yet",
     "stateDisabled": "turned off",
     "stateUnknown": "status unknown",
     "scope": {
@@ -3522,12 +3522,12 @@
     "removing": "Removing…",
     "removed": "Removed {name}.",
     "added": "Added {name}.",
-    "approveHint": "To approve it, use Reconnect below and answer in the session.",
+    "approveHint": "A session here starts it once you use this project's own settings. A session that leaves them out does not.",
     "resetApprovals": "Reset approvals",
-    "resetConfirmPrompt": "This makes the session ask about every shared server again.",
+    "resetConfirmPrompt": "This clears every yes and no you gave for this project's shared servers.",
     "resetConfirm": "Reset them",
     "resetting": "Resetting…",
-    "approvalsReset": "Approvals reset. The session will ask about shared servers again.",
+    "approvalsReset": "Approvals reset. Claude Code has no yes or no from you for this project's shared servers any more.",
     "reconnecting": "Reconnecting…",
     "error": {
       "noCli": "Could not find the claude command. Check that Claude Code is installed and on your PATH.",
@@ -4134,14 +4134,14 @@
     }
   },
   "folderSettings": {
-    "title": "Folders with Codex settings of their own",
-    "blurb": "A project can bring settings for Codex in a “.codex” folder. The card of a session there shows them, and you choose whether to use them. These are your answers.",
+    "title": "Folders with Codex or Claude settings of their own",
+    "blurb": "A project can bring settings for Codex in a “.codex” folder, and for Claude in “.claude” and “.mcp.json”. The card of a session there shows them, and you choose whether to use them. These are the answers this app keeps. A yes for Claude is usually not here: Claude Code keeps it itself.",
     "none": "No answers yet.",
     "used": "used",
     "leftOut": "left out",
     "returns": "to be asked about again, but that could not be saved: when switchboard.ai next starts, your yes counts again. “Ask again” tries once more",
     "askAgain": "Ask again",
-    "askAgainNamed": "Ask again about {folder}",
+    "askAgainNamed": "Ask again about {folder} ({ai})",
     "line": "This folder brings its own {ai} settings. They are not used.",
     "unreadable": "This folder brings its own {ai} settings. They could not be read, so they are not used.",
     "tooLarge": "This folder brings its own {ai} settings. They are too large to show here, so they are not used.",
@@ -4162,6 +4162,14 @@
     "leaveHint": "The session goes on without them, and is not asked again until they change",
     "gotItHint": "Hides this until a session starts here again",
     "failed": "That was not kept. Nothing has changed.",
+    "claude": {
+      "decideThere": "Look at the files first. To use them, start Claude Code itself in this folder, in a terminal, and say there that you trust it. You are not asked again after that, also when they change.",
+      "update": "This only works with a current Claude Code: update it first if it is an older one.",
+      "yesIsFor": "“Use them” is the same answer as trusting the folder in Claude Code in a terminal. It holds for the whole project and its worktrees: settings in its other folders count then as well, and you are not asked again when any of them change. The project is",
+      "servers": "Your own tool servers that run on this computer are off in this session too.",
+      "files": "Files and folders whose contents are not all shown here:",
+      "project": "The project's CLAUDE.md, skills and agents are off in this session too."
+    },
     "reopenConfirm": "Open “{title}” again? What it is doing now stops; the conversation is kept."
   },
   "claudeExtraArgs": {
@@ -4455,7 +4463,7 @@
       "status-polling": "outage, down, incident, service, network, health",
       "ais": "claude, codex, gemini, provider, install, sign in, log in, account, add an ai, cli, agent",
       "ais-default": "default ai, provider, claude, codex, gemini",
-      "codex-folders": "project settings, repository, trust, mcp, hooks, config, .codex",
+      "codex-folders": "project settings, repository, trust, mcp, hooks, config, .codex, .claude, .mcp.json",
       "claude-extra-args": "flags, arguments, parameters, cli, switches",
       "needs-you-sound": "beep, chime, ding, noise, alert, audio, bell, mute, disable notifications",
       "app-badge": "taskbar, dock, number, counter, icon",

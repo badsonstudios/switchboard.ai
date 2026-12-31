@@ -181,6 +181,11 @@ export interface SessionControls {
   slashCommands?: SlashCommandControl;
   mcp?: McpControl;
   promptSuggestions?: PromptSuggestionControl;
+  /**
+   * Hand over the user's yes to the folder, unless `promptSuggestions.enable` already
+   * has. Called once, at the spawn and right after that one. Plumbing.
+   */
+  acceptFolder?(): void;
   remoteControl?: RemoteControlControl;
   /**
    * Send one user turn. Plumbing rather than a declared control — every engine
@@ -237,6 +242,8 @@ export interface ControlSession {
    * need not supply it.
    */
   loopback?(frame: Record<string, unknown>): void;
+  /** `SpawnRecipe.acceptFolder`: the user's yes to this folder, and who hears whether it was kept */
+  readonly acceptFolder?: { directory: string; saved(ok: boolean): void };
 }
 
 /** The adapter capability: how a provider builds one session's controls. */

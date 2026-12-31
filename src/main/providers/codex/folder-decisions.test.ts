@@ -44,8 +44,8 @@ describe('FolderDecisions', () => {
     d.decide(ask('one', 'b'), true);
     d.decide(ask('two', 'a'), false);
     expect(d.list()).toEqual([
-      { key: 'a', folder: 'A', use: false },
-      { key: 'b', folder: 'B', use: true },
+      { key: 'a', ai: 'Codex', folder: 'A', use: false },
+      { key: 'b', ai: 'Codex', folder: 'B', use: true },
     ]);
     d.forget('a');
     expect(opened().list().map((x) => x.key)).toEqual(['b']);
@@ -87,7 +87,7 @@ describe('FolderDecisions', () => {
     // asked about again now...
     expect(d.answer('c:/repo', 'one')).toBeUndefined();
     // ...and it is no secret what the next start of the app would find
-    expect(d.list()).toEqual([{ key: 'c:/repo', folder: 'C:/REPO', use: true, returns: true }]);
+    expect(d.list()).toEqual([{ key: 'c:/repo', ai: 'Codex', folder: 'C:/REPO', use: true, returns: true }]);
     expect(opened().answer('c:/repo', 'one')).toBe('use');
     disk.mockRestore();
     d.forget('c:/repo');

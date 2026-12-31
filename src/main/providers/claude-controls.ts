@@ -29,6 +29,7 @@ import type { ControlVerdict } from '../../shared/control';
 import type { EffortState } from '../../shared/effort';
 import { ControlChannel, MCP_AUTHENTICATE_TIMEOUT_MS } from './claude-control-channel';
 import {
+  controlRequest,
   controlResponse,
   interruptRequest,
   listCommandsRequest,
@@ -96,7 +97,25 @@ export function createClaudeControls(
   /** the ids of the prompts this app sent, newest last: any other was typed on the user's phone */
   const ownPrompts = new Set<string>();
 
+  // The user's yes to the folder (`claude-folder-settings.ts`). Measured on 2.1.358: with
+  // it in the session's FIRST `initialize` the project's settings count in that same
+  // session, and the answer says `workspace_trust_recorded`. So it goes out once, along
+  // with the suggestions where those are asked for.
+  let yes = session.acceptFolder;
+  const trustInit = (more: Record<string, unknown>): void => {
+    const folder = yes!;
+    yes = undefined;
+    const workspaceTrust = { workspaceTrust: { accepted: true, directory: folder.directory } };
+    void ask((requestId) => controlRequest(requestId, { subtype: 'initialize', ...more, ...workspaceTrust })).then((a) =>
+      folder.saved(a.ok && a.response.workspace_trust_recorded === true)
+    );
+  };
+
   return {
+    acceptFolder: () => {
+      if (yes) trustInit({});
+    },
+
     approvals: {
       answer: (requestId, decision) => session.send(claudePermissionAnswer(requestId, decision)),
     },
@@ -227,7 +246,12 @@ export function createClaudeControls(
     // the channel, and a refusal costs the feature, never the session (P6).
     // Not asked at all when the user's own settings switched them off.
     promptSuggestions: {
-      enable: () => !suggestionsOff() && session.send(promptSuggestionsInitRequest(randomUUID())),
+      enable: () => {
+        if (suggestionsOff()) return false;
+        if (!yes) return session.send(promptSuggestionsInitRequest(randomUUID()));
+        trustInit({ promptSuggestions: true });
+        return true;
+      },
       // ⚠️ acknowledged but NOT honoured by CLI 2.1.337 (measured); the host
       // stops showing them too, so this is for the build that honours it
       pause: (paused) => ask((requestId) => promptSuggestionsPausedRequest(requestId, paused)),

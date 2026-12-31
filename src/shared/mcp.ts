@@ -354,10 +354,9 @@ export interface McpRuntimeServer {
    *
    * ALSO FROM THE FILE ONLY. It is not a field `mcp_status` reports and not a
    * field in any config either: it is derived from two LISTS on the project
-   * entry. Carrying it across is what keeps "waiting for your approval" — and
-   * the rule that approval BEATS connection state, because an unapproved server
-   * reported as "not connected" describes the symptom instead of the cause —
-   * alive on the runtime path.
+   * entry. Carrying it across is what keeps the rule alive on the runtime path
+   * that a NO beats the connection state: a declined server reported as "not
+   * connected" describes the symptom instead of the cause.
    */
   approval?: McpApproval;
 }

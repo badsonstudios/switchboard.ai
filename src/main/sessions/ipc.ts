@@ -4338,7 +4338,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     };
     /** `gone`: as `createCard` takes it */
     const start = (gone?: { state: FolderState; else?: string }): ReturnType<typeof startCard> => {
-      const look = gone && gone.else === undefined ? undefined : manager.lookBefore(gone?.else ?? folder);
+      // the AI `start-plan.ts` will take, as far as it is known here
+      const chosen = opts.dispatchId !== undefined || opts.startId !== undefined; // may name an AI of its own: all are asked
+      const ai = deps.persist.list().find((s) => s.id === cardId)?.identity.providerId ?? (chosen ? undefined : deps.defaultProviderId());
+      const look = gone && gone.else === undefined ? undefined : manager.lookBefore(gone?.else ?? folder, ai);
       return look ? waiting(look, (looked) => createCard(e, opts, gone, looked)) : createCard(e, opts, gone);
     };
     const own = onSystemDisk(folder) ? stateOnSystemDisk(folder) : undefined;

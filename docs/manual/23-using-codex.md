@@ -217,8 +217,8 @@ Good to know:
   a tool server, add it in Codex.
 - **`AGENTS.md` is no such setting.** While the settings are left out, the session is
   told to read the project's `AGENTS.md` itself.
-- **To change an answer,** go to **Settings → AIs → Folders with Codex settings of
-  their own** and press **Ask again**. The next session that starts there asks. If
+- **To change an answer,** go to **Settings → AIs → Folders with Codex or Claude
+  settings of their own** and press **Ask again**. The next session that starts there asks. If
   that could not be saved, the line says so.
 
 ## What is different from Claude

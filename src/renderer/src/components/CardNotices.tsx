@@ -472,11 +472,13 @@ function FolderSettings(props: {
         )}
         {notice.files.length > 0 && (
           <div data-folder-files>
-            {t('folderSettings.files')}
+            {t(notice.claude ? 'folderSettings.claude.files' : 'folderSettings.files')}
             {rows(notice.files)}
           </div>
         )}
-        {notice.unreadable && <div>{t('folderSettings.decideThere', { ai: notice.ai })}</div>}
+        {notice.unreadable && <div>{t(notice.claude ? 'folderSettings.claude.decideThere' : 'folderSettings.decideThere', { ai: notice.ai })}</div>}
+        {notice.unreadable && notice.claude?.off === 'project' && <div>{t('folderSettings.claude.update')}</div>}
+        {notice.claude && <div data-folder-off={notice.claude.off}>{t(`folderSettings.claude.${notice.claude.off}`)}</div>}
         {!notice.unreadable && texts.length === 0 && <div>{t('folderSettings.nothing')}</div>}
         {more && !all && (
           <div>
@@ -487,7 +489,7 @@ function FolderSettings(props: {
           </div>
         )}
         <div style={smallStyle}>
-          {!notice.unreadable && `${t('folderSettings.holdsFor')} `}
+          {!notice.unreadable && `${t(notice.claude?.kept === 'cli' ? 'folderSettings.claude.yesIsFor' : 'folderSettings.holdsFor')} `}
           <bdi>{notice.folder}</bdi>
         </div>
         {failed && (

@@ -655,6 +655,28 @@ describe('its folder brings settings of its own', () => {
     expect((use() as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('with Claude it says what else is off, and what a yes covers', async () => {
+    const claude = { kept: 'cli', off: 'servers' } as const;
+    await show(notice({ ai: 'Claude Code', claude }));
+    const text = () => host.textContent;
+    expect(text()).toContain('This folder brings its own Claude Code settings. They are not used.');
+    expect(text()).toContain('Your own tool servers that run on this computer are off in this session too.');
+    expect(text()).toContain('the same answer as trusting the folder in Claude Code in a terminal');
+    expect(text()).toContain('the whole project and its worktrees: settings in its other folders count then as well, and you are not asked again when any of them change');
+    expect(text()).not.toContain('Your answer is kept for as long as these settings stay the same');
+    expect(text()).toContain('Files and folders whose contents are not all shown here:');
+    // a CLI that could not be asked: other things are off, and the app keeps the answer
+    await act(async () => pushFolders([notice({ claude: { kept: 'app', off: 'project' } })]));
+    expect(text()).toContain("CLAUDE.md, skills and agents are off in this session too");
+    expect(text()).toContain('Your answer is kept for as long as these settings stay the same');
+    await act(async () => pushFolders([notice({ claude, unreadable: 'many', programs: [], settings: [], files: [] })]));
+    expect(text()).toContain('start Claude Code itself in this folder, in a terminal, and say there that you trust it. You are not asked again after that');
+    expect(text()).not.toContain('update it first');
+    expect(use()).toBeNull();
+    await act(async () => pushFolders([notice({ claude: { kept: 'app', off: 'project' }, unreadable: 'unread', programs: [], settings: [], files: [] })]));
+    expect(text()).toContain('update it first');
+  });
+
   it.each([
     ['unread', 'They could not be read, so they are not used.'],
     ['large', 'They are too large to show here, so they are not used.'],

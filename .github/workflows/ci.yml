@@ -159,6 +159,12 @@ jobs:
           key: codex-npx-${{ runner.os }}-${{ hashFiles('src/main/providers/codex/codex-provider.ts') }}
       - run: npm run check:codex-folder
         if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+      # The same for a project's own Claude settings and the REAL `claude`: this version of
+      # it from npm, a service that stands in, no login and no turn.
+      - run: npm run check:claude-folder
+        if: ${{ needs.changes.outputs.tier != 'tooling' && needs.changes.outputs.tier != 'docs' }}
+        env:
+          CLAUDE_CHECK_VERSION: 2.1.358
       # The remaining four check:* scripts are LOCAL-ONLY and deliberately have
       # no job here (#182). The first two each drive the REAL `claude` CLI
       # through a real model turn:
