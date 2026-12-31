@@ -21,16 +21,13 @@
 // e2e/selected-tab.spec.ts. The ratios are tokens.drift's; the state rule is
 // rail-view.test's.
 //
-// With SWITCHBOARD_MANUAL_SHOTS=1 it also writes the three surfaces in nordic
-// and daylight to docs/manual/img — the pictures in the manual and the PR.
+// The manual's pictures of these states are taken by e2e/manual-shots.spec.ts.
 import { test, expect, Page } from '@playwright/test';
-import fs from 'fs';
 import path from 'path';
 import {
   disableTransitions,
   launchApp,
   LaunchedApp,
-  setTheme,
   streamPrompter,
   tempProjectFolder,
 } from './fixtures/app';
@@ -44,10 +41,6 @@ const pill = (w: Page, title: string) =>
   strip(w)
     .locator('[data-strip-pill]')
     .filter({ has: w.locator('[data-strip-pill-title]', { hasText: title }) });
-
-const SHOTS = process.env.SWITCHBOARD_MANUAL_SHOTS
-  ? (process.env.SWITCHBOARD_MANUAL_SHOTS_DIR ?? path.join(__dirname, '..', 'docs', 'manual', 'img'))
-  : undefined;
 
 async function addSession(a: LaunchedApp): Promise<string> {
   const dir = tempProjectFolder();
@@ -150,35 +143,6 @@ test.describe('waiting on you (#1351)', () => {
       expect(await tab(w, title).evaluate((el) => getComputedStyle(el).backgroundColor), title).toBe(calmTab);
     }
 
-    if (SHOTS) {
-      fs.mkdirSync(SHOTS, { recursive: true });
-      for (const theme of ['nordic', 'daylight']) {
-        await setTheme(w, theme);
-        const list = await rail(w).boundingBox();
-        await w.screenshot({
-          path: path.join(SHOTS, `waiting-states-list-${theme}.png`),
-          clip: { x: list!.x, y: list!.y, width: list!.width, height: Math.min(list!.height, 420) },
-          animations: 'disabled',
-        });
-        // the five tabs, wherever the grid put them: the box round all of them
-        const boxes = [];
-        for (const title of [working, approval, question, waiting, calm]) {
-          const b = await tab(w, title).boundingBox();
-          if (b) boxes.push(b);
-        }
-        const x1 = Math.min(...boxes.map((b) => b.x)) - 8;
-        const y1 = Math.min(...boxes.map((b) => b.y)) - 6;
-        const x2 = Math.max(...boxes.map((b) => b.x + b.width)) + 8;
-        const y2 = Math.max(...boxes.map((b) => b.y + b.height)) + 6;
-        await w.screenshot({
-          path: path.join(SHOTS, `waiting-states-tabs-${theme}.png`),
-          clip: { x: Math.max(0, x1), y: Math.max(0, y1), width: x2 - Math.max(0, x1), height: y2 - Math.max(0, y1) },
-          animations: 'disabled',
-        });
-      }
-      await setTheme(w, 'nordic');
-    }
-
     // ── the strip ───────────────────────────────────────────────────────────
     await w.locator('[data-placement="top"]').click();
     await expect(strip(w)).toBeVisible();
@@ -196,19 +160,6 @@ test.describe('waiting on you (#1351)', () => {
     const calmPill = await pill(w, calm).evaluate((el) => getComputedStyle(el).backgroundColor);
     for (const title of [approval, question, waiting]) {
       expect(await pill(w, title).evaluate((el) => getComputedStyle(el).backgroundColor), title).toBe(calmPill);
-    }
-
-    if (SHOTS) {
-      for (const theme of ['nordic', 'daylight']) {
-        await setTheme(w, theme);
-        const box = await strip(w).boundingBox();
-        await w.screenshot({
-          path: path.join(SHOTS, `waiting-states-strip-${theme}.png`),
-          clip: box!,
-          animations: 'disabled',
-        });
-      }
-      await setTheme(w, 'nordic');
     }
   });
 
