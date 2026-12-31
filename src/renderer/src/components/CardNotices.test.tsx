@@ -22,6 +22,7 @@ import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link
 import { followHistoryRepairs, resetHistoryRepairsForTests } from '../lib/history-repairs';
 import { followFolderSettings, resetFolderSettingsForTests } from '../lib/folder-settings';
 import type { FolderSettingsNotice } from '../../../shared/folder-ai-settings';
+import { sayOfWorker, sayOfWorkerMode } from '../lib/worker-notices';
 import { sessionStore } from '../store/session-store';
 
 declare global {
@@ -479,6 +480,60 @@ describe('a session going in circles', () => {
   });
 });
 
+// Issue 2344
+describe("a PM's session that its user moved, or picked a mode for", () => {
+  const said = (): string | undefined => q('[data-card-notice="worker"]')?.textContent ?? undefined;
+  const say = (fn: () => void): Promise<void> => act(async () => fn());
+
+  it('says that the limit is gone, on its own card, until it is read', async () => {
+    await render([loop()]);
+    await say(() => sayOfWorker('card-b', { kind: 'limit-gone', ai: 'my-own' }));
+    expect(said()).toBeUndefined();
+    await say(() => sayOfWorker('card-a', { kind: 'limit-gone', ai: 'my-own' }));
+    expect(said()).toContain('its limit no longer holds: Switchboard cannot limit what my-own does without asking');
+    expect(said()).toMatch(/^1 of 2/);
+    // a mode that is taken changes nothing about that
+    await say(() => sayOfWorkerMode('card-a', null));
+    expect(said()).toContain('no longer holds');
+    await click(q('[data-notice-got-it="worker"]'));
+    expect(said()).toBeUndefined();
+    await say(() => sayOfWorker('card-b', null));
+  });
+
+  it('says for as long as it is so that only the user writes to it, and does not say twice that the limit is gone', async () => {
+    const held = (heldOn?: string, heldPmGone?: true): Promise<void> =>
+      say(() => sessionStore.setSessions([{ id: 'card-a', title: 'Alpha', folder: 'C:/a', ...(heldOn ? { heldOn } : {}), ...(heldPmGone ? { heldPmGone } : {}) }]));
+    await render([loop()]);
+    await say(() => sayOfWorker('card-a', { kind: 'limit-gone', ai: 'my-own' }));
+    await held('My Own');
+    const line = q('[data-card-notice="held"]');
+    expect(line?.textContent).toContain('Only you can write to this session now');
+    expect(line?.textContent).toContain('My Own');
+    expect(line?.textContent).toMatch(/^1 of 2/);
+    expect(line?.textContent).toContain('set the PM to full-auto and start it again');
+    expect(line?.querySelector('button')).toBeNull();
+    expect(said()).toBeUndefined();
+    await held('My Own', true);
+    expect(q('[data-card-notice="held"]')?.textContent).toContain('the PM that started it is gone');
+    expect(q('[data-card-notice="held"]')?.textContent).not.toContain('set the PM to full-auto');
+    // what became of a mode that was picked is another matter
+    await say(() => sayOfWorkerMode('card-a', 'ask'));
+    expect(said()).toMatch(/^2 of 3/);
+    await say(() => sayOfWorkerMode('card-a', null));
+    await held();
+    expect(q('[data-card-notice="held"]')).toBeNull();
+  });
+
+  it('says why the mode went back, and no more once another one was taken', async () => {
+    await render([]);
+    await say(() => sayOfWorkerMode('card-a', 'auto-edit'));
+    expect(said()).toContain('The mode stays at');
+    expect(said()).toContain('auto-edit');
+    await say(() => sayOfWorkerMode('card-a', null));
+    expect(q('[data-testid="card-notices"]')).toBeNull();
+  });
+});
+
 describe('the app moved it to another conversation', () => {
   it('says which card and what happened, until it is read', async () => {
     repairs = [
@@ -531,6 +586,18 @@ describe('its folder brings settings of its own', () => {
     expect(host.textContent).not.toContain('C:/other');
     expect(use()?.textContent).toBe('Use them and open the session again');
     expect(leave()?.textContent).toBe('Leave them out');
+  });
+
+  it("stands below what a PM's session says of itself, and is counted with it (issue 2344)", async () => {
+    await show(notice());
+    await act(async () => sayOfWorkerMode('card-a', 'ask'));
+    const all = [...host.querySelectorAll('[data-card-notice]')];
+    expect(all.map((n) => [n.getAttribute('data-card-notice'), n.textContent?.slice(0, 6)])).toEqual([
+      ['worker', '1 of 2'],
+      ['folder-settings', '2 of 2'],
+    ]);
+    await act(async () => sayOfWorkerMode('card-a', null));
+    expect(q('[data-card-notice="folder-settings"]')?.textContent).not.toContain('of 2');
   });
 
   it('what does not fit is announced, and can be seen in full before the answer', async () => {
@@ -596,6 +663,7 @@ describe('its folder brings settings of its own', () => {
     await show(notice({ unreadable, programs: [], settings: [], files: [] }));
     expect(host.textContent).toContain(why);
     expect(host.textContent).toContain('To use them anyway, start Codex itself in this folder');
+    expect(host.textContent).toContain('Look at the files first. After that you are not asked here again, also not when they change.');
     expect(use()).toBeNull();
     expect(leave()?.textContent).toBe('Got it');
   });

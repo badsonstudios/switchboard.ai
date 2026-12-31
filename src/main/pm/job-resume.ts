@@ -72,11 +72,13 @@ export interface ResumeSessions {
   idleOwed(workerCard: string): boolean;
   /** the user restarted it or switched its AI, and it has not been at work since */
   restarted(workerCard: string): boolean;
+  /** why nothing but the user may set it going, as the rest of a sentence (issue 2344); undefined when that is not so */
+  held?(workerCard: string): string | undefined;
   /** this PM session's conversation was empty, and it has been given its job again */
   briefed(pmCard: string): void;
   reports(pmCard: string): OwedReports;
   /** the PM session has now been told this about a worker session */
-  said(workerCard: string, pmCard: string, what: 'ended' | 'idle'): void;
+  said(workerCard: string, pmCard: string, what: 'ended' | 'idle' | 'held'): void;
   look(folder: string): Promise<FolderLook>;
   /** its turn has ended, and nothing it started is still running */
   quiet(liveId: string): boolean;
@@ -416,6 +418,8 @@ export class JobResume {
       const now = this.board(pmCard);
       // the user has written to it since this began: it is theirs
       if (now && sessionIn(now, cardId)?.youAt !== undefined) found.set(cardId, 'users');
+      // its PM was made stricter while it came back: nothing would reach it, however `tell` answers
+      else if (this.isHeld(cardId)) found.set(cardId, 'held');
       else if (!this.goOn(pmCard, cardId)) found.set(cardId, 'not-back');
     };
     const pm = shut ? undefined : this.open(pmCard, false);
@@ -425,7 +429,7 @@ export class JobResume {
       cut.map(async ({ session: { cardId }, found: was }) => {
         const r = await this.open(cardId, true);
         if (was === 'users') return;
-        if (!r.ok) found.set(cardId, 'not-back');
+        if (!r.ok) found.set(cardId, this.isHeld(cardId) ? 'held' : 'not-back');
         else if (!r.resumed) found.set(cardId, 'fresh');
         else if (was !== 'go-on') return;
         else if (!this.runs(pmCard)) held.push(cardId);
@@ -483,8 +487,12 @@ export class JobResume {
         this.each(pmCard, (j) => setFlag(j, cardId, 'wrapUp', false));
       },
       undefined,
-      () => this.runs(pmCard)
+      () => this.runs(pmCard) && !this.isHeld(cardId)
     );
+  }
+
+  private isHeld(cardId: string): boolean {
+    return this.deps.sessions.held?.(cardId) !== undefined;
   }
 
   /** The turn that was refused has been sent again. One that is refused by now is another, and stays. */
@@ -518,6 +526,8 @@ export class JobResume {
       ...(link?.untold !== undefined ? { owed: true } : {}),
       ...(link?.toldEnded ? { toldEnded: true } : {}),
       ...(link?.toldIdle ? { toldIdle: true } : {}),
+      ...(this.isHeld(cardId) ? { held: true } : {}),
+      ...(link?.toldHeld ? { toldHeld: true } : {}),
       ...(this.deps.sessions.idleOwed(cardId) ? { idleOwed: true } : {}),
       ...(this.deps.sessions.restarted(cardId) ? { restarted: true } : {}),
       ...(this.endedSince.has(cardId) ? { endedSince: true } : {}),
@@ -567,10 +577,12 @@ export class JobResume {
         const reported = this.deps.sessions.link(cardId)?.reported ?? s.reported;
         const found = reported ? 'reported' : this.stillSo(cardId, changed.get(cardId) ?? s.found);
         sayers.push(() => this.said(pmCard, cardId, found));
+        const held = found === 'held' ? this.deps.sessions.held?.(cardId) : undefined;
         return {
           name,
           review: purpose === 'review',
           found,
+          ...(held ? { held } : {}),
           ...(reported ? { reported } : {}),
           ...(folder ? { folder, ...(looks.has(folder) ? { look: looks.get(folder) } : {}) } : {}),
         };
@@ -657,6 +669,7 @@ export class JobResume {
   private said(pmCard: string, cardId: string, found: Found): void {
     // a restarted one is no ending: it may be back by now, and what becomes of it then is news
     if (['died', 'ended', 'closed', 'user-closed', 'gone', 'not-back'].includes(found)) this.deps.sessions.said(cardId, pmCard, 'ended');
+    else if (found === 'held') this.deps.sessions.said(cardId, pmCard, 'held');
     // one that waits for the limit is quiet too, and needs no notice of its own to say so
     else if (found === 'idle' || found === 'limited') this.deps.sessions.said(cardId, pmCard, 'idle');
     // it has nothing to go on with, and the PM session gives it its task again

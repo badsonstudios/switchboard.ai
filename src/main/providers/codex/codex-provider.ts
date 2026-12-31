@@ -42,6 +42,7 @@ import { detectCodex, npxPath } from './codex-detect';
 import { createLimitsReader } from './codex-limits';
 import { folderDecisions } from './folder-decisions';
 import { lookAtFolder, readFirstWords, startsAt, unread, type CodexFolder, type FolderAnswers } from './folder-settings';
+import { createCodexModelsReader } from './codex-models';
 import { NO_ASK_TOOLS } from '../../bus/no-ask-tools';
 import { isPrivateServerName } from '../../bus/private-server-name';
 
@@ -74,8 +75,16 @@ export const CODEX_PACKAGE = `@openai/codex@${CODEX_RUNS_VERSION}`;
  *
  * NO SKILL ADDS A TOOL SERVER to the user's Codex settings from a session of ours, in
  * any folder: one that wants a server says so, and the user adds it in Codex.
+ *
+ * `started`: a PM started the session. Its auto-edit is the `workspace-write` that
+ * `CODEX_STARTED_MODE_MAP` counts on: its own folder, and no network.
  */
-export function codexConfig(inherited: string | undefined, attached?: string, folder?: Pick<CodexFolder, 'projects' | 'skillsOut'>): string {
+export function codexConfig(
+  inherited: string | undefined,
+  attached?: string,
+  folder?: Pick<CodexFolder, 'projects' | 'skillsOut'>,
+  started = false
+): string {
   const ourServer = attached !== undefined && isPrivateServerName(attached) ? attached : undefined;
   const keep = withTables(parsed(inherited) ?? {}, 'features', 'skills');
   keep.features = { ...(isObject(keep.features) ? keep.features : {}), skill_mcp_dependency_install: false };
@@ -98,6 +107,11 @@ export function codexConfig(inherited: string | undefined, attached?: string, fo
       servers.push([ourServer, { tools: Object.fromEntries(NO_ASK_TOOLS.map((t) => [t, { approval_mode: 'approve' }])) }]);
     }
     keep.mcp_servers = Object.fromEntries(servers);
+  }
+  if (started) {
+    // the adapter reads both ways to write a table
+    for (const key of Object.keys(keep)) if (/^sandbox_workspace_write\b/.test(key)) delete keep[key];
+    keep.sandbox_workspace_write = { network_access: false, writable_roots: [] };
   }
   return JSON.stringify({ ...keep, approvals_reviewer: 'user' });
 }
@@ -182,20 +196,20 @@ export const CODEX_MODE_MAP: Record<AutonomyMode, string> = {
 /**
  * ...and for a session a PM started (issue 2430): BY WHAT A MODE LETS THROUGH, since
  * nobody sits in front of one. What Claude does in these modes without asking is
- * the measure: read-only commands in all, and file edits in auto-edit.
- *
- * `workspace-write` lets every command run that stays inside the folder and off
- * the network, which is more than any of the three. So all three are
- * `read-only`, where Codex asks before it writes. Measured in
+ * the measure: read-only commands in all, and file edits in auto-edit. Measured in
  * `spike/findings/2343-other-ais.md`.
  *
- * AUTO-EDIT IS THE STRICT READING, and this line is the whole choice: with
- * `workspace-write` it would ask less, and allow more than the word says.
+ * Plan and ask are `read-only`, where Codex asks before it writes: `workspace-write`
+ * edits, and runs every command that stays inside the folder and off the network.
+ *
+ * AUTO-EDIT TAKES THOSE COMMANDS WITH THE EDITS (the owner's call, 2026-12-30). A
+ * commit, a push and the internet are a question in it too: the sandbox keeps `.git`
+ * and the network closed.
  */
 export const CODEX_STARTED_MODE_MAP: Record<AutonomyMode, string> = {
   plan: 'read-only',
   ask: 'read-only',
-  'auto-edit': 'read-only',
+  'auto-edit': 'workspace-write',
   'full-auto': 'agent-full-access',
 };
 
@@ -251,7 +265,10 @@ const createEngine = (answers: FolderAnswers, env?: NodeJS.ProcessEnv) => create
   displayName: 'Codex',
   command: codexCommand,
   args: ['-y', '-p', CODEX_ACP_PACKAGE, '-p', CODEX_PACKAGE, 'codex-acp'],
-  env: (ourServer, folder) => ({ CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer, folder as CodexFolder | undefined), CODEX_PATH: undefined }),
+  env: (ourServer, folder, started) => ({
+    CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer, folder as CodexFolder | undefined, started),
+    CODEX_PATH: undefined,
+  }),
   folder: codexFolder(answers, env),
   privateServerName: true,
   modeMap: CODEX_MODE_MAP,
@@ -262,6 +279,7 @@ const createEngine = (answers: FolderAnswers, env?: NodeJS.ProcessEnv) => create
   // the 5-hour and weekly windows, from `codex app-server` (one zero-token
   // call, cached 60 s, fail-open): what ACP carries only as `/status` text
   limits: createLimitsReader(),
+  startOffers: createCodexModelsReader(),
   // MEASURED (#1285 Q7): Codex reads `AGENTS.md`, and never `CLAUDE.md`
   instructionFiles: ['AGENTS.md'],
 });

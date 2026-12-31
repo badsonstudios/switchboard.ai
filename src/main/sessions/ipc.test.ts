@@ -8550,6 +8550,105 @@ describe('sessions:switchAi — one card, one conversation per AI (#1294)', () =
     expect(ended[0]).toEqual(['live-1', 'switched-ai']);
   });
 
+  // Issue 2344: a PM's session on an AI nobody has checked is held to nothing
+  it("says that the PM's limit is gone, and only where a PM started the card and the AI cannot be limited", () => {
+    const startedSessions = {
+      peek: () => undefined,
+      claim: () => undefined,
+      began: () => undefined,
+      statusChanged: () => undefined,
+      ended: () => undefined,
+      limited: (ai: string) => ai !== 'other',
+    };
+    const startedBy = { cardId: 'pm', name: 'PM', at: 'x' };
+    const prior = priorCard({ folder, nativeSessionId: 'claude-1', startedBy });
+    const h = make({ prior, startedSessions });
+    expect(switchTo(h, 'other')).toEqual({ ok: true, changed: true, limitGone: true });
+    expect(switchTo(h, 'generic')).toEqual({ ok: true, changed: true });
+    expect(switchTo(make({ startedSessions }), 'other')).toEqual({ ok: true, changed: true });
+  });
+
+  // Issue 2344: a session a PM started stays where it is until the user moves it
+  describe('one a PM started that cannot go on on its AI', () => {
+    const startedBy = { cardId: 'pm', name: 'PM', at: 'x', ai: { id: 'gone', name: 'My Own' } };
+    const of = (held: () => { why: 'limit' | 'missing'; ai: string; pmGone?: true } | undefined, providerId = 'generic') =>
+      make({
+        registered: ['generic', 'other', 'claude-code'],
+        prior: priorCard({
+          folder,
+          identity: { title: 't', folder, providerId },
+          nativeSessionId: 'theirs',
+          startedBy,
+          autonomy: 'full-auto',
+        }),
+        startedSessions: {
+          peek: () => undefined,
+          claim: () => undefined,
+          began: () => undefined,
+          statusChanged: () => undefined,
+          ended: () => undefined,
+          held,
+          workerMode: () => 'ask' as const,
+        },
+      });
+
+    it('its AI is gone: not started on the default one, and the card says which it was', () => {
+      const h = of(() => ({ why: 'missing', ai: 'My Own' }), 'gone');
+      expect(start(h)).toEqual({ notStarted: { reason: 'ai-missing', aiName: 'My Own', started: true } });
+      expect(h.created).toEqual([]);
+      expect(card(h)?.nativeSessionId).toBe('theirs');
+    });
+
+    it('its PM is not in full-auto: not started, until it is, or the user moves it', () => {
+      let held: { why: 'limit'; ai: string } | undefined = { why: 'limit', ai: 'Codex' };
+      const h = of(() => held);
+      expect(start(h)).toEqual({ notStarted: { reason: 'pm-stricter', aiName: 'Codex' } });
+      expect(h.created).toEqual([]);
+      // moving it there is the user's own doing, and starts it once
+      switchTo(h, 'other');
+      start(h);
+      expect(h.created).toHaveLength(1);
+      h.call('sessions:dropLive', 'card-1');
+      expect(start(h)).toEqual({ notStarted: { reason: 'pm-stricter', aiName: 'Codex' } });
+      held = undefined;
+      start(h);
+      expect(h.created).toHaveLength(2);
+    });
+
+    it('its PM is gone: the refusal and the card in the list say so', async () => {
+      const h = of(() => ({ why: 'limit', ai: 'My Own', pmGone: true }));
+      const answer = start(h);
+      expect(answer).toEqual({ notStarted: { reason: 'pm-stricter', aiName: 'My Own', pmGone: true } });
+      expect(isSessionNotStarted(answer)).toBe(true);
+      expect(await h.call('sessions:cards')).toMatchObject([{ heldPmGone: true }]);
+    });
+
+    it('moved, it is told what the PM side makes of what it was told so far', () => {
+      const h = make({
+        prior: priorCard({ folder, identity: { title: 't', folder, providerId: 'other' }, startedBy, standing: 'the words it had' }),
+        startedSessions: {
+          peek: () => undefined,
+          claim: () => undefined,
+          began: () => undefined,
+          statusChanged: () => undefined,
+          ended: () => undefined,
+          movedWords: (_card: string, ai: string, had?: string) => `on ${ai}: ${had}`,
+        },
+      });
+      switchTo(h, 'generic');
+      start(h);
+      expect(card(h)?.standing).toBe('on generic: the words it had');
+    });
+
+    it('moved on to Claude, it gets no more than its PM has', () => {
+      const h = of(() => undefined, 'other');
+      switchTo(h, 'claude-code');
+      start(h);
+      expect(h.created[0].autonomy).toBe('ask');
+      expect(card(h)?.autonomy).toBe('ask');
+    });
+  });
+
   it('Claude → Codex → Claude: the way back resumes the ORIGINAL Claude conversation', () => {
     const h = make();
     start(h);

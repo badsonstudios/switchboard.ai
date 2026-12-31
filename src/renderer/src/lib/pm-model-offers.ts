@@ -5,7 +5,9 @@
 // the list, and a list typed in here would be wrong by the next model. So with
 // no Claude session running there is nothing to ask, and the page says that.
 //
-// CLAUDE ONLY, because PM sessions and their worker sessions are.
+// ANOTHER AI IS ASKED ITSELF (issue 2344), by main: it needs no session of it, and
+// no turn.
+import React from 'react';
 import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { readModels, startOffersOf, type CliModel } from '../../../shared/models';
 import type { ControlVerdict } from '../../../shared/control';
@@ -45,6 +47,22 @@ export async function askModelOffers(): Promise<ModelOffer[] | null> {
     if (offers.length > 0) return (last = offers);
   }
   return null;
+}
+
+/** The models of an AI other than Claude: undefined while it is asked, null when it could not say. */
+export function useAiOffers(ai: string | undefined): ModelOffer[] | null | undefined {
+  const [got, setGot] = React.useState<{ ai: string; offers: ModelOffer[] | null }>();
+  React.useEffect(() => {
+    if (ai === undefined) return;
+    let alive = true;
+    void ask(() => window.switchboard?.ais?.startOffers?.(ai)).then((offers) => {
+      if (alive) setGot({ ai, offers: offers && offers.length > 0 ? offers : null });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ai]);
+  return got && got.ai === ai ? got.offers : undefined;
 }
 
 /** The list's own entry for a model, spelled as `start_session` matches it. */

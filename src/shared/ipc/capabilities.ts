@@ -577,6 +577,7 @@ export const CHANNEL_CAPABILITIES = {
   'ais:setDefault': 'settings.write',
   'ais:customRemove': 'settings.write',
   'ais:lookAgain': 'environment.probe',
+  'ais:startOffers': 'environment.probe',
   'ais:customAdd': 'sessions.spawn',
   'ais:customTest': 'sessions.spawn',
   'ais:login': 'sessions.spawn',

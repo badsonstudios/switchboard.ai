@@ -1057,8 +1057,18 @@ export class SessionManager {
    *
    * `promptId` (issue 2145): a uuid of the caller's own, which comes back on
    * the `prompt-over` event when this prompt's turn has ended.
+   *
+   * `goes` (issue 2344): asked again when a prompt that had to wait behind a turn is
+   * about to go in, by an engine that keeps its own queue. No: it is not sent, and the
+   * card says so.
    */
-  submitPrompt(id: string, text: string, attachments: readonly PromptAttachment[] = [], promptId?: string): boolean {
+  submitPrompt(
+    id: string,
+    text: string,
+    attachments: readonly PromptAttachment[] = [],
+    promptId?: string,
+    goes?: () => boolean
+  ): boolean {
     const handle = this.handles.get(id);
     if (!handle?.send) return false;
     // The turn's FRAME is the provider's (#1287): Claude's `user` message.
@@ -1072,10 +1082,10 @@ export class SessionManager {
       // Accepted, and written the moment the hold lifts (issue 1875). The
       // session cannot run it any sooner than it answers the setting it is
       // waiting on; its bookkeeping waits for the write.
-      held.push({ text, attachments, ...(promptId ? { promptId } : {}) });
+      held.push({ text, attachments, ...(promptId ? { promptId } : {}), ...(goes ? { goes } : {}) });
       return true;
     }
-    if (!this.writePrompt(id, prompt, text, attachments, promptId)) return false;
+    if (!this.writePrompt(id, prompt, text, attachments, promptId, goes)) return false;
     this.promptAccepted(id);
     return true;
   }
@@ -1091,9 +1101,11 @@ export class SessionManager {
     prompt: NonNullable<SessionControls['prompt']>,
     text: string,
     attachments: readonly PromptAttachment[],
-    promptId?: string
+    promptId?: string,
+    goes?: () => boolean
   ): boolean {
     try {
+      if (goes) return prompt(text, attachments, promptId, goes);
       return promptId ? prompt(text, attachments, promptId) : prompt(text, attachments);
     } catch (err) {
       this.log.error('provider prompt control threw: nothing sent', { sessionId: id, error: errorText(err) });
@@ -1116,7 +1128,7 @@ export class SessionManager {
    */
   holdPrompts(id: string, until: Promise<unknown>, capMs: number): void {
     if (this.heldPrompts.has(id) || !this.sessions.has(id)) return;
-    const queue: Array<{ text: string; attachments: readonly PromptAttachment[]; promptId?: string }> = [];
+    const queue: Array<{ text: string; attachments: readonly PromptAttachment[]; promptId?: string; goes?: () => boolean }> = [];
     this.heldPrompts.set(id, queue);
     // `lift` is called only after this line has run: the timer's own callback,
     // and a `then` that cannot fire synchronously
@@ -1132,7 +1144,7 @@ export class SessionManager {
       }
       const prompt = this.sessionControls.get(id)?.controls.prompt;
       for (const p of queue) {
-        if (prompt && this.writePrompt(id, prompt, p.text, p.attachments, p.promptId)) {
+        if (prompt && this.writePrompt(id, prompt, p.text, p.attachments, p.promptId, p.goes)) {
           this.promptAccepted(id);
         } else {
           this.log.error('a held prompt could not be written when its hold lifted', { sessionId: id });

@@ -29,6 +29,7 @@ Other people get them only if you commit the file, so at work you can also leave
 | **Stage template** | The stages this project's items go through. **Default template** until you pick another. See [below](#what-this-project-does-differently) |
 | **When an item's work is good** | Merge it, open the pull request and wait for you, or leave the branch |
 | **Who checks an item**, **Rounds of fixes, at most** | A separate reviewer or the worker session itself, and how often work may go back |
+| **AI for worker sessions** | Which AI this project's worker sessions run on. It is there when you have more than one AI set up. See [below](#what-this-project-does-differently) |
 | **Start command** | Each worker session runs this as its first message, in place of the [worker brief](32-pm-session-settings.md#the-playbook-and-the-worker-brief) |
 | **The start command makes its own branch and worktree** | Switchboard then makes no worktree. See [below](#when-the-command-makes-its-own-worktree) |
 | **Finish command** | Runs in an item's worker session once the item is Done, before anything is closed |
@@ -66,6 +67,14 @@ From the next job on, this project waits for you, and your other projects go on 
 - **The board shows it** at the top of each job: its template, its start command, and what
   happens to good work.
 - **With a start command**, that command decides about the merge, whatever is chosen here.
+- **The AI for worker sessions counts for every one of them**, those for easy items too, whatever
+  **Settings ▸ PM sessions** says. A job keeps the one it began with. Name Claude Code here, and this project
+  stays on Claude when you change the setting.
+- **It is kept by its name**, such as `- Worker AI: Codex` in the file. Where your settings are for that AI, its
+  model and effort come from there. Otherwise it runs on the usual ones: Opus at high for Claude Code, and any
+  other AI's own default. If somebody opens the project on a computer that does not have that AI, no worker
+  session is started until it is set up or another one is chosen. A start command only works on Claude Code. See
+  [Worker sessions on another AI](26-projects.md#worker-sessions-on-another-ai).
 
 ### The project's stages
 
@@ -211,6 +220,9 @@ If you quit Switchboard while it runs, it is not run again, and the report says 
 - the session says that something failed, was left out or waits for you, or it does not answer
 - the command was stopped, ended with an error, or took more than 30 minutes
 - Claude does not have the command there
+- the session that did the item is on another AI, such as Codex. Commands that start with a slash only work on
+  Claude Code. If the command has to run, move that session to Claude Code with its
+  [AI chip](25-switching-ais.md) and send it the command yourself
 - you were the last to type a message to that session, or typed something there that you did not
   send. Switchboard does not run a command between your words
 

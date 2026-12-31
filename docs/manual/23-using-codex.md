@@ -126,18 +126,31 @@ Codex to ask before it edits anything, use **plan**.
 
 **A question about a tool names the server the tool comes from.** Switchboard's own is
 called **switchboard**. If a project or your own Codex settings bring another one of that
-name, the question says **another server, not this app's**.
+name, the question begins with **another server, not this app's**.
 
 ### A worker session on Codex
 
-A PM starts its worker sessions on Claude Code. You can move one to Codex with the
-AI chip, and then two things are different from a Codex session of your own:
+A PM starts its worker sessions on Claude Code, unless you ask for Codex or make it your
+worker default. How to do that is in
+[Projects](26-projects.md#worker-sessions-on-another-ai). You can also move a worker
+session to Codex with the AI chip, and it is told the same as one started there. These things
+are different from a Codex session of your own:
 
-- **It gets stricter modes, and never more than its PM has.** In **ask**, **plan** and
-  **auto-edit** it is **Read-only**: Codex asks you before it changes a file, commits,
-  pushes or uses the internet. In **full-auto** it has full access. If you pick a mode
-  that allows more than the PM's own mode, it gets the PM's. If the PM gets a stricter
-  mode, its workers on Codex get it too.
+- **It gets modes of its own, and never more than its PM has:**
+
+  | Its mode | What it does without asking | What it asks you about |
+  |---|---|---|
+  | **plan**, **ask** | Reads files anywhere, and runs commands that write nothing | Changing a file, each commit, each push, the internet |
+  | **auto-edit** | The same, and changes files and runs commands that stay in its own folder and off the internet | Each commit, each push, the internet, files outside its folder |
+  | **full-auto** | Everything | Nothing |
+
+  If you allowed a command for always in Codex itself, Codex doesn't ask about it here either.
+  The same goes for a command that a project's
+  [own Codex settings](#a-folder-with-codex-settings-of-its-own) allow, once you chose to use them.
+
+  If you pick a mode that allows more than the PM's own mode, it gets the PM's, and the
+  card says why. If the PM gets a stricter mode, its workers on Codex get it too.
+- **A question waits five minutes.** If nobody answers it by then, that is a no.
 - **When you deny something, it doesn't just stop there.** A **Deny** ends Codex's
   turn. Switchboard then writes to the session what you said no to, with your reason
   if you gave one, and that it should go on without it or report. The same happens
@@ -191,7 +204,8 @@ Good to know:
   or too many to show. The card says which it was. "Cannot be read" also covers
   settings that name a file outside the project, and a repository that cannot be made
   out. To use them anyway, start Codex itself in that folder, in a terminal, and say
-  there that you trust it. The next session here then uses them.
+  there that you trust it. The next session here then uses them. Look at the files first.
+  After that you are not asked here again, also not when they change.
 - **Skills** in `.codex/skills` belong to the settings. Skills in `.agents/skills` are
   instructions, like `AGENTS.md`: they are always there, and are no reason to ask.
   While a project's skills are left out, Codex's own list of conversations shows the

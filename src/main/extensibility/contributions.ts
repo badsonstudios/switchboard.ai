@@ -6,6 +6,7 @@ import { MisplacedSkills, SlashCommand } from '../../shared/slash-commands';
 import { CapabilityManifest } from '../../shared/extensibility/registry';
 import type { AutonomyMode } from '../../shared/sessions';
 import type { FolderSettingsAsk } from '../../shared/folder-ai-settings';
+import type { StartOffer } from '../../shared/models';
 import type { BusLaunch } from '../bus/launch';
 import { TransportKind } from '../transport/transport';
 import type { EngineTranslator, TranslatorHooks } from '../sessions/engine-events';
@@ -207,6 +208,15 @@ export interface ProviderCapabilities {
    * Claude declares none and needs none: the modes are its own.
    */
   startedModes?: Partial<Record<AutonomyMode, string>>;
+  /**
+   * The models this AI offers, each with its effort levels, without a session
+   * and without a turn (issue 2344): what the model and effort a PM names for a
+   * worker session are checked against. `undefined`: it could not be asked now.
+   *
+   * Absent: a running session of this AI is asked instead. Claude declares none:
+   * the PM itself runs on it, and its own list is the one that is read.
+   */
+  startOffers?: () => Promise<StartOffer[] | undefined>;
   // ── Per-AI surfaces (E40 item 05, #1288) ─────────────────────────────────
   //
   // The app's chrome around a session (what it cost, whether the AI's service

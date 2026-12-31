@@ -1171,6 +1171,24 @@ describe('renderStart and renderReport (#1800)', () => {
     expect(gone).not.toContain('It belongs on your branch');
   });
 
+  it('on another AI: which one, what that means for its questions, and that the finish command is not for it (issue 2344)', () => {
+    for (const state of ['started', 'starting', 'building']) {
+      const at = { state, name: 'T-12', folder: '/wt/t', branch: 'b', session: { id: 's' }, running: 1, mode: 'auto-edit' };
+      expect(renderStart(at)).not.toMatch(/Codex|five minutes|only works on/);
+      const out = renderStart({ ...at, ai: 'Codex', asksFirst: true, noFinish: 'land' });
+      expect(out).toMatch(/It (is|will be) on Codex\./);
+      expect(out).toContain('it changes files and runs commands in its own folder by itself, but asks the user before each commit and push and before it uses the internet');
+      expect(out).toContain('A question nobody answers for five minutes is a no.');
+      for (const mode of ['plan', 'ask']) {
+        const strict = renderStart({ ...at, mode, ai: 'Codex', asksFirst: true });
+        expect(strict).toContain('it asks the user before it changes a file, and before each commit and push and before it uses the internet');
+        expect(strict).not.toContain('its own folder by itself');
+      }
+      expect(out).toContain('The command /land only works on Claude Code.');
+      expect(renderStart({ ...at, ai: 'Codex' })).not.toContain('five minutes');
+    }
+  });
+
   it('STARTED: names the session, says it has its task, and how to wait', () => {
     const out = renderStart({
       state: 'started',

@@ -63,6 +63,8 @@ class World {
   both!: ReturnType<typeof withPmStarts>;
   /** runs while a prompt goes in, before whoever sent it knows that it did */
   onSubmit: (() => void) | undefined;
+  /** cards only the user may write to; `tell` answers true for them all the same (issue 2344) */
+  held = new Set<string>();
   /** how often the list was told that what waits for a closed PM changed */
   redrawn = 0;
   private n = 0;
@@ -116,6 +118,7 @@ class World {
         idleOwed: (id) => this.starts.isIdleOwed(id),
         restarted: (id) => this.starts.wasRestarted(id),
         briefed: (id) => this.waker.briefed(id),
+        held: (id) => (this.held.has(id) ? 'runs on My Own, and is held' : undefined),
         reports: (id) => this.starts.owedReports(id),
         said: (w, p, what) => this.starts.saidOf(w, p, what),
         look: (f) => Promise.resolve(this.looks.get(f) ?? { branch: 'feature/x', uncommitted: 2, ahead: 1, base: 'origin/main', pr: null }),
@@ -197,7 +200,7 @@ class World {
 
   private submit(id: string, text: string): boolean {
     const l = this.live.get(id);
-    if (!l) return false;
+    if (!l || this.held.has(l.cardId)) return false;
     this.sent.push({ to: l.cardId, text });
     this.onSubmit?.();
     this.status(l.cardId, 'working');
@@ -1232,6 +1235,29 @@ describe('nothing is left standing still without a word', () => {
     expect(w.to('one')).toHaveLength(1);
     expect(w.to('two')).toHaveLength(1);
     expect(w.to('pm').filter((t) => t.includes('was cut off in the middle of a turn'))).toHaveLength(1);
+  });
+
+  it('...unless its PM was made stricter by then, and only the user may write to it: the PM hears that (issue 2344)', async () => {
+    const w = await running();
+    await w.worker('one', 'a');
+    await w.worker('two', 'b');
+    await w.relaunch('quit', false);
+    const asked = w.waker.windowReady();
+    const back = (cardId: string): void => {
+      w.open(cardId, asked.find((r) => r.cardId === cardId)!.onlyResume);
+      w.waker.done(cardId);
+    };
+    w.pm.control('pm', 'pause');
+    back('one');
+    await vi.advanceTimersByTimeAsync(10);
+    w.held.add('one');
+    void w.pm.control('pm', 'resume');
+    back('pm');
+    back('two');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.to('one')).toEqual([]);
+    expect(w.to('two')).toHaveLength(1);
+    expect(w.to('pm').join()).toMatch(/"one" [^\n]*runs on My Own, and is held/);
   });
 
   it('...unless the user has written to it by then: it is theirs', async () => {

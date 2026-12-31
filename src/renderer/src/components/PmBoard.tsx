@@ -20,6 +20,7 @@
 // most that cell, and only when its words change.
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { CLAUDE_AI_ID } from '../../../shared/ais';
 import { answered } from '../../../shared/ipc/refusal';
 import {
   AT_ONCE_MAX,
@@ -37,6 +38,7 @@ import {
 import { boardColumns, boardRows, jobStands, rowKey, type BoardRow, type WaitingOf } from '../../../shared/pm-board';
 import { weekOf, type PlanLimitReport } from '../../../shared/plan-limit';
 import type { PmAway } from '../extensibility/contributions';
+import { aiLook, getAisState, subscribeAis } from '../lib/ais-store';
 import { useActivity } from '../lib/live-activity';
 import { boardLayoutKey, usePmRecord, usePmSettings, useWaiting } from '../lib/pm-records';
 import { itemBranches, itemPr, prStateOf, useBoardProject, useItemPlace, type ItemPlace, type ItemPr } from '../lib/item-worktree';
@@ -52,6 +54,7 @@ import { sessionStore } from '../store/session-store';
 import { useWorktreeFacts } from '../lib/worktree-facts';
 import { pathKey, type WorktreeInfo } from '../../../shared/projects';
 import type { RailProject, RailSession } from '../model/types';
+import { AiIcon } from './AiIcon';
 import { Fact, FilterBar, FinishedJobs, JobButtons, JobFacts, JobsStrip, jobLabel, LeftOpen, PausedLine } from './PmBoardJob';
 import { StageChip } from './PmStageChip';
 import { StatusMark } from './StatusMark';
@@ -707,7 +710,19 @@ function StageStrip(props: { row: BoardRow; stages: readonly string[] }): React.
   );
 }
 
-/** The session the item is with, how that session is, and whether the user is the one in it. */
+/** Which AI the session on an item is on (issue 2344): its icon, and its name for whoever does not see that. */
+function OnAi(props: { ai: string }): React.JSX.Element {
+  const { t } = useTranslation();
+  const look = aiLook(React.useSyncExternalStore(subscribeAis, getAisState), props.ai, '');
+  const label = t('pmBoard.onAi', { ai: look.name });
+  return (
+    <span role="img" aria-label={label} title={label} className="pmb-ai" data-pm-ai={props.ai}>
+      <AiIcon look={look} size={12} />
+    </span>
+  );
+}
+
+/** The session the item is with, on which AI, how that session is, and whether the user is the one in it. */
 function Who(props: { row: BoardRow }): React.JSX.Element | null {
   const { t } = useTranslation();
   const on = sessionOnItem(props.row);
@@ -715,9 +730,12 @@ function Who(props: { row: BoardRow }): React.JSX.Element | null {
   const status = useShownStatus(on?.cardId, card?.status);
   const reported = useStartedBy(on?.cardId)?.reported;
   if (!on) return null;
+  // its card knows first, when the user has moved it; the job's record outlives the card
+  const ai = <OnAi ai={card?.providerId ?? on.ai ?? CLAUDE_AI_ID} />;
   if (!card) {
     return (
       <span className="pmb-who" data-pm-who="closed" title={t('pmBoard.closedHint', { name: on.name })}>
+        {ai}
         {t('pmBoard.closed')}
       </span>
     );
@@ -730,6 +748,7 @@ function Who(props: { row: BoardRow }): React.JSX.Element | null {
     <>
       <span className="pmb-who" data-pm-who={on.cardId}>
         <StatusMark status={status} call={props.row.move?.tone === 'needs' ? 'needs' : undefined} />
+        {ai}
         <span className="pmb-who-name" title={card.title}>
           {props.row.reviewer ? t('pmBoard.reviewer', { name: card.title }) : card.title}
         </span>

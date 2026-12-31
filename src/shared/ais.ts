@@ -129,10 +129,14 @@ export interface ProviderOnlyEntry {
   name: string;
 }
 
-export type AiListItem =
+export type AiListItem = (
   | { kind: 'catalog'; entry: CatalogEntry; providerId?: string; registered: boolean; detection?: DetectionResult }
   | { kind: 'custom'; entry: CustomAi; providerId: string; registered: boolean; detection?: DetectionResult }
-  | { kind: 'provider'; entry: ProviderOnlyEntry; providerId: string; registered: true; detection?: DetectionResult };
+  | { kind: 'provider'; entry: ProviderOnlyEntry; providerId: string; registered: true; detection?: DetectionResult }
+) & {
+  /** a session that a PM starts on it can be held to the PM's mode (issue 2344); absent = only a PM in full-auto may start one */
+  pmLimits?: true;
+};
 
 /** Which AI new sessions start on, and why. */
 export interface DefaultAiState {

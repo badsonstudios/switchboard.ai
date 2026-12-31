@@ -72,6 +72,7 @@ import {
   systemPromptParam,
   type Inbound,
 } from './acp-protocol';
+import { bothNos, type SaidNo } from './acp-nos';
 import { mergeCall, readQuestion, serverOf, subjectOf } from './acp-question';
 
 /** How long a control waits for the session to be open before refusing. */
@@ -211,15 +212,21 @@ export class AcpSession {
   private readonly queue: Array<{
     text: string;
     attachments: readonly PromptAttachment[];
+    /** asked when its turn has come: no, and it is not sent (issue 2344) */
+    goes?: () => boolean;
   }> = [];
   /** held `session/request_permission`s, by the id the event carried */
   private readonly permissions = new Map<string, { rawId: RpcId; options: PermissionOption[]; what: string }>();
   /**
    * The last question the app answered with a no in this turn, until the agent
-   * goes on or another one gets a yes (issue 2430). A turn that then ends `cancelled` ended because of it:
+   * goes on or a LATER one gets a yes (issue 2430). A turn that then ends `cancelled` ended because of it:
    * Codex answers a declined command that way (measured, #1285), the same as a Stop.
+   *
+   * `beside`: the questions that were up as well when the no went out. A yes to one
+   * of those says nothing: Codex asks about two commands of one step together, and
+   * one no ends the turn whatever the other gets (seen, issue 2344).
    */
-  private refused: (Refusal & { what: string }) | undefined;
+  private refused: { nos: readonly SaidNo[]; beside: ReadonlySet<string> } | undefined;
   /** standing instructions to put in front of the next message (`acp-brief.ts`) */
   private owedBrief: { text: string; digest: string } | undefined;
   /** tool calls that have not ended, as reported so far: a question about one
@@ -391,14 +398,14 @@ export class AcpSession {
       // "read-only" is exactly the kind of guess the standing rule forbids.
       modes: this.modeMap ? { set: (mode) => this.setMode(mode) } : {},
       slashCommands: {},
-      prompt: (text, attachments) => this.prompt(text, attachments),
+      prompt: (text, attachments, _promptId, goes) => this.prompt(text, attachments, goes),
       receive: (frame) => this.receive(frame),
       forget: (exited) => this.forget(exited),
     };
     return controls;
   }
 
-  private prompt(text: string, attachments: readonly PromptAttachment[]): boolean {
+  private prompt(text: string, attachments: readonly PromptAttachment[], goes?: () => boolean): boolean {
     if (this.phase === 'failed' || this.phase === 'gone' || !this.control) return false;
     // Attachments this agent cannot take refuse the whole prompt, as the PTY
     // did: sending the words and quietly dropping the picture is worse.
@@ -407,7 +414,7 @@ export class AcpSession {
       return false;
     }
     if (this.phase !== 'ready' || this.turn !== undefined || this.modeSets > 0) {
-      this.queue.push({ text, attachments });
+      this.queue.push({ text, attachments, ...(goes ? { goes } : {}) });
       return true;
     }
     this.sendPrompt(text, attachments);
@@ -476,6 +483,15 @@ export class AcpSession {
     return this.queue.splice(0).flatMap((p) => this.content.notSent(p.text, p.attachments));
   }
 
+  /** The same for the ones that may not go in any more, and only those. */
+  private dropStale(): EngineEvent[] {
+    if (!this.queue.some((p) => p.goes)) return [];
+    const all = this.queue.splice(0);
+    const stale = new Set(all.filter((p) => p.goes?.() === false));
+    this.queue.push(...all.filter((p) => !stale.has(p)));
+    return [...stale].flatMap((p) => this.content.notSent(p.text, p.attachments));
+  }
+
   private answer(requestId: string, decision: PermissionDecision, no?: Refusal): boolean {
     const held = this.permissions.get(requestId);
     if (!held || !this.control) return false;
@@ -493,8 +509,11 @@ export class AcpSession {
     }
     this.permissions.delete(requestId);
     const sent = this.control.send(response(held.rawId, outcome));
-    if (decision.behavior !== 'deny') this.refused = undefined;
-    else if (no && sent) this.refused = { ...no, what: held.what };
+    if (decision.behavior === 'deny') {
+      // a no to one that was up beside it is told with it: neither may be left out
+      const before = this.refused?.beside.has(requestId) ? this.refused.nos : [];
+      if (no && sent) this.refused = { nos: [...before, { ...no, what: held.what }], beside: new Set(this.permissions.keys()) };
+    } else if (!this.refused?.beside.has(requestId)) this.refused = undefined;
     return sent;
   }
 
@@ -1080,6 +1099,10 @@ export class AcpSession {
 
   private drain(): void {
     if (this.phase !== 'ready' || this.turn !== undefined || this.modeSets > 0) return;
+    const stale = this.dropStale();
+    // a queued prompt had moved the card to `working`, and no turn comes of these
+    if (stale.length > 0 && this.queue.length === 0) stale.push({ type: 'turn-end', failed: false, label: 'acp:not-sent' });
+    if (stale.length > 0) this.loopback(stale);
     const next = this.queue.shift();
     if (next) this.sendPrompt(next.text, next.attachments);
   }
@@ -1090,8 +1113,9 @@ export class AcpSession {
     const stop = typeof result?.stopReason === 'string' ? result.stopReason : 'error';
     // `cancelled` (a Stop, or a reject — measured: a reject ends the whole
     // turn) is a finished turn, not a failed one.
-    const refused = stop === 'cancelled' ? this.refused : undefined;
+    const refused = stop === 'cancelled' && this.refused ? bothNos(this.refused.nos) : undefined;
     this.refused = undefined;
+    events.push(...this.dropStale());
     events.push({
       type: 'turn-end',
       failed: result === null,

@@ -15,6 +15,7 @@ import { boardLayoutKey, resetPmRecordsForTest, setPmRecord, setPmSettings } fro
 import { resetSessionOpenerForTest, setSessionOpener } from '../lib/session-link';
 import { resetStartedForTest, setStartedBy } from '../lib/started-sessions';
 import { uiDelete, uiGet, uiSet } from '../lib/ui-state';
+import { resetAisStoreForTests } from '../lib/ais-store';
 import { sessionStore } from '../store/session-store';
 import { PmBoard } from './PmBoard';
 import { TRAIL_CLOSE_MS, TRAIL_OPEN_MS } from './PmStageChip';
@@ -394,6 +395,35 @@ describe('opening an item', () => {
 });
 
 describe('what a row says about its worker session', () => {
+  it('which AI it is on, by its card, and by the job when the card is closed (issue 2344)', async () => {
+    const on = (row: string): (string | null | undefined)[] => {
+      const el = rowOf(row).querySelector<HTMLElement>('[data-pm-ai]');
+      return [el?.dataset.pmAi, el?.getAttribute('aria-label')];
+    };
+    const j = job();
+    for (const i of j.items) for (const s of i.sessions) if (['w2', 'closed'].includes(s.cardId)) s.ai = 'codex';
+    resetAisStoreForTests({
+      items: [
+        { kind: 'catalog', entry: { id: 'codex', name: 'Codex' }, providerId: 'codex' },
+        { kind: 'catalog', entry: { id: 'claude-code', name: 'Claude Code' }, providerId: 'claude-code' },
+      ] as never,
+      defaultId: null,
+    });
+    await show(j);
+    expect(on('T-2')).toEqual(['codex', 'On Codex']);
+    expect(on('T-6')).toEqual(['codex', 'On Codex']);
+    // a record from before, and one on Claude, name none
+    expect(on('T-3')).toEqual(['claude-code', 'On Claude Code']);
+    // not started: nobody is at work
+    expect(on('T-5')).toEqual([undefined, undefined]);
+    // the user moved it back: its card says so first
+    await act(async () => {
+      sessionStore.setSessions(sessionStore.getState().sessions.map((s) => (s.id === 'w2' ? { ...s, providerId: 'claude-code' } : s)));
+    });
+    expect(on('T-2')).toEqual(['claude-code', 'On Claude Code']);
+    resetAisStoreForTests();
+  });
+
   it('its name as the card has it now, and whether the user is in it', async () => {
     await show(job());
     expect(rowOf('T-2').querySelector('[data-pm-who]')!.textContent).toContain('Card w2');

@@ -30,7 +30,7 @@ import type { NoticeText } from '../sessions/started-sessions';
 import { settingsTold } from './job-edit';
 import type { JobBook } from './job-ends';
 import { pausedWords } from './job-record';
-import { AFTER_WORDS, STILL_WAITING, choice, settingsBlock } from './prompts';
+import { AFTER_WORDS, STILL_WAITING, choice, settingsBlock, type AiWords } from './prompts';
 
 // ── the words ───────────────────────────────────────────────────────────────
 
@@ -57,7 +57,7 @@ function review(p: JobPolicy): string {
 }
 
 /** Every setting as it works out for the job, by the name it is given. */
-function facts(settings: PmSettings, s: JobSettings, noCi: Pick<Job, 'noCi'>): [string, string][] {
+function facts(settings: PmSettings, s: JobSettings, noCi: Pick<Job, 'noCi'>, ais?: AiWords): [string, string][] {
   const p = effectivePolicy(settings, { ...s, ...noCi });
   return [
     ['Start command', command(s.start?.command, 'none, so worker sessions follow the worker brief')],
@@ -67,8 +67,8 @@ function facts(settings: PmSettings, s: JobSettings, noCi: Pick<Job, 'noCi'>): [
     ['Worker sessions at once', String(s.atOnce)],
     ['Merge', merge(p)],
     ['Who checks an item', review(p)],
-    ['Worker default', choice(p.worker)],
-    ['Light option', choice(p.light)],
+    ['Worker default', choice(p.worker, ais)],
+    ['Light option', choice(p.light, ais)],
     ['Permission mode of worker sessions', p.workerMode === 'same' ? 'the same as yours' : `${p.workerMode}, or yours if that is stricter`],
     ['When an item is Done', AFTER_WORDS[p.whenDone]],
     ['When an item is Failed or Cancelled', AFTER_WORDS[p.whenFailed]],
@@ -76,20 +76,20 @@ function facts(settings: PmSettings, s: JobSettings, noCi: Pick<Job, 'noCi'>): [
 }
 
 /** "Start command: was /a, now /b". Settings that moved meanwhile are on both sides, so they are no change of the user's. */
-export function changedLines(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce): string[] {
+export function changedLines(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce, ais?: AiWords): string[] {
   const noCi = job.noCi ? { noCi: true as const } : {};
   // the number is the project's by now; one the user did not change on the job is no news
-  const now = facts(settings, { ...job, atOnce }, noCi);
+  const now = facts(settings, { ...job, atOnce }, noCi, ais);
   const before = was.atOnce === job.atOnce ? { ...was, atOnce } : was;
-  return facts(settings, before, noCi).flatMap(([name, old], i) => (old === now[i][1] ? [] : [`${name}: was ${old}. NOW: ${now[i][1]}.`]));
+  return facts(settings, before, noCi, ais).flatMap(([name, old], i) => (old === now[i][1] ? [] : [`${name}: was ${old}. NOW: ${now[i][1]}.`]));
 }
 
 /**
  * What the PM is told, without the brackets around it; undefined when nothing it
  * goes by is different. `atOnce`: the PM's number of worker sessions.
  */
-export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce): string | undefined {
-  const changed = changedLines(settings, was, job, atOnce);
+export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce, ais?: AiWords): string | undefined {
+  const changed = changedLines(settings, was, job, atOnce, ais);
   if (changed.length === 0) return undefined;
   const again = job.start?.command === was.start?.command ? [] : job.items.filter((i) => !i.ending && saysNoCommand(i));
   const held = pausedWords(job);
@@ -103,7 +103,7 @@ export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOn
       ? ''
       : `Nobody works on ${again.map((i) => `"${i.id}"`).join(', ')}, because Claude did not have the start command. That has ` +
         'changed now, so start a worker session for each again.\n\n') +
-    `All settings of the job as they are now:\n${settingsBlock(settings, job, atOnce)}\n\n` +
+    `All settings of the job as they are now:\n${settingsBlock(settings, job, atOnce, ais)}\n\n` +
     (held
       ? `Take this in, and start nothing yet: ${held}.`
       : job.items.length === 0
@@ -119,6 +119,7 @@ export interface JobEditNewsDeps {
   /** change the job without telling the window: it shows nothing of this */
   note(pmCard: string, jobId: string, f: (job: Job) => Job | undefined): void;
   settings(): PmSettings;
+  ais?: AiWords;
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /** a message of another kind is about to go in, and takes this with it (`owed`) */
   waits(pmCard: string): boolean;
@@ -200,7 +201,7 @@ export class JobEditNews {
 
   private wordsOf(r: PmRecord): string | undefined {
     const settings = this.deps.settings();
-    return r.job?.editedFrom && editWords(settings, r.job.editedFrom, r.job, projectAtOnce(r, settings));
+    return r.job?.editedFrom && editWords(settings, r.job.editedFrom, r.job, projectAtOnce(r, settings), this.deps.ais);
   }
 
   private news(pmCard: string, jobId: string): OwedEdit {

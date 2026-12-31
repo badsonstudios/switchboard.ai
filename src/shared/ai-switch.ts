@@ -109,7 +109,15 @@ export type SwitchAiRefusal =
 
 /** What `sessions:switchAi` answers. */
 export type SwitchAiResult =
-  | { readonly ok: true; readonly changed: boolean }
+  | {
+      readonly ok: true;
+      readonly changed: boolean;
+      /**
+       * A PM started this card, and nobody has checked what a mode means on the AI
+       * it is on now: it is no longer held to its PM's mode (issue 2344).
+       */
+      readonly limitGone?: true;
+    }
   | {
       readonly ok: false;
       readonly reason: SwitchAiRefusal;

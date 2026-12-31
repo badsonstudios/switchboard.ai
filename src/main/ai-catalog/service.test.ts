@@ -60,6 +60,19 @@ function setup(over: Partial<AiCatalogDeps> = {}, initial: ProviderView[] = []) 
   return { service: new AiCatalogService(deps), store, providers, pushes, registered, deps };
 }
 
+it('says of an AI whether a PM can limit a session on it (issue 2344)', () => {
+  const view = (id: string, more: object = {}) => ({ id, displayName: id, ...more });
+  const service = new AiCatalogService({
+    store: { defaultAi: () => undefined, customAis: () => [] },
+    providers: () => [view('codex', { pmLimits: true }), view('own')],
+    push: () => undefined,
+    log: { info: () => undefined, warn: () => undefined },
+  } as never);
+  const by = (id: string) => service.list().find((i) => i.providerId === id);
+  expect(by('codex')?.pmLimits).toBe(true);
+  expect(by('own')).not.toHaveProperty('pmLimits');
+});
+
 describe('the list with status', () => {
   it('every catalog AI, then custom AIs, then any other registered provider; detection after a run', async () => {
     const { service, pushes } = setup({}, [

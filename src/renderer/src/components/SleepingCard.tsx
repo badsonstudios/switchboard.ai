@@ -11,6 +11,7 @@ import { SLEEP_MAIL_CHARS, type CardAsleep, type SleepFailure, type SleepHold } 
 import { loadDraft, saveDraft } from '../lib/composer-draft';
 import { registerDraftBox } from '../lib/draft-port';
 import { resetWhen } from '../lib/plan-limit-view';
+import { sessionStore } from '../store/session-store';
 import type { MovedFolderFlow } from './MovedFolder';
 import '../theme/pm-board.css';
 
@@ -20,7 +21,8 @@ export function sleepFailureKey(failed: SleepFailure): string {
 }
 
 /** Who can wake it: not a PM that is gone, or whose item is over. */
-export function bodyKey(hold: SleepHold | undefined): string {
+export function bodyKey(hold: SleepHold | undefined, pmGone = false): string {
+  if (hold === 'held') return pmGone ? 'asleep.bodyHeldPmGone' : 'asleep.bodyHeld';
   return hold === 'over' || hold === 'gone' ? 'asleep.bodyOnlyYou' : 'asleep.body';
 }
 
@@ -28,6 +30,7 @@ export function bodyKey(hold: SleepHold | undefined): string {
 export function waitingKey(hold: SleepHold | undefined): string {
   if (hold === 'paused') return 'asleep.waitingPaused';
   if (hold === 'closed') return 'asleep.waitingClosed';
+  if (hold === 'held') return 'asleep.waitingHeld';
   return hold ? 'asleep.waitingYou' : 'asleep.waiting';
 }
 
@@ -49,12 +52,16 @@ export function SleepingCard(props: {
   movedFolder: MovedFolderFlow;
   /** what other sessions have in line for the user to send here */
   waiting: React.ReactNode;
+  /** the button that moves it to another AI, for one that cannot be woken on its own */
+  otherAi: React.ReactNode;
   onClose: () => void;
   button: (primary: boolean) => React.CSSProperties;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const { cardId, asleep, movedFolder } = props;
   const failed = asleep?.failed;
+  const held = asleep?.hold === 'held';
+  const pmGone = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isCardHeldForGood(cardId));
   const [text, setText] = React.useState(() => loadDraft(cardId));
   const [busy, setBusy] = React.useState(false);
   const [notTaken, setNotTaken] = React.useState(false);
@@ -86,7 +93,7 @@ export function SleepingCard(props: {
     setBusy(false);
   };
   const send = (): void => {
-    if (text.trim() !== '') void run(text);
+    if (text.trim() !== '' && !held) void run(text);
   };
 
   return (
@@ -100,7 +107,7 @@ export function SleepingCard(props: {
         }}
       >
         <h2>{t('asleep.title')}</h2>
-        <p>{t(bodyKey(asleep?.hold))}</p>
+        <p>{t(bodyKey(asleep?.hold, pmGone))}</p>
         {failed && (
           <p role="alert" data-sleep-failed={failed.why} style={{ color: 'var(--status-crashed-ink)', marginBlockStart: 8 }}>
             {t(sleepFailureKey(failed), { when: failed.until === undefined ? '' : resetWhen(failed.until, Date.now()) })}
@@ -133,10 +140,11 @@ export function SleepingCard(props: {
           <button type="button" data-sleeping-close onClick={props.onClose} style={props.button(false)}>
             {t('grid.close')}
           </button>
-          <button type="button" data-sleeping-wake disabled={busy} onClick={() => void run()} style={props.button(false)}>
+          {held && props.otherAi}
+          <button type="button" data-sleeping-wake disabled={busy || held} onClick={() => void run()} style={props.button(false)}>
             {t(busy ? 'asleep.waking' : 'asleep.wake')}
           </button>
-          <button type="submit" data-sleeping-send disabled={busy || text.trim() === ''}>
+          <button type="submit" data-sleeping-send disabled={busy || held || text.trim() === ''}>
             {t('asleep.send')}
           </button>
         </div>

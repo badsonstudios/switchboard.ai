@@ -25,7 +25,10 @@ import type {
 } from '../../shared/started-sessions';
 import { MAX_KEPT_NEWS, REPORT_SUMMARY_CAP, keptNewsOf, startPrompt, startedByOf } from '../../shared/started-sessions';
 import en from '../../shared/i18n/locales/en.json';
-import type { PmGate } from '../pm/pm-sessions';
+import type { PmGate, PmStart } from '../pm/pm-sessions';
+import type { AiListItem, DetectionResult } from '../../shared/ais';
+import type { QueryResult } from './queries';
+import { WorkerAis } from './worker-ais';
 import type { NewWorktreeRequest, WorktreeJob } from '../../shared/projects';
 import type { Logger } from '../log/logger';
 
@@ -2888,59 +2891,210 @@ describe('news that outlives a closed worker card (issue 1865)', () => {
   });
 });
 
-describe('a session on another AI (issue 2430)', () => {
-  const on = { ai: 'codex' };
-  const codex: Partial<StartedSessionsDeps> = {
-    otherAi: (ai) => (ai === 'codex' ? { name: 'Codex', reads: ['AGENTS.md'] } : undefined),
-    modeAllowed: () => true,
-    modeOf: () => 'ask',
+describe('a session on another AI (issues 2430 and 2344)', () => {
+  const NOW = 5_000;
+  const entry = (id: string, name: string, more: Partial<DetectionResult> = {}): AiListItem => ({
+    kind: 'provider',
+    entry: { id, name },
+    providerId: id,
+    registered: true,
+    detection: { installed: true, login: 'logged-in', probedAt: NOW, ...more },
+  });
+  const CODEX_MODELS = [
+    { value: 'gpt-big', efforts: ['low', 'high'] },
+    { value: 'gpt-small', efforts: ['low'] },
+  ];
+  /** The real rules about AIs, over a made-up list of them. */
+  const ais = (codex: Partial<DetectionResult> = {}, check = vi.fn(() => Promise.resolve())) =>
+    new WorkerAis({
+      items: () => [entry('claude-code', 'Claude Code'), entry('codex', 'Codex', codex), entry('mine', 'My AI')],
+      check,
+      adapter: (ai) =>
+        ai === 'codex'
+          ? { displayName: 'Codex', capabilities: { startedModes: { ask: 'read-only' }, instructionFiles: ['AGENTS.md'], startOffers: () => Promise.resolve(CODEX_MODELS) } }
+          : ai === 'mine'
+            ? { displayName: 'My AI' }
+            : undefined,
+      runningOn: () => [],
+      offersOf: () => Promise.resolve(null),
+      log,
+      now: () => NOW,
+    });
+  const CLAUDE = { model: 'opus', effort: 'high' };
+  const LIGHT = { model: 'sonnet', effort: 'medium' };
+  const claudeOffers = () =>
+    Promise.resolve([
+      { value: 'opus', efforts: ['medium', 'high'] },
+      { value: 'sonnet', efforts: ['medium'] },
+    ]);
+  /** A PM's start as `PmSessions` lets it through. */
+  const admits = (over: Partial<PmStart> = {}): PmGate => ({
+    ...anyPm(new Set(['card-orch'])),
+    admit: () => ({ ok: true, value: { atOnce: 9, worker: CLAUDE, light: LIGHT, mode: 'same', ...over } }),
+  });
+  const setup = (over: Partial<StartedSessionsDeps> = {}, pm: Partial<PmStart> = {}) => {
+    const w = world({ ais: ais(), modeAllowed: (ai, m) => ai === 'codex' || m === 'full-auto', modeOf: () => 'ask', offers: claudeOffers, pm: admits(pm), ...over });
+    const start = (args: object = {}) => w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it', ...args });
+    const held = () => w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1');
+    return { w, start, held };
+  };
+  const refused = async (got: Promise<QueryResult<unknown>>): Promise<string> => {
+    const r = await got;
+    return r.ok ? 'STARTED' : r.reason;
   };
 
-  it('starts on that AI, on its own model, whatever the worker default for Claude is', async () => {
-    const offers = vi.fn(() => Promise.resolve(null));
-    const w = world({ ...codex, offers });
-    expect(await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it' }, on)).toMatchObject({ ok: true });
-    const held = w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1');
-    expect(held).toMatchObject({ ai: 'codex', worker: true, mode: 'ask' });
-    expect(held?.settings).toBeUndefined();
-    expect(offers).not.toHaveBeenCalled();
+  it('starts on the AI the PM names, on that AI’s own default, and says so', async () => {
+    const { start, held } = setup();
+    expect(await start({ ai: 'Codex' })).toMatchObject({ ok: true, value: { ai: 'Codex', asksFirst: true } });
+    expect(held()).toMatchObject({ ai: 'codex', worker: true, mode: 'ask' });
+    expect(held()?.settings).toBeUndefined();
   });
 
-  it('without a word about it a session starts on Claude, as ever', async () => {
-    const w = world(codex);
-    await w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'Do it' });
-    expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')?.ai).toBe('claude-code');
+  it('without a word about it a session starts on Claude as ever, and nothing asks about another AI', async () => {
+    const check = vi.fn(() => Promise.resolve());
+    const a = ais({ probedAt: 0 }, check);
+    const spies = (['refusal', 'unknown', 'offers', 'words'] as const).map((m) => vi.spyOn(a, m));
+    const { start, held } = setup({ ais: a });
+    const got = await start();
+    expect(got).toMatchObject({ ok: true, value: { settings: CLAUDE } });
+    expect(got.ok && Object.keys(got.value)).not.toContain('ai');
+    expect(held()?.ai).toBe('claude-code');
+    for (const spy of [...spies, check]) expect(spy).not.toHaveBeenCalled();
   });
 
-  it('refuses an AI that is not set up, a model of Claude’s, and a job with a start command', async () => {
-    const w = world(codex);
-    const start = (args: object, ai = on) => w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x', ...args }, ai);
-    expect(await start({}, { ai: 'nobody' })).toMatchObject({ ok: false, reason: expect.stringContaining('no such AI') as string });
-    expect(await start({ model: 'opus' })).toMatchObject({ ok: false, reason: expect.stringContaining('Leave "model" and "effort" out') as string });
-    const pms = new Set(['card-orch']);
-    const any = { model: '', effort: '' };
-    const gate: PmGate = { ...anyPm(pms), admit: () => ({ ok: true, value: { atOnce: 9, worker: any, light: any, mode: 'same', command: '/do 1' } }) };
-    const c = world({ ...codex, pm: gate });
-    expect(await c.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' }, on)).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining("a command of Claude's") as string,
-    });
-    expect([w.pushed, c.pushed]).toEqual([[], []]);
+  it('takes the model and effort names of the chosen AI, and refuses others with its list', async () => {
+    const { start, held, w } = setup();
+    expect(await refused(start({ ai: 'codex', model: 'opus' }))).toContain('"opus" is not a model Codex offers. The ones it offers: gpt-big, gpt-small');
+    expect(await refused(start({ ai: 'codex', model: 'gpt-small', effort: 'high' }))).toContain('is not an effort level the model gpt-small takes');
+    expect(await refused(start({ model: 'gpt-big' }))).toContain('is not a model this install offers. The ones it offers: opus, sonnet');
+    expect(w.pushed).toEqual([]);
+    expect(await start({ ai: 'codex', model: 'GPT-Big', effort: 'low' })).toMatchObject({ ok: true, value: { settings: { model: 'gpt-big', effort: 'low' } } });
+    expect(held()?.settings).toEqual({ model: 'gpt-big', effort: 'low' });
   });
 
-  it('an AI whose modes nobody knows: full-auto, or not at all', async () => {
+  it('refuses an AI that is not set up, one that is not there, and one that is signed out, with the ones that can be used', async () => {
+    const usable = 'The AIs that can be used now: Claude Code, ';
+    expect(await refused(setup().start({ ai: 'Nobody' }))).toMatch(new RegExp(`"Nobody" is not an AI that is set up here. ${usable}Codex, My AI`));
+    const gone = setup({ ais: ais({ installed: false }) });
+    expect(await refused(gone.start({ ai: 'codex' }))).toMatch(new RegExp(`Codex is not installed on this computer. ${usable}My AI`));
+    const out = setup({ ais: ais({ login: 'logged-out' }) });
+    expect(await refused(out.start({ ai: 'codex' }))).toMatch(new RegExp(`Codex is not signed in. ${usable}My AI`));
+    expect(await refused(setup({ ais: undefined }).start({ ai: 'codex' }))).toContain('on Claude Code only');
+    expect(await refused(setup().start({ ai: 7 }))).toContain('the ai must be a short name');
+    expect([gone.w.pushed, out.w.pushed]).toEqual([[], []]);
+  });
+
+  it('a command is Claude’s: the job’s start command, and a prompt that begins with one', async () => {
+    const words = 'The command /do only works on Claude Code.';
+    const job = setup({}, { command: '/do 14' });
+    expect(await refused(job.start({ ai: 'codex' }))).toContain(words);
+    const review = setup();
+    expect(await refused(review.start({ ai: 'codex', prompt: '/do 14' }))).toContain(words);
+    expect(await refused(review.start({ ai: 'codex', prompt: '/do' }))).toContain(words);
+    expect([job.w.pushed, review.w.pushed]).toEqual([[], []]);
+    // a path is no command, and on Claude a command stays what it was
+    expect(await refused(review.start({ ai: 'codex', prompt: '/src/app.ts is broken' }))).toBe('STARTED');
+    expect(await refused(setup().start({ prompt: '/do 14' }))).toBe('STARTED');
+  });
+
+  it('the worker default brings its AI, its model and its effort', async () => {
+    const pm = { worker: { ai: 'codex', model: 'gpt-big', effort: 'high' } };
+    const plain = setup({}, pm);
+    expect(await plain.start({ ai: 'Codex' })).toMatchObject({ ok: true, value: { ai: 'Codex', settings: { model: 'gpt-big', effort: 'high' } } });
+    expect(plain.held()?.ai).toBe('codex');
+    // Claude by name: not with Codex's model, and the receipt says that it is Claude
+    const claude = setup({}, pm);
+    expect(await claude.start({ ai: 'Claude' })).toMatchObject({ ok: true, value: { ai: 'Claude Code' } });
+    expect(claude.held()?.ai).toBe('claude-code');
+    expect(claude.held()?.settings).toBeUndefined();
+    // the project's rules name it in words; a name nobody here knows starts nothing at all
+    expect(await refused(setup({}, { worker: { ai: 'CODEX', model: '', effort: '' } }).start({ ai: 'Codex' }))).toBe('STARTED');
+    const nobody = setup({}, { worker: { ai: 'Nobody', model: '', effort: '' } });
+    expect(await refused(nobody.start())).toContain('the worker default names an AI that is not here: nothing was started: "Nobody"');
+    expect(nobody.w.pushed).toEqual([]);
+  });
+
+  it('a start on the AI of the worker default has to name it, so that it is in what the user is asked', async () => {
+    const pm = { worker: { ai: 'codex', model: 'gpt-big', effort: '' } };
+    const w = setup({}, pm);
+    for (const args of [{}, { model: 'gpt-big' }, { ai: '' }, { purpose: 'review' }]) {
+      expect(await refused(w.start(args))).toBe(
+        'nothing was started yet. The worker default of this job is on Codex, and with a worker default on another AI than Claude Code ' +
+          'each start has to say which AI it is for: call start_session again as you did, with "ai" set to "Codex"'
+      );
+    }
+    expect(w.w.pushed).toEqual([]);
+    // the light option is on Claude here, and that is the one it meant
+    expect(await refused(w.start({ model: 'sonnet' }))).toContain('The light option of this job is on Claude Code');
+    // not for another go at an item: that stays where it was
+    expect(await setup({}, { ...pm, lastAi: 'codex' }).start()).toMatchObject({ ok: true, value: { ai: 'Codex' } });
+  });
+
+  it('the light option is of the AI it was chosen for', async () => {
+    const pm = { worker: { ai: 'codex', model: '', effort: '' } };
+    expect(await refused(setup({}, pm).start({ ai: 'codex', model: 'sonnet' }))).toContain('The settings have "sonnet" for Claude Code: pass "ai" as well');
+    expect(await refused(setup({}, { light: { ai: 'codex', model: 'gpt-small', effort: '' } }).start({ model: 'gpt-small' }))).toContain(
+      'The settings have "gpt-small" for Codex: pass "ai" as well'
+    );
+    const light = setup({}, pm);
+    expect(await light.start({ model: 'sonnet', ai: 'Claude Code' })).toMatchObject({ ok: true, value: { settings: LIGHT } });
+  });
+
+  it('another try at an item stays on the AI the last one was on, unless the PM names one', async () => {
+    const again = setup({}, { lastAi: 'codex' });
+    expect(await again.start()).toMatchObject({ ok: true, value: { ai: 'Codex' } });
+    expect(again.held()).toMatchObject({ ai: 'codex' });
+    const named = setup({}, { lastAi: 'codex' });
+    await named.start({ ai: 'claude' });
+    expect(named.held()?.ai).toBe('claude-code');
+    expect(await refused(setup({}, { lastAi: 'was-here' }).start())).toContain('was-here is not set up here');
+  });
+
+  it('an AI nobody knows the modes of: a PM in full-auto, or not at all', async () => {
     let mode: AutonomyMode = 'ask';
-    const w = world({ ...codex, modeOf: () => mode, modeAllowed: (_ai, m) => m === 'full-auto' });
-    const start = () => w.starts.start('sb-orch', { folder: '/wt/orch-1', prompt: 'x' }, on);
-    expect(await start()).toMatchObject({ ok: false, reason: expect.stringContaining('does not know what ask mode is on Codex') as string });
+    const { w, start } = setup({ modeOf: () => mode });
+    expect(await refused(start({ ai: 'My AI' }))).toContain(
+      'Switchboard cannot limit what My AI does without asking, so only a PM in full-auto can start it, and in full-auto only'
+    );
     mode = 'full-auto';
-    expect(await start()).toMatchObject({ ok: true });
+    expect(await refused(start({ ai: 'My AI', mode: 'ask' }))).toContain('This session would be in ask mode');
+    expect(await start({ ai: 'My AI' })).toMatchObject({ ok: true, value: { ai: 'My AI', mode: 'full-auto' } });
     // the PM got stricter before the card opened: no session with this task, and the PM hears it
     mode = 'ask';
     expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')).toBeUndefined();
-    expect(w.submitted.at(-1)).toMatchObject({ liveId: 'sb-orch', text: expect.stringContaining("was NOT given its task") as string });
+    expect(w.submitted.at(-1)).toMatchObject({ liveId: 'sb-orch', text: expect.stringContaining('was NOT given its task: your own mode is stricter now') as string });
     expect(w.starts.peek(w.pushed[0].startId, '/wt/orch-1', 'card-w1')).toBeUndefined();
     expect(w.submitted).toHaveLength(1);
+  });
+
+  it('an AI the user took away while the worktree was built: not started on their usual one instead', async () => {
+    const a = ais();
+    const { w, start, held } = setup({ ais: a });
+    await start({ ai: 'codex' });
+    vi.spyOn(a, 'words').mockReturnValue(undefined);
+    expect(held()).toBeUndefined();
+    expect(w.submitted.at(-1)?.text).toContain('was NOT given its task: Codex is not set up here any more');
+  });
+
+  it('says that the project’s finish command will not run there', async () => {
+    expect(await setup({}, { finish: 'land' }).start({ ai: 'codex' })).toMatchObject({ ok: true, value: { noFinish: 'land' } });
+    const claude = await setup({}, { finish: 'land' }).start();
+    expect(claude.ok && Object.keys(claude.value)).not.toContain('noFinish');
+  });
+
+  it('a worker of a PM on a branch of its own gets the words of its AI, the second time they are made too', async () => {
+    const made: unknown[] = [];
+    const gate = { ...admits(), ownBranch: () => 'pm/own', startsFrom: () => ({ ok: true as const, value: { own: 'pm/own' } }) };
+    const pm: PmGate = {
+      ...gate,
+      workerPromptFor: (...a) => {
+        made.push(a[4]);
+        return { prompt: 'x' };
+      },
+    };
+    const w = setup({ pm, branches: () => Promise.resolve({ local: ['main', 'pm/own'], remote: [], defaultBase: 'main' }) });
+    expect(await refused(w.w.starts.start('sb-orch', { branch: 'feature/x', prompt: 'x', ai: 'codex' }))).toBe('STARTED');
+    expect(made).toEqual([{ name: 'Codex', reads: ['AGENTS.md'] }, { name: 'Codex', reads: ['AGENTS.md'] }]);
   });
 });
 

@@ -1,6 +1,7 @@
 // Pause, Resume and Stop, and the pause for the week (issue 2147), through
 // `PmSessions` as the board and the tools reach them.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ResumeSessions } from './job-resume';
 import { PmSessions } from './pm-sessions';
 import type { PlanLimitReport } from '../../shared/plan-limit';
 import { pmDefaults, pmRecordsOf, type Job, type PmRecord } from '../../shared/pm';
@@ -13,7 +14,7 @@ const RESET = T0 + 48 * HOUR;
 
 const week = (over: Partial<PlanLimitReport> = {}): PlanLimitReport => ({ state: 'allowed', window: 'seven_day', used: 0.93, resetsAt: RESET, ...over });
 
-async function world(items = ['a', 'b']) {
+async function world(items = ['a', 'b'], withHeld = false) {
   const w = {
     records: new Map<string, PmRecord>(),
     settings: pmDefaults(),
@@ -23,6 +24,8 @@ async function world(items = ['a', 'b']) {
     told: [] as { cardId: string; text: string }[],
     /** worker sessions that cannot be told yet, and what waits for them */
     later: new Map<string, { text: string; onSent?: () => void; wanted?: () => boolean }[]>(),
+    /** worker sessions only the user may write to; `tell` answers true for them all the same */
+    held: new Set<string>(),
     pmRuns: true,
     roles: ['pm'],
     pm: undefined as unknown as PmSessions,
@@ -66,6 +69,7 @@ async function world(items = ['a', 'b']) {
       inTurn: () => false,
       copy: () => {},
       push: () => {},
+      ...(withHeld ? { resume: { held: (id: string) => (w.held.has(id) ? 'is held' : undefined) } as Partial<ResumeSessions> as ResumeSessions } : {}),
       log,
       now: () => Date.now(),
     });
@@ -266,6 +270,30 @@ describe('Stop', () => {
     if (a.ok) w.pm.workerBegan('pm', a.value, 'late', 'late');
     expect(w.told).toMatchObject([{ cardId: 'late' }]);
     expect(job(w).items[0].sessions).toHaveLength(1);
+  });
+
+  // Issue 2344: on an AI nothing limits, with a PM that is not in full-auto any more
+  it('one that only the user may write to is not asked, not counted, and named to both', async () => {
+    const { w } = await world(['a', 'b'], true);
+    worker(w, 'w1', 'a', 'working');
+    worker(w, 'w2', 'b', 'working');
+    w.held.add('w1');
+    expect(w.pm.control('pm', 'stop')).toEqual({ ok: true, asked: 1, held: ['w1'] });
+    expect(w.told.map((m) => m.cardId)).toEqual(['w2', 'pm']);
+    expect(w.told[1].text).toContain('1 worker session still running was asked');
+    expect(w.told[1].text).toContain('"w1" was NOT asked');
+    expect(w.told[1].text).toContain('Do not wait for a report from it');
+    expect(job(w).items[0].sessions[0]).not.toHaveProperty('wrapUp');
+  });
+
+  it('...and with nobody else at work, the PM is told to wait for no report at all', async () => {
+    const { w } = await world(['a'], true);
+    worker(w, 'w1', 'a', 'working');
+    w.held.add('w1');
+    expect(w.pm.control('pm', 'stop')).toEqual({ ok: true, asked: 0, held: ['w1'] });
+    expect(w.told.map((m) => m.cardId)).toEqual(['pm']);
+    expect(w.told[0].text).toContain('"w1" was NOT asked');
+    expect(w.told[0].text).not.toMatch(/No worker session is running|wait for that/);
   });
 
   it('ends a job that has no items, and a PM session still splitting it cannot bring it back', async () => {

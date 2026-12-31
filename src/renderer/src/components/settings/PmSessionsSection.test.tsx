@@ -22,6 +22,8 @@ import {
   type PmTextKey,
   type PmTextSave,
 } from '../../../../shared/pm';
+import type { AiListItem } from '../../../../shared/ais';
+import { resetAisStoreForTests } from '../../lib/ais-store';
 import { resetModelOffersForTests } from '../../lib/pm-model-offers';
 import { PmSessionsSection } from './PmSessionsSection';
 import { resetPmDraftsForTests } from './pm/PmTextEditor';
@@ -442,6 +444,78 @@ describe('models and efforts', () => {
     expect(field<HTMLSelectElement>('pm.model').value).toBe('opus-9');
     expect($('[data-pm-unlisted="pm"]').textContent).toContain('opus-9');
     expect(host.querySelector('[data-pm-unlisted="worker"]')).toBeNull();
+  });
+});
+
+// Issue 2344
+describe('the AI of worker sessions', () => {
+  const ai = (id: string, more: Partial<AiListItem> = {}): AiListItem =>
+    ({ kind: 'provider', entry: { id, name: { 'claude-code': 'Claude Code', codex: 'Codex' }[id] ?? id }, providerId: id, registered: true, ...more }) as AiListItem;
+  const listed = (...others: AiListItem[]): void => resetAisStoreForTests({ items: [ai('claude-code', { pmLimits: true }), ...others], defaultId: 'claude-code' });
+  const startOffers = vi.fn(async (): Promise<unknown> => [{ value: 'gpt-x', efforts: ['low', 'ultra'] }]);
+  const notes = (key: string): (string | null)[] => [...item(key).querySelectorAll('[data-pm-ai-note]')].map((e) => e.textContent);
+  const menu = (key: string): string[] =>
+    Array.from(field<HTMLSelectElement>(`${key}.ai`).options).map((o) => `${o.value}${o.disabled ? ' (greyed)' : ''}`);
+  beforeEach(() => {
+    startOffers.mockClear();
+    (window.switchboard as unknown as { ais: unknown }).ais = { startOffers };
+  });
+  afterEach(() => resetAisStoreForTests());
+
+  it('is no question while Claude is the only one', async () => {
+    listed();
+    await mount();
+    expect(host.querySelector('[data-settings-field="worker.ai"]')).toBeNull();
+    expect(startOffers).not.toHaveBeenCalled();
+  });
+
+  it('Codex brings its own models and efforts, and Claude its own back', async () => {
+    listed(ai('codex', { pmLimits: true }));
+    await mount();
+    expect(field<HTMLSelectElement>('worker.ai').value).toBe('claude-code');
+    // nothing is asked of an AI that nobody chose
+    expect(startOffers).not.toHaveBeenCalled();
+    // what it means is there before it is picked
+    expect(notes('worker')).toEqual([expect.stringMatching(/^Codex asks you before each commit, each push and anything on the internet.*five minutes is a no\.$/)]);
+    expect(notes('light')).toEqual([]);
+    await type(field('worker.ai'), 'codex');
+    expect(held.worker).toEqual({ model: '', effort: '', ai: 'codex' });
+    expect(held.light).toEqual(pmDefaults().light);
+    expect(startOffers).toHaveBeenCalledWith('codex');
+    const values = (name: string): string[] => Array.from(field<HTMLSelectElement>(name).options).map((o) => o.value);
+    expect(values('worker.model')).toEqual(['', 'gpt-x']);
+    expect(field<HTMLSelectElement>('worker.model').options[0].textContent).toBe("Codex's own default");
+    await type(field('worker.model'), 'gpt-x');
+    expect(values('worker.effort')).toEqual(['', 'low', 'ultra']);
+    await type(field('worker.effort'), 'ultra');
+    expect(held.worker).toEqual({ model: 'gpt-x', effort: 'ultra', ai: 'codex' });
+    await type(field('worker.ai'), 'claude-code');
+    expect(held.worker).toEqual(pmDefaults().worker);
+  });
+
+  it('one that cannot be used is greyed, and it says why', async () => {
+    listed(
+      ai('my-own'),
+      ai('codex', { pmLimits: true, detection: { installed: true, login: 'logged-out', probedAt: 1 } }),
+      ai('far', { pmLimits: true, detection: { installed: false, login: 'unknown', probedAt: 1 } })
+    );
+    await mount();
+    expect(menu('worker')).toEqual(['claude-code', 'my-own (greyed)', 'codex (greyed)', 'far (greyed)']);
+    expect(notes('worker')).toEqual([
+      'Switchboard cannot limit what my-own does without asking, so only a PM in full-auto can start it.',
+      'Codex is not signed in. Sign in under Settings ▸ AIs.',
+      'far is not installed on this computer.',
+    ]);
+  });
+
+  it('what is set stays on show when that AI is gone, or does not say its models', async () => {
+    startOffers.mockResolvedValueOnce(null);
+    listed();
+    held = { ...pmDefaults(), light: { model: 'gpt-x', effort: '', ai: 'codex' } };
+    await mount();
+    expect(field<HTMLSelectElement>('light.ai').selectedOptions[0].textContent).toBe('codex (not set up here)');
+    expect(field<HTMLSelectElement>('light.model').value).toBe('gpt-x');
+    expect($('[data-pm-no-ai-models="light"]').textContent).toBe('codex did not say which models it has. What is set is still shown.');
   });
 });
 

@@ -63,6 +63,7 @@ import {
   SETTINGS_ROUND_TRIP_MS,
   applyStartSettings,
   settingsHoldMs,
+  OTHER_AI_OPENS_MS,
   type StartedSessions,
   type StartSettingsControls,
 } from './started-sessions';
@@ -3067,6 +3068,20 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // `uniqueSessionTitle`, shared with `sessions:suggestTitle` (#1282) so the
       // naming dialog shows the name this line will actually give.
       if (!prior) title = uniqueSessionTitle(title, takenSessionTitles());
+      // A SESSION A PM STARTED IS NOT EXCHANGED FOR ANOTHER, AND NOT LET LOOSE (issue
+      // 2344). Its AI may be gone from Settings: the plan would start the default one
+      // instead, in a new conversation. Or nothing can limit that AI, and its PM is not
+      // in full-auto any more. Both are said on the card, which offers another AI. The
+      // start right after the user moved it there themselves is their own doing, and goes.
+      const held = prior?.startedBy && deps.startedSessions?.held?.(opts.cardId);
+      if (held && (held.why === 'missing' || !pendingArrival(prior))) {
+        refuse('sessions:create', `a started session is held: ${held.why}`, { cardId: opts.cardId, provider: prior.identity.providerId });
+        const notStarted: SessionNotStarted['notStarted'] =
+          held.why === 'missing'
+            ? { reason: 'ai-missing', aiName: held.ai, started: true }
+            : { reason: 'pm-stricter', aiName: held.ai, ...(held.pmGone ? { pmGone: true as const } : {}) };
+        return { notStarted };
+      }
       // A CARD THAT WAS SWITCHED TO AN AI THAT IS NOT HERE NOW (#1294) is not
       // started on the default instead. The plan's fall-back to the default is
       // right for a card that never chose its AI; for one the USER moved, it
@@ -3407,8 +3422,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       let autonomy = prior?.autonomy ?? dispatch?.template.autonomy ?? started?.mode ?? wireAutonomy;
       // ...and one on another AI than Claude is never in more than its PM has now
       // (issue 2430), at a later start either. A held start was capped by `peek`.
+      // Nor is one the user has just moved to Claude, at the start that takes it there:
+      // its mode may be from an AI only a PM in full-auto can use. After that Claude's own
+      // modes are left alone.
       const other = plan.providerId !== CLAUDE_PROVIDER_ID;
-      const pmCard = other ? prior?.startedBy?.cardId : undefined;
+      const pmCard = other || arrived ? prior?.startedBy?.cardId : undefined;
       if (pmCard !== undefined && deps.startedSessions?.workerMode) autonomy = deps.startedSessions.workerMode(pmCard, autonomy);
       const startedOnOther = other && (pmCard !== undefined || started?.worker === true);
 
@@ -3448,7 +3466,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // What a worker session with a start command is told (issue 2145): from
       // the start main is holding, or kept on the card from an earlier one. The
       // same words go in at every launch, a resume included.
-      const kept = started?.standing ?? (typeof prior?.standing === 'string' ? prior.standing : undefined);
+      //
+      // A worker session that the user has moved to another AI gets the words one
+      // started there would have had (issue 2344): what was in its first message, or
+      // was written for the AI it left, is not in this conversation.
+      const had = typeof prior?.standing === 'string' ? prior.standing : undefined;
+      const moved = arrived ? deps.startedSessions?.movedWords?.(opts.cardId, plan.providerId, had) : undefined;
+      const kept = started?.standing ?? moved ?? had;
       // ...and what a PM is told (issue 2254), made anew at every start: the CLI
       // uses it for a new conversation, and an old one keeps what it began with.
       const standing = deps.startedSessions?.pmStanding?.(opts.cardId) ?? kept;
@@ -3663,7 +3687,11 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
             return [...problems, `switchboard could not check that Claude has the command /${command} there`];
           });
         }
-        manager.holdPrompts(record.id, settling, (wants ? settingsHoldMs(wants) : 0) + (command ? SETTINGS_ROUND_TRIP_MS : 0));
+        manager.holdPrompts(
+          record.id,
+          settling,
+          (wants ? settingsHoldMs(wants) : 0) + (command ? SETTINGS_ROUND_TRIP_MS : 0) + (startWants && startedOnOther ? OTHER_AI_OPENS_MS : 0)
+        );
         if (restore) {
           const level = restore;
           void settling.then((problems) => {
@@ -4976,6 +5004,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           card.sleep && !(rec && rec.exitCode === null) ? asleepOf(card.sleep, deps.startedSessions?.sleepHold?.(card.id)) : undefined;
         const unread = unreadOf(card.sleep);
         const owed = deps.startedSessions?.waitsFor?.(card.id) ?? 0;
+        const held = card.startedBy && deps.startedSessions?.held?.(card.id);
         return {
           cardId: card.id,
           // the rail shows (and renames) the session title; the task label is a
@@ -4994,6 +5023,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           ...(unread ? { unread } : {}),
           ...(owed > 0 ? { owed } : {}),
           ...(deps.startedSessions?.awakeForSchedule?.(card.id) ? { scheduled: true as const } : {}),
+          // one that does not run says it when it is refused its start
+          ...(held?.why === 'limit' && rec?.exitCode === null ? { heldOn: held.ai } : {}),
+          ...(held?.pmGone ? { heldPmGone: true as const } : {}),
           ...(!rec && deps.startedSessions?.isIdlePm?.(card.id) ? { notStarted: true as const } : {}),
           ...(asleep ? {} : { liveId }),
           // The transport this card's next session will be ASKED for, by the SAME
@@ -5399,7 +5431,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       });
       return { ok: false, reason: 'unavailable' };
     }
-    return { ok: true, changed: true };
+    const limitGone = !!card.startedBy?.cardId && deps.startedSessions?.limited?.(providerId) === false;
+    return { ok: true, changed: true, ...(limitGone ? { limitGone } : {}) };
   });
 
   // ── `sessions:setTransport` IS GONE (#952) ─────────────────────────────────
@@ -5454,6 +5487,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     const pmCard = prior && prior.identity.providerId !== CLAUDE_PROVIDER_ID ? prior.startedBy?.cardId : undefined;
     const autonomy = (pmCard !== undefined && deps.startedSessions?.workerMode?.(pmCard, wanted)) || wanted;
     if (prior) deps.persist.upsert({ ...prior, autonomy });
+    deps.startedSessions?.modePicked?.();
     // …and NOW, on the live session, when its AI has a live switch (E40 item
     // 06, #1289: ACP's `session/set_mode`). Claude's has none, so for Claude
     // this is a no-op and the stored choice still applies at the next start.

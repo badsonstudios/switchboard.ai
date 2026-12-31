@@ -14,6 +14,7 @@ import {
   stageNamed,
   stageOnStart,
   webAddressOf,
+  workerAiOf,
   type ItemSession,
   type ItemStart,
   type Job,
@@ -280,6 +281,23 @@ export function setFlag(job: Job, cardId: string, flag: 'tried' | 'wrapUp' | 'as
   if (on) s[flag] = true;
   else delete s[flag];
   return next;
+}
+
+/** The AI a session of an item is on (issue 2344), which the user may have moved. Undefined when that changes nothing. */
+export function setSessionAi(job: Job, cardId: string, ai: string): Job | undefined {
+  const had = sessionIn(job, cardId);
+  if (!had || had.ai === workerAiOf(ai)) return undefined;
+  const next = copy(job);
+  const s = sessionIn(next, cardId)!;
+  delete s.ai;
+  Object.assign(s, onAi(ai));
+  return next;
+}
+
+/** The AI as an item's record keeps it: nothing for Claude, as before there was another. */
+export function onAi(ai: string | undefined): Pick<ItemSession, 'ai'> {
+  const other = workerAiOf(ai);
+  return other ? { ai: other } : {};
 }
 
 // ── what was under way, for the day the app is closed in the middle of it (issue 2148) ──

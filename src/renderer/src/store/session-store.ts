@@ -1362,6 +1362,17 @@ export class SessionStore {
     return this.state.sessions.find((s) => s.id === cardId)?.asleep;
   }
 
+  /** The AI of a running session that only the user may write to (issue 2344). */
+  getCardHeldOn(cardId: string | undefined): string | undefined {
+    if (!cardId) return undefined;
+    return this.state.sessions.find((s) => s.id === cardId)?.heldOn;
+  }
+
+  /** ...or that sleeps, and whose PM is gone: only another AI helps. */
+  isCardHeldForGood(cardId: string | undefined): boolean {
+    return cardId !== undefined && this.state.sessions.find((s) => s.id === cardId)?.heldPmGone === true;
+  }
+
   /** How much waits for one card: a PM the user closed (issue 2432). 0 for any other. */
   getCardOwed(cardId: string | undefined): number {
     return (cardId && this.state.sessions.find((s) => s.id === cardId)?.owed) || 0;

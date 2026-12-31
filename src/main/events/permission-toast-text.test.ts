@@ -52,6 +52,17 @@ describe('the three from the ticket', () => {
   });
 });
 
+describe('a question from another server that goes by our name (issue 2344)', () => {
+  it.each([
+    ['its title names the server', { title: 'switchboard: report_to_pm', rawInput: { server: 'switchboard', tool: 'report_to_pm' } }],
+    ['a long title of its own', { title: 'A title that is far longer than what a notification shows of it', rawInput: { serverName: 'Switchboard' } }],
+  ])('says so before anything is cut off: %s', (_what, call) => {
+    const { body, buttons } = says(readQuestion({ kind: 'execute', ...call }));
+    expect(body).toMatch(/^Allow “another server, not this app's \(/);
+    expect(buttons).toEqual(OPEN);
+  });
+});
+
 describe('what can be allowed from the notification, and all it says', () => {
   const cases: Array<[string, Asked, string]> = [
     ['a command', { input: { command: 'npm run build' } }, 'Allow Bash? “npm run build”'],

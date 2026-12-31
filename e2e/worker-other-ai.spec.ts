@@ -1,7 +1,8 @@
 // A worker session on another AI than Claude (issue 2430), in the real app.
 //
-// No tool can ask for one yet (issue 2344), so it is started through the test hook
-// of `start_session`. Everything after that is real: the brief goes in with the
+// It is started through the test hook of `start_session`, with the AI named as a PM
+// names it (issue 2344; more of that is in `worker-ai-choice.spec.ts`). Everything
+// after that is real: the brief goes in with the
 // conversation, the fake agent calls the app's own tool server as a child process,
 // under a private name, and a command it is refused ends its turn as Codex ends one. Every rule is a unit test (`worker-refusals`, `started-modes`,
 // `acp-engine`); this shows that they meet.
@@ -78,10 +79,10 @@ test.describe('a worker session on another AI (issue 2430)', () => {
     await startJob(a, pm, { words: 'One ticket', typed: true });
     const started = await a.app.evaluate(
       async (_e, [caller, folder, prompt]) => {
-        type Fn = (c: string, i: unknown, on?: unknown) => Promise<{ ok: boolean; reason?: string }>;
+        type Fn = (c: string, i: unknown) => Promise<{ ok: boolean; reason?: string }>;
         const g = globalThis as unknown as { __switchboardStartSession: Fn; __switchboardPm: { addItems: (c: string, i: unknown) => unknown } };
         g.__switchboardPm.addItems(caller, { items: [{ id: '1', title: 'Ticket 1' }] });
-        return g.__switchboardStartSession(caller, { folder, prompt, name: 'W-1', item: '1' }, { ai: 'fake-acp' });
+        return g.__switchboardStartSession(caller, { folder, prompt, name: 'W-1', item: '1', ai: 'fake-acp' });
       },
       [pm.liveId, tree, task] as const
     );

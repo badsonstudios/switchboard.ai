@@ -30,6 +30,8 @@ export interface ProviderView {
   id: string;
   displayName: string;
   detect?: DetectCapability;
+  /** `AiListItem.pmLimits` */
+  pmLimits?: true;
 }
 
 export interface AiCatalogLog {
@@ -131,6 +133,7 @@ export class AiCatalogService {
     const byId = new Map(providers.map((p) => [p.id, p]));
     const covered = new Set<string>();
     const items: AiListItem[] = [];
+    const limits = (id: string | undefined): { pmLimits?: true } => (id && byId.get(id)?.pmLimits ? { pmLimits: true } : {});
     for (const entry of catalogEntries()) {
       const providerId = entry.providerId;
       const registered = !!providerId && byId.has(providerId);
@@ -141,13 +144,14 @@ export class AiCatalogService {
         entry,
         ...(providerId ? { providerId } : {}),
         registered,
+        ...limits(providerId),
         ...(detection ? { detection } : {}),
       });
     }
     for (const ai of this.deps.store.customAis()) {
       covered.add(ai.id);
       const detection = this.runner.result(ai.id);
-      items.push({ kind: 'custom', entry: ai, providerId: ai.id, registered: byId.has(ai.id), ...(detection ? { detection } : {}) });
+      items.push({ kind: 'custom', entry: ai, providerId: ai.id, registered: byId.has(ai.id), ...limits(ai.id), ...(detection ? { detection } : {}) });
     }
     for (const p of providers) {
       if (covered.has(p.id)) continue;
@@ -157,6 +161,7 @@ export class AiCatalogService {
         entry: { id: p.id, name: p.displayName },
         providerId: p.id,
         registered: true,
+        ...limits(p.id),
         ...(detection ? { detection } : {}),
       });
     }
@@ -213,6 +218,20 @@ export class AiCatalogService {
     this.changed(); // `detecting: true`, so a Look-again button can show it
     await p;
     return this.snapshot();
+  }
+
+  /**
+   * Look again whether AIs are here and signed in, for a PM that wants to start a
+   * session (issue 2344): the one with this provider id, or all of them.
+   */
+  async check(providerId?: string): Promise<void> {
+    if (providerId === undefined) await this.detectAll('a PM asked for an AI');
+    else {
+      const ids = this.list()
+        .filter((i) => i.providerId === providerId)
+        .map((i) => i.entry.id);
+      await this.detectOnly('a PM asked for this AI', ids);
+    }
   }
 
   /** Probe just these ids (a custom AI added, a login finished). */

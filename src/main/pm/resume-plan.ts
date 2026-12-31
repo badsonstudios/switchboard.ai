@@ -37,6 +37,10 @@ export interface SessionFacts {
   restarted?: boolean;
   /** the user ended it, or restarted it, since the app opened: it is not put back */
   endedSince?: boolean;
+  /** nothing but the user may set it going (`HeldWorkers`, issue 2344) */
+  held?: boolean;
+  /** ...and the PM session has been told so */
+  toldHeld?: boolean;
 }
 
 /**
@@ -58,6 +62,8 @@ export interface SessionFacts {
  *  * `gone`: its folder is gone.
  *  * `not-back`: it was to be opened again, and could not be.
  *  * `fresh`: it was opened, and its conversation could not be: it knows nothing.
+ *  * `held`: its AI is gone, or cannot be limited while its PM session is not in
+ *    full-auto (issue 2344). Not opened again, and sent nothing.
  */
 export type Found =
   | 'running'
@@ -73,7 +79,8 @@ export type Found =
   | 'user-closed'
   | 'gone'
   | 'not-back'
-  | 'fresh';
+  | 'fresh'
+  | 'held';
 
 export interface SessionPlan {
   session: ItemSession;
@@ -124,6 +131,8 @@ function find(s: ItemSession, f: SessionFacts, input: ResumeInput): Omit<Session
   if (s.failed === 'died' && !f.running) return is('died', !f.toldEnded);
   if (!f.folderThere) return is('gone', !f.toldEnded);
   const users = s.youAt !== undefined;
+  // one that is at work finishes its turn, and what comes after that is told by itself
+  if (f.held && !f.running && !f.toldEnded && !f.endedSince) return is('held', !f.toldHeld);
   if (f.running) {
     if (users) return is('users');
     if (f.limited) return is('limited');

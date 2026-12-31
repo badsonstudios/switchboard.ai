@@ -899,6 +899,18 @@ describe('project rules (issue 2145)', () => {
     expect(words.standing).not.toContain('task above');
   });
 
+  // issue 2344
+  it("the AI in the project's rules is the job's worker default, and said to the PM by its name", async () => {
+    const aiId = (name: string): string | undefined => (name === 'Codex' ? 'codex-1' : undefined);
+    const aiName = (id: string): string => (id === 'codex-1' ? 'Codex' : id);
+    const w = await withRules({ ...NO_RULES, workerAi: 'Codex' }, { aiId, aiName });
+    expect(job(w).overrides).toEqual({ workerAi: 'codex-1' });
+    expect(w.said).toContain('Worker default: Codex, its default model and effort. Pass "ai" set to "Codex" at every start that is to use it.');
+    // the rule is about the worker sessions of the project, so it is the light option's too
+    expect(w.said).toContain('Light option, for routine items: Codex, its default model and effort. Pass it yourself, with "ai" set to "Codex".');
+    expect(job(await withRules({ ...NO_RULES, workerAi: 'Gone' }, { aiId, aiName })).overrides).toEqual({ workerAi: 'Gone' });
+  });
+
   // issue 2248
   it("the project's choices are the job's from its start, and Settings has the rest", async () => {
     const rules: ProjectRules = { ...NO_RULES, mergePolicy: 'open-pr', qaMode: 'self' };

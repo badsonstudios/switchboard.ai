@@ -42,6 +42,8 @@ import {
   START_NAME_ARG,
   START_MODEL_ARG,
   START_EFFORT_ARG,
+  START_AI_ARG,
+  onlyOnClaude,
   START_MODE_ARG,
   describeStartSettings,
   noCommandNote,
@@ -406,7 +408,9 @@ export const TOOLS: readonly ToolDescriptor[] = [
       "Only for a project's PM in switchboard: start a WORKER SESSION, a real AI coding session with its own tab the " +
       'user can watch, in a worktree of this repository, and hand it a task. In any other session it is refused, and ' +
       "the answer names the project's PMs: do the work yourself, or tell the user what needs a session of its own. " +
-      'Every session you start uses the user\'s subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
+      'It runs on Claude Code. Give "ai" for another one ONLY when the user asked for that AI ("do ticket 14 with Codex", "let Codex ' +
+      'review this one") or the settings of the job name it: never pick one yourself, and never use another in place of one that ' +
+      'cannot be used; tell the user instead. Every session you start uses the user\'s subscription. Give EITHER "folder" (an existing worktree of this repository) OR "branch" ' +
       '(switchboard builds a new worktree for that branch and starts the session when it is ready). ' +
       'The prompt is the whole task: the new session knows nothing else, so say what to do, where, ' +
       'and what "done" means. Give "model" and "effort" when the work calls for something other than ' +
@@ -461,6 +465,17 @@ export const TOOLS: readonly ToolDescriptor[] = [
           description:
             'How hard the model thinks, such as "low", "medium" or "high". Which levels exist depends on the ' +
             'model. Leave out for the default.',
+        },
+        [START_AI_ARG]: {
+          type: 'string',
+          description:
+            'The AI the new session runs on, by the name switchboard shows for it, such as "Codex", and only when the user asked for it or ' +
+            'the settings of the job name it. It has ' +
+            'to be installed and signed in; a refusal lists the ones that can be used now. "model" and "effort" are then names of that ' +
+            'AI: leave them out for its own defaults. A prompt for another AI than Claude Code cannot be a slash command. Outside ' +
+            'full-auto, another AI such as Codex asks the user before each commit and push and before it uses the internet, and in plan ' +
+            'and ask mode before it changes a file too; a question that nobody answers for five minutes is a no. Leave out for Claude Code; a new try at an item stays on the ' +
+            'AI the last one was on.',
         },
         [START_MODE_ARG]: {
           type: 'string',
@@ -1161,16 +1176,30 @@ export function renderStart(payload: unknown): string {
   const problems = Array.isArray(p.settingsProblems)
     ? p.settingsProblems.filter((x): x is string => typeof x === 'string').map(flat)
     : [];
-  const runsOn = !asked
+  // the AI, when it is not what goes without saying (issue 2344)
+  const ai = typeof p.ai === 'string' ? flat(p.ai) : '';
+  const settingsNow = !asked
     ? ''
     : problems.length > 0
       ? ` You asked for ${asked}, but not all of that is in place: ${problems.join('; ')}.`
       : ` It is running on ${asked}.`;
-  const willRunOn = asked ? ` It will run on ${asked}.` : '';
+  const runsOn = (ai ? ` It is on ${ai}.` : '') + settingsNow;
+  const willRunOn = (ai ? ` It will be on ${ai}.` : '') + (asked ? ` It will run on ${asked}.` : '');
   // The permission mode it starts in (issue 1824). Said every time it is
   // known: a PM that believes its worker session can edit freely when it
   // is asking the user about each change will wait on it for nothing.
   const mode = typeof p.mode === 'string' ? flat(p.mode) : '';
+  const asksFirst =
+    p.asksFirst === true
+      ? (mode === 'auto-edit'
+          ? ` On ${ai} that means that it changes files and runs commands in its own folder by itself, but asks the user before each `
+          : ` On ${ai} that means that it asks the user before it changes a file, and before each `) +
+        'commit and push and before it uses the internet. A question nobody answers for five minutes is a no.'
+      : '';
+  const finish =
+    typeof p.noFinish === 'string'
+      ? ` NOTE: ${onlyOnClaude(flat(p.noFinish))} It is this project's finish command, so when you end this item as done it waits for the user.`
+      : '';
   const inMode = mode
     ? p.allowAll === true
       ? ` It is in ${mode} mode with the user's allow-all, as you are, so it does not stop for approvals.`
@@ -1206,12 +1235,12 @@ export function renderStart(payload: unknown): string {
           `idle and will not report by itself.${runsOn}${inMode}${sharing} Send it the task with send_to_session.${count}`
         );
       }
-      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${from}${runsOn}${inMode}${sharing}${count}${wait}`;
+      return `Started "${name}" [id ${asText(s.id, '?')}] in ${folder}, and it has its task.${from}${runsOn}${inMode}${asksFirst}${finish}${sharing}${count}${wait}`;
     }
     case 'starting':
       return (
         `switchboard asked its window to open "${name}" in ${folder}, but the session had not started when ` +
-        `this answer was written. It normally starts within seconds; list_sessions will show it.${from}${willRunOn}${willBeIn}${sharing}${count}` +
+        `this answer was written. It normally starts within seconds; list_sessions will show it.${from}${willRunOn}${willBeIn}${asksFirst}${finish}${sharing}${count}` +
         ' Do not start it again.' +
         wait
       );
@@ -1220,7 +1249,7 @@ export function renderStart(payload: unknown): string {
         `switchboard is building a worktree for branch ${flat(p.branch)} at ${folder}. The session "${name}" is ` +
         'NOT running yet: it starts by itself, with your prompt, when the worktree is ready, which can take ' +
         'minutes if the project has a setup command. You will be told if the build fails.' +
-        `${from}${willRunOn}${willBeIn}${count} Do not start it again.${wait}`
+        `${from}${willRunOn}${willBeIn}${asksFirst}${finish}${count} Do not start it again.${wait}`
       );
     default:
       return 'switchboard could not tell whether the session was started. Check list_sessions before trying again.';

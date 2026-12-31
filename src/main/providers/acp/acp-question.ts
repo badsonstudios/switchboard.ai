@@ -64,11 +64,12 @@ export function serverOf(call: Obj): string | undefined {
 
 /**
  * The words for "Allow {title}?" when the question is about a server that goes by
- * our name and is not ours: they say so.
+ * our name and is not ours. That comes FIRST: a notification shows the beginning
+ * of a title and no more (`MAX_TOOL`), and this is what must not be cut off.
  */
 function ofAnotherServer(title: string, server: string): string {
-  const named = `${server} (another server, not this app's)`;
-  return title.startsWith(`${server}:`) ? `${named}${title.slice(server.length)}` : `${title}, from ${named}`;
+  const what = title.startsWith(`${server}:`) ? title.slice(server.length + 1).trim() : title;
+  return `another server, not this app's (${server}): ${what}`;
 }
 const GOES_BY_OUR_NAME = new RegExp(`^[^a-z0-9]*${BUS_SERVER_NAME}`, 'i');
 

@@ -188,6 +188,7 @@ import { StatusPill } from './StatusPill';
 import { useBackgroundTasks } from '../lib/use-background';
 import { backgroundTooltip } from '../lib/background-view';
 import { AiBadge } from './AiBadge';
+import { AiSwitchChip } from './AiSwitchChip';
 import { RemoteControlBadge, RemoteControlMenuRows } from './RemoteControl';
 import { CONTEXT_DND_TYPE } from '../../../shared/context-drop';
 import {
@@ -223,6 +224,7 @@ import {
 } from '../lib/session-controls';
 import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { afterSwitchAiAnswer, MANAGE_AIS_TAB, type SwitchAiNext } from '../lib/ai-switch-view';
+import { sayOfWorker, sayOfWorkerMode } from '../lib/worker-notices';
 import { openSettingsFrom } from '../lib/settings-port';
 import { isSessionNotStarted, type SessionNotStarted } from '../../../shared/sessions';
 import { parentOf } from '../lib/dispatch-lineage';
@@ -533,6 +535,10 @@ export type CardEnded =
        * offers Settings → AIs. The briefing is kept for Try again.
        */
       aiMissing?: string;
+      /** the same for a session a PM started, whose AI is not set up here any more (issue 2344): it goes on on another one */
+      workerAiMissing?: string;
+      /** a session a PM started on this AI, which nothing limits, and the PM is not in full-auto (issue 2344) */
+      pmStricter?: { ai: string; pmGone?: true };
       /**
        * The card's folder is not there (issue 2190): main's own answer, never
        * read out of words. Only then does the card offer to choose a new one.
@@ -637,6 +643,8 @@ export function endedCopy(ended: CardEnded): {
   redispatch?: string;
   /** a button that picks the folder's new place (issue 2190) */
   chooseFolder?: string;
+  /** a button with the list of AIs, to move the card to another one (issue 2344) */
+  otherAi?: string;
 } {
   if (ended.kind === 'never-started') {
     // its own view has the box (`PmNotStarted`); these are for the card's live region
@@ -652,6 +660,28 @@ export function endedCopy(ended: CardEnded): {
         detail: from ? 'grid.notStartedBriefingExpired' : 'grid.notStartedBriefingExpiredNoSource',
         detailVars: { ai: ai ?? '', from: from ?? '' },
         redispatch: 'grid.dispatchAgain',
+      };
+    }
+    // a session a PM started stays on its AI until the user says otherwise (issue 2344)
+    if (ended.pmStricter !== undefined) {
+      const { ai, pmGone } = ended.pmStricter;
+      return {
+        heading: 'grid.sessionNotStarted',
+        detail: pmGone ? 'grid.notStartedPmGone' : 'grid.notStartedPmStricter',
+        detailVars: { ai },
+        // with its PM gone it would only be refused again
+        ...(pmGone ? {} : { action: 'grid.tryAgain' }),
+        otherAi: 'grid.otherAi',
+      };
+    }
+    if (ended.workerAiMissing !== undefined) {
+      return {
+        heading: 'grid.sessionNotStarted',
+        detail: 'grid.notStartedWorkerAiMissing',
+        detailVars: { ai: ended.workerAiMissing },
+        action: 'grid.tryAgain',
+        otherAi: 'grid.otherAi',
+        aiSettings: 'grid.openAiSettings',
       };
     }
     // the AI a dispatch chose is gone (#1318): say which, and where to fix it
@@ -1708,10 +1738,12 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     switchingFrom.current = live?.id ?? null;
     let next: SwitchAiNext;
     try {
-      next = afterSwitchAiAnswer(
-        answered(await window.switchboard.sessions.switchAi(cardId, providerId, stopFirst ? { stopFirst: true } : {})),
-        stopFirst
+      const answer = answered(
+        await window.switchboard.sessions.switchAi(cardId, providerId, stopFirst ? { stopFirst: true } : {})
       );
+      next = afterSwitchAiAnswer(answer, stopFirst);
+      // what was said of the AI it was on is over
+      if (next.kind === 'rearm') sayOfWorker(cardId, answer?.ok && answer.limitGone ? { kind: 'limit-gone', ai: providerId } : null);
     } catch {
       next = { kind: 'notice', key: 'aiSwitch.refusedFailed' };
     }
@@ -1824,10 +1856,13 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const setCardAutonomyTo = (next: Autonomy): void => {
     if (!cardId) return;
     setCardAutonomy(next);
-    // a session that a PM started on another AI gets no more than its PM has (issue 2430)
+    // a session that a PM started on another AI gets no more than its PM has
+    // (issue 2430), and its card says that this is why the chip went back (issue 2344)
     void Promise.resolve(window.switchboard.sessions.setAutonomy(cardId, next)).then((raw) => {
       const kept = answered(raw);
-      if (isAutonomy(kept) && kept !== next) setCardAutonomy(kept);
+      const back = isAutonomy(kept) && kept !== next;
+      if (back) setCardAutonomy(kept);
+      sayOfWorkerMode(cardId, back ? kept : null);
     });
   };
   // The per-card transport state (P2-E18-08b) lived here: the current mode, the
@@ -2322,6 +2357,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       // showing it is not a try to start it, so there is nothing to report
       if (named?.reason === 'pm-idle') return setEnded({ kind: 'never-started', pmIdle: true });
       if (named?.reason === 'asleep') return setEnded({ kind: 'never-started', asleep: true });
+      if (named?.reason === 'pm-stricter') return markNeverStarted(why, { pmStricter: { ai: named.aiName, ...(named.pmGone ? { pmGone: true } : {}) } });
+      if (named?.reason === 'ai-missing' && named.started) return markNeverStarted(why, { workerAiMissing: named.aiName });
       const aiMissing = named?.reason === 'ai-missing' ? named.aiName : undefined;
       // #1378: the briefing expired — remembered in the card's own params so a
       // relaunch shows this again instead of falling through to main's fail-open
@@ -3163,6 +3200,16 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
     return { id: row.liveId, name: cardHeaderTitle(row.title, undefined, row.folder) };
   };
   const redispatchFrom = overlayCopy?.redispatch ? redispatchSource() : null;
+  // the way out for a session a PM started that cannot go on on its AI (issue 2344)
+  const otherAi =
+    cardId && cardProvider ? (
+      <AiSwitchChip
+        providerId={cardProvider}
+        aiName={overlayCopy?.detailVars?.ai as string | undefined}
+        onSwitch={switchAiHere}
+        asButton={{ label: t('grid.otherAi'), style: overlayBtn(false) }}
+      />
+    ) : null;
   // ...and the one word the header above it wears (#606)
   const pill = ended ? endedPill(ended) : null;
   const endedOverlay = overlayCopy ? (
@@ -3214,6 +3261,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             {t(overlayCopy.chooseFolder)}
           </button>
         )}
+        {overlayCopy.otherAi && otherAi}
         {/* the briefing expired (#1378): the same dialog, from the same session,
             on the same role — a NEW card; this one is then only for closing */}
         {overlayCopy.redispatch && redispatchFrom && (
@@ -4753,6 +4801,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
               asleep={cardAsleep}
               movedFolder={movedFolder}
               waiting={<WaitingOnClosedCard cardId={cardId} />}
+              otherAi={otherAi}
               onClose={closeSelf}
               button={overlayBtn}
             />

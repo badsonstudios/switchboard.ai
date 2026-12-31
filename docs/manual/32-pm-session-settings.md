@@ -26,7 +26,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 |---|---|---|
 | **Worker sessions at once** | How many worker sessions one PM may have running, for all its jobs together, 1 to 20. Two PMs in a project count each for itself | 5 |
 | **The PM's model and effort** | What a project's PM runs on when it starts for the first time | Opus, high |
-| **Worker session model and effort** | What a worker session runs on | Opus, high |
+| **Worker session model and effort** | What a worker session runs on. With a second AI set up, also [which AI](#which-ai-worker-sessions-run-on) | Opus, high, on Claude Code |
 | **Light option for easy items** | A cheaper choice, which the PM may use for a routine item | Sonnet, medium |
 | **Worker session permission mode** | How much a worker session asks you before it acts | Same as the PM |
 | **Slow down near the weekly limit** | Pauses every job once this much of your plan's weekly limit is used, 50 to 99% | On, from 90% |
@@ -45,6 +45,30 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
   resets, when you press **Resume** on the board or **Resume the work** in the PM's menu, when you raise the
   number here above what is used, or when you turn this off. See
   [Near your weekly limit](26-projects.md#near-your-weekly-limit).
+
+### Which AI worker sessions run on
+
+If you have more than one AI set up, **Worker session model and effort** and **Light option for easy
+items** each have an **AI** menu. It says **Claude Code** until you change it.
+
+- **Pick Codex, for example**, and worker sessions run on that from then on, on the model and effort you choose
+  from its own lists. Asking for those lists uses none of your plan.
+- **The light option stays on Claude** unless you pick another AI for it too. To have everything on one AI,
+  change both.
+- **What it means is said below the menu.** Codex asks you before each commit, each push and anything on the
+  internet, and in **ask** and **plan** also before it changes a file. No answer in five minutes is a no.
+- **An AI you can't pick is dimmed**, and the reason is below the menu: it is not signed in, not installed, or
+  one you added by hand. Switchboard cannot limit what such an AI does without asking, so only a PM in
+  **full-auto** can start it. Then you name it to the PM.
+- **If the AI you picked can't be used later**, for example because you signed out, no worker session is
+  started in its place on Claude. The PM tells you.
+- **A project can name its own AI.** Its rule then counts for all its worker sessions, the light option too,
+  whatever you pick here.
+- **When a PM asks you before it starts a session**, the question names the AI if it is not Claude Code.
+
+The PM itself always runs on Claude. For one project only, see
+[What this project does differently](33-project-rules.md#what-this-project-does-differently). For one item or
+one job, say it to the PM: see [Worker sessions on another AI](26-projects.md#worker-sessions-on-another-ai).
 
 ## Checking and finishing an item
 

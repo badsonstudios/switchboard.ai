@@ -14,6 +14,7 @@
 // session, the other two find it, and `forget` (the session's end, from the
 // teardown and the exit path) lets it go.
 import type { AutonomyMode } from '../../../shared/sessions';
+import type { StartOffer } from '../../../shared/models';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
 import type { FolderSettingsAsk } from '../../../shared/folder-ai-settings';
 import { BUS_SERVER_NAME } from '../../bus/bus-paths';
@@ -61,11 +62,11 @@ export interface AcpProviderOptions {
    * env deltas over the scrubbed process env (`transport/env.ts`). A function is
    * asked at each start; `ourServer` is the name our tool server is attached
    * under, and absent when none is; `folder` is `AcpFolder.settings`, and absent
-   * where no session is opened.
+   * where no session is opened; `started`: a PM started this session.
    */
   env?:
     | Record<string, string | undefined>
-    | ((ourServer?: string, folder?: unknown) => Record<string, string | undefined>);
+    | ((ourServer?: string, folder?: unknown, started?: boolean) => Record<string, string | undefined>);
   /** For an agent that takes settings from the folder it works in. */
   folder?: AcpFolderLook;
   /**
@@ -118,6 +119,8 @@ export interface AcpProviderOptions {
    * agent declares nothing, and the switch briefing says so.
    */
   instructionFiles?: readonly string[];
+  /** The `startOffers` capability (issue 2344). ABSENT: a running session is asked. */
+  startOffers?: () => Promise<StartOffer[] | undefined>;
 }
 
 /** The default `detect` for an ACP agent: see `AcpProviderOptions.detect`. */
@@ -202,8 +205,8 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
   const memory = new Map<string, Remembered>();
   const resolve = <T>(v: T | (() => T)): T => (typeof v === 'function' ? (v as () => T)() : v);
 
-  const envFor = (ourServer?: string, folder?: unknown): Record<string, string | undefined> => ({
-    ...(typeof opts.env === 'function' ? opts.env(ourServer, folder) : opts.env),
+  const envFor = (ourServer?: string, folder?: unknown, started?: boolean): Record<string, string | undefined> => ({
+    ...(typeof opts.env === 'function' ? opts.env(ourServer, folder, started) : opts.env),
   });
 
   const sessionConfig = {
@@ -245,6 +248,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
     capabilities: {
       ...(opts.instructionFiles ? { instructionFiles: opts.instructionFiles } : {}),
       ...(opts.startedModeMap ? { startedModes: opts.startedModeMap } : {}),
+      ...(opts.startOffers ? { startOffers: opts.startOffers } : {}),
       events: {
         createTranslator(hooks: TranslatorHooks, session?: { id: string }): EngineTranslator {
           if (!session) return () => [];
@@ -339,7 +343,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       return {
         command,
         args,
-        env: envFor(ourServer, folder?.settings),
+        env: envFor(ourServer, folder?.settings, options.started === true),
         transport: 'stream',
         ...(folder?.ask ? { folderSettings: folder.ask } : {}),
       };

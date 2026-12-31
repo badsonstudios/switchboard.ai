@@ -45,10 +45,13 @@ vi.mock('./TerminalPane', () => ({
 }));
 // The stub RENDERS the prop — see the header.
 vi.mock('./FeedView', () => ({
-  FeedView: (p: { model?: string; liveAutonomy?: string }): React.JSX.Element => (
-    <div data-testid="feed-view" data-feed-model={p.model ?? ''} data-live-autonomy={p.liveAutonomy} />
-  ),
+  FeedView: (p: { model?: string; liveAutonomy?: string; onSetAutonomy?: (mode: string) => void }): React.JSX.Element => {
+    pickMode = p.onSetAutonomy ?? (() => {});
+    return <div data-testid="feed-view" data-feed-model={p.model ?? ''} data-live-autonomy={p.liveAutonomy} />;
+  },
 }));
+/** the composer's mode menu */
+let pickMode: (mode: string) => void;
 
 const off = (): void => {};
 const disposable = { dispose: off };
@@ -248,6 +251,25 @@ describe('the card hands the composer what the session SAYS it is in (#1072, #14
       pushMode({ sessionId: 'live-1', mode: 'dontAsk' });
     });
     expect(liveMode()).toBeUndefined();
+  });
+});
+
+// Issue 2344: main keeps a PM's session on another AI at its PM's mode
+describe('a mode that was picked and not taken', () => {
+  const pick = async (mode: string, kept: unknown): Promise<string | undefined> => {
+    (window.switchboard.sessions as { setAutonomy: unknown }).setAutonomy = () => Promise.resolve(kept);
+    await act(async () => {
+      pickMode(mode);
+    });
+    return host.querySelector<HTMLElement>('[data-card-notice="worker"]')?.textContent ?? undefined;
+  };
+
+  it('the card says why, until one is taken', async () => {
+    await mountCard();
+    expect(await pick('full-auto', 'ask')).toMatch(/^The mode stays at .*ask.*never gets more than its PM has now/);
+    expect(await pick('plan', 'plan')).toBeUndefined();
+    // and main's plain answer of before, or none
+    expect(await pick('ask', undefined)).toBeUndefined();
   });
 });
 

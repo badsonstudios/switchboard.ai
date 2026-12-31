@@ -46,6 +46,7 @@ function world() {
     userIn: new Set<string>(),
     unsent: false as boolean | null,
     noTask: new Set<string>(),
+    otherAi: new Set<string>(),
     has: true as boolean | null,
     held: new Set<string>(),
     wanted: true,
@@ -85,6 +86,7 @@ function world() {
     unsentIn: () => Promise.resolve(w.unsent),
     isHeld: (liveId) => w.held.has(liveId),
     gotNoTask: (cardId) => w.noTask.has(cardId),
+    otherAi: (cardId) => w.otherAi.has(cardId),
     hasCommand: () => Promise.resolve(w.has),
     submit: (liveId, text, id) => {
       if (!w.takes) return false;
@@ -488,4 +490,28 @@ it('a quit says nothing: the next start does', async () => {
   w.commands.moved('s-w', true);
   await vi.advanceTimersByTimeAsync(2 * COMMAND_LIMIT_MS);
   expect(w.result).toBeUndefined();
+});
+
+describe('an item whose session is on another AI (issue 2344)', () => {
+  it('its finish command is not sent there: the item waits for the user, who reads why', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    w.otherAi.add('w');
+    await w.finish();
+    expect(w.sent).toEqual([]);
+    expect(w.why()).toContain('/finish-ticket');
+    expect(w.why()).toContain('The command /finish-ticket only works on Claude Code.');
+    // ...and what to do now
+    expect(w.why()).toContain('move that session to Claude Code with its AI chip and send it /finish-ticket 12.');
+    expect(w.why()).toContain('tell the PM to go on');
+  });
+
+  it('a wrap-up command runs in the PM session, which is on Claude', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    w.otherAi.add('w');
+    void w.wrapUp();
+    await tick();
+    expect(w.sent.map((s) => s.liveId)).toEqual(['s-pm']);
+  });
 });

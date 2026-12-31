@@ -16,7 +16,7 @@ import {
   writeRules,
   type ProjectRules,
 } from './pm-rules';
-import { pmDefaults } from './pm';
+import { effectivePolicy, jobOverridesOf, pmDefaults } from './pm';
 
 const cp = (...n: number[]): string => String.fromCodePoint(...n);
 const full: ProjectRules = {
@@ -28,6 +28,7 @@ const full: ProjectRules = {
   mergePolicy: 'open-pr',
   qaMode: 'reviewer',
   qaRounds: 2,
+  workerAi: 'Codex',
   playbook: 'Take tickets from the board.\n\n### Waves\n\nTwo at once.',
   workerBrief: 'Run `make check`.',
 };
@@ -332,6 +333,54 @@ describe("a project's own choices", () => {
     expect(projectChoices({ ...NO_RULES, qaRounds: 1 }, settings, false)).toEqual({ qa: { mode: 'reviewer', maxRounds: 1 } });
     expect(projectChoices({ ...NO_RULES, qaRounds: 1 }, settings, true)).toEqual({});
     expect(projectChoices({ ...NO_RULES, qaMode: 'self' }, settings, true)).toEqual({ qa: { mode: 'self', maxRounds: 3 } });
+  });
+
+  // issue 2344
+  describe('the AI of worker sessions', () => {
+    const settings = pmDefaults();
+    const onCodex = { ...settings, worker: { model: 'gpt', effort: 'low', ai: 'codex-1' }, light: { model: 'mini', effort: '', ai: 'codex-1' } };
+    const id = (name: string): string | undefined => ({ codex: 'codex-1', claude: 'claude-code' })[name.toLowerCase()];
+    const on = (workerAi: string, s = settings) => projectChoices({ ...NO_RULES, workerAi }, s, false, id);
+
+    it('is a name in the rules, and always kept, whatever Settings has as the job begins', () => {
+      expect(on('Codex')).toEqual({ workerAi: 'codex-1' });
+      expect(on('Codex', onCodex)).toEqual({ workerAi: 'codex-1' });
+      expect(on('Claude')).toEqual({ workerAi: 'claude-code' });
+      expect(on('', onCodex)).toEqual({});
+      // one that is not set up here is kept, so that its start is refused and goes nowhere else
+      expect(on('Nobody')).toEqual({ workerAi: 'Nobody' });
+      expect(jobOverridesOf({ workerAi: 'claude-code' })).toEqual({ workerAi: 'claude-code' });
+      expect(jobOverridesOf({ workerAi: 3 })).toEqual({});
+    });
+
+    it('holds when Settings moves to another AI under the job, both ways, and for the light option too', () => {
+      const now = (s: typeof settings, overrides: ReturnType<typeof on>) => {
+        const { worker, light } = effectivePolicy(s, { overrides });
+        return { worker, light };
+      };
+      // began on Claude and Claude
+      expect(now(onCodex, on('Claude', settings))).toEqual({ worker: { model: 'opus', effort: 'high' }, light: { model: 'sonnet', effort: 'medium' } });
+      // began on Codex and Codex
+      expect(now(settings, on('Codex', onCodex))).toEqual({ worker: { model: '', effort: '', ai: 'codex-1' }, light: { model: '', effort: '', ai: 'codex-1' } });
+      // the same AI in Settings brings its model and effort, as they are by then
+      expect(now(onCodex, on('Codex', settings))).toEqual({ worker: onCodex.worker, light: onCodex.light });
+      // one of the two is on it, and the other is not
+      const half = { ...settings, light: onCodex.light };
+      expect(now(half, on('Claude', half))).toEqual({ worker: settings.worker, light: { model: 'sonnet', effort: 'medium' } });
+      expect(now(half, {})).toEqual({ worker: settings.worker, light: onCodex.light });
+    });
+  });
+
+  it('...its line is in the file only when it says something, and has to be a name', () => {
+    expect(readRules('- Worker AI: `Codex`\n')).toMatchObject({ rules: { workerAi: 'Codex' }, problems: [] });
+    expect(readRules('AI for worker sessions: Codex').rules.workerAi).toBe('Codex');
+    expect(writeRules({ ...NO_RULES })).not.toContain('Worker AI');
+    expect(writeRules({ ...NO_RULES, workerAi: 'Codex' })).toContain('- Worker AI: Codex\n');
+    expect(writeRules({ ...NO_RULES, workerAi: '' }, '- Worker AI: Codex\n')).toBe('- Worker AI:\n');
+    const long = readRules(`- Worker AI: ${'x'.repeat(81)}\n`);
+    expect(long.rules.workerAi).toBe('');
+    expect(long.problems).toMatchObject([{ what: 'not-an-ai-name', field: 'workerAi', line: 1 }]);
+    expect(rulesProblems({ ...NO_RULES, workerAi: 'a\nb' })).toMatchObject([{ what: 'not-an-ai-name' }]);
   });
 
   it('a file from before them reads as it did, and is written as it was', () => {

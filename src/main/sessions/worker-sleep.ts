@@ -86,7 +86,8 @@ export interface WorkerSleepDeps {
   folderThere(cardId: string): boolean;
   /** when the usage limit that is reached now is over; null when none is */
   limitedUntil(): number | null;
-  submit(liveId: string, text: string, promptId: string): boolean;
+  /** `ours`: not the user's own words */
+  submit(liveId: string, text: string, promptId: string, ours: boolean): boolean;
   /** does its AI name the prompts it takes (`taken`)? One that does not has taken what was written to it */
   names(cardId: string): boolean;
   /** the user's "allow all" on a session: one that is only woken goes on as it was */
@@ -145,6 +146,8 @@ export function holdWords(hold: SleepHold): string {
       return 'its item has ended, and only the user can wake it now';
     case 'gone':
       return 'the session that started it is not a PM session any more, and only the user can wake it now';
+    case 'held':
+      return 'its AI cannot be used for it now, and the user has to move it to another one; its card says what else would help';
   }
 }
 
@@ -491,7 +494,7 @@ export class WorkerSleep {
     const hold = this.deps.holdOf(cardId);
     // the user opened it, or was the last to write to it: all but a pause of theirs is over with that.
     // `yours` is on the card, so it holds after a restart too, for what was written and not taken
-    const held = hold !== undefined && (hold === 'paused' || !(this.byUser.has(cardId) || link?.yours));
+    const held = hold !== undefined && (hold === 'paused' || hold === 'held' || !(this.byUser.has(cardId) || link?.yours));
     for (const m of this.deps.sleepOf(cardId)?.mail ?? []) {
       if (this.sentTo.get(m.id)?.liveId === liveId) continue;
       // the user's own words are never held up
@@ -504,7 +507,7 @@ export class WorkerSleep {
         ? formatSiblingPrompt(m.from, more ? `${m.text}\n\n${more.note}` : m.text, 'automatic', markerRef(m.id))
         : m.text;
       // the order is kept: the next one waits for this one
-      if (!this.deps.submit(liveId, text, m.id)) return;
+      if (!this.deps.submit(liveId, text, m.id, m.from !== undefined)) return;
       this.sentTo.set(m.id, { liveId, ...(more ? { then: () => more.sent() } : {}) });
       if (!m.from) this.deps.heard(cardId, 'user');
       else if (m.from.starter) this.deps.heard(cardId, 'starter');
@@ -640,12 +643,14 @@ export class WorkerSleep {
    */
   async wakeByUser(cardId: string, text: string | undefined): Promise<WakeAnswer> {
     const said = text?.trim() ? text : undefined;
+    // it would only be refused its start, and what was typed stays in the box
+    if (this.isAsleep(cardId) && this.deps.holdOf(cardId) === 'held') return { ok: false };
     this.byUser.add(cardId);
     if (!this.isAsleep(cardId)) {
       // it woke a moment ago: the message goes in as any other
       const live = this.deps.live(cardId);
       if (!live || said === undefined) return { ok: live !== null };
-      const ok = this.deps.submit(live.liveId, said, crypto.randomUUID());
+      const ok = this.deps.submit(live.liveId, said, crypto.randomUUID(), false);
       if (ok) this.deps.heard(cardId, 'user');
       return ok ? { ok, kept: true } : { ok };
     }

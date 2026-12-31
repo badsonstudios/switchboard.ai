@@ -15,7 +15,8 @@
 // user has taken over, after a Stop, when another message is waiting for it
 // already, or while the work is paused: then it stays owed, and goes when the
 // pause is over, unless somebody has written to the session by then. The PM is not
-// told while its work is paused either.
+// told while its work is paused either. And nothing at all once its item has ended,
+// however that came about: it has nothing to go on with, and its PM is done with it.
 //
 // WHAT IS OWED IS ON THE CARD (`StartedBy.refused`), and it is taken off BEFORE it
 // is sent. So a restart in between can lose a message and can never send it twice.
@@ -46,6 +47,10 @@ export interface WorkerRefusalsDeps {
   startedCards(): readonly { cardId: string; startedBy: StartedBy; title?: string }[];
   /** why the PM's work is held up, if it is */
   onHold(pmCard: string): string | undefined;
+  /** the item it was started for has ended (issue 2344) */
+  itemOver(cardId: string): boolean;
+  /** nothing but the user may set it going now (`HeldWorkers`, issue 2344) */
+  isHeld(cardId: string): boolean;
   /** this PM's sessions are being opened again after a restart, and are told what they need */
   isPickingUp(pmCard: string): boolean;
   /** something of the app's is on its way to this card, or it is being closed */
@@ -119,8 +124,8 @@ export class WorkerRefusals {
         if (link.refused && !ev.failed && !this.deps.wasStopped(liveId)) this.write(cardId, undefined);
         return;
       }
-      // the user is in it and sees it end; a report is past all this
-      if (link.reported || link.yours) return;
+      // the user is in it and sees it end; a report, and an item that has ended, are past all this
+      if (this.isPast(cardId, link)) return;
       const { what, by, reason, next } = ev.refused;
       const last = link.refused;
       const n = Math.min((last?.n ?? 0) + 1, 2);
@@ -199,11 +204,17 @@ export class WorkerRefusals {
     return cardId && link && !link.reported ? { cardId, link } : undefined;
   }
 
+  /** Nothing is said about it any more, to it or to its PM. */
+  private isPast(cardId: string, link: StartedBy): boolean {
+    return link.reported !== undefined || link.yours === true || this.deps.itemOver(cardId);
+  }
+
   /** May the app write to it now? */
   private free(cardId: string, link: StartedBy): boolean {
     return (
       !this.stopped &&
-      !link.yours &&
+      !this.isPast(cardId, link) &&
+      !this.deps.isHeld(cardId) &&
       !this.deps.hasComing(cardId) &&
       !this.deps.isPickingUp(link.cardId) &&
       this.deps.onHold(link.cardId) === undefined
@@ -212,11 +223,14 @@ export class WorkerRefusals {
 
   private tellPm(cardId: string): void {
     const link = this.deps.linkOf(cardId);
-    if (link?.refused?.owed !== 'pm' || link.reported || link.yours || this.telling.has(cardId)) return;
+    if (link?.refused?.owed !== 'pm' || this.isPast(cardId, link) || this.telling.has(cardId)) return;
     // what `again` tries later
     const waits = (): boolean => this.deps.isPickingUp(link.cardId) || this.deps.onHold(link.cardId) !== undefined;
     if (waits()) return;
-    const owes = (): boolean => this.deps.linkOf(cardId)?.refused?.owed === 'pm' && !waits();
+    const owes = (): boolean => {
+      const now = this.deps.linkOf(cardId);
+      return now?.refused?.owed === 'pm' && !this.isPast(cardId, now) && !waits();
+    };
     this.telling.add(cardId);
     const title = this.deps.startedCards().find((c) => c.cardId === cardId)?.title;
     const queued = this.deps.tell(
@@ -257,7 +271,7 @@ export class WorkerRefusals {
 
   private owing(): { cardId: string; live: string; link: StartedBy }[] {
     return this.deps.startedCards().flatMap(({ cardId, startedBy: link }) => {
-      if (!link.refused?.owed || link.reported || link.yours) return [];
+      if (!link.refused?.owed || this.isPast(cardId, link)) return [];
       const live = this.deps.liveIdFor(link.refused.owed === 'pm' ? link.cardId : cardId);
       return live ? [{ cardId, live, link }] : [];
     });

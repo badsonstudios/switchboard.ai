@@ -176,6 +176,12 @@ export interface DeliveryDeps {
    */
   moreWork?(callerId: string, cardId: string): { note: string; sent(): void } | { refused: string } | null;
   /**
+   * Why nothing but the user may write to the session on this card (`HeldWorkers`,
+   * issue 2344). The session that started it is refused; what any other one says
+   * waits in the message box. Absent, or undefined: nothing of the kind.
+   */
+  held?(cardId: string): string | undefined;
+  /**
    * Send a prompt on the session's own typed-message transport.
    *
    * `SessionManager.submitPrompt`: FALSE for a Terminal-mode session, and this
@@ -257,6 +263,11 @@ export class SiblingDelivery {
     if (target.id === callerId || (target.suspended && this.callerCard(callerId) === target.id)) {
       return { ok: false, reason: 'that is this session — a session cannot send a message to itself' };
     }
+    const held = this.heldOn(target);
+    if (held) {
+      if (this.deps.startedBy?.(callerId, held.cardId)) return { ok: false, reason: held.why };
+      return this.hold(target, held.cardId, this.sender(callerId), message, {});
+    }
     // `exited`, NOT `status` and NOT membership. `list()` keeps an exited
     // session's record until the reap (#187) so its output stays readable, and
     // a clean exit is `status: 'done'` — the same word as a finished turn. See
@@ -323,6 +334,18 @@ export class SiblingDelivery {
     // into the receipt the agent is shown.
     const why = verdict.held ? { held: verdict.held, ...(verdict.limit ? { limit: verdict.limit } : {}) } : {};
     return this.hold(target, cardId, from, message, why);
+  }
+
+  private heldOn(target: SessionSummary): { cardId: string; why: string } | undefined {
+    if (!this.deps.held) return undefined;
+    try {
+      const cardId = target.suspended || target.asleep ? target.id : this.deps.cardIdFor(target.id);
+      const why = cardId === null ? undefined : this.deps.held(cardId);
+      return cardId !== null && why !== undefined ? { cardId, why } : undefined;
+    } catch {
+      // no card: what follows says so
+      return undefined;
+    }
   }
 
   /**

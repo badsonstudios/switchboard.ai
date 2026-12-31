@@ -42,3 +42,18 @@ it('a reply is out whole before the turn ends, whatever letters it ends in', () 
     expect(streamed(say(c, text))).toBe(text.replace(NAME, 'switchboard'));
   }
 });
+
+it('a command that prints it, in two pieces: the result has the name the user knows, wherever it was cut', () => {
+  const raw = `tools of ${NAME}: 3`;
+  for (let i = 0; i <= raw.length; i++) {
+    const c = new AcpContent();
+    c.update({ sessionUpdate: 'tool_call', toolCallId: 'c', kind: 'execute', title: 'list', rawInput: { command: 'list' }, status: 'in_progress' });
+    for (const data of [raw.slice(0, i), raw.slice(i)]) {
+      c.update({ sessionUpdate: 'tool_call_update', toolCallId: 'c', _meta: { terminal_output_delta: { terminal_id: 'c', data } } });
+    }
+    const done = c.update({ sessionUpdate: 'tool_call_update', toolCallId: 'c', status: 'completed' }) ?? [];
+    const results = done.flatMap((e) => (e.type === 'message' ? e.derive(DISPLAY_CAPS, {}) : [])).filter((b) => b.t === 'tool-result');
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ out: 'tools of switchboard: 3' });
+  }
+});

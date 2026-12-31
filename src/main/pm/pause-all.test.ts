@@ -182,6 +182,14 @@ describe('Pause all, Stop all and Resume all', () => {
     expect(await all(w, 'resume')).toMatchObject({ done: ['b'], left: ['a'] });
   });
 
+  it('Stop all names the worker sessions it could not ask (issue 2344)', async () => {
+    const { w, make } = await world();
+    worker(w, 'wa', 'a');
+    worker(w, 'wb', 'b');
+    w.pm = make({ held: (id) => (id === 'wa' ? 'is held' : undefined) });
+    expect(await all(w, 'stop')).toMatchObject({ done: ['a', 'b'], asked: 1, held: ['wa'] });
+  });
+
   it('one stopped by itself after Pause all is the user’s own from then on', async () => {
     const { w } = await world();
     await all(w, 'pause');

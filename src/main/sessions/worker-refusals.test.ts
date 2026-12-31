@@ -20,6 +20,8 @@ function world(over: Partial<WorkerRefusalsDeps> = {}) {
     stopped: false,
     hold: undefined as string | undefined,
     pickingUp: false,
+    over: false,
+    held: false,
     coming: false,
     takes: true,
     pmTakes: 'now' as 'now' | 'queued' | 'gone',
@@ -40,6 +42,8 @@ function world(over: Partial<WorkerRefusalsDeps> = {}) {
     },
     startedCards: () => (w.link ? [{ cardId: 'worker', startedBy: w.link, title: 'T-1' }] : []),
     onHold: () => w.hold,
+    itemOver: () => w.over,
+    isHeld: () => w.held,
     isPickingUp: () => w.pickingUp,
     hasComing: () => w.coming,
     submit: (_id, text) => {
@@ -91,6 +95,17 @@ describe('the first no', () => {
     expect(w.sent[0]).toContain('"not today"');
     expect(w.sent[0]).toContain('Go on without it, or report');
     expect(w.told).toEqual([]);
+  });
+
+  it('one that only the user may write to hears nothing until that is over (issue 2344)', async () => {
+    const { w, turn } = world();
+    w.held = true;
+    expect(turn({ refused: no('"git push"') })).toBe(false);
+    await later();
+    expect(w.sent).toEqual([]);
+    w.held = false;
+    await later();
+    expect(w.sent).toHaveLength(1);
   });
 
   it('the reason goes in whole, however long the box lets it be', () => {
@@ -194,6 +209,40 @@ describe('while it may not be said', () => {
     expect(w.link?.refused?.owed).toBe('worker');
     w.takes = true;
     await vi.waitFor(() => expect(w.sent).toHaveLength(1));
+  });
+});
+
+describe('its item has ended (issue 2344)', () => {
+  it('while the message waited: it is not sent on, also not once the work goes on', async () => {
+    const { w, turn } = world();
+    w.hold = 'job 1 is paused';
+    expect(turn({ refused: no() })).toBe(false);
+    w.over = true;
+    w.hold = undefined;
+    await later();
+    expect([w.sent, w.told]).toEqual([[], []]);
+  });
+
+  it('before the no: nothing is said, and nothing is kept for later', async () => {
+    const { w, turn } = world();
+    w.over = true;
+    expect(turn({ refused: no() })).toBe(false);
+    expect(w.link?.refused).toBeUndefined();
+    await later();
+    expect(w.sent).toEqual([]);
+  });
+
+  it('after a second no: its PM does not hear of an item that is over', async () => {
+    const { w, turn } = world();
+    turn({ refused: no() });
+    w.pmTakes = 'queued';
+    turn({ refused: no() });
+    expect(w.queued).toHaveLength(1);
+    w.over = true;
+    expect(w.queued[0].wanted()).toBe(false);
+    w.pmTakes = 'now';
+    await later();
+    expect(w.told).toEqual([]);
   });
 });
 
