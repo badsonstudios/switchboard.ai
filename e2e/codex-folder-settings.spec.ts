@@ -166,7 +166,10 @@ test.describe('a folder with Codex settings of its own', () => {
 
     // the user moves it to Claude, where there is nothing to say, and back
     const chip = w.locator('[data-testid="composer-ai"]:visible');
+    const status = async (): Promise<unknown> => (await w.evaluate(() => window.switchboard.sessions.cards())).find((c) => c.title === 'W-1')?.status;
     for (const [ai, notices] of [['claude-code', 0], ['fake-acp', 1]] as const) {
+      // a move brings a turn of its own, and one that still goes on is not cut off
+      await expect.poll(status, { timeout: 25_000 }).toBe('done');
       await chip.click();
       await w.locator(`[data-testid="ai-switch-menu"] [data-ai-row="${ai}"]:visible`).click();
       await expect(chip).toHaveAttribute('data-provider', ai, { timeout: 25_000 });

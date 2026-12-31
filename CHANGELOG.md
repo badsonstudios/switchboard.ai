@@ -172,6 +172,14 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   card shows what is in it, and you choose: use it and open the session again, or leave it out. Your answer
   is kept for that project until its settings change; **Settings → AIs** lists your answers. What you decided
   in Codex itself stays.
+- **Claude sessions ask about a project's own Claude settings.** A project can bring its own Claude
+  settings: hooks, tool servers and more. If you have not trusted the folder in Claude Code yet, the
+  session opens without them, and its card shows what they are and lets you use them. If you have only
+  ever worked in the app, you will meet this once in each of your projects that has such settings: press
+  **Use them and open the session again**, and that project is settled for good.
+- **The tool server list says what is so about a project's shared servers.** When a session has started
+  the server, the row shows whether it is connected. Otherwise it says **no yes or no from you yet**, where it
+  said "waiting for your approval".
 - **Report a problem keeps your names out of the zip.** The ticket it goes on is public, so the
   names of your projects, sessions, branches, folders, repositories and of yourself are replaced
   first ("project 1", "folder 3"), and job texts, reports and notes are left out. Times and

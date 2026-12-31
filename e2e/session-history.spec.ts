@@ -205,7 +205,8 @@ test.describe('session history (#836)', () => {
     // how well the feature works.
     const cardCount = async (): Promise<number> =>
       ((await w.evaluate(() => window.switchboard.sessions.cards())) as unknown[]).length;
-    expect(await cardCount()).toBe(1);
+    // the folder's own settings are read before a card is made, so it is there a moment later
+    await expect.poll(cardCount).toBe(1);
 
     await w.locator('[data-testid="card-history"]').first().click();
     const rows = w.locator('[data-history-row]');

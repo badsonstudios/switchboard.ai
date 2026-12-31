@@ -1,6 +1,6 @@
 // A folder's own settings for the AI that works in it: what its card says while
-// nobody has decided about them. Codex is the one AI that has them today
-// (`main/providers/codex/folder-settings.ts`).
+// nobody has decided about them. Codex and Claude have them
+// (`main/providers/codex/folder-settings.ts`, `main/providers/claude-folder-settings.ts`).
 //
 // EVERY STRING HERE CAME OUT OF THE FOLDER, and is shown as plain text: main puts a sign
 // for what one would not see, and the window shows it as text, never as markup. Nothing
@@ -33,6 +33,21 @@ export interface FolderSettingsAsk {
   files: string[];
   /** why they cannot be shown, and so cannot be used from here either */
   unreadable?: FolderUnreadable;
+  /** what is different with Claude; absent for Codex */
+  claude?: ClaudeFolderAsk;
+}
+
+export interface ClaudeFolderAsk {
+  /**
+   * Who keeps a yes. `cli`: Claude Code, as its own answer about the whole project.
+   * `app`: this app, for exactly these settings.
+   */
+  kept: 'cli' | 'app';
+  /**
+   * What else is off in the session. `servers`: the user's own tool servers that run on
+   * this computer. `project`: everything of the project, its CLAUDE.md, skills and agents too.
+   */
+  off: 'servers' | 'project';
 }
 
 /** The notice on a card. */
@@ -46,6 +61,8 @@ export interface FolderSettingsNotice extends FolderSettingsAsk {
 /** One answer the user gave, for the list in Settings. */
 export interface FolderSettingsDecision {
   key: string;
+  /** the AI's name, as the app shows it */
+  ai: string;
   folder: string;
   use: boolean;
   /**

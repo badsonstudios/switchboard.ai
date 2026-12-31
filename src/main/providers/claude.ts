@@ -31,6 +31,7 @@ import { AUTONOMY_PERMISSION_MODE } from './claude-modes';
 import { claudeControls } from './claude-controls';
 import { claudeSurfaces } from './claude-surfaces';
 import { claudeDetect } from './claude-detect';
+import { claudeFolders, folderArgs, folderFor, lookBefore } from './claude-folder-settings';
 import { checkExtraArgs } from '../../shared/claude-extra-args';
 
 // S-01's absolute-path lookup. Its own module since #1288 (see there); re-exported
@@ -481,12 +482,11 @@ export const claudeAdapter: ProviderAdapter = {
       );
     }
     const args: string[] = [];
-    if (options.settings && Object.keys(options.settings).length > 0) {
-      const settingsPath = writeSessionSettings(
-        options.stateDir,
-        options.sessionId,
-        options.settings
-      );
+    // a project's own settings, and whether the user has said yes to them
+    const folder = folderFor(claudeFolders, options.cwd, options.looked);
+    const settings = { ...options.settings, ...(folder.refuse?.length ? { disabledMcpjsonServers: folder.refuse } : {}) };
+    if (Object.keys(settings).length > 0) {
+      const settingsPath = writeSessionSettings(options.stateDir, options.sessionId, settings);
       args.push('--settings', settingsPath);
     }
     // The Session Bus (P2-E11-03). Written and flagged only when the host
@@ -606,6 +606,7 @@ export const claudeAdapter: ProviderAdapter = {
     // mode explicitly, including `ask`; see the note on AUTONOMY_PERMISSION_MODE.
     args.push('--permission-mode', AUTONOMY_PERMISSION_MODE[options.autonomy ?? 'ask']);
     const extra = checkExtraArgs(options.extraArgs ?? []).argv;
+    args.push(...folderArgs(folder.way, extra));
     if (options.appendSystemPrompt) args.push(...appendSystemPrompt(options, options.appendSystemPrompt, extra));
     // THE PERSON'S OWN OPTIONS (issue 1651), LAST, the way the Agent SDK's own
     // argument builder appends its `extraArgs`. Checked AGAIN here, whoever
@@ -640,6 +641,10 @@ export const claudeAdapter: ProviderAdapter = {
       // adapter knows whether its CLI speaks the protocol — and this one does,
       // always, so it says so rather than relying on the host's default (#952).
       transport: 'stream',
+      ...(folder.ask ? { folderSettings: folder.ask } : {}),
+      ...(folder.accept ? { acceptFolder: folder.accept } : {}),
     };
   },
+
+  lookBefore: (cwd) => lookBefore(claudeFolders, cwd),
 };

@@ -1,4 +1,4 @@
-// Settings → AIs: the folders whose own Codex settings the user has decided about.
+// Settings → AIs: the folders whose own Codex or Claude settings the user has decided about.
 // The question itself is on a session's card (`CardNotices`); here an answer is taken
 // back, and the folder is asked about again when a session next starts there.
 import React from 'react';
@@ -49,6 +49,8 @@ export function FolderSettingsSection(props: { open: boolean }): React.JSX.Eleme
             <div key={d.key} data-codex-folder={d.returns ? 'returns' : d.use ? 'use' : 'leave'} role={d.returns && 'alert'} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', fontSize: 11 }}>
               <span style={{ flex: '1 1 200px', minInlineSize: 0, overflowWrap: 'anywhere' }}>
                 <bdi>{d.folder}</bdi>
+                {SEP}
+                {d.ai}
                 <span style={{ color: d.returns ? 'var(--status-crashed-ink)' : 'var(--muted)' }}>
                   {SEP}
                   {t(d.returns ? 'folderSettings.returns' : d.use ? 'folderSettings.used' : 'folderSettings.leftOut')}
@@ -56,7 +58,7 @@ export function FolderSettingsSection(props: { open: boolean }): React.JSX.Eleme
               </span>
               <button
                 type="button"
-                aria-label={t('folderSettings.askAgainNamed', { folder: d.folder })}
+                aria-label={t('folderSettings.askAgainNamed', { folder: d.folder, ai: d.ai })}
                 onClick={() => askAgain(d.key)}
                 style={smallButton}
               >

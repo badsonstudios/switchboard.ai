@@ -89,6 +89,7 @@ import { TranscriptWatcher } from './transcripts/watcher';
 import { HistoryRepairLog } from './sessions/history-repair-log';
 import { FolderSettingsNotices } from './sessions/folder-settings-notices';
 import { folderDecisions } from './providers/codex/folder-decisions';
+import { claudeFolders } from './providers/claude-folder-settings';
 import { registerSessionIpc, SessionIpcHandle } from './sessions/ipc';
 import { registerGroupIpc } from './workspace/group-ipc';
 import { registerProjectIpc } from './workspace/project-ipc';
@@ -1343,21 +1344,25 @@ app
     broker.on('sessions:dismissHistoryRepair', (_e, id: unknown) => {
       if (typeof id === 'string' && id) historyRepairs.dismiss(id);
     });
-    // A folder's own Codex settings: used after the user said so, asked about on the
+    // A folder's own Codex or Claude settings: used after the user said so, asked about on the
     // card until then. Read before any session can start; the answers come from the
     // window and from nowhere else.
     folderDecisions.open(app.getPath('userData'), log.app);
-    const folderSettings = new FolderSettingsNotices(folderDecisions, (list) =>
-      pushToRenderer?.(currentWindow, 'sessions:folderSettingsChanged', list)
+    claudeFolders.open(app.getPath('userData'), log.app);
+    const folderSettings = new FolderSettingsNotices(
+      { decide: (ask, use) => (ask.claude ? claudeFolders : folderDecisions).decide(ask, use) },
+      (list) => pushToRenderer?.(currentWindow, 'sessions:folderSettingsChanged', list)
     );
+    const allFolderDecisions = () => [...claudeFolders.list(), ...folderDecisions.list()];
     broker.handle('sessions:folderSettings', () => folderSettings.list());
     broker.handle('sessions:decideFolderSettings', (_e, id: unknown, use: unknown) =>
       typeof id === 'string' && typeof use === 'boolean' ? folderSettings.decide(id, use) : false
     );
-    broker.handle('sessions:folderDecisions', () => folderDecisions.list());
+    broker.handle('sessions:folderDecisions', allFolderDecisions);
     broker.handle('sessions:forgetFolderDecision', (_e, key: unknown) => {
-      if (typeof key === 'string') folderDecisions.forget(key);
-      return folderDecisions.list();
+      const its = [claudeFolders, folderDecisions].find((a) => a.list().some((d) => d.key === key));
+      if (typeof key === 'string') its?.forget(key);
+      return allFolderDecisions();
     });
     // renderer <-> workspace layout persistence (E3-01)
     broker.handle('workspace:getLayout', () => workspace.getLayout());

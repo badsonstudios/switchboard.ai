@@ -101,6 +101,7 @@ export default defineConfig({
           'codex-check': 'src/main/providers/codex/codex-check.ts',
           // a folder's own Codex settings, against the real adapter; no login, no turn
           'codex-folder-check': 'src/main/providers/codex/codex-folder-check.ts',
+          'claude-folder-check': 'src/main/providers/claude-folder-check.ts',
         },
       },
     },

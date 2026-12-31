@@ -30,7 +30,8 @@
     "check:bus": "node scripts/run-electron-node.js out/main/bus-check.js",
     "check:mcp-attach": "node scripts/run-electron-node.js out/main/mcp-attach-check.js",
     "check:codex": "node scripts/run-electron-node.js out/main/codex-check.js",
-    "check:codex-folder": "node scripts/run-electron-node.js out/main/codex-folder-check.js"
+    "check:codex-folder": "node scripts/run-electron-node.js out/main/codex-folder-check.js",
+    "check:claude-folder": "node scripts/run-electron-node.js out/main/claude-folder-check.js"
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",

@@ -128,7 +128,7 @@ async function find(root: string, start: string, found: Found, seen: { n: number
  * A file's text. Line ends are not part of it: git gives one repository's worktrees
  * different ones, and the same settings have to be the same text in all of them.
  */
-const sameEnds = (raw: Buffer): Buffer => (raw.includes('\r\n') ? Buffer.from(raw.toString('latin1').replaceAll('\r\n', '\n'), 'latin1') : raw);
+export const sameEnds = (raw: Buffer): Buffer => (raw.includes('\r\n') ? Buffer.from(raw.toString('latin1').replaceAll('\r\n', '\n'), 'latin1') : raw);
 
 class Reader {
   readonly texts = new Map<string, Buffer>();
@@ -276,7 +276,7 @@ function lines(v: unknown, at: string[]): string[] {
 /** a key whose value is a program with its arguments, in every spelling Codex takes */
 const RUNS = /(^|_)(command|cmd|helper|program|argv)(_?windows)?$/i;
 /** keys that only hold others: no name for a program */
-const NAMES_NOTHING = new Set(['hooks', 'mcp_servers']);
+const NAMES_NOTHING = new Set(['hooks', 'mcp_servers', 'mcpServers']);
 /** what an AI may do without asking comes first in the list */
 const FIRST = /sandbox|approv|permission|network|writable|trust|bypass/i;
 
@@ -284,7 +284,7 @@ const isRun = (v: unknown): boolean => typeof v === 'string' || (Array.isArray(v
 
 /** Something that starts a program or connects to an address, or an entry of the servers' table, whatever it holds. */
 const isProgram = (v: Obj, at: readonly string[]): boolean =>
-  at[at.length - 2] === 'mcp_servers' || (at.length > 0 && Object.entries(v).some(([k, x]) => isRun(x) && (RUNS.test(k) || k === 'url')));
+  ['mcp_servers', 'mcpServers'].includes(at[at.length - 2]) || (at.length > 0 && Object.entries(v).some(([k, x]) => isRun(x) && (RUNS.test(k) || k === 'url')));
 
 function programOf(v: Obj, at: readonly string[]): FolderProgram {
   const rest = { ...v };
@@ -303,11 +303,15 @@ function programOf(v: Obj, at: readonly string[]): FolderProgram {
   return { name: [...at].reverse().find((k) => !NAMES_NOTHING.has(k)) ?? '', command, sets: lines(rest, []) };
 }
 
-class Shown {
+/** What a card shows, within the limits. Claude's settings are shown through it too. */
+export class Shown {
   readonly programs: FolderProgram[] = [];
   readonly settings: string[] = [];
   readonly files: string[] = [];
   private length = 0;
+
+  /** `first`: which lines come before all others, even those about what an AI may do */
+  constructor(private readonly first: (line: string) => boolean = () => false) {}
 
   /** `place`: the file, where it is not the folder's one settings file */
   doc(doc: unknown, place: string): void {
@@ -316,19 +320,29 @@ class Shown {
       if (isObj(v) && Object.keys(v).length > 0) {
         if (!isProgram(v, at)) return Object.entries(v).forEach(([k, x]) => walk(x, [...at, k]));
         const p = programOf(v, at);
-        this.programs.push({
-          name: this.text(place ? `${p.name || place} (${place})` : p.name),
-          command: this.text(p.command),
-          sets: p.sets.map((s) => this.text(s)),
-        });
-      } else if (at.length > 0) for (const l of lines(v, at)) this.settings.push(this.text(place ? `${place}: ${l}` : l));
-      if (this.programs.length > MAX_PROGRAMS || this.settings.length > MAX_SETTINGS) throw new TooMuch('many');
+        this.program({ ...p, name: place ? `${p.name || place} (${place})` : p.name });
+      } else if (at.length > 0) for (const l of lines(v, at)) this.setting(place ? `${place}: ${l}` : l);
     };
     walk(doc, []);
   }
 
+  program({ name, command, sets }: FolderProgram): void {
+    this.programs.push({ name: this.text(name), command: this.text(command), sets: sets.map((s) => this.text(s)) });
+    if (this.programs.length > MAX_PROGRAMS) throw new TooMuch('many');
+  }
+
+  setting(line: string): void {
+    this.settings.push(this.text(line));
+    if (this.settings.length > MAX_SETTINGS) throw new TooMuch('many');
+  }
+
   file(name: string): void {
     this.files.push(this.text(name));
+  }
+
+  all(): Pick<FolderContents, 'programs' | 'settings' | 'files'> {
+    const rank = (s: string): number => (this.first(s) ? 0 : FIRST.test(s) ? 1 : 2);
+    return { programs: this.programs, settings: [0, 1, 2].flatMap((n) => this.settings.filter((s) => rank(s) === n)), files: this.files };
   }
 
   private text(s: string): string {
@@ -432,13 +446,7 @@ export async function readContents(layers: readonly Layer[], root: string, main:
     // of the other checkout's settings only the hooks are taken
     shown.doc(isJson(name) || !isObj(doc) ? doc : { hooks: doc.hooks ?? {} }, name);
   }
-  const first = shown.settings.filter((s) => FIRST.test(s));
-  return {
-    digest: hash.digest('hex'),
-    programs: shown.programs,
-    settings: [...first, ...shown.settings.filter((s) => !FIRST.test(s))],
-    files: shown.files,
-  };
+  return { digest: hash.digest('hex'), ...shown.all() };
 }
 
 /** more than this are not told to Codex one by one */

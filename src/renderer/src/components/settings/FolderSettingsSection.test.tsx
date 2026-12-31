@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings ▸ AIs ▸ Folders with Codex settings of their own: the answers so far, and
+// Settings ▸ AIs ▸ Folders with Codex or Claude settings of their own: the answers so far, and
 // taking one back. An answer is given on a session's card, never here.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
@@ -41,18 +41,18 @@ afterEach(async () => {
 describe('FolderSettingsSection', () => {
   it('lists each folder with its answer', async () => {
     await render([
-      { key: 'a', folder: 'C:/a', use: true },
-      { key: 'b', folder: 'C:/b', use: false },
+      { key: 'a', ai: 'Codex', folder: 'C:/a', use: true },
+      { key: 'b', ai: 'Claude', folder: 'C:/b', use: false },
     ]);
     expect([...host.querySelectorAll('[data-codex-folder]')].map((r) => r.textContent)).toEqual([
-      'C:/a · usedAsk again',
-      'C:/b · left outAsk again',
+      'C:/a · Codex · usedAsk again',
+      'C:/b · Claude · left outAsk again',
     ]);
   });
 
   it('"Ask again" takes the answer back, and the keyboard stays in the window', async () => {
     forget.mockResolvedValue([]);
-    await render([{ key: 'a', folder: 'C:/a', use: true }]);
+    await render([{ key: 'a', ai: 'Codex', folder: 'C:/a', use: true }]);
     await act(async () => {
       host.querySelector('button')!.click();
       for (let i = 0; i < 4; i++) await Promise.resolve();
@@ -63,9 +63,9 @@ describe('FolderSettingsSection', () => {
   });
 
   it('a yes that could not be taken back for good says so, and can be tried again', async () => {
-    const back: FolderSettingsDecision = { key: 'a', folder: 'C:/a', use: true, returns: true };
+    const back: FolderSettingsDecision = { key: 'a', ai: 'Codex', folder: 'C:/a', use: true, returns: true };
     forget.mockResolvedValue([back]);
-    await render([{ key: 'a', folder: 'C:/a', use: true }]);
+    await render([{ key: 'a', ai: 'Codex', folder: 'C:/a', use: true }]);
     const press = () =>
       act(async () => {
         host.querySelector('button')!.click();

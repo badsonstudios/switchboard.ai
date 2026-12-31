@@ -10,7 +10,7 @@ import type { StartOffer } from '../../shared/models';
 import type { BusLaunch } from '../bus/launch';
 import { TransportKind } from '../transport/transport';
 import type { EngineTranslator, TranslatorHooks } from '../sessions/engine-events';
-import type { ControlCapability } from '../sessions/engine-controls';
+import type { ControlCapability, ControlSession } from '../sessions/engine-controls';
 import type { HistoryEntryReader } from '../feed/blocks';
 // the per-AI surfaces (#1288)
 import type { Logger } from '../log/logger';
@@ -733,6 +733,8 @@ export interface SpawnRecipe {
    * there are none, or somebody has.
    */
   folderSettings?: FolderSettingsAsk;
+  /** The user's yes to the folder, for the AI to keep: handed to its controls, which send it first. */
+  acceptFolder?: ControlSession['acceptFolder'];
 }
 
 /**

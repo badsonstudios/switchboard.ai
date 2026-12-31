@@ -219,7 +219,7 @@ function harness(
     folderSettings?: unknown;
     folderSettingsThrow?: boolean;
     /** what the AIs read in a folder before a start (`SessionManager.lookBefore`) */
-    lookBefore?: (folder: string) => Promise<ReadonlyMap<string, unknown>> | undefined;
+    lookBefore?: (folder: string, ai?: string) => Promise<ReadonlyMap<string, unknown>> | undefined;
     /** the composer's `@Name` resolver (P2-E11-08); absent = a wiring without one */
     resolveMentions?: SessionIpcDeps['resolveMentions'];
     /** the composer's Cancel while it waits on a handoff (#1126) */
@@ -593,7 +593,7 @@ function harness(
       // either. What the IPC layer then answers comes from `get`, so a dumb
       // recorder here is enough to read the channel's contract off.
       rename: (id: string, title: string) => renamed.push({ id, title }),
-      lookBefore: (at: string) => opts.lookBefore?.(at),
+      lookBefore: (at: string, ai?: string) => opts.lookBefore?.(at, ai),
       create: (
         identity: SessionIdentity,
         o: {
@@ -7824,8 +7824,18 @@ describe('sessions:create carrying a dispatch (P2-E13-03, §5.15)', () => {
     expect(h.created).toEqual([]);
     answer(seen);
     expect(await start).toMatchObject({ id: 'live-1' });
-    expect(lookBefore.mock.calls).toEqual([[dir]]);
+    // only the AI it will run is asked: the default one for a new card
+    expect(lookBefore.mock.calls).toEqual([[dir, 'generic']]);
     expect(h.created).toMatchObject([{ looked: seen }]);
+  });
+
+  it('...and a start that may name an AI of its own asks them all', async () => {
+    for (const named of [{ startId: 'start-1' }, { dispatchId: DISPATCH_ID }]) {
+      const lookBefore = vi.fn(() => Promise.resolve(new Map<string, unknown>()));
+      const h = harness(undefined, dir, { lookBefore });
+      await h.call('sessions:create', { cardId: 'card-1', folder: dir, title: 't', ...named });
+      expect(lookBefore.mock.calls).toEqual([[dir, undefined]]);
+    }
   });
 
   it('...and a card closed in the meantime is not started', async () => {

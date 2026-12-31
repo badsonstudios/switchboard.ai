@@ -17,6 +17,8 @@ import { claudeEvents } from './claude-events';
 import { readClaudeTranscriptEntry } from './claude-transcript';
 import { claudeControls } from './claude-controls';
 import { claudeSurfaces } from './claude-surfaces';
+import { TRUST_QUESTION, claudeFolders, folderArgs, folderFor, lookBefore, readTrust } from './claude-folder-settings';
+import { runCapture } from '../transport/run-capture';
 
 /**
  * The compiled fake CLI.
@@ -171,6 +173,9 @@ export const fakeStreamAdapter: ProviderAdapter = {
     // the real adapter's own flag and file (issue 2145), so a spec can see that
     // a session has them on a start and on a resume
     if (options.appendSystemPrompt) args.push(...appendSystemPrompt(options, options.appendSystemPrompt, []));
+    // the real adapter's look at the project's own settings, and what it makes of it
+    const folder = folderFor(claudeFolders, options.cwd, options.looked);
+    args.push(...folderArgs(folder.way, []));
     return {
       // process.execPath in the main process IS the Electron binary; with
       // ELECTRON_RUN_AS_NODE it runs plain Node, which is how the four
@@ -186,6 +191,17 @@ export const fakeStreamAdapter: ProviderAdapter = {
         ELECTRON_NO_ATTACH_CONSOLE: undefined,
       },
       transport: 'stream',
+      ...(folder.ask ? { folderSettings: folder.ask } : {}),
+      ...(folder.accept ? { acceptFolder: folder.accept } : {}),
     };
+  },
+
+  lookBefore: (cwd) => {
+    // the same question, put to the stand-in and never to a `claude` on this machine
+    claudeFolders.asks = async (at) => {
+      const got = await runCapture(process.execPath, [fakeStreamCliPath(), ...TRUST_QUESTION], { cwd: at, env: { ELECTRON_RUN_AS_NODE: '1' } });
+      return got.code === 0 ? readTrust(got.stdout) : undefined;
+    };
+    return lookBefore(claudeFolders, cwd);
   },
 };

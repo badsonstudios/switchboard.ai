@@ -212,17 +212,22 @@ Code refused the option …** and names it.
 If a session with extra options stops for some other reason, the card lists
 the options it was started with, in case one of them is the cause.
 
-## Folders with Codex settings of their own
+## Folders with Codex or Claude settings of their own
 
-A project can bring its own settings for Codex. The card of a session there shows
-them, and you choose whether to use them. The last part of the **AIs** tab lists your
-answers: each project, and whether its settings are **used** or **left out**.
+A project can bring its own settings for Codex, and for Claude. The card of a session
+there shows them, and you choose whether to use them. The last part of the **AIs** tab
+lists the answers Switchboard keeps: each project, the AI, and whether its settings are
+**used** or **left out**.
+
+A yes for Claude is usually not in this list. Claude Code keeps it itself, as it does
+when you trust the folder in a terminal.
 
 **Ask again** takes an answer back. Sessions already running are not changed; the
-next Codex session that starts in that project asks. When a yes could not be taken
+next session that starts in that project on that AI asks. When a yes could not be taken
 back for good, because the file with your answers could not be written, the line says
 so: it counts again when switchboard.ai next starts. Press **Ask again** once more. See
-[A folder with Codex settings of its own](23-using-codex.md#a-folder-with-codex-settings-of-its-own).
+[A folder with Codex settings of its own](23-using-codex.md#a-folder-with-codex-settings-of-its-own)
+and [A project with Claude settings of its own](04-approvals-and-autonomy.md#a-project-with-claude-settings-of-its-own).
 
 ## Good to know
 

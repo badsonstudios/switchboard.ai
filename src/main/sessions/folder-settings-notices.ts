@@ -40,9 +40,11 @@ export class FolderSettingsNotices {
     const kept = this.answers.decide(notice, use);
     if (use && !kept) return false;
     // one question, asked on every card of the repository: answered on all of them.
-    // One about settings nobody could read is only put away, here.
+    // One about settings nobody could read is only put away, here. A yes that Claude Code
+    // keeps is for the project, whatever its settings say.
+    const forAll = use && notice.claude?.kept === 'cli';
     for (const n of this.list()) {
-      if (n.id === id || (kept && n.key === notice.key && n.digest === notice.digest)) this.byCard.delete(n.cardId);
+      if (n.id === id || (kept && n.key === notice.key && (forAll || n.digest === notice.digest))) this.byCard.delete(n.cardId);
     }
     this.changed(this.list());
     return use;

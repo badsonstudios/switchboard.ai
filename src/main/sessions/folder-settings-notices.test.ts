@@ -39,6 +39,24 @@ describe('FolderSettingsNotices', () => {
     expect(notices.list().map((n) => n.cardId)).toEqual(['c']);
   });
 
+  it('a yes that Claude Code keeps is for the project: every card of it is answered, whatever its settings are', () => {
+    const decide = vi.fn(() => true);
+    const notices = new FolderSettingsNotices({ decide }, vi.fn());
+    const claude = { kept: 'cli', off: 'servers' } as const;
+    const all = () => {
+      notices.started('a', 'Claude Code', ask({ claude }));
+      notices.started('b', 'Claude Code', ask({ claude, digest: 'two' }));
+      notices.started('c', 'Claude Code', ask({ claude, key: 'other' }));
+      return notices.list()[0].id;
+    };
+    expect(notices.decide(all(), false)).toBe(false);
+    expect(notices.list().map((n) => n.cardId)).toEqual(['b', 'c']);
+    notices.started('b', 'Claude Code', undefined);
+    notices.started('c', 'Claude Code', undefined);
+    expect(notices.decide(all(), true)).toBe(true);
+    expect(notices.list().map((n) => n.cardId)).toEqual(['c']);
+  });
+
   it('an id that is gone, or was never there, decides nothing', () => {
     const { notices, answers } = made();
     notices.started('a', 'Codex', ask());
@@ -82,6 +100,7 @@ describe('only the user, in the app, can say yes', () => {
     expect(mentioning('folderDecisions', 'FolderDecisions')).toEqual([
       'main/index.ts',
       'main/providers/acp/fake-acp.ts',
+      'main/providers/claude-folder-settings.ts',
       'main/providers/codex/codex-folder-check.ts',
       'main/providers/codex/codex-provider.ts',
       'main/providers/codex/folder-decisions.ts',
