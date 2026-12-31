@@ -37,6 +37,8 @@ export interface SessionNow extends Pick<SessionPlan, 'found' | 'reported'> {
   folder?: string;
   /** undefined = there was no folder of its own to look at */
   look?: FolderLook;
+  /** why it is held (`heldWords`) */
+  held?: string;
 }
 
 export interface PickUp {
@@ -93,6 +95,8 @@ function sessionWords(s: SessionNow): string {
       return `${who} could not be opened again. REPLACE IT`;
     case 'fresh':
       return `${who} is open, but its conversation could not be opened again, so it knows nothing of its task. Send it the whole task again, and tell it to look at what is already in its folder and keep what is good`;
+    case 'held':
+      return `${who} ${s.held ?? 'cannot go on where it is'}. It was not started again, and gets no message. Tell the user, who can move it to another AI with its AI chip. Start nothing in its place unless they ask`;
   }
 }
 

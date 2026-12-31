@@ -15,6 +15,7 @@
 // from an AI. `commandProblem` and `itemIdFits` are the two doors: one line,
 // one command, and nothing that changes what a session is allowed to do.
 import {
+  AI_NAME_MAX,
   MERGE_POLICIES,
   QA_MODES,
   QA_ROUNDS_MAX,
@@ -61,6 +62,12 @@ export interface ProjectRules {
   qaMode: QaMode | '';
   /** rounds of fixing and checking, at most; 0 = as Settings says */
   qaRounds: number;
+  /**
+   * the AI worker sessions run on here, by NAME, because ids differ between two
+   * people's Settings; '' = as Settings says (issue 2344). One that is not set up
+   * here is kept: the start is then refused, and goes to no other AI
+   */
+  workerAi: string;
   /** added to the playbook */
   playbook: string;
   /** added to the worker brief */
@@ -79,6 +86,7 @@ export const NO_RULES: Readonly<ProjectRules> = {
   mergePolicy: '',
   qaMode: '',
   qaRounds: 0,
+  workerAi: '',
   playbook: '',
   workerBrief: '',
 };
@@ -95,11 +103,14 @@ export function projectChoices(
   rules: ProjectRules | undefined,
   settings: Pick<PmSettings, 'qa'>,
   /** the job has a start command, which checks its own work: a number of rounds asks for no reviewer */
-  byCommand: boolean
+  byCommand: boolean,
+  /** the id of an AI by its name; undefined = none that is set up here */
+  aiId: (name: string) => string | undefined = () => undefined
 ): JobOverrides {
   if (!rules) return {};
-  const { mergePolicy, qaMode, qaRounds } = rules;
+  const { mergePolicy, qaMode, qaRounds, workerAi } = rules;
   return {
+    ...(workerAi === '' ? {} : { workerAi: aiId(workerAi) ?? workerAi }),
     ...(mergePolicy === '' ? {} : { mergePolicy: mergePolicy === 'unread' ? 'open-pr' : mergePolicy }),
     ...(qaMode === '' && (qaRounds === 0 || byCommand)
       ? {}
@@ -178,7 +189,7 @@ export function fillCommand(command: string, itemId: string): string | null {
 
 /** A line that was not used, or a text that cannot be. */
 export interface RulesProblem {
-  what: CommandProblem | 'not-yes-or-no' | 'not-a-merge' | 'merges-differ' | 'not-a-checker' | 'not-rounds' | 'repeated' | 'unknown-line' | 'text-too-long' | 'reserved-heading' | 'merge-mark';
+  what: CommandProblem | 'not-an-ai-name' | 'not-yes-or-no' | 'not-a-merge' | 'merges-differ' | 'not-a-checker' | 'not-rounds' | 'repeated' | 'unknown-line' | 'text-too-long' | 'reserved-heading' | 'merge-mark';
   field?: RulesField;
   /** the line in the file, from 1 */
   line?: number;
@@ -209,15 +220,16 @@ const LINES: readonly { field: LineField; name: string; also?: string }[] = [
   { field: 'mergePolicy', name: 'Merge', also: "When an item's work is good" },
   { field: 'qaMode', name: 'Checked by', also: 'Who checks an item' },
   { field: 'qaRounds', name: 'Rounds of fixes' },
+  { field: 'workerAi', name: 'Worker AI', also: 'AI for worker sessions' },
 ];
 type LineField = Exclude<RulesField, PartField>;
 
 /**
  * Lines that are in a file only once they say something. Switchboard up to
- * 0.8.166 does not know them: it uses the rest of the file, and tells the user
- * about each one, which an empty line should not cost anybody.
+ * 0.8.166 (for the AI: 0.9.1) does not know them: it uses the rest of the file, and
+ * tells the user about each one, which an empty line should not cost anybody.
  */
-const ONLY_WHEN_SET: ReadonlySet<LineField> = new Set(['mergePolicy', 'qaMode', 'qaRounds']);
+const ONLY_WHEN_SET: ReadonlySet<LineField> = new Set(['mergePolicy', 'qaMode', 'qaRounds', 'workerAi']);
 
 /** How the choices are written in the file. The names the code has for them are read too. */
 export const MERGE_WORDS: Readonly<Record<MergePolicy, string>> = {
@@ -344,6 +356,8 @@ const MERGE_MARK = /^(?:<{7}|>{7}) /m;
 const blankEdges = (lines: string[]): string => lines.join('\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 const clip = (s: string): string => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
 
+/** One line that can be an AI's name. */
+const aiNameFits = (name: string): boolean => name.length <= AI_NAME_MAX && !/[\r\n\u2028\u2029]/.test(name) && !hasUnsafeControl(name);
 const roundsFit = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= QA_ROUNDS_MAX;
 
 export function readRules(raw: string): RulesRead {
@@ -400,6 +414,9 @@ export function readRules(raw: string): RulesRead {
       if (value === '') continue;
       if (roundsFit(Number(value)) && /^\d+$/.test(value)) rules.qaRounds = Number(value);
       else problems.push({ what: 'not-rounds', field, line, said: clip(value) });
+    } else if (field === 'workerAi') {
+      if (aiNameFits(value)) rules.workerAi = value;
+      else problems.push({ what: 'not-an-ai-name', field, line, said: clip(value) });
     } else {
       const what = commandProblem(value, field);
       if (what === null) rules[field] = value;
@@ -456,6 +473,7 @@ function tidy(r: ProjectRules): ProjectRules {
     finishCommand: r.finishCommand.trim(),
     wrapUpCommand: r.wrapUpCommand.trim(),
     template: r.template.trim(),
+    workerAi: r.workerAi.trim(),
     playbook: blankEdges(plainPmText(r.playbook).split('\n')),
     workerBrief: blankEdges(plainPmText(r.workerBrief).split('\n')),
   };
@@ -469,6 +487,7 @@ export function rulesProblems(typed: ProjectRules): RulesProblem[] {
     const what = commandProblem(r[field], field);
     if (what) out.push({ what, field });
   }
+  if (!aiNameFits(r.workerAi)) out.push({ what: 'not-an-ai-name', field: 'workerAi', said: clip(r.workerAi) });
   for (const { field } of PARTS) {
     const lines = r[field].split('\n');
     if (r[field].length > RULES_TEXT_MAX) out.push({ what: 'text-too-long', field });

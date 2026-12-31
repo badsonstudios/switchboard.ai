@@ -10,7 +10,7 @@ import path from 'path';
 import { createAcpProvider } from './acp-provider';
 import type { DetectCapability } from '../../extensibility/contributions';
 import { defaultAcpDetect } from './acp-provider';
-import { FAKE_ACP_MODE_MAP, FAKE_ACP_STARTED_MODE_MAP, FAKE_ACP_VERSION } from './fake-acp-agent';
+import { FAKE_ACP_EFFORTS, FAKE_ACP_MODELS, FAKE_ACP_MODE_MAP, FAKE_ACP_STARTED_MODE_MAP, FAKE_ACP_VERSION } from './fake-acp-agent';
 import { codexConfig, codexFolder } from '../codex/codex-provider';
 import { folderDecisions } from '../codex/folder-decisions';
 import type { CodexFolder } from '../codex/folder-settings';
@@ -62,7 +62,10 @@ export function fakeAcpAdapterAs(id: string, displayName: string): ReturnType<ty
     // it stands in for Codex, so it is started with Codex's config (issue 2430):
     // our tools approved in advance, under this start's private name
     // and what the folder's own settings mean for it
-    env: (ourServer, folder) => ({ ...fakeLaunch.env, CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer, folder as CodexFolder | undefined) }),
+    env: (ourServer, folder, started) => ({
+      ...fakeLaunch.env,
+      CODEX_CONFIG: codexConfig(process.env.CODEX_CONFIG, ourServer, folder as CodexFolder | undefined, started),
+    }),
     folder: codexFolder(folderDecisions),
     privateServerName: true,
     modeMap: FAKE_ACP_MODE_MAP,
@@ -70,6 +73,7 @@ export function fakeAcpAdapterAs(id: string, displayName: string): ReturnType<ty
     authMethodId: 'fake-login',
     // it stands in for Codex in the e2e, so it declares Codex's convention (#1295)
     instructionFiles: ['AGENTS.md'],
+    startOffers: () => Promise.resolve(FAKE_ACP_MODELS.map((m) => ({ value: m.value, efforts: [...FAKE_ACP_EFFORTS] }))),
     // E40 item 08 (#1291): the fake is always installed (it ships in `out/`),
     // its version is the one its `initialize` reports, and it is "logged out"
     // exactly when `FAKE_ACP_REQUIRE_AUTH=1` makes it demand `authenticate`.

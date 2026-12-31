@@ -102,8 +102,8 @@ test.describe('a folder with Codex settings of its own', () => {
     await expect(row).toHaveCount(0);
   });
 
-  test('a worker a PM started works without them, and nobody has to answer first', async () => {
-    test.setTimeout(150_000);
+  test('a worker a PM started works without them, also opened again and moved, and nobody has to answer first', async () => {
+    test.setTimeout(240_000);
     const { repo, runs } = project();
     const tree = path.join(path.dirname(repo), 'their-worktree');
     git(repo, 'worktree', 'add', '-q', '-b', 'feat/1', tree);
@@ -111,7 +111,7 @@ test.describe('a folder with Codex settings of its own', () => {
       seedFolder: repo,
       env: { SWITCHBOARD_FAKE_PROVIDER: 'both', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' },
     });
-    const w = a.window;
+    let w = a.window;
     const cardOf = (title: string): Promise<{ cardId: string; liveId: string }> =>
       pollAsync(async () => {
         const c = (await w.evaluate(() => window.switchboard.sessions.cards())).find((x) => x.title === title);
@@ -124,10 +124,10 @@ test.describe('a folder with Codex settings of its own', () => {
     await startJob(a, pm, { words: 'One ticket', typed: true });
     const started = await a.app.evaluate(
       async (_e, [caller, folder]) => {
-        type Fn = (c: string, i: unknown, on?: unknown) => Promise<{ ok: boolean; reason?: string }>;
+        type Fn = (c: string, i: unknown) => Promise<{ ok: boolean; reason?: string }>;
         const g = globalThis as unknown as { __switchboardStartSession: Fn; __switchboardPm: { addItems: (c: string, i: unknown) => unknown } };
         g.__switchboardPm.addItems(caller, { items: [{ id: '1', title: 'Ticket 1' }] });
-        return g.__switchboardStartSession(caller, { folder, prompt: '!report', name: 'W-1', item: '1' }, { ai: 'fake-acp' });
+        return g.__switchboardStartSession(caller, { folder, prompt: '!report', name: 'W-1', item: '1', ai: 'fake-acp' });
       },
       [pm.liveId, tree] as const
     );
@@ -142,6 +142,37 @@ test.describe('a folder with Codex settings of its own', () => {
     // the answer is for the repository, not for the worktree alone
     await expect(notice(w)).toContainText('their-project');
     await expect(notice(w)).not.toContainText('their-worktree');
+    expect(runs()).toBe(0);
+
+    const LEFT_OUT = 'FOLDER SETTINGS: left out (nothing started), skills: none';
+    /** the message goes in at once, whether the session is open yet or not */
+    const leftOut = async (times: number): Promise<void> => {
+      const { liveId } = await cardOf('W-1');
+      const feed = (): Promise<string> => w.evaluate(async (id) => JSON.stringify(await window.switchboard.transcripts.blocks(id)), liveId);
+      expect(await w.evaluate((id) => window.switchboard.sessions.submitPrompt(id, '!folder'), liveId)).toBeTruthy();
+      await expect.poll(async () => (await feed()).split(LEFT_OUT).length - 1, { timeout: 30_000 }).toBe(times);
+      expect(await feed()).not.toContain('FOLDER SETTINGS: used');
+    };
+    await leftOut(1);
+
+    // after a restart its conversation is opened again, without them and with the notice
+    const home = a.home;
+    await a.close();
+    a = await launchApp({ home, env: { SWITCHBOARD_FAKE_PROVIDER: 'both', SWITCHBOARD_E2E_SIBLING_SEND: '1', SWITCHBOARD_E2E_PM: '1' } });
+    w = a.window;
+    await sessionRow(w, 'W-1').locator('[data-rail-title]').click();
+    await expect(notice(w)).toBeVisible({ timeout: 30_000 });
+    await leftOut(2);
+
+    // the user moves it to Claude, where there is nothing to say, and back
+    const chip = w.locator('[data-testid="composer-ai"]:visible');
+    for (const [ai, notices] of [['claude-code', 0], ['fake-acp', 1]] as const) {
+      await chip.click();
+      await w.locator(`[data-testid="ai-switch-menu"] [data-ai-row="${ai}"]:visible`).click();
+      await expect(chip).toHaveAttribute('data-provider', ai, { timeout: 25_000 });
+      await expect(notice(w)).toHaveCount(notices, { timeout: 25_000 });
+    }
+    await leftOut(3);
     expect(runs()).toBe(0);
   });
 

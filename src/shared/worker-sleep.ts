@@ -41,8 +41,11 @@ export interface SleepMail {
  *  * `over`: its item has ended. `gone`: there is no such PM any more.
  *
  * The last three are up to the user too: waking it lets in what waits.
+ *
+ *  * `held`: nobody can wake it, the user neither (`HeldWorkers`, issue 2344). Its
+ *    AI is not there any more, or cannot be held to its PM's mode.
  */
-export type SleepHold = 'paused' | 'closed' | 'over' | 'gone';
+export type SleepHold = 'paused' | 'closed' | 'over' | 'gone' | 'held';
 
 /** What a card keeps of its session's sleep. */
 export interface CardSleep {

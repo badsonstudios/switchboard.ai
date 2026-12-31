@@ -34,6 +34,8 @@ const NAMES_CLAUDE = /claude|anthropic/i;
 
 /** key → why this string is about Claude, whoever reads it. */
 const ALLOWED: Readonly<Record<string, string>> = {
+  // A start command is a slash command, which only Claude Code has (issue 2344)
+  'pmRules.hint.workerAiCommand': 'a start command is a command of Claude Code, whichever AI is chosen',
   // A fact about the fork feature (the `fork` provider capability, which only
   // Claude declares).
   'titlebar.forkHint': 'says forking relies on undocumented Claude Code behaviour, which is true for any reader',

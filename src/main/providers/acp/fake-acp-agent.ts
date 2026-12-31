@@ -23,6 +23,7 @@
 //   !edit         an edit tool call carrying a diff
 //   !ask          a tool call that asks permission; allow runs it, reject ends
 //                 the turn `cancelled` (as Codex does)
+//   !two          two of those at once, as Codex asks about two commands of one step
 //   !ask-<kind>   the same, asking what `FAKE_QUESTIONS` has under that kind:
 //                 one for each kind of question Codex's adapter 2.18.0 can ask
 //   !cancel-slow  streams a chunk every 50 ms until `session/cancel`
@@ -90,7 +91,7 @@ export interface FakeAcpOptions {
 
 const DEFAULTS = { model: 'fake-large', effort: 'medium', mode: 'default' };
 
-const MODELS = [
+export const FAKE_ACP_MODELS = [
   { value: 'fake-large', name: 'Fake Large', description: 'The thorough one' },
   {
     value: 'fake-small',
@@ -98,7 +99,7 @@ const MODELS = [
     description: 'Fast and affordable',
   },
 ];
-const EFFORTS = ['low', 'medium', 'high'];
+export const FAKE_ACP_EFFORTS = ['low', 'medium', 'high'];
 const MODES = [
   {
     id: 'default',
@@ -114,11 +115,11 @@ const MODES = [
   { id: 'yolo', name: 'Full access', description: 'Never asks' },
 ];
 
-/** ...and for a session a PM started (issue 2430), as strict as Codex's. */
+/** ...and for a session a PM started (issue 2430), row by row what Codex's are. */
 export const FAKE_ACP_STARTED_MODE_MAP = {
   ask: 'read-only',
   plan: 'read-only',
-  'auto-edit': 'read-only',
+  'auto-edit': 'accept-edits',
   'full-auto': 'yolo',
 } as const;
 
@@ -333,8 +334,8 @@ interface Active {
   conversation: Conversation;
   cancelled: boolean;
   timer?: ReturnType<typeof setInterval>;
-  /** the permission request we are waiting on, and what to do with the answer */
-  waiting?: { id: number; onAnswer: (outcome: Obj) => void };
+  /** the permission requests we are waiting on, and what to do with each answer */
+  waiting: { id: number; onAnswer: (outcome: Obj) => void }[];
   /** an `fs/*` request we are waiting on */
   fsWaiting?: { id: number; onAnswer: (frame: Obj) => void };
 }
@@ -537,7 +538,7 @@ export class FakeAcpAgent {
           category: 'model',
           type: 'select',
           currentValue: c.model,
-          options: MODELS,
+          options: FAKE_ACP_MODELS,
         },
         {
           id: 'reasoning_effort',
@@ -545,7 +546,7 @@ export class FakeAcpAgent {
           category: 'thought_level',
           type: 'select',
           currentValue: c.effort,
-          options: EFFORTS.map((e) => ({ value: e, name: e })),
+          options: FAKE_ACP_EFFORTS.map((e) => ({ value: e, name: e })),
         },
       ],
     };
@@ -557,11 +558,11 @@ export class FakeAcpAgent {
     const value = typeof p.value === 'string' ? p.value : '';
     switch (p.configId) {
       case 'model':
-        if (!MODELS.some((m) => m.value === value)) return this.error(id, -32602, `unknown model ${value}`);
+        if (!FAKE_ACP_MODELS.some((m) => m.value === value)) return this.error(id, -32602, `unknown model ${value}`);
         c.model = value;
         break;
       case 'reasoning_effort':
-        if (!EFFORTS.includes(value)) return this.error(id, -32602, `unknown effort ${value}`);
+        if (!FAKE_ACP_EFFORTS.includes(value)) return this.error(id, -32602, `unknown effort ${value}`);
         c.effort = value;
         break;
       case 'mode':
@@ -597,7 +598,7 @@ export class FakeAcpAgent {
       .filter(Boolean)
       .join('\n');
     c.history.push({ role: 'user', text });
-    const a: Active = { requestId: id, conversation: c, cancelled: false };
+    const a: Active = { requestId: id, conversation: c, cancelled: false, waiting: [] };
     this.active.set(c.id, a);
     const say = (words: string): void => this.say(c, words);
     const finish = (stopReason = 'end_turn'): void => this.finish(a, stopReason);
@@ -711,6 +712,10 @@ export class FakeAcpAgent {
       say('EDIT DONE');
       return finish();
     }
+    if (text.includes('!two')) {
+      this.ask(a);
+      return this.ask(a, undefined, 'Set-Content second.txt hello');
+    }
     if (text.includes('!ask')) return this.ask(a, /!ask-([a-z]+)/.exec(text)?.[1]);
     if (text.includes('!plan')) {
       this.update(c.id, {
@@ -813,7 +818,7 @@ export class FakeAcpAgent {
     const entry = (this.configured()[server.name]?.tools as Record<string, Obj> | undefined)?.[tool];
     if (entry?.approval_mode === 'approve' || c.mode === 'yolo') return run();
     const outId = this.nextOutId++;
-    a.waiting = {
+    a.waiting.push({
       id: outId,
       onAnswer: (outcome) => {
         if (outcome.outcome === 'selected' && outcome.optionId === 'allow_once') return run();
@@ -824,7 +829,7 @@ export class FakeAcpAgent {
         this.say(c, `REFUSED ${tool}, SO I WENT ON`);
         this.finish(a, 'end_turn');
       },
-    };
+    });
     this.opts.write({
       jsonrpc: '2.0',
       id: outId,
@@ -843,10 +848,10 @@ export class FakeAcpAgent {
     });
   }
 
-  private ask(a: Active, kind?: string): void {
+  private ask(a: Active, kind?: string, command = 'Set-Content probe.txt hello'): void {
     const c = a.conversation;
     const toolCallId = `exec-${randomUUID()}`;
-    const rawInput = { command: 'Set-Content probe.txt hello', cwd: c.cwd };
+    const rawInput = { command, cwd: c.cwd };
     const asks = (kind !== undefined ? FAKE_QUESTIONS[kind] : undefined) ?? {
       earlier: { kind: 'execute', title: 'Run command', rawInput },
       // the whole command, as Codex's adapter 2.18.0 titles it (issue 2155)
@@ -856,7 +861,7 @@ export class FakeAcpAgent {
       this.update(c.id, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', ...asks.earlier });
     }
     const outId = this.nextOutId++;
-    a.waiting = {
+    a.waiting.push({
       id: outId,
       onAnswer: (outcome) => {
         const picked = outcome.outcome === 'selected' ? outcome.optionId : undefined;
@@ -867,10 +872,12 @@ export class FakeAcpAgent {
             status: 'completed',
             _meta: { terminal_exit: { exit_code: 0 } },
           });
+          if (a.waiting.length > 0) return;
           this.say(c, 'ASK ALLOWED');
           return this.finish(a, 'end_turn');
         }
-        // MEASURED ON CODEX: a reject ends the WHOLE turn, cancelled, no text.
+        // MEASURED ON CODEX: a reject ends the WHOLE turn, cancelled, no text, and
+        // at once, also when another question is still up (issue 2344).
         this.update(c.id, {
           sessionUpdate: 'tool_call_update',
           toolCallId,
@@ -879,7 +886,7 @@ export class FakeAcpAgent {
         });
         this.finish(a, 'cancelled');
       },
-    };
+    });
     this.opts.write({
       jsonrpc: '2.0',
       id: outId,
@@ -909,7 +916,7 @@ export class FakeAcpAgent {
     const a = this.active.get(String(p.sessionId));
     if (!a) return;
     a.cancelled = true;
-    if (a.waiting) {
+    if (a.waiting.length > 0) {
       // the client answers the permission `cancelled`; the turn ends then
       return;
     }
@@ -918,9 +925,9 @@ export class FakeAcpAgent {
 
   private onReply(f: Obj): void {
     for (const a of this.active.values()) {
-      if (a.waiting && f.id === a.waiting.id) {
-        const w = a.waiting;
-        a.waiting = undefined;
+      const w = a.waiting.find((x) => x.id === f.id);
+      if (w) {
+        a.waiting = a.waiting.filter((x) => x !== w);
         const result = (f.result && typeof f.result === 'object' ? f.result : {}) as Obj;
         const outcome = (result.outcome && typeof result.outcome === 'object' ? result.outcome : {}) as Obj;
         return w.onAnswer(a.cancelled ? { outcome: 'cancelled' } : outcome);

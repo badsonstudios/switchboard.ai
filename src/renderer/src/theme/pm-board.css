@@ -736,6 +736,9 @@ button.pmb-jobs-line:hover {
 .pmb-who[data-pm-who='closed'] {
   color: var(--muted);
 }
+.pmb-ai {
+  flex-shrink: 0;
+}
 .pmb-who-name {
   min-inline-size: 0;
   overflow: hidden;

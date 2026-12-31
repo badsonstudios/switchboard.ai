@@ -19,6 +19,9 @@ import {
   type PmTextOpenIn,
 } from '../../../../shared/pm';
 import { ITEM_SLOT, rulesProblems, type CommandField, type PmRulesFile, type ProjectRules } from '../../../../shared/pm-rules';
+import { CLAUDE_AI_ID } from '../../../../shared/ais';
+import { getAisState, subscribeAis } from '../../lib/ais-store';
+import { workerAiNamed, workerAiNotes, workerAiOptions } from '../../lib/worker-ai-options';
 import { ask, pmApi } from '../../lib/pm-settings';
 import { rulesApi, rulesLockWords, rulesProblemWords } from '../../lib/pm-rules';
 import { dialogButton, dialogField, dialogLabel } from '../ProjectDialogFrame';
@@ -163,11 +166,11 @@ export function useRulesPart(props: {
   );
   /** One of a few things. The first says what counts while the project says nothing. */
   const pick = (
-    field: 'template' | 'mergePolicy' | 'qaMode' | 'qaRounds',
+    field: 'template' | 'mergePolicy' | 'qaMode' | 'qaRounds' | 'workerAi',
     p: {
       value: string;
       nothing: { value: string; name: string };
-      options: readonly { value: string; name: string }[];
+      options: readonly { value: string; name: string; disabled?: boolean }[];
       onPick: (value: string) => void;
       note?: string;
     }
@@ -183,12 +186,12 @@ export function useRulesPart(props: {
       >
         <option value={p.nothing.value}>{p.nothing.name}</option>
         {p.options.map((o) => (
-          <option key={o.value} value={o.value}>
+          <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.name}
           </option>
         ))}
       </select>
-      {p.note && <span style={hint}>{p.note}</span>}
+      {p.note && <span style={{ ...hint, whiteSpace: 'pre-line' }}>{p.note}</span>}
     </label>
   );
 
@@ -196,6 +199,11 @@ export function useRulesPart(props: {
   const template = shown?.template ?? '';
   const known = names.find((n) => n.toLowerCase() === template.toLowerCase());
   const before = names.find((n) => n.toLowerCase() === props.templateBefore?.toLowerCase());
+  const aiItems = React.useSyncExternalStore(subscribeAis, getAisState).items;
+  const ais = workerAiOptions(t, aiItems);
+  const ai = shown?.workerAi ?? '';
+  const onAi = workerAiNamed(ais, ai);
+  const aiInSettings = settings.worker.ai ?? CLAUDE_AI_ID;
   const fromSettings = (value: string): string => t('pmJob.fromSettings', { value });
   const byCommand = (shown?.startCommand.trim() ?? '') !== '';
 
@@ -272,6 +280,23 @@ export function useRulesPart(props: {
           onPick: (v) => set('qaRounds', Number(v)),
         })}
       </div>
+      {/* nothing to choose from, and nothing chosen: no menu (issue 2344) */}
+      {(ais.length > 1 || ai !== '') &&
+        pick('workerAi', {
+          value: onAi?.name ?? ai,
+          nothing: { value: '', name: fromSettings(ais.find((o) => o.id === aiInSettings)?.name ?? aiInSettings) },
+          options: [
+            ...(ai !== '' && !onAi ? [{ value: ai, name: t('workerAi.gone', { ai }) }] : []),
+            ...ais.map((o) => ({ value: o.name, name: o.name, disabled: o.why !== undefined && o !== onAi })),
+          ],
+          onPick: (v) => set('workerAi', v),
+          // what it means, and what is in the way of one that was named and is not here
+          note: [
+            ...(ai !== '' && !onAi && aiItems ? [t('pmRules.hint.workerAiGone', { ai })] : []),
+            ...(byCommand && (onAi?.id ?? (ai || aiInSettings)) !== CLAUDE_AI_ID ? [t('pmRules.hint.workerAiCommand')] : []),
+            ...workerAiNotes(t, ais),
+          ].join('\n'),
+        })}
       {command('startCommand')}
       <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12 }}>
         <input

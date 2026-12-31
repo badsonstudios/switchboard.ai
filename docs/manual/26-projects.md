@@ -535,11 +535,74 @@ You can read it, type to it and stop it. The differences are few:
   [settings](32-pm-session-settings.md), or from what you tell the PM: "do the docs ticket on
   Haiku". The mode is never looser than the PM's own. If the PM has
   **Allow all (this session)**, a worker session starts with it too, unless its mode is stricter.
+- **The AI** is Claude Code, unless you ask for another one. See
+  [Worker sessions on another AI](#worker-sessions-on-another-ai).
 - **It uses your plan** like a session you start yourself: four of them use about four
   sessions' worth.
 
 If two sessions work in the same folder they can overwrite each other's changes. The PM is told
 when it starts one where another is at work.
+
+#### Worker sessions on another AI
+
+Worker sessions run on Claude Code. If you have another AI set up in
+[Settings ▸ AIs](24-ais.md), such as Codex, a PM can start one on that instead. **Ask for it
+in your own words:**
+
+- "Do ticket 14 with Codex."
+- "Let Codex review this one." Works both ways: a session on Claude can check what Codex wrote, and
+  the other way round.
+- "Do all of these with Codex, on its smallest model."
+
+**The PM uses another AI only when you ask for it**, or when you made it your
+[worker default or light option](32-pm-session-settings.md#which-ai-worker-sessions-run-on) or that of
+[the project](33-project-rules.md#what-this-project-does-differently). The question about the start then names
+the AI. If it can't be used, for example
+because you are not signed in, nothing is started. The PM tells you why and which ones you can use now.
+It does not take a different one.
+
+**You see which AI is at work** by its icon: on the item on the board, on the session's row, and on its
+card. Point at it for the name.
+
+**What is different on Codex:**
+
+- **It asks you before each commit, each push and anything on the internet**, and in **ask** and
+  **plan** also before it changes a file. If nobody answers in five minutes, that is a no. So a Codex
+  worker you want to leave alone overnight needs a PM in **full-auto**.
+  [Its modes in a table](23-using-codex.md#a-worker-session-on-codex).
+- **Commands that start with a slash are Claude's.** A project with a
+  [start command](33-project-rules.md) can't start its items on Codex. A finish command is not run for
+  an item that was done on Codex: that item is marked **Stuck**, and
+  [the board says what to do](33-project-rules.md#if-the-finish-command-does-not-get-through). If you move a
+  worker that began with a start command to Codex, it goes on in the way the command had begun.
+- **Its models are its own.** Name one of Codex's, or none and it uses its default. A name it does not
+  have is refused, and the PM gets the list.
+- **It uses your Codex plan**, not Claude's. A job slows down near Claude's weekly limit only.
+
+**An AI you added by hand** can only be started by a PM in **full-auto**: Switchboard cannot limit what it
+does without asking. If you take the PM out of full-auto later, its sessions on that AI are held:
+
+- One that is in the middle of its work finishes that turn. After that, the PM and Switchboard send it
+  nothing. You can still write to it yourself, and the line under its title bar says so.
+- Once it has ended, for example because you closed Switchboard, it is not started again. Its card says why.
+- **To let it go on**, press **Choose another AI…** on its card. Or set the PM to full-auto and start the PM
+  again: close it for now, then open it. It takes a new mode only when it starts, so the chip alone is not
+  enough. Then press **Try again** on the session's card.
+- **If its PM is gone**, because you removed it, moving the session to another AI is the only way.
+- **Stop** can't ask it to save its work. The board names the ones that were not asked.
+- The PM is told once that they are held, and once when they can go on.
+
+**If you remove an AI from Settings** and a worker session was on it, that session is not moved to another AI
+by itself. Its card says which AI it was. Press **Choose another AI…**, or add the AI again. One that is
+running when you remove its AI goes on until it ends.
+
+**A worker session you move to another AI yourself**, with the [AI chip](25-switching-ais.md), is told the
+same as one that was started there: how to report, and the project's rules. If
+you move it to an AI that Switchboard cannot limit, it starts there, and the card says that the PM's limit no
+longer holds. From then on it is held like one on an AI you added by hand, unless the PM is in full-auto. If you
+pick a mode that allows more than the PM has, the mode goes back and the card says why.
+
+**A second try stays on the AI the last one was on**, unless you say otherwise.
 
 #### Finished ones go to sleep
 

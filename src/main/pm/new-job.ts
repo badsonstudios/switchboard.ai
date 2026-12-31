@@ -21,6 +21,8 @@ export interface NewJobDeps {
   rules(projectId: string): { rules: ProjectRules; lock?: RulesLock } | null;
   /** the template its last job had before every project had one PM (`ProjectRecord.template`) */
   template?(projectId: string): string | undefined;
+  /** the id of an AI that a project's rules name (issue 2344) */
+  aiId?(name: string): string | undefined;
   log: Logger;
 }
 
@@ -90,7 +92,7 @@ export async function jobStanding(deps: NewJobDeps, folder: string): Promise<Que
       ...(project ? { project: { id: project.id, name: project.name } } : {}),
       template: templateFor(rules, settings, templateBefore(deps, project?.id)),
       atOnce: settings.atOnce,
-      overrides: projectChoices(rules, settings, startCommand !== ''),
+      overrides: projectChoices(rules, settings, startCommand !== '', (name) => deps.aiId?.(name)),
       ...(startCommand === '' ? {} : { start: { command: startCommand, ...(rules.ownBranch ? { ownBranch: true as const } : {}) } }),
       ...(finishCommand === '' ? {} : { finish: finishCommand }),
       ...(wrapUpCommand === '' ? {} : { wrapUp: wrapUpCommand }),

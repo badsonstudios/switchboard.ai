@@ -319,3 +319,32 @@ it('a project’s own text goes under the app’s and is said to win; none adds 
   expect(out.startsWith('# Playbook\n\n## What this project adds to the playbook')).toBe(true);
   expect(out.endsWith('this is what counts.\n\nOne at a time.')).toBe(true);
 });
+
+describe('worker sessions on another AI, in the words of the PM (issue 2344)', () => {
+  const ais = { of: (s: { ai?: string }) => s.ai ?? 'claude-code', name: (ai: string) => (ai === 'codex' ? 'Codex' : ai === 'claude-code' ? 'Claude Code' : ai) };
+  const codex = { ai: 'codex', model: '', effort: '' };
+
+  it('the settings name an AI only where one of the two choices is not on Claude', () => {
+    const plain = settingsBlock(settings(), job(), 1, ais);
+    expect(plain).toBe(settingsBlock(settings(), job(), 1));
+    expect(plain).not.toMatch(/Codex|Claude Code|"ai"/);
+    const out = settingsBlock(settings({ worker: codex }), job(), 1, ais);
+    expect(out).toContain('Worker default: Codex, its default model and effort. Pass "ai" set to "Codex" at every start that is to use it. Switchboard fills in the rest');
+    expect(out).toContain('Pass it yourself, with "ai" set to "Claude Code".');
+    const both = settingsBlock(settings({ worker: codex, light: { ...codex, model: 'small' } }), job(), 1, ais);
+    expect(both).toContain('Light option, for routine items: Codex, model small, the default effort. Pass it yourself, with "ai" set to "Codex".');
+    // a project's rule for Claude leaves nothing of the AI in Settings in either line (round 1 of the review)
+    const ruled = job({ overrides: { workerAi: 'claude-code' } });
+    expect(settingsBlock(settings({ worker: codex, light: codex }), ruled, 1, ais)).toBe(plain);
+    expect(settingsBlock(settings({ light: codex }), job(), 1, ais)).toContain('with "ai" set to "Codex"');
+  });
+
+  it('a PM is told when it may name one: when the user asked or the settings name it, and never as a stand-in', () => {
+    for (const words of [pmStanding('Repo', 'BOOK'), pmCatchUp('Repo')]) {
+      expect(words).toContain('when they asked for it, for an item, a review or the whole job');
+      expect(words).toContain('when the settings of the job name one as the worker default or the light option: that is their choice too');
+      expect(words).toContain('Never pick one yourself');
+      expect(words).toContain('tell them instead of using another');
+    }
+  });
+});

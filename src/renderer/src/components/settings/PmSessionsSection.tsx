@@ -22,11 +22,13 @@ import {
 } from '../../../../shared/pm';
 import { AUTONOMY_MODES } from '../../../../shared/sessions';
 import { autonomyDescription } from '../../lib/autonomy';
-import { askModelOffers, lastModelOffers, type ModelOffer } from '../../lib/pm-model-offers';
+import { aiLook, getAisState } from '../../lib/ais-store';
+import { askModelOffers, lastModelOffers, useAiOffers, type ModelOffer } from '../../lib/pm-model-offers';
 import { ask, pmApi, usePmSettings } from '../../lib/pm-settings';
 import { useWanted } from '../../lib/use-wanted';
 import { SettingCheckbox, SettingsButton, itemListStyle } from './controls';
 import { DefaultTemplateField } from './pm/DefaultTemplateField';
+import { PmAiChoice } from './pm/PmAiChoice';
 import { PmChoice } from './pm/PmChoice';
 import { PmItem, pmNoteStyle, pmProblemStyle } from './pm/PmItem';
 import { PmModelChoice } from './pm/PmModelChoice';
@@ -112,7 +114,9 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
       />
     </PmItem>
   );
-  const model = (key: 'pm' | 'worker' | 'light'): React.JSX.Element => (
+  const workerOffers = useAiOffers(settings?.worker.ai);
+  const lightOffers = useAiOffers(settings?.light.ai);
+  const model = (key: 'pm'): React.JSX.Element => (
     <PmItem k={key} state={state} label={t(`pmSettings.models.${key}`)} blurb={t(`pmSettings.models.${key}Blurb`)}>
       <PmModelChoice
         field={key}
@@ -123,6 +127,30 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
       />
     </PmItem>
   );
+  // ...and for a worker session, which can be on another AI (issue 2344)
+  const workerModel = (key: 'worker' | 'light', own: ModelOffer[] | null | undefined): React.JSX.Element => {
+    const name = t(`pmSettings.models.${key}`);
+    const value = settings?.[key];
+    const ai = value?.ai && aiLook(getAisState(), value.ai, '').name;
+    return (
+      <PmItem k={key} state={state} label={name} blurb={t(`pmSettings.models.${key}Blurb`)}>
+        <PmAiChoice field={key} name={name} value={value} onPick={(v) => void save(key, v)} />
+        <PmModelChoice
+          field={key}
+          name={name}
+          value={value}
+          offers={ai ? (own ?? null) : offers}
+          {...(ai ? { ai } : {})}
+          onPick={(v) => void save(key, v)}
+        />
+        {ai && own === null && (
+          <span data-pm-no-ai-models={key} style={pmNoteStyle}>
+            {t('workerAi.noModels', { ai })}
+          </span>
+        )}
+      </PmItem>
+    );
+  };
   const { qa, slowDown } = settings ?? {};
   const [slowDownOn, pickSlowDown] = useWanted(slowDown?.on === true);
   const [sleepOn, pickSleep] = useWanted(settings?.sleepFinished === true);
@@ -146,8 +174,8 @@ export function PmSessionsSection(props: { shown: boolean }): React.JSX.Element 
           />
         </PmItem>
         {model('pm')}
-        {model('worker')}
-        {model('light')}
+        {workerModel('worker', workerOffers)}
+        {workerModel('light', lightOffers)}
         {!offers && (
           <div data-pm-no-models={asking ? 'asking' : 'none'} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span role="status" style={pmNoteStyle}>

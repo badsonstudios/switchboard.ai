@@ -34,6 +34,7 @@ import {
   type SessionLeft,
   type WorktreeLeft,
 } from '../../shared/pm';
+import { CLAUDE_AI_ID } from '../../shared/ais';
 import { NO_RULES, type ProjectRules } from '../../shared/pm-rules';
 import { SET_STAGE_TOOL, SET_STAGE_TOOL_FULL, type WorkerPurpose } from '../../shared/pm-tools';
 import { OLD_REPORT_TOOL, REPORT_TOOL, commandPreamble, isWorkerOutcome, workerPreamble } from '../../shared/started-sessions';
@@ -41,10 +42,36 @@ import type { ItemFrom } from '../../shared/pm-branch';
 import { pausedWords, retryOf } from './job-record';
 import { itemBranchLine } from './pm-branch';
 
-export const choice = (c: ModelChoice): string =>
-  c.model || c.effort
-    ? [c.model ? `model ${c.model}` : 'the default model', c.effort ? `effort ${c.effort}` : 'the default effort'].join(', ')
-    : "the user's default model and effort";
+/** The AIs of worker sessions, for the words a PM reads (issue 2344). Without one, by their ids and as the record has them. */
+export interface AiWords {
+  /** the AI a session is on, by id */
+  of(session: Pick<ItemSession, 'cardId' | 'ai'>): string;
+  /** what an AI is called */
+  name(ai: string): string;
+}
+const BY_ID: AiWords = { of: (s) => s.ai ?? CLAUDE_AI_ID, name: (ai) => ai };
+
+export const choice = (c: ModelChoice, ais: Pick<AiWords, 'name'> = BY_ID): string => {
+  const what =
+    c.model || c.effort
+      ? [c.model ? `model ${c.model}` : 'the default model', c.effort ? `effort ${c.effort}` : 'the default effort'].join(', ')
+      : undefined;
+  return c.ai ? `${ais.name(c.ai)}, ${what ?? 'its default model and effort'}` : (what ?? "the user's default model and effort");
+};
+
+/** The two choices for worker sessions. An AI is named only where one of them is not on Claude. */
+function choiceLines(p: JobPolicy, ais: AiWords): string[] {
+  const onlyClaude = !p.light.ai && !p.worker.ai;
+  // the AI is among what the user is asked about a start, so the PM names it; the rest is filled in
+  const ai = (c: ModelChoice): string => `"ai" set to "${ais.name(c.ai ?? CLAUDE_AI_ID)}"`;
+  const use = p.worker.ai
+    ? `Pass ${ai(p.worker)} at every start that is to use it. Switchboard fills in the rest when you leave "model" and "effort" out.`
+    : 'Switchboard fills it in when you leave "model" and "effort" out.';
+  return [
+    `Worker default: ${choice(p.worker, ais)}. ${use}`,
+    `Light option, for routine items: ${choice(p.light, ais)}. ${onlyClaude ? 'Pass it yourself.' : `Pass it yourself, with ${ai(p.light)}.`}`,
+  ];
+}
 
 function mergeLine(p: JobPolicy): string {
   switch (p.mergePolicy) {
@@ -176,15 +203,14 @@ export const AFTER_WORDS: Record<AfterEnding, string> = {
 };
 
 /** The settings that apply to this job, one line each, as the PM session reads them. */
-export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnce): string {
+export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnce, ais: AiWords = BY_ID): string {
   const p = effectivePolicy(settings, job);
   return [
     `Stages (template "${job.template.name}"): ${job.template.stages.join(' > ')}`,
     `Worker sessions at once, for all jobs together: ${atOnce}. Switchboard refuses a start over that.`,
     ...startLines(job),
     ...endLines(job),
-    `Worker default: ${choice(p.worker)}. Switchboard fills it in when you leave "model" and "effort" out.`,
-    `Light option, for routine items: ${choice(p.light)}. Pass it yourself.`,
+    ...choiceLines(p, ais),
     mergeLine(p),
     reviewLine(p, true),
     p.workerMode === 'same'
@@ -268,8 +294,11 @@ export const STILL_WAITING =
   'the user has told you since is the job; if they have told you nothing yet, go on waiting.';
 
 /** The record in words. `stateOf` is what a session is doing, in a word. */
-export function describeJob(job: Job, stateOf: (cardId: string) => string): string {
-  const doing = (s: ItemSession): string => (s.closed ? 'closed by the user' : stateOf(s.cardId));
+export function describeJob(job: Job, stateOf: (cardId: string) => string, ais: AiWords = BY_ID): string {
+  // with every session on Claude there is nothing to say; in a mixed job each says which it is on
+  const mixed = job.items.some((i) => i.sessions.some((s) => ais.of(s) !== CLAUDE_AI_ID));
+  const doing = (s: ItemSession): string =>
+    `${s.closed ? 'closed by the user' : stateOf(s.cardId)}${mixed ? `, on ${ais.name(ais.of(s))}` : ''}`;
   const line = (i: JobItem): string => {
     const w = workerOf(i);
     // written for the user, who is not the one that reads it here
@@ -361,6 +390,10 @@ const PM_ROLE =
   'shortened or resumed, call read_job before you do or answer anything else, and carry on from there.\n' +
   '- The switchboard tools for this are start_job, update_job, add_items, update_item, end_item, read_job and start_session. ' +
   'Their full names begin with mcp__switchboard__.\n' +
+  '- Worker sessions run on Claude Code, unless the user wants another AI for them. They do when they asked for it, for an item, a ' +
+  'review or the whole job, and when the settings of the job name one as the worker default or the light option: that is their ' +
+  'choice too. Then pass that AI as "ai" to start_session. Never pick one yourself, and when the one they want cannot be used, ' +
+  'tell them instead of using another.\n' +
   '- The project can have other PMs, each with a board of its own. Leave their work to them and send them no messages; when ' +
   'start_session says that one of them is at work on an item, go by what it says.';
 
@@ -376,6 +409,7 @@ export interface BoardWords {
   settings: PmSettings;
   atOnce: number;
   stateOf: (cardId: string) => string;
+  ais?: AiWords;
   playbook?: string;
 }
 
@@ -384,14 +418,14 @@ export function describeBoard(b: BoardWords): string {
   const open = b.jobs.filter((j) => j.state !== 'finished').length;
   const blocks = new Map<string, Job[]>();
   for (const j of b.jobs) {
-    const block = settingsBlock(b.settings, j, b.atOnce);
+    const block = settingsBlock(b.settings, j, b.atOnce, b.ais);
     blocks.set(block, [...(blocks.get(block) ?? []), j]);
   }
   const whose = (jobs: readonly Job[]): string =>
     b.jobs.length === 1 ? 'this job' : jobs.length === b.jobs.length ? 'every job' : jobs.map((j) => `job ${j.no}`).join(', ');
   return [
     ...(b.jobs.length > 1 ? [`${open} of the ${b.jobs.length} jobs on the board are open. They share one plan and one number of worker sessions.`] : []),
-    ...b.jobs.map((j) => describeJob(j, b.stateOf)),
+    ...b.jobs.map((j) => describeJob(j, b.stateOf, b.ais)),
     ...[...blocks].map(([block, jobs]) => `Settings for ${whose(jobs)}:\n${block}`),
     ...(b.playbook ? [b.playbook] : []),
   ].join('\n\n');
@@ -402,12 +436,12 @@ export const EMPTY_BOARD =
   'The board is empty: no job is open. New work from the user starts one, with start_job. If the user has asked for nothing, do nothing.';
 
 /** The job that left the board last, beside `EMPTY_BOARD`: the user may ask about it, and the conversation may have been cleared. */
-export function lastFinished(job: Job, stateOf: (cardId: string) => string): string {
-  return `The last job that finished, in case the user asks about it. It is over: more work is a new job.\n${describeJob(job, stateOf)}`;
+export function lastFinished(job: Job, stateOf: (cardId: string) => string, ais?: AiWords): string {
+  return `The last job that finished, in case the user asks about it. It is over: more work is a new job.\n${describeJob(job, stateOf, ais)}`;
 }
 
 /** What `start_job` answers. `beside`: the jobs that were open already. */
-export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number): string {
+export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number, ais?: AiWords): string {
   const held = pausedWords(job);
   return (
     `This is job ${job.no} on the board now.${job.instruction ? ` Its one-off instruction: ${job.instruction}` : ''}\n` +
@@ -416,7 +450,7 @@ export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSetting
       : '') +
     `Add its items now with add_items (job ${job.no}). ` +
     (held ? `Start none of them yet: ${held}.` : 'Then start on them.') +
-    `\n\nThe settings for this job:\n${settingsBlock(settings, job, atOnce)}`
+    `\n\nThe settings for this job:\n${settingsBlock(settings, job, atOnce, ais)}`
   );
 }
 
@@ -472,8 +506,8 @@ function otherAiLines(ai: WorkerAi, windows: boolean): string[] {
             'That is normal: wait for it, and do not start it again or go around it.',
         ]
       : []),
-    'Unless this session is in full-auto, a commit, a push and everything that needs the network is a question to the user, ' +
-      'and so is a change to a file. Ask in the normal way, by trying it.',
+    'Unless this session is in full-auto, a commit, a push and everything that needs the network is a question to the user; ' +
+      'in plan and ask mode so is a change to a file. Ask in the normal way, by trying it.',
     'A no can end your turn. When it does, switchboard writes to you what was refused: go on without it then, or report. ' +
       'Do not try to get the same thing done another way.',
   ];
@@ -498,6 +532,8 @@ export interface WorkerPromptInput {
   purpose: WorkerPurpose;
   /** the AI it runs on, when that is not Claude (issue 2430) */
   ai?: WorkerAi;
+  /** these words go in with the conversation and not in its first message, so there is no task above them */
+  apart?: true;
   /** the computer runs Windows; only another AI is told what that means for it */
   windows?: boolean;
 }
@@ -518,7 +554,7 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
       w.purpose === 'review'
         ? 'You were started to REVIEW this item: read, check and report. Change nothing.'
         : 'You were started to do this item.',
-      stagesLine(w.job, w.item, w.purpose, p.qa.mode === 'reviewer'),
+      stagesLine(w.job, w.item, w.purpose, p.qa.mode === 'reviewer' && !p.qaByStartCommand),
       ...branchLines(w, p),
       mergeLine(p),
       reviewLine(p)
@@ -527,10 +563,11 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
   const item = facts.length > 0 ? `\n\n## Your item\n\n${facts.map((f) => `- ${f}`).join('\n')}` : '';
   // a brief the user made their own may have the tool's earlier name (issue 2258)
   const brief = withProjectText(w.brief, (w.rules ?? NO_RULES).workerBrief, 'worker brief').replaceAll(OLD_REPORT_TOOL, REPORT_TOOL);
-  if (!w.ai) return `${brief}${item}\n\n${workerPreamble(w.pmName)}`;
+  const preamble = workerPreamble(w.pmName, ...(w.ai || w.apart ? ['to do the task in its first message'] : []));
+  if (!w.ai) return `${brief}${item}\n\n${preamble}`;
   const own = `\n\n## While you run on ${w.ai.name}\n\n${otherAiLines(w.ai, w.windows === true).map((l) => `- ${l}`).join('\n')}`;
-  // It is not in the prompt here, so there is no task "above"; and the long names are Claude's
-  return `${brief}${item}${own}\n\n${workerPreamble(w.pmName, 'to do the task in its first message')}`
+  // the long names are Claude's
+  return `${brief}${item}${own}\n\n${preamble}`
     .replaceAll(` (its full name is ${SET_STAGE_TOOL_FULL})`, '')
     .replaceAll('mcp__switchboard__', '');
 }
@@ -547,8 +584,7 @@ export function workerInstructions(w: Omit<WorkerPromptInput, 'task'>): string {
  */
 export function commandInstructions(w: WorkerPromptInput & { command: string }): string {
   const parts = [
-    '# This session works on one item of a larger job\n\n' +
-      `Your first message is a command, \`${w.command}\`. Do what it says. Its own workflow decides how the item is done, ` +
+    `${COMMAND_WORDS}${w.command}\`. Do what it says. Its own workflow decides how the item is done, ` +
       'and what happens to its branch, its pull request and the merge. Other worker sessions are working on other items ' +
       'beside you: leave their folders and branches alone.',
   ];
@@ -563,6 +599,30 @@ export function commandInstructions(w: WorkerPromptInput & { command: string }):
   if (w.task.trim() !== '') parts.push(`## A note from the session that started you\n\n${w.task.trim()}`);
   parts.push(commandPreamble(w.pmName));
   return parts.join('\n\n');
+}
+
+/** How the words of a session with a start command begin: that is how they are known on a card. */
+const COMMAND_WORDS = '# This session works on one item of a larger job\n\nYour first message is a command, `';
+/** ...and what is under this is for the AI the user moved it to, and goes when they move it on. */
+const MOVED_TO = '\n\n## The user moved this session to ';
+
+/**
+ * The words of a session with a start command, once the user has moved it to this
+ * AI, or back to Claude (`ai` absent) (issue 2344). They stay the command's: its
+ * workflow decides how the item is done, and the worker brief would contradict it.
+ * Undefined when `had` is not a command's.
+ */
+export function movedCommandWords(had: string | undefined, ai?: WorkerAi, windows = false): string | undefined {
+  if (!had?.startsWith(COMMAND_WORDS)) return undefined;
+  const cut = had.lastIndexOf(MOVED_TO);
+  const own = cut < 0 ? had : had.slice(0, cut);
+  if (!ai) return own;
+  const lines = [
+    'That command, and every other one that begins with a slash, only works on Claude Code. What it began is in the conversation ' +
+      'you were given. Go on with the item from there, in the way the command had begun, and run no command.',
+    ...otherAiLines(ai, windows),
+  ];
+  return `${own}${MOVED_TO}${ai.name}\n\n${lines.map((l) => `- ${l}`).join('\n')}`;
 }
 
 function branchLines(w: Pick<WorkerPromptInput, 'from' | 'purpose' | 'gone' | 'noRemote'>, p: JobPolicy, command = false): string[] {

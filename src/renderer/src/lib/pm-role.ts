@@ -30,6 +30,15 @@ type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 const DONE: Record<JobControl, string> = { pause: 'pm.paused', resume: 'pm.resumed', stop: 'pm.stopped' };
 
+/** What a Stop came to: who was asked to wrap up, and who could not be (issue 2344). */
+export function stoppedWords(t: Translate, a: { asked?: number; held?: readonly string[] }): string {
+  const { asked = 0, held = [] } = a;
+  return [
+    ...(asked > 0 || held.length === 0 ? [t('pmBoard.control.asked', { n: asked })] : []),
+    ...(held.length > 0 ? [t('pmBoard.control.notAsked', { n: held.length, names: held.map((n) => `“${n}”`).join(', ') })] : []),
+  ].join(' ');
+}
+
 /** This PM's name, when its project has others: then what is said of one has to say which (issue 2353). */
 function oneOfSeveral(cardId: string): string | undefined {
   const { projects, sessions } = sessionStore.getState();
@@ -44,7 +53,7 @@ async function control(cardId: string, what: JobControl, view?: Window): Promise
   const of = (words: string): string => (name === undefined ? words : t('pm.of', { name, words }));
   try {
     const a = answered(await window.switchboard?.pm?.control?.(cardId, what));
-    if (a?.ok) announce(of(what === 'stop' && a.asked !== undefined ? t('pmBoard.control.asked', { n: a.asked }) : t(DONE[what])));
+    if (a?.ok) announce(of(what === 'stop' && a.asked !== undefined ? stoppedWords(t, a) : t(DONE[what])));
     else if (!a) nativeAlert(of(t(none)), view);
     else nativeAlert(of(a.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, a)), view);
   } catch {
@@ -86,7 +95,7 @@ export async function controlProject(projectId: string, what: JobControl, view?:
 function projectControlWords(t: Translate, what: JobControl, a: ProjectControlled, name: (cardId: string) => string): string {
   return [
     t(ALL_DONE[what], { n: a.done.length }),
-    ...(what === 'stop' ? [t('pmBoard.control.asked', { n: a.asked })] : []),
+    ...(what === 'stop' ? [stoppedWords(t, a)] : []),
     ...a.left.map((cardId) => t('pm.all.left', { name: name(cardId) })),
   ].join(' ');
 }

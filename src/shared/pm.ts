@@ -9,6 +9,7 @@
 // disk is cleaned, and what cannot be read is dropped (never a throw: a bad
 // entry must not cost the user their workspace). What comes from a person or a
 // tool goes through the same shapes, and the caller says what was refused.
+import { CLAUDE_AI_ID } from './ais';
 import { clipCodeUnits } from './clip-text';
 import { branchNameOf, itemFromOf, type ItemFrom } from './pm-branch';
 import { normalizeNewlines, stripUnsafeControls } from './sibling-message';
@@ -179,6 +180,13 @@ function freeName(t: StageTemplate, taken: Set<string>): StageTemplate {
 export interface ModelChoice {
   model: string;
   effort: string;
+  /**
+   * The AI they belong to (issue 2344), by its id; absent = Claude Code. Only a
+   * worker session can be on another one, so `pm` never has it. A project's rules
+   * name it in words, and a name nobody knows here is KEPT: the start is refused
+   * then, and never goes to another AI unasked.
+   */
+  ai?: string;
 }
 
 /** What happens to an item's branch once its work is good. */
@@ -241,6 +249,8 @@ export const QA_ROUNDS_MAX = 10;
 export const SLOW_DOWN_MIN = 50;
 export const SLOW_DOWN_MAX = 99;
 const MODEL_NAME_MAX = 80;
+/** An AI's id or its name, at most. */
+export const AI_NAME_MAX = 80;
 
 export const PM_SETTINGS_DEFAULTS: PmSettings = {
   stageTemplates: BUILT_IN_STAGE_TEMPLATES.map((t) => ({ ...t, stages: [...t.stages] })),
@@ -275,8 +285,8 @@ const READ: { [K in PmSettingsKey]: (v: unknown, base: PmSettings[K]) => PmSetti
   defaultTemplate: (v) => (typeof v === 'string' && v !== '' ? v : undefined),
   atOnce: (v) => atOnceOf(v),
   pm: modelChoiceOf,
-  worker: modelChoiceOf,
-  light: modelChoiceOf,
+  worker: workerChoiceOf,
+  light: workerChoiceOf,
   mergePolicy: (v) => oneOf(MERGE_POLICIES, v),
   qa: qaOf,
   workerMode: (v) => (v === 'same' || isAutonomyMode(v) ? v : undefined),
@@ -325,8 +335,8 @@ function readInto<K extends PmSettingsKey>(out: PmSettings, key: K, raw: unknown
 /** The parts of the settings that are made of parts, and what each part must be. */
 const PARTS: Partial<Record<PmSettingsKey, Record<string, (v: unknown) => boolean>>> = {
   pm: { model: isText, effort: isText },
-  worker: { model: isText, effort: isText },
-  light: { model: isText, effort: isText },
+  worker: { model: isText, effort: isText, ai: isText },
+  light: { model: isText, effort: isText, ai: isText },
   qa: { mode: (v) => oneOf(QA_MODES, v) !== undefined, maxRounds: Number.isFinite },
   slowDown: { on: (v) => typeof v === 'boolean', percent: Number.isFinite },
 };
@@ -445,7 +455,14 @@ export interface PmSettingsSave {
  */
 export type JobOverrides = Partial<
   Pick<PmSettings, 'mergePolicy' | 'qa' | 'workerMode' | 'whenDone' | 'whenFailed' | 'worker' | 'light'>
->;
+> & {
+  /**
+   * The AI the project's rules named when the job began (issue 2344), by its id, for
+   * the worker default and the light option both. Kept also when Settings had the
+   * same one then: Settings can change under a job, and this does not.
+   */
+  workerAi?: string;
+};
 const OVERRIDE_KEYS = ['mergePolicy', 'qa', 'workerMode', 'whenDone', 'whenFailed', 'worker', 'light'] as const;
 
 export function jobOverridesOf(raw: unknown): JobOverrides {
@@ -458,6 +475,8 @@ export function jobOverridesOf(raw: unknown): JobOverrides {
     if (v !== undefined) (out as PmSettings)[key] = v;
   };
   for (const key of OVERRIDE_KEYS) read(key);
+  const ai = typeof r.workerAi === 'string' ? lineOf(r.workerAi, AI_NAME_MAX) : '';
+  if (ai !== '') out.workerAi = ai;
   return out;
 }
 
@@ -486,6 +505,8 @@ export interface ItemSession {
   name: string;
   at: string;
   purpose: WorkerPurpose;
+  /** the AI it is on, by id (issue 2344); absent = Claude Code, as in every record from before */
+  ai?: string;
   /**
    * The user, not the PM session, was the last to message it, since this ISO
    * time. The PM session leaves it alone until it reports; gone again once the
@@ -942,6 +963,12 @@ export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides
   const byCommand = job?.start !== undefined;
   const asked = o.mergePolicy ?? settings.mergePolicy;
   const mergeFellBack = !byCommand && asked === 'merge-on-green' && job?.noCi === true;
+  // the model and effort in Settings are of the AI in Settings, and say nothing of another one
+  const ruled = (key: 'worker' | 'light'): ModelChoice => {
+    const c = o[key] ?? settings[key];
+    if (o.workerAi === undefined || (c.ai ?? CLAUDE_AI_ID) === o.workerAi) return { ...c };
+    return o.workerAi === CLAUDE_AI_ID ? { ...PM_SETTINGS_DEFAULTS[key] } : { model: '', effort: '', ai: o.workerAi };
+  };
   return {
     mergePolicy: byCommand ? BY_START_COMMAND : mergeFellBack ? 'open-pr' : asked,
     mergeFellBack,
@@ -950,8 +977,8 @@ export function effectivePolicy(settings: PmSettings, job?: Pick<Job, 'overrides
     workerMode: o.workerMode ?? settings.workerMode,
     whenDone: o.whenDone ?? settings.whenDone,
     whenFailed: o.whenFailed ?? settings.whenFailed,
-    worker: { ...(o.worker ?? settings.worker) },
-    light: { ...(o.light ?? settings.light) },
+    worker: ruled('worker'),
+    light: ruled('light'),
     slowDown: { ...settings.slowDown },
   };
 }
@@ -1086,6 +1113,7 @@ function itemOf(raw: unknown, stages: readonly string[]): JobItem | undefined {
       name: typeof e.name === 'string' ? lineOf(e.name, ITEM_TITLE_MAX) : '',
       at: e.at,
       purpose: isWorkerPurpose(e.purpose) ? e.purpose : 'work',
+      ...(workerAiOf(e.ai) ? { ai: workerAiOf(e.ai) } : {}),
       ...(isTime(e.youAt) ? { youAt: e.youAt } : {}),
       ...(folderOf(e.folder) ? { folder: folderOf(e.folder), ...(e.built === true ? { built: true as const } : {}) } : {}),
       ...(branch ? { branch } : {}),
@@ -1283,6 +1311,14 @@ export function isJobControl(v: unknown): v is JobControl {
 
 export type PmAnswer<T = object> = ({ ok: true } & T) | { ok: false; reason: PmRefusal; message: string };
 
+/** What came of a button on one PM's board. */
+export interface JobControlled {
+  /** Stop: how many worker sessions were asked to wrap up */
+  asked?: number;
+  /** ...and the names of those that could not be, because only the user may write to them now (issue 2344) */
+  held?: string[];
+}
+
 /**
  * `pm:controlProject` (issue 2353): what Pause all, Stop all or Resume all came
  * to. PMs by their cards; one with nothing to pause or resume is in none.
@@ -1296,6 +1332,8 @@ export interface ProjectControlled {
   refused: { cardId: string; reason: PmRefusal; message: string }[];
   /** Stop all: how many worker sessions were asked to wrap up */
   asked: number;
+  /** ...and the names of those that could not be (`JobControlled.held`) */
+  held?: string[];
 }
 
 /** `pm:handOver` (issue 2259): a plain session's conversation as a message for the PM, or why there is none. */
@@ -1347,6 +1385,21 @@ function modelChoiceOf(v: unknown, base: ModelChoice): ModelChoice | undefined {
   if (!r) return undefined;
   const name = (x: unknown, held: string): string => (typeof x === 'string' ? lineOf(x, MODEL_NAME_MAX) : held);
   return { model: name(r.model, base.model), effort: name(r.effort, base.effort) };
+}
+
+/** What a worker session runs on. Another AI has other names, so without one it is on that AI's own default. */
+function workerChoiceOf(v: unknown, base: ModelChoice): ModelChoice | undefined {
+  const r = recordOf(v);
+  if (!r) return undefined;
+  const ai = typeof r.ai === 'string' ? workerAiOf(r.ai) : base.ai;
+  const choice = modelChoiceOf(v, ai === base.ai ? base : { model: '', effort: '' });
+  return choice && { ...choice, ...(ai ? { ai } : {}) };
+}
+
+/** An AI as it is kept beside a choice or a session: undefined for Claude Code. */
+export function workerAiOf(ai: unknown): string | undefined {
+  const named = typeof ai === 'string' ? lineOf(ai, AI_NAME_MAX) : '';
+  return named === '' || named === CLAUDE_AI_ID ? undefined : named;
 }
 
 function qaOf(v: unknown, base: QaSettings): QaSettings | undefined {

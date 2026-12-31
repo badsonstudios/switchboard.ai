@@ -15,7 +15,7 @@
 //    pauses a job, and never resumes one either: only the reset passing, the
 //    setting changing, or the user does.
 import { type PlanLimitReport, weekOver } from '../../shared/plan-limit';
-import { currentJobs, openJobs, pausedAlone, type ItemSession, type Job, type JobControl, type JobPause, type PmAnswer, type PmRefusal, type SlowDown } from '../../shared/pm';
+import { currentJobs, openJobs, pausedAlone, type ItemSession, type Job, type JobControl, type JobControlled, type JobPause, type PmAnswer, type PmRefusal, type SlowDown } from '../../shared/pm';
 import type { Logger } from '../log/logger';
 import { boardJob, endEmptyJob, pauseJob, resumeJob, setFlag } from './job-record';
 import type { JobBook } from './job-ends';
@@ -29,6 +29,8 @@ export interface JobPausesDeps {
   isRunning(cardId: string): boolean;
   /** what a worker session is doing, in a word (`startedStateOf`) */
   stateOf(cardId: string): string;
+  /** only the user may write to this worker session now (`HeldWorkers`, issue 2344): it cannot be asked anything */
+  isHeld?(cardId: string): boolean;
   /** `wanted`: asked again when a message that had to wait goes out; false drops it */
   tell(cardId: string, text: string, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /**
@@ -70,7 +72,7 @@ const GO_ON =
   'Nothing was started meanwhile. Read the board with read_job, take in what the worker sessions reported, and carry on ' +
   'from where it stands.]';
 
-type ControlAnswer = PmAnswer<{ asked?: number }>;
+type ControlAnswer = PmAnswer<JobControlled>;
 interface Opening {
   /** the pause that Resume is to end */
   pause: JobPause | undefined;
@@ -130,7 +132,7 @@ export class JobPauses {
   }
 
   /** `all`: every PM of the project was stopped, and this one was not paused by itself before. */
-  private stopJob(cardId: string, job: Job, all = false): PmAnswer<{ asked?: number }> {
+  private stopJob(cardId: string, job: Job, all = false): ControlAnswer {
     if (job.paused?.why === 'stop') return { ok: true, asked: 0 };
     // one with no items has nothing to come back to: it is over, whatever else is open
     this.each(cardId, (j) => (j.items.length === 0 ? endEmptyJob(j, this.stamp()) : undefined));
@@ -148,19 +150,29 @@ export class JobPauses {
       .filter((i) => !i.ending)
       .flatMap((i) => i.sessions)
       .filter((s) => this.unreported(s));
+    const held = running.filter((s) => this.deps.isHeld?.(s.cardId)).map((s) => s.name);
     const asked = running.filter((s) => this.askToWrapUp(cardId, at, s.cardId)).length;
+    const one = held.length === 1;
     this.deps.tell(
       cardId,
       `[switchboard: the user has stopped your work on this project, all of your open jobs. Nothing new is started. ${
-        asked === 0
-          ? 'No worker session is running.'
-          : `The ${asked} worker session${asked === 1 ? '' : 's'} still running ${asked === 1 ? 'was' : 'were'} asked to save ` +
+        asked > 0
+          ? `${asked} worker session${asked === 1 ? '' : 's'} still running ${asked === 1 ? 'was' : 'were'} asked to save ` +
             'the work, stop and report; wait for that, and send no more work.'
+          : held.length === 0
+            ? 'No worker session is running.'
+            : ''
+      }${
+        held.length === 0
+          ? ''
+          : ` ${held.map((n) => `"${n}"`).join(', ')} ${one ? 'was' : 'were'} NOT asked: switchboard cannot limit what the AI of ` +
+            `${one ? 'that session' : 'those sessions'} does, and you are not in full-auto, so only the user can write to ${one ? 'it' : 'them'}. ` +
+            `Do not wait for a report from ${one ? 'it' : 'them'}, and tell the user that ${one ? 'it is' : 'they are'} still open.`
       } Then tell the user in a few lines where every item stands. The open items stay open, so the user can resume the work. If ` +
         'they say to drop what is left, end those items as cancelled.]'
     );
-    this.deps.log.info('pm: a job was stopped', { cardId, jobId: job.id, asked });
-    return { ok: true, asked };
+    this.deps.log.info('pm: a job was stopped', { cardId, jobId: job.id, asked, held: held.length });
+    return { ok: true, asked, ...(held.length > 0 ? { held } : {}) };
   }
 
   /** A worker session that was already on its way when the user pressed Stop. */
@@ -171,8 +183,12 @@ export class JobPauses {
   /**
    * One that is waiting for the user cannot be told yet. When it can, the user
    * may have resumed the work, and then it must not be told to stop.
+   *
+   * One that only the user may write to is not asked at all: `tell` would queue it
+   * and answer true, and nobody would ever hear it.
    */
   private askToWrapUp(cardId: string, at: string, workerCard: string): boolean {
+    if (this.deps.isHeld?.(workerCard)) return false;
     return this.deps.tell(
       workerCard,
       WRAP_UP,

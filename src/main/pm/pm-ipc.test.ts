@@ -198,15 +198,34 @@ describe('two kinds of held start, asked as one', () => {
       waitsFor: (id: string) => (id === 'shut' ? 2 : 0),
       holdOn: (id: string) => (id === 'held' ? ('paused' as const) : undefined),
       standingFor: (id: string) => (id === 'c' ? 'You are the PM' : undefined),
+      movedWords: (id: string, ai?: { name: string }, had = '') => `${id} on ${ai?.name ?? 'Claude'}${had}`,
       phoneNameOfStart: (held: { startId: string }) => (held.startId === 'mine' ? 'PM: Repo' : undefined),
     };
-    return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }, sleep as never, schedules as never) };
+    return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }, sleep as never, schedules as never, {
+        refusals: { opened: () => undefined },
+        modes: { cap: (_pm, want) => want ?? 'ask', moved: () => undefined },
+        ais: { limited: () => true, words: (ai) => (ai === 'codex' ? { name: 'Codex' } : undefined) },
+        held: { held: (id) => (id === 'no-ai' ? { why: 'missing', ai: 'X' } : undefined), look: say('held.look') },
+      }) };
   }
 
   it('a session that has begun is said to whoever waits for it, and to the PM side', () => {
     const { calls, both } = pair();
     both.opened?.('c', 's', true);
-    expect(calls).toEqual(['waker.started c s true', 'started.opened c s', 'pm.opened c true']);
+    expect(calls).toEqual(['waker.started c s true', 'started.opened c s', 'pm.opened c true', 'held.look ']);
+  });
+
+  it('one whose AI cannot be used now is held, whatever else holds it (issue 2344)', () => {
+    const { both } = pair();
+    expect([both.sleepHold?.('no-ai'), both.sleepHold?.('held'), both.sleepHold?.('c')]).toEqual(['held', 'paused', undefined]);
+  });
+
+  it('what a moved worker session is told is asked with the words of the AI it is on now (issue 2344)', () => {
+    const { both } = pair();
+    expect(both.movedWords?.('w', 'codex')).toBe('w on Codex');
+    expect(both.movedWords?.('w', 'claude-code')).toBe('w on Claude');
+    // with what it was told so far, which a start command's session keeps
+    expect(both.movedWords?.('w', 'codex', ', told before')).toBe('w on Codex, told before');
   });
 
   it('a PM nobody has written to, and what a PM is told, are its own to say (issue 2254)', () => {

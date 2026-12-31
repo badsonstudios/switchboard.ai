@@ -49,6 +49,7 @@ import {
   type FirstMessage,
   type ItemSession,
   type Job,
+  type JobControlled,
   type JobItem,
   type ModelChoice,
   type PmAnswer,
@@ -121,11 +122,13 @@ import {
   moveStage,
   newJob,
   noSuchItemOn,
+  onAi,
   pauseJob,
   pausedWords,
   retryOf,
   sessionIn,
   setFlag,
+  setSessionAi,
   takenUp,
   updateItem,
   userWrote,
@@ -141,9 +144,11 @@ import {
   pmCatchUp,
   pmStanding,
   settingsBlock,
+  movedCommandWords,
   withProjectText,
   workerInstructions,
   workerPrompt,
+  type AiWords,
   type WorkerAi,
 } from './prompts';
 
@@ -194,6 +199,10 @@ export interface PmStart {
   /** used for what the PM session left out */
   worker: ModelChoice;
   light: ModelChoice;
+  /** the AI of the item's last worker session, by id (issue 2344): another go at the item stays on it unless the PM names one */
+  lastAi?: string;
+  /** the project's finish command, by name: it runs in this session once the item is done, if that is on Claude */
+  finish?: string;
   mode: WorkerMode;
   /** the job's start command with the item's id in it (issue 2145); absent = the worker brief */
   command?: string;
@@ -284,6 +293,10 @@ export interface PmSessionsDeps {
   /** what picking a job up after a relaunch needs (issue 2148); absent = it is left as it is */
   resume?: ResumeSessions;
   text(key: PmTextKey): string;
+  /** what an AI is called, by its id (issue 2344); absent = the id */
+  aiName?(ai: string): string;
+  /** ...and the id of the one somebody calls this; undefined = none that is set up here */
+  aiId?(name: string): string | undefined;
   hasCi(folder: string): Promise<boolean>;
   projectOf(folder: string): Promise<{ id: string; name: string } | null>;
   /** every project, as it is called now */
@@ -358,6 +371,7 @@ export class PmSessions {
   private readonly midTurn = new Set<string>();
   /** worker sessions whose question is on the screen now: only an answer ends that, not a message */
   private readonly held = new Set<string>();
+  private readonly ais: AiWords = { of: (s) => this.aiOf(s), name: (ai) => this.deps.aiName?.(ai) ?? ai };
 
   constructor(private readonly deps: PmSessionsDeps) {
     this.book = {
@@ -436,11 +450,13 @@ export class PmSessions {
           }
         : {}),
       isPickingUp: (cardId) => this.isPickingUp(cardId),
+      isHeld: (cardId) => this.deps.resume?.held?.(cardId) !== undefined,
       now: () => this.now(),
       log,
     });
     this.edits = new JobEditNews({
       book: this.book,
+      ais: this.ais,
       note: (cardId, jobId, f) => this.note(cardId, jobId, f),
       settings: () => this.deps.store.settings(),
       tell: (cardId, text, onSent, onLost, wanted) => this.deps.tell(cardId, text, onSent, onLost, wanted),
@@ -639,9 +655,9 @@ export class PmSessions {
     const jobs = currentJobs(r);
     if (jobs.length === 0) {
       const last = r.past.at(-1);
-      return [...where, EMPTY_BOARD, ...(last ? [lastFinished(last, (c) => this.deps.stateOf(c))] : []), ...(book.playbook ? [book.playbook] : [])].join('\n\n');
+      return [...where, EMPTY_BOARD, ...(last ? [lastFinished(last, (c) => this.deps.stateOf(c), this.ais)] : []), ...(book.playbook ? [book.playbook] : [])].join('\n\n');
     }
-    return [...where, describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ...book })].join('\n\n');
+    return [...where, describeBoard({ jobs, settings, atOnce: projectAtOnce(r, settings), stateOf: (c) => this.deps.stateOf(c), ais: this.ais, ...book })].join('\n\n');
   }
 
   // ── its first start ───────────────────────────────────────────────────────
@@ -754,6 +770,7 @@ export class PmSessions {
         projectOf: (f) => this.deps.projectOf(f),
         rules: (id) => this.deps.rules(id),
         template: (id) => this.deps.projects().find((p) => p.id === id)?.template,
+        aiId: (name) => this.deps.aiId?.(name),
         log: this.deps.log,
       },
       folder
@@ -967,6 +984,11 @@ export class PmSessions {
   /** A card's session has begun, whoever asked for it. */
   cardOpened(cardId: string, resumed = true): void {
     this.quietly('what a PM was told at its start', () => this.hasStanding(cardId, resumed));
+    this.quietly('the AI of a worker session', () => {
+      const at = this.jobOfSession(cardId);
+      const ai = at && this.deps.store.card(cardId)?.providerId;
+      if (ai) this.change(at.pmCard, at.job.id, (j) => setSessionAi(j, cardId, ai));
+    });
     this.quietly('a session opening', () => this.resume?.cardOpened(cardId));
   }
 
@@ -1083,9 +1105,9 @@ export class PmSessions {
   }
 
   /** The board's Pause, Resume and Stop, and Resume in the PM's menu: for every open job. Only Resume may have to wait. */
-  control(cardId: unknown, what: 'pause' | 'stop'): PmAnswer<{ asked?: number }>;
-  control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>>;
-  control(cardId: unknown, what: unknown): PmAnswer<{ asked?: number }> | Promise<PmAnswer<{ asked?: number }>> {
+  control(cardId: unknown, what: 'pause' | 'stop'): PmAnswer<JobControlled>;
+  control(cardId: unknown, what: unknown): PmAnswer<JobControlled> | Promise<PmAnswer<JobControlled>>;
+  control(cardId: unknown, what: unknown): PmAnswer<JobControlled> | Promise<PmAnswer<JobControlled>> {
     if (typeof cardId !== 'string' || !isJobControl(what)) return no('bad-request', 'That request could not be read.');
     if (!this.isPm(cardId)) return no('not-a-pm', 'That session is not a PM.');
     const said = this.pauses.control(cardId, what);
@@ -1117,6 +1139,7 @@ export class PmSessions {
         if (!a.ok) return void out.refused.push({ cardId, reason: a.reason, message: a.message });
         out.done.push(cardId);
         out.asked += a.asked ?? 0;
+        if (a.held) out.held = [...(out.held ?? []), ...a.held];
       });
     await Promise.all(answers);
     // in the list's order, whichever was open first
@@ -1158,6 +1181,7 @@ export class PmSessions {
     const named = asked !== undefined && asked !== null && asked !== '';
     let item: JobItem | undefined;
     let job: Job | undefined;
+    let last: ItemSession | undefined;
     const board = boardJob(r);
     const held = board && pausedWords(board);
     if (held) return refuse(held);
@@ -1182,6 +1206,7 @@ export class PmSessions {
         );
       }
       if (purpose === 'work') {
+        last = has;
         const wrong = this.retryInPlace(cardId, item, args.folder, job.start?.ownBranch === true);
         if (wrong) return refuse(wrong);
       }
@@ -1213,6 +1238,8 @@ export class PmSessions {
         atOnce,
         worker: p.worker,
         light: p.light,
+        ...(last ? { lastAi: this.aiOf(last) } : {}),
+        ...(item && job?.finish && purpose === 'work' ? { finish: commandName(job.finish) } : {}),
         mode: p.workerMode,
         ...(item && job ? { item: { id: item.id, purpose, jobId: job.id } } : {}),
         ...(command ? { command, ...(start?.ownBranch ? { inMain: true as const } : {}) } : {}),
@@ -1220,6 +1247,11 @@ export class PmSessions {
         ...(item?.from ? { had: item.from } : {}),
       },
     };
+  }
+
+  /** The AI a worker session is on: its card's, which the user may have moved, else what its item has of it (issue 2344). */
+  aiOf(session: Pick<ItemSession, 'cardId' | 'ai'>): string {
+    return this.deps.store.card(session.cardId)?.providerId ?? session.ai ?? CLAUDE_PROVIDER_ID;
   }
 
   /** The branch a new worktree of this PM's starts from when it named none, or why it has to look first (issue 2355). */
@@ -1306,13 +1338,8 @@ export class PmSessions {
     const job = start.item ? jobs.find((j) => j.id === start.item?.jobId) : jobs.at(-1);
     const item = job && start.item ? itemIn(job, start.item.id) : undefined;
     const words = {
-      pmName,
       task,
-      brief: this.deps.text('workerBrief'),
-      rules: this.rulesOf(job?.project?.id).rules,
-      settings: this.deps.store.settings(),
-      ...(job ? { job } : {}),
-      ...(item ? { item } : {}),
+      ...this.wordsOn(pmName, job, item),
       // what the item began with counts, wherever the PM is by now
       ...(item?.from?.own && !start.from?.base ? { from: item.from } : start.from ? { from: start.from } : {}),
       ...(start.gone ? { gone: true as const } : {}),
@@ -1330,6 +1357,47 @@ export class PmSessions {
       command: commandName(start.command),
       standing: commandInstructions({ ...words, command: start.command }),
     };
+  }
+
+  /** What a worker session's words are made of, whichever way they reach it. */
+  private wordsOn(pmName: string, job: Job | undefined, item: JobItem | undefined) {
+    return {
+      pmName,
+      brief: this.deps.text('workerBrief'),
+      rules: this.rulesOf(job?.project?.id).rules,
+      settings: this.deps.store.settings(),
+      ...(job ? { job } : {}),
+      ...(item ? { item } : {}),
+    };
+  }
+
+  /**
+   * What a worker session is told that the user has moved to another AI, or back to
+   * Claude (`ai` absent) (issue 2344): the words one started there gets, with the
+   * conversation, so that they outlive a long one. Its task comes along in what the
+   * old conversation hands over, which may be a summary; which item it is on, and
+   * that it has to report, must not depend on that. Undefined for any other card.
+   * `had`: the words on its card. Those of a start command stay what they were.
+   */
+  movedWords(cardId: string, ai?: WorkerAi, had?: string): string | undefined {
+    try {
+      const ofCommand = movedCommandWords(had, ai, process.platform === 'win32');
+      if (ofCommand !== undefined) return ofCommand;
+      const by = this.deps.store.card(cardId)?.startedBy?.cardId;
+      const pm = by !== undefined && this.isPm(by) ? this.deps.store.card(by) : undefined;
+      if (!pm) return undefined;
+      const job = this.jobOfSession(cardId)?.job;
+      const item = itemOfSession(job, cardId);
+      return workerInstructions({
+        ...this.wordsOn(pm.name, job, item),
+        ...(item?.from ? { from: item.from } : {}),
+        purpose: sessionIn(job, cardId)?.purpose ?? 'work',
+        ...(ai ? { ai, windows: process.platform === 'win32' } : { apart: true as const }),
+      });
+    } catch (err) {
+      this.deps.log.warn('pm: the words of a moved worker session could not be made', { cardId, error: errorText(err) });
+      return undefined;
+    }
   }
 
   /**
@@ -1360,6 +1428,7 @@ export class PmSessions {
         name: lineOf(name, START_NAME_MAX),
         at: this.stamp(),
         purpose: start.item.purpose,
+        ...onAi(this.deps.store.card(workerCard)?.providerId),
         ...(folder ? { folder, ...(built ? { built: true as const } : {}) } : {}),
         ...(branch ? { branch } : {}),
         ...(start.inMain && noCommand === undefined ? { ownTree: true as const } : {}),
@@ -1569,7 +1638,7 @@ export class PmSessions {
         const now = this.recordOf(cardId);
         // the ones that were there have a number by now
         const others = openJobs(now).filter((j) => j.id !== job.id);
-        return { ok: true, value: { text: jobOnBoard(job, others, settings, projectAtOnce(now, settings)) } };
+        return { ok: true, value: { text: jobOnBoard(job, others, settings, projectAtOnce(now, settings), this.ais) } };
       });
     } catch (err) {
       this.deps.log.error('start_job threw', { cardId, error: errorText(err) });
@@ -1620,7 +1689,7 @@ export class PmSessions {
               ? [
                   `${name[0].toUpperCase()}${name.slice(1)} now follows Settings and the project's rules as they are. A worker session that ` +
                     'is running keeps what it was started with; the next one you start gets the change.\n\nThe settings for this job:\n' +
-                    settingsBlock(settings, job, projectAtOnce(this.recordOf(cardId), settings)),
+                    settingsBlock(settings, job, projectAtOnce(this.recordOf(cardId), settings), this.ais),
                 ]
               : [`Nothing in Settings or in the project's rules is different from what ${name} goes by already. Its stages stay as they were when it began.`]
             : []),

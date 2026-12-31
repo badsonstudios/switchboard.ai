@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { CardAsleep, WakeAnswer } from '../../../shared/worker-sleep';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { clearDraft, loadDraft, saveDraft } from '../lib/composer-draft';
+import { sessionStore } from '../store/session-store';
 import { SleepingCard } from './SleepingCard';
 
 let host: HTMLDivElement;
@@ -19,7 +20,7 @@ const flow = { choose, busy: false, view: null, chooseRef: { current: null } };
 const show = (asleep: CardAsleep | undefined = { waiting: 0 }): Promise<void> =>
   act(async () =>
     root.render(
-      <SleepingCard cardId="w" name="T-12" asleep={asleep} movedFolder={flow} waiting={null} onClose={close} button={() => ({})} />
+      <SleepingCard cardId="w" name="T-12" asleep={asleep} movedFolder={flow} waiting={null} otherAi={<button data-other-ai />} onClose={close} button={() => ({})} />
     )
   );
 const box = (): HTMLTextAreaElement => host.querySelector('textarea')!;
@@ -53,6 +54,26 @@ afterEach(async () => {
 });
 
 describe('a sleeping session', () => {
+  it('one whose AI cannot be used now is not woken here, says why, and offers another AI (issue 2344)', async () => {
+    await show({ waiting: 1 });
+    expect(host.querySelector('[data-other-ai]')).toBeNull();
+    await type('go on');
+    await show({ waiting: 1, hold: 'held' });
+    expect(host.textContent).toContain('Or set the PM to full-auto and start it again');
+    expect(host.textContent).toContain('goes in when it can go on');
+    expect(host.querySelector('[data-other-ai]')).not.toBeNull();
+    await press('wake');
+    await press('send');
+    await enter();
+    expect(wake).not.toHaveBeenCalled();
+    expect(box().value).toBe('go on');
+    // with the PM gone there is one way left
+    await act(async () => sessionStore.setSessions([{ id: 'w', title: 'T-12', status: 'asleep', heldPmGone: true }]));
+    expect(host.textContent).toContain('the PM that started it is gone. To go on, move it to another AI');
+    expect(host.textContent).not.toContain('set the PM to full-auto');
+    await act(async () => sessionStore.setSessions([]));
+  });
+
   it('says so, asks for nothing, and is not woken by being looked at', async () => {
     await show();
     expect(host.textContent).toContain('This session is sleeping');

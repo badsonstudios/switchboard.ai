@@ -12,7 +12,7 @@ import { resetSessionOpenerForTest, setSessionOpener } from './session-link';
 import { setPmKeeper } from './hand-to-pm';
 import { subscribeAnnouncements } from './live-region';
 import { PM_REFUSALS, pmRefusalWords } from './pm-refusals';
-import { controlProject, pmMenuItems, pmRoleMenuItems, projectWorkItems } from './pm-role';
+import { controlProject, pmMenuItems, pmRoleMenuItems, projectWorkItems, stoppedWords } from './pm-role';
 import { GROUP_PALETTE } from '../../../shared/group-palette';
 import { resetStartedForTest, setStartedBy } from './started-sessions';
 
@@ -203,6 +203,14 @@ describe('the PM item on a session menu', () => {
     expect(alerts).toEqual([]);
     await run('pm-stop', undefined);
     expect(String(alerts[0][0])).toContain('did not answer');
+  });
+
+  it('a Stop names the sessions that could not be asked, and counts only the ones that were (issue 2344)', () => {
+    expect(stoppedWords(t, { asked: 1, held: ['W-1'] })).toBe(
+      '1 worker session was asked to save its work, stop and report. Not asked: “W-1”. Only you can write to it now, and the line on its card says why.'
+    );
+    expect(stoppedWords(t, { asked: 0, held: ['W-1', 'W-2'] })).toMatch(/^Not asked: “W-1”, “W-2”. Only you can write to them now/);
+    expect(stoppedWords(t, { asked: 0 })).toBe('No worker session was running.');
   });
 
   it("is in the lists' menu and in the tab's, and hands the keyboard back first", () => {

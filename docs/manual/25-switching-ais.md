@@ -73,6 +73,9 @@ The text is kept, so it is still there after you restart the app. If it has
 been removed, for example because the card was closed and opened again, the
 window says **The briefing text is no longer available.**
 
+**If a PM started the session**, the new AI is also told how to work as a worker session: how to report, and
+the project's rules. See [Worker sessions on another AI](26-projects.md#worker-sessions-on-another-ai).
+
 ## The switch line
 
 The line across the conversation says what happened when the card arrived:

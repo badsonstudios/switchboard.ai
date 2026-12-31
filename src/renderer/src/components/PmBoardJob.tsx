@@ -14,6 +14,7 @@ import { jobControls, jobCounts, jobStands, type UserMove, type WaitingOf } from
 import { resetWhen } from '../lib/plan-limit-view';
 import { usePmSettings } from '../lib/pm-records';
 import { pmRefusalWords } from '../lib/pm-refusals';
+import { stoppedWords } from '../lib/pm-role';
 import { summaryWords } from '../lib/pm-view';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
@@ -40,7 +41,7 @@ export function JobButtons(props: { record: PmRecord; onSaid: (words: string) =>
       const r = answered(await window.switchboard?.pm?.control?.(cardId, what));
       if (!r) props.onSaid(t('pmBoard.control.noAnswer'));
       else if (!r.ok) props.onSaid(r.reason === 'not-running' ? t('pmBoard.control.notRunning') : pmRefusalWords(t, r));
-      else props.onSaid(what === 'stop' && r.asked !== undefined && items ? t('pmBoard.control.asked', { n: r.asked }) : '');
+      else props.onSaid(what === 'stop' && r.asked !== undefined && items ? stoppedWords(t, r) : '');
     } catch {
       props.onSaid(t('pmBoard.control.noAnswer'));
     } finally {

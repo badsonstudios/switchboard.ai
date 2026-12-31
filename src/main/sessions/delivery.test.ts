@@ -693,6 +693,28 @@ describe('a message for a session that sleeps (issue 2377)', () => {
     expect(w.pushed).toEqual([]);
   });
 
+  it('one that only the user may write to: its starter is refused with the reason, another one waits in the box (issue 2344)', async () => {
+    for (const target of [ASLEEP, S({ id: 'live-w', name: 'Worker' })]) {
+      const at = (mine: boolean) =>
+        harness(
+          { sessions: [ALPHA, target] },
+          {
+            startedBy: () => mine,
+            acceptsSiblings: () => true,
+            cardIdFor: (id) => (id === 'live-w' ? 'card-w' : id === 'live-a' ? 'card-a' : null),
+            held: (cardId) => (cardId === 'card-w' ? 'that session runs on X' : undefined),
+          }
+        );
+      const own = at(true);
+      expect(reason(await own.delivery.send('live-a', 'Worker', 'go on'))).toBe('that session runs on X');
+      expect([own.submitted, own.pushed]).toEqual([[], []]);
+      const other = at(false);
+      await other.delivery.send('live-a', 'Worker', 'go on');
+      expect(other.submitted).toEqual([]);
+      expect(other.pushed).toHaveLength(1);
+    }
+  });
+
   it('says that it is still waking, or why it could not be woken', async () => {
     expect(value(await world({ got: 'waking' }).send())).toMatchObject({ outcome: 'waking' });
     expect(value(await world({ got: 'failed', failed: { why: 'folder' } }).send())).toMatchObject({

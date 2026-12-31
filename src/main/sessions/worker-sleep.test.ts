@@ -543,6 +543,19 @@ describe('what is stopped is not set going by a message (review round 1)', () =>
     }
   });
 
+  it('one whose AI cannot be used now is not woken by the user either, and keeps what waits (issue 2344)', async () => {
+    const w = await waiting('held');
+    expect(await w.sleep.wakeByUser(W, 'mine')).toEqual({ ok: false });
+    expect(await w.sleep.wakeByUser(W, undefined)).toEqual({ ok: false });
+    expect(w.did.opened).toBe(0);
+    expect(w.disk.get(W)?.mail?.map((m) => m.id)).toEqual(['m1']);
+    w.sleep.look();
+    w.is.hold = undefined;
+    w.sleep.look();
+    await tick();
+    expect(words(w)).toEqual(['m1']);
+  });
+
   it('what the user wrote goes in, also into paused work, and does not take the other one with it', async () => {
     const w = await waiting('paused');
     expect(await w.sleep.wakeByUser(W, 'mine')).toEqual({ ok: true, kept: true });

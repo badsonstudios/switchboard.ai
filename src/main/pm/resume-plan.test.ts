@@ -49,6 +49,10 @@ const CASES: [string, Partial<ItemSession>, Partial<SessionFacts>, Found, boolea
   ['ended by the user, and told', {}, { toldEnded: true }, 'ended', false, false, false],
   ['closed, and told', {}, { open: false }, 'closed', false, false, false],
   ['closed after its report', { tried: true }, { open: false }, 'reported', false, false, false],
+  ['its AI cannot be used now', { working: true }, { held: true }, 'held', false, true, true],
+  ['its AI cannot be used now, and that was said', { working: true }, { held: true, toldHeld: true }, 'held', false, false, false],
+  ['its AI cannot be used now, and the user wrote last', { youAt: AT }, { held: true, toldHeld: true }, 'held', false, false, false],
+  ['its AI cannot be used now, and it had reported', { tried: true }, { held: true, reported: 'done' }, 'reported', false, false, false],
   ['its folder is gone', { working: true }, { folderThere: false }, 'gone', false, true, true],
   ['its folder is gone, and that was said', { working: true }, { folderThere: false, toldEnded: true }, 'gone', false, false, false],
 ];

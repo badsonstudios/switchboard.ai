@@ -1,5 +1,5 @@
 // A model and an effort on the PM sessions page. The lists are a running
-// Claude session's own (`lib/pm-model-offers`). What is SET is always shown,
+// Claude session's own, or another AI's (`lib/pm-model-offers`). What is SET is always shown,
 // on the list or not: a menu that cannot show its own value would seem to have
 // changed it.
 import React from 'react';
@@ -18,6 +18,8 @@ export function PmModelChoice(props: {
   value: ModelChoice | undefined;
   /** null: no running session has given a list */
   offers: readonly ModelOffer[] | null;
+  /** the AI they are of, when that is not Claude (issue 2344) */
+  ai?: string;
   /** only what changed: the other half may still be on its way to main */
   onPick: (value: Partial<ModelChoice>) => void;
 }): React.JSX.Element {
@@ -48,7 +50,7 @@ export function PmModelChoice(props: {
             onChange={(e) => pickModel(e.currentTarget.value)}
             style={selectStyle}
           >
-            <option value="">{t('pmSettings.modelDefault')}</option>
+            <option value="">{props.ai ? t('workerAi.modelDefault', { ai: props.ai }) : t('pmSettings.modelDefault')}</option>
             {value.model !== '' && !entry && <option value={value.model}>{unlistedModelLabel(value.model)}</option>}
             {offers.map((o) => (
               <option key={o.value} value={o.value}>
@@ -79,7 +81,7 @@ export function PmModelChoice(props: {
       </div>
       {unlisted && (
         <span data-pm-unlisted={props.field} style={pmNoteStyle}>
-          {t('pmSettings.unlisted', { model: value.model })}
+          {props.ai ? t('workerAi.unlisted', { model: value.model, ai: props.ai }) : t('pmSettings.unlisted', { model: value.model })}
         </span>
       )}
       {noEfforts && <span style={pmNoteStyle}>{t('pmSettings.noEfforts')}</span>}

@@ -511,6 +511,9 @@
     "title": "This session is sleeping",
     "body": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It wakes when the session that started it sends it a message, or when you do.",
     "bodyOnlyYou": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. Only you can wake it now: its item has ended, or the PM that started it is not there any more.",
+    "bodyHeld": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: that AI is not set up here any more, or Switchboard cannot limit what it does and the PM is not in full-auto. Move it to another AI. Or set the PM to full-auto and start it again (close it for now, then open it), because it takes a new mode only when it starts.",
+    "bodyHeldPmGone": "It has reported and had nothing to do for a while, so Switchboard ended its process to free memory. Its conversation is kept. It cannot wake on its AI now: Switchboard cannot limit what that AI does, and the PM that started it is gone. To go on, move it to another AI.",
+    "waitingHeld": "{count, plural, one {# message waits for it and goes in when it can go on.} other {# messages wait for it and go in when it can go on.}}",
     "placeholder": "Your message wakes it",
     "send": "Send and wake",
     "wake": "Wake it",
@@ -747,6 +750,7 @@
       "mergePolicy": "When an item’s work is good",
       "qaMode": "Who checks an item",
       "qaRounds": "Rounds of fixes, at most",
+      "workerAi": "AI for worker sessions",
       "playbook": "Added to the playbook",
       "workerBrief": "Added to the worker brief"
     },
@@ -759,6 +763,8 @@
       "template": "Counts for new jobs. Items that are on a board already finish on the stages they started with.",
       "mergePolicy": "While there is a start command, that command decides about the merge.",
       "qaMode": "With a start command, no reviewer is started unless you choose one here.",
+      "workerAiCommand": "The start command only works on Claude Code, so no worker session of this project can be started on the AI that is chosen now.",
+      "workerAiGone": "{ai} is not set up here, so the PM starts no worker session in a new job of this project until it is, or until you choose another AI.",
       "startCommand": "Each worker session runs this as its first message, in place of the worker brief. {slot} is the item’s id. The command decides about the pull request and the merge.",
       "ownBranch": "Worker sessions then start in the project’s main folder and Switchboard makes no worktree. Several can be in that folder at once, so tick this only if the command makes a worktree too. If it only makes a branch, leave this unticked. Switchboard does not remove the command’s worktrees when an item ends.",
       "finishCommand": "Once an item is Done, its worker session runs this, and only then is anything closed. {slot} is the item’s id. If it doesn’t get through, the item is stuck and nothing is closed.",
@@ -782,6 +788,7 @@
       "too-long": "{field} is too long: the limit is {commandMax, number} characters.",
       "settings-command": "{field} can’t be one of Claude’s own settings commands.",
       "no-item-here": "{field} runs once for the whole job, so it can’t have {slot} in it.",
+      "not-an-ai-name": "“{said}” can’t be the name of an AI. Worker sessions run on the AI that Settings says.",
       "not-yes-or-no": "“{field}” has to be yes or no, and this says “{said}”. It counts as no.",
       "not-a-merge": "“{said}” is not something that can happen to an item’s work. Until it is put right, new jobs open the pull request and wait for you. It can be {merges}.",
       "not-a-checker": "“{said}” does not say who checks an item. It can be {checkers}.",
@@ -1136,6 +1143,10 @@
     "notStartedLooking": "It may only be waking up. switchboard goes on looking for a minute, and starts the session when it answers.",
     "notStartedDriveMissing": "The drive or network share its folder is on isn't there: {folder}. It may not be connected. Connect it and press Try again, or choose a new folder if this one has moved.",
     "notStartedAiMissing": "This was dispatched to {ai}, which is no longer set up on this computer. Add it again under Settings → AIs, with the same name, and press Try again soon (the briefing is kept for a few minutes), or close this card and dispatch it to another AI.",
+    "notStartedPmStricter": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and the PM is not. Nothing is lost. Move this session to another AI. Or set the PM to full-auto and start it again (close it for now, then open it), because it takes a new mode only when it starts. Then press Try again here.",
+    "notStartedPmGone": "A PM started this session on {ai}. Switchboard cannot limit what {ai} does without asking, so the session goes on only while its PM is in full-auto, and that PM is gone. Nothing is lost. To go on, move this session to another AI.",
+    "notStartedWorkerAiMissing": "A PM started this session on {ai}, which is no longer set up here. Switchboard does not start it on another AI by itself. Nothing is lost. Move it to another AI, or add {ai} again under Settings → AIs and press Try again.",
+    "otherAi": "Choose another AI…",
     "openAiSettings": "Settings → AIs",
     "notStartedBriefingExpired": "This was dispatched to {ai}, but its briefing — what the new session was going to be told — has expired. switchboard keeps a briefing for 15 minutes, and only while it stays open, and this card didn't start in time. Nothing has run here, and it won't start without its briefing. Dispatch it again from {from}, then close this card.",
     "notStartedBriefingExpiredNoSource": "This was dispatched to {ai}, but its briefing — what the new session was going to be told — has expired. switchboard keeps a briefing for 15 minutes, and only while it stays open, and this card didn't start in time. Nothing has run here, and it won't start without its briefing. Dispatch it again from the session that sent it, then close this card.",
@@ -3317,6 +3328,25 @@
     "urgent": "Never jump, just mark it",
     "none": "Never jump, skip the queue"
   },
+  "workerAi": {
+    "label": "AI",
+    "of": "AI: {name}",
+    "gone": "{ai} (not set up here)",
+    "modelDefault": "{ai}'s own default",
+    "unlisted": "“{model}” is not on the list {ai} gives here, so it may not accept it. Pick one from the list to be sure.",
+    "noModels": "{ai} did not say which models it has. What is set is still shown.",
+    "asks": "{ai} asks you before each commit, each push and anything on the internet, and in ask and plan also before it changes a file; in full-auto it asks nothing. No answer in five minutes is a no.",
+    "notInstalled": "{ai} is not installed on this computer.",
+    "signedOut": "{ai} is not signed in. Sign in under Settings ▸ AIs.",
+    "noLimits": "Switchboard cannot limit what {ai} does without asking, so only a PM in full-auto can start it."
+  },
+  "workerNotice": {
+    "limitGone": "A PM started this session, and its limit no longer holds: Switchboard cannot limit what {ai} does without asking. So it goes on only while the PM is in full-auto. Moved back, the limit holds again.",
+    "held": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is not in full-auto. The PM sends it nothing, and once it has ended it is not started again. To change that, move it to another AI. Or set the PM to full-auto and start it again (close it for now, then open it), because it takes a new mode only when it starts.",
+    "heldPmGone": "Only you can write to this session now. Switchboard cannot limit what {ai} does without asking, and the PM that started it is gone. Once this session has ended, it is not started again on {ai}. To change that, move it to another AI.",
+    "modeKept": "The mode stays at {mode}. A PM started this session, and on this AI it never gets more than its PM has now.",
+    "gotIt": "Got it, hide this note about the PM's limit"
+  },
   "aiSwitch": {
     "chipHint": "This session runs on {ai}. Click to switch this card to another AI.",
     "chipBusy": "Switching AI…",
@@ -4116,7 +4146,7 @@
     "unreadable": "This folder brings its own {ai} settings. They could not be read, so they are not used.",
     "tooLarge": "This folder brings its own {ai} settings. They are too large to show here, so they are not used.",
     "tooMany": "This folder brings its own {ai} settings. There are too many of them to show here, so they are not used.",
-    "decideThere": "To use them anyway, start {ai} itself in this folder, in a terminal, and say there that you trust it. The next session here then uses them.",
+    "decideThere": "To use them anyway, start {ai} itself in this folder, in a terminal, and say there that you trust it. The next session here then uses them. Look at the files first. After that you are not asked here again, also not when they change.",
     "wouldStart": "They would start or connect to:",
     "noCommand": "(no command of its own: it changes what you have under this name yourself)",
     "also": "They also set:",
@@ -4596,6 +4626,7 @@
   "pmBoard": {
     "tab": "Board",
     "label": "Board of {name}",
+    "onAi": "On {ai}",
     "move": {
       "needs": "Needs you",
       "stuck": "Stuck",
@@ -4701,11 +4732,12 @@
       "notRunning": "The PM is not running, so the work cannot go on. Start its session again first.",
       "noAnswer": "Switchboard did not answer. Look at the board before you try again.",
       "stopHint": "Start nothing new, and ask the running worker sessions to save their work, stop and report. No session is ended or closed.",
-      "asked": "{n, plural, =0 {No worker session was running.} one {# worker session was asked to save its work, stop and report.} other {# worker sessions were asked to save their work, stop and report.}}"
+      "asked": "{n, plural, =0 {No worker session was running.} one {# worker session was asked to save its work, stop and report.} other {# worker sessions were asked to save their work, stop and report.}}",
+      "notAsked": "{n, plural, one {Not asked: {names}. Only you can write to it now, and the line on its card says why.} other {Not asked: {names}. Only you can write to them now, and the line on each card says why.}}"
     },
     "paused": {
       "user": "Paused {when}. Nothing new is started until you press Resume. Worker sessions that are running carry on.",
-      "stop": "Stopped {when}. Nothing new is started, and the worker sessions that were running were asked to wrap up. Press Resume to go on, or tell the PM to cancel what is left to end a job.",
+      "stop": "Stopped {when}. Nothing new is started. Worker sessions that were running were asked to wrap up, except any that only you can write to. Press Resume to go on, or tell the PM to cancel what is left to end a job.",
       "week": "Paused {when}: {percent}% of your weekly limit is used. The work goes on by itself when the limit resets, {reset}. Press Resume to go on now."
     },
     "left": {

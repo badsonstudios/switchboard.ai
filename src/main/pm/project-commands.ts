@@ -23,6 +23,7 @@ import crypto from 'crypto';
 import { errorText } from '../../shared/error-text';
 import { FINISH_STOPPED, commandIdOf, lineOf, workerOf } from '../../shared/pm';
 import { ITEM_SLOT, commandName, fillCommand } from '../../shared/pm-rules';
+import { onlyOnClaude } from '../../shared/started-sessions';
 import {
   COMMAND_OUTCOMES,
   COMMAND_OUTCOME_ARG,
@@ -50,6 +51,8 @@ export interface ProjectCommandsDeps {
   wake?(cardId: string): Promise<void>;
   /** the user was the last to write to this worker session */
   userIsIn(cardId: string): boolean;
+  /** the card is on another AI, which has none of Claude's commands (issue 2344) */
+  otherAi?(cardId: string): boolean;
   /** something is in its message box and was not sent; null = the window did not say */
   unsentIn(cardId: string): Promise<boolean | null>;
   /** its start command does not exist, so it was opened and given nothing to do */
@@ -110,6 +113,15 @@ export class ProjectCommands implements PmHooks {
     const command = fillCommand(job.finish, commandIdOf(item));
     const where = `the session "${worker.name}"`;
     if (!command) return Promise.resolve(this.unusable('finish', job.finish));
+    if (this.deps.otherAi?.(worker.cardId)) {
+      return Promise.resolve({
+        ok: false,
+        needsYou:
+          `The finish command was not run in ${where}, which is on another AI. ${onlyOnClaude(commandName(command))} ` +
+          `Next: if it has to run, move that session to Claude Code with its AI chip and send it ${short(command)}. ` +
+          'Then, or if you can do without it, tell the PM to go on: it closes what this item left.',
+      });
+    }
     return this.run('finish', worker.cardId, job.id, command, where, async (run) => {
       if (this.deps.userIsIn(run.cardId)) {
         throw new Stopped('you wrote to it while the command was running, so Switchboard did not ask it how that went');

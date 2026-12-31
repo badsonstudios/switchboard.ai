@@ -812,6 +812,9 @@ describe('endedCopy', () => {
       { kind: 'never-started' },
       { kind: 'never-started', briefingExpired: { ai: 'Codex', from: 'App' } },
       { kind: 'never-started', briefingExpired: {} },
+      { kind: 'never-started', pmStricter: { ai: 'My Own' } },
+      { kind: 'never-started', pmStricter: { ai: 'My Own', pmGone: true } },
+      { kind: 'never-started', workerAiMissing: 'My Own' },
       { kind: 'exited', code: 0, crashed: false },
       { kind: 'exited', code: -1, crashed: true },
       { kind: 'exited', code: 1, crashed: true, extraArgs: ['--x'] },
@@ -819,7 +822,7 @@ describe('endedCopy', () => {
       { kind: 'exited', code: 1, crashed: true, refusedExtraArg: '--x', refusedExtraArgDropped: true },
     ] as const) {
       const copy = endedCopy(ended);
-      for (const key of [copy.heading, copy.detail, copy.action, copy.redispatch, copy.aiSettings]) {
+      for (const key of [copy.heading, copy.detail, copy.action, copy.redispatch, copy.aiSettings, copy.otherAi]) {
         if (key === undefined) continue;
         expect(copyText(key).length).toBeGreaterThan(0);
       }

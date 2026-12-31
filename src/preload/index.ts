@@ -1,3 +1,4 @@
+import type { StartOffer } from '../shared/models';
 import type {
   CheckoutInfo,
   NewWorktreeRequest,
@@ -35,6 +36,7 @@ import type {
   FirstMessage,
   HandOver,
   JobControl,
+  JobControlled,
   ProjectControlled,
   PmAnswer,
   PmChange,
@@ -1578,8 +1580,8 @@ const api = {
     remove: (cardId: string): Promise<PmAnswer> => ipcRenderer.invoke('pm:remove', cardId),
     /** worker sessions at once, for this PM */
     setAtOnce: (cardId: string, atOnce: number): Promise<PmAnswer> => ipcRenderer.invoke('pm:setAtOnce', cardId, atOnce),
-    /** Pause, Resume or Stop this PM's work; `asked`: worker sessions that were asked to wrap up */
-    control: (cardId: string, what: JobControl): Promise<PmAnswer<{ asked?: number }>> =>
+    /** Pause, Resume or Stop this PM's work */
+    control: (cardId: string, what: JobControl): Promise<PmAnswer<JobControlled>> =>
       ipcRenderer.invoke('pm:control', cardId, what),
     /** the same for every PM of a project (issue 2353) */
     controlProject: (projectId: string, what: JobControl): Promise<PmAnswer<ProjectControlled>> =>
@@ -1721,6 +1723,8 @@ const api = {
     ): Promise<{ ok: true; default: DefaultAiState } | { ok: false; error: string }> =>
       ipcRenderer.invoke('ais:setDefault', providerId),
     lookAgain: (): Promise<AisSnapshot> => ipcRenderer.invoke('ais:lookAgain'),
+    /** the models an AI offers a worker session, with their effort levels; null = it could not say (issue 2344) */
+    startOffers: (ai: string): Promise<StartOffer[] | null> => ipcRenderer.invoke('ais:startOffers', ai),
     checkRegistry: (): Promise<RegistryCheckResult> => ipcRenderer.invoke('ais:checkRegistry'),
     lastRegistryCheck: (): Promise<RegistryCheckResult | null> =>
       ipcRenderer.invoke('ais:lastRegistryCheck'),

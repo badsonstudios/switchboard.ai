@@ -190,7 +190,7 @@ export interface SessionControls {
    * under, so its own `prompt-over` event can be told from every other turn's
    * (issue 2145); an engine without such ids ignores it and never sends one.
    */
-  prompt?: (text: string, attachments: readonly PromptAttachment[], promptId?: string) => boolean;
+  prompt?: (text: string, attachments: readonly PromptAttachment[], promptId?: string, goes?: () => boolean) => boolean;
   /**
    * Is this the id of a prompt `prompt` sent (`MessageEvent.echoId`)? One that
    * is not was typed somewhere else, such as on the user's phone (issue 2147).

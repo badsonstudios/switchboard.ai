@@ -6,7 +6,8 @@
 //   * it keeps hitting the same failure: "Peek", "Stop";
 //   * the app changed which conversation it is in: nothing to do but read it;
 //   * its folder brings settings of its own, which are not used: "Use them",
-//     "Leave them out".
+//     "Leave them out";
+//   * a PM started it, and what holds for it changed: the same (issue 2344).
 //
 // The first three were rows of the Events panel. Here they are where they are about, so a
 // popped-out card has them in its own window. A card that is not on screen
@@ -41,6 +42,9 @@ import { LOOK_MS } from '../lib/moved-under';
 import { peekFailureSoon } from '../lib/peek-failure';
 import { openSessionLink } from '../lib/session-link';
 import { sessionStore } from '../store/session-store';
+import { aiLook, getAisState } from '../lib/ais-store';
+import { autonomyLabel } from '../lib/autonomy';
+import { sayOfWorker, useWorkerNotice, type WorkerNotice } from '../lib/worker-notices';
 import { historyRepairLine } from './ShellNotices';
 
 const lineStyle: React.CSSProperties = {
@@ -522,6 +526,44 @@ function FolderSettings(props: {
   );
 }
 
+/** Nothing but the user writes to this one now (issue 2344). There as long as that is so: it has no button. */
+function OfHeld({ ai, pmGone, place }: { ai: string; pmGone: boolean; place: Place }): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <div data-card-notice="held" role="status" style={lineStyle}>
+      <span style={wordsStyle}>
+        <PlaceOf place={place} />
+        {t(pmGone ? 'workerNotice.heldPmGone' : 'workerNotice.held', { ai })}
+      </span>
+    </div>
+  );
+}
+
+/** What the user did to a session that a PM started, and what came of it (issue 2344). */
+function OfWorker({ cardId, notice, place }: { cardId: string; notice: WorkerNotice; place: Place }): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <div data-card-notice="worker" data-worker-notice={notice.kind} role="status" style={lineStyle}>
+      <span style={wordsStyle}>
+        <PlaceOf place={place} />
+        {notice.kind === 'limit-gone'
+          ? t('workerNotice.limitGone', { ai: aiLook(getAisState(), notice.ai, '').name })
+          : t('workerNotice.modeKept', { mode: autonomyLabel(t, notice.mode, false) })}
+      </span>
+      <button
+        type="button"
+        className="notice-btn"
+        data-notice-got-it="worker"
+        aria-label={t('workerNotice.gotIt')}
+        onClick={() => sayOfWorker(cardId, null)}
+        style={buttonStyle(false)}
+      >
+        {t('events.gotIt')}
+      </button>
+    </div>
+  );
+}
+
 export interface CardNoticesProps {
   cardId: string;
   title: string;
@@ -584,7 +626,14 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
   const moved = useHistoryRepairs().filter((n) => n.cardId === cardId);
   const ids = moved.map((n) => n.id).join('\n');
   const folder = useFolderSettings().filter((n) => n.cardId === cardId);
-  const of = rows.length + moved.length + folder.length;
+  const heldOn = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.getCardHeldOn(cardId));
+  const pmGone = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isCardHeldForGood(cardId));
+  const said = useWorkerNotice(cardId);
+  // that the limit is gone is said by the other one too
+  const ofWorker = heldOn && said?.kind === 'limit-gone' ? undefined : said;
+  const first = heldOn ? 1 : 0;
+  const above = first + (ofWorker ? 1 : 0);
+  const of = above + rows.length + moved.length + folder.length;
   const box = React.useRef<HTMLDivElement | null>(null);
   const { noRoom, look } = useNoRoom(box, of > 0);
   // the mark the user pressed goes when the notices are back: they are where it leads
@@ -609,7 +658,7 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
   React.useLayoutEffect(() => {
     const el = box.current;
     if (el && (newest?.dispatch?.outcome === 'delivered' || !el.matches(':hover, :focus-within'))) el.scrollTop = 0;
-  }, [newest?.id]);
+  }, [newest?.id, ofWorker, heldOn]);
 
   if (of === 0) return null;
   const list = (
@@ -623,9 +672,12 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
       tabIndex={0}
       style={{ ...boxStyle(props.asking), ...(noRoom ? { display: 'none' } : {}) }}
     >
+      {heldOn && <OfHeld ai={heldOn} pmGone={pmGone} place={{ at: 1, of }} />}
+      {/* the answer to what the user just did here */}
+      {ofWorker && <OfWorker cardId={cardId} notice={ofWorker} place={{ at: first + 1, of }} />}
       {rows.map((e, i) =>
         e.dispatch ? (
-          <ReturnedReview key={e.id} eventId={e.id} result={e.dispatch} place={{ at: i + 1, of }} />
+          <ReturnedReview key={e.id} eventId={e.id} result={e.dispatch} place={{ at: above + i + 1, of }} />
         ) : e.looping ? (
           <GoingInCircles
             key={e.id}
@@ -633,13 +685,13 @@ export function CardNotices(props: CardNoticesProps): React.JSX.Element | null {
             liveId={e.sessionId}
             looping={e.looping}
             title={title}
-            place={{ at: i + 1, of }}
+            place={{ at: above + i + 1, of }}
             showConversation={props.showConversation}
           />
         ) : null
       )}
       {moved.map((n, i) => (
-        <ConversationChanged key={n.id} notice={n} place={{ at: rows.length + i + 1, of }} />
+        <ConversationChanged key={n.id} notice={n} place={{ at: above + rows.length + i + 1, of }} />
       ))}
       {folder.map((n) => (
         <FolderSettings key={n.id} notice={n} place={{ at: of, of }} reopen={props.reopen} />

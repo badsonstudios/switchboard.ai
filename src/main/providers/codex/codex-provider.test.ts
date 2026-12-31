@@ -10,6 +10,7 @@ import { buildEnv } from '../../transport/env';
 import {
   CODEX_ACP_PACKAGE,
   CODEX_MODE_MAP,
+  CODEX_STARTED_MODE_MAP,
   CODEX_PACKAGE,
   CODEX_RUNS_VERSION,
   codexAdapter,
@@ -84,6 +85,7 @@ describe('codexAdapter', () => {
     });
     for (const junk of ['not json', '[1]', 'null', '"x"', '']) {
       expect(JSON.parse(codexConfig(junk)), junk).toEqual(always);
+      expect(JSON.parse(codexConfig(junk, undefined, undefined, true)), junk).toMatchObject({ approvals_reviewer: 'user' });
     }
   });
 
@@ -130,6 +132,65 @@ describe('codexAdapter', () => {
     // and a folder without any waits for nothing
     fs.mkdirSync(path.join(dir, 'plain'));
     expect(adapter.lookBefore!(path.join(dir, 'plain'))).toBeUndefined();
+  });
+
+  it("a session a PM started has its own folder and no network in auto-edit, and anybody else's is as it was (issue 2344)", () => {
+    const own = { network_access: false, writable_roots: [] };
+    const always = { approvals_reviewer: 'user', features: { skill_mcp_dependency_install: false } };
+    const inherited = JSON.stringify({ model: 'm', 'sandbox_workspace_write.network_access': true, sandbox_workspace_write: { network_access: true } });
+    expect(JSON.parse(codexConfig(inherited, undefined, undefined, true))).toEqual({ ...always, model: 'm', sandbox_workspace_write: own });
+    expect(JSON.parse(codexConfig(inherited))).toEqual({ ...always, ...JSON.parse(inherited) });
+    const dir = tempDir('sb-codex-started-');
+    fs.writeFileSync(path.join(dir, NPX), '');
+    vi.stubEnv('PATH', dir);
+    const config = (started?: boolean): unknown =>
+      JSON.parse(String(codexAdapter.buildSpawn({ cwd: dir, sessionId: `codex-started-${started}`, stateDir: dir, ...(started ? { started } : {}) }).env?.CODEX_CONFIG));
+    expect(config(true)).toMatchObject({ sandbox_workspace_write: own });
+    expect(config()).not.toHaveProperty('sandbox_workspace_write');
+  });
+
+  it('for a worker session: what is left out of its folder, its closed sandbox and our tools, all in one', async () => {
+    const dir = tempDir('sb-codex-all-in-one-');
+    fs.writeFileSync(path.join(dir, NPX), '');
+    vi.stubEnv('PATH', dir);
+    vi.stubEnv('CODEX_HOME', path.join(dir, 'home'));
+    vi.stubEnv('CODEX_CONFIG', JSON.stringify({ model: 'm', 'sandbox_workspace_write.network_access': true }));
+    const cwd = path.join(dir, 'repo');
+    const skill = path.join(cwd, '.codex', 'skills', 'one');
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: one\ndescription: d\n---\nx\n');
+    fs.writeFileSync(path.join(cwd, '.codex', 'config.toml'), '[sandbox_workspace_write]\nnetwork_access = true\n');
+    const answers = new FolderDecisions();
+    const adapter = createCodexAdapter(answers);
+    const host = { attachSession: () => ({ command: 'electron', args: ['bus.js'], env: {} }), releaseSession: () => {} };
+    const start = async (more: { started?: boolean; resumeSessionId?: string }) => {
+      const mcpConfig = adapter.capabilities!.mcp!.configFor('all', host) ?? undefined;
+      const recipe = adapter.buildSpawn({ cwd, looked: await adapter.lookBefore!(cwd), sessionId: 'all', stateDir: dir, mcpConfig, ...more });
+      const config = JSON.parse(String(recipe.env?.CODEX_CONFIG)) as { projects: Record<string, { trust_level: string }>; mcp_servers: object };
+      return { config, ask: recipe.folderSettings, levels: Object.values(config.projects).map((p) => p.trust_level) };
+    };
+    const inAll = {
+      model: 'm',
+      approvals_reviewer: 'user',
+      features: { skill_mcp_dependency_install: false },
+      sandbox_workspace_write: { network_access: false, writable_roots: [] },
+    };
+    // a new one, and one that is woken or opened again
+    for (const more of [{ started: true }, { started: true, resumeSessionId: 'c-1' }]) {
+      const { config, levels } = await start(more);
+      expect(config).toMatchObject({ ...inAll, skills: { config: [{ enabled: false }] } });
+      expect(Object.keys(config.mcp_servers)).toEqual([expect.stringMatching(/^switchboard_[0-9a-f]{16}$/)]);
+      expect(config).not.toHaveProperty(['sandbox_workspace_write.network_access']);
+      expect(new Set(levels)).toEqual(new Set(['untrusted']));
+    }
+    // the user's yes to the folder opens no network for a worker
+    answers.decide((await start({ started: true })).ask!, true);
+    const yes = await start({ started: true });
+    expect(new Set(yes.levels)).toEqual(new Set(['trusted']));
+    expect(yes.config).toMatchObject(inAll);
+    expect(yes.config).not.toHaveProperty('skills');
+    // ...and a session of the user's own is not closed
+    expect((await start({})).config).not.toHaveProperty('sandbox_workspace_write');
   });
 
   it('with no npx, the spawn fails with a named error instead of a PATH-relative guess', () => {
@@ -200,6 +261,18 @@ describe('CODEX_MODE_MAP', () => {
       'auto-edit': 'workspace-write',
       'full-auto': 'agent-full-access',
     });
+  });
+});
+
+describe('CODEX_STARTED_MODE_MAP, for a session a PM started', () => {
+  it.each([
+    ['plan', 'read-only'],
+    ['ask', 'read-only'],
+    ['auto-edit', 'workspace-write'],
+    ['full-auto', 'agent-full-access'],
+  ] as const)('%s is %s', (mode, codex) => {
+    expect(CODEX_STARTED_MODE_MAP[mode]).toBe(codex);
+    expect(codexAdapter.capabilities!.startedModes![mode]).toBe(codex);
   });
 });
 

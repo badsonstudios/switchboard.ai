@@ -583,8 +583,8 @@ contract differs in three ways, each deliberate:
     `npx`, nothing registers.
   - **Details:** design record §4 "As built, item 07".
   - **As built (issue 2430, 2026-12-30): the groundwork for worker sessions on it.** Measured in
-    `spike/findings/2343-other-ais.md`; issue 2344 lets a PM ask for one, and until then only a test hook
-    starts one, and the user can move one there with the AI chip.
+    `spike/findings/2343-other-ais.md`. How a PM asks for one is §5.40, "As built (issue 2344)"; the user can move
+    one there with the AI chip.
     - *Our server has a private name on Codex*, `switchboard_` and 16 random characters, new at each start of a
       session (`bus/private-server-name.ts`). Codex keeps approvals by server name. The ACP engine puts any such
       name back to "switchboard", by its shape, in everything a person or another session reads; a command or a
@@ -599,16 +599,19 @@ contract differs in three ways, each deliberate:
       so those go in front of the next prompt once. An agent without `systemPrompt` gets them in front of the
       first message.
     - *A no ends Codex's turn*, with the same words as a Stop. Only the engine can tell the two apart:
-      `turn-end` carries `refused` when a no that the app passed on was the last thing of the turn. In a session a
+      `turn-end` carries `refused` when a no that the app passed on was the last thing of the turn. Codex asks about
+      two commands of one step together, and one no ends the turn whatever the other question gets, so only a yes to a
+      question that came later takes the no back (seen, `spike/findings/2344-codex-models.md`). In a session a
       PM started, `sessions/worker-refusals.ts` then tells it to go on without it or to report, in the same
       breath, so the session never looks finished in between. After a second one in a row the PM is told and the session
       hears no more. What is owed is on the card (`StartedBy.refused`) and comes off it before it is sent, so
       a restart can lose a message and never repeats one. Nothing goes to a session that has reported, that the
       user has taken over or stopped, or whose work is paused (then it waits).
-    - *Modes:* `ProviderCapabilities.startedModes` says what each mode is in a session a PM started. On Codex
-      plan, ask and auto-edit are `read-only`, because `workspace-write` runs commands and edits without a
-      question; auto-edit's row is the one value to change (`CODEX_STARTED_MODE_MAP`). An AI without a table takes
-      full-auto only. `sessions/started-modes.ts` caps such a session at its PM's mode, at each start and each
+    - *Modes:* `ProviderCapabilities.startedModes` says what each mode is in a session a PM started
+      (`CODEX_STARTED_MODE_MAP`). On Codex plan and ask are `read-only`, because `workspace-write` runs commands
+      and edits without a question. Auto-edit is `workspace-write` (the owner's call, 2026-12-30): it may change files and
+      run offline commands in its own folder; a commit, a push and the internet are still a question, since that
+      sandbox keeps `.git` and the network closed. An AI without a table takes full-auto only. `sessions/started-modes.ts` caps such a session at its PM's mode, at each start and each
       change, and follows the PM down.
     - *Its brief* (`pm/prompts.ts`) names the tools it has, the project's rules by file where the AI does not
       read them itself, the first command that can hang on Windows, and what a no does. Claude's words did not
@@ -8184,6 +8187,46 @@ settled so:
 - **What a wake costs:** no tokens for the start. The first message after the prompt cache has run
   out (5 minutes, or an hour) writes the conversation into it again, at 1.25 or 2 times the price of input in place of
   0.1. A session that stayed open that long pays the same.
+
+**As built (issue 2344, 2026-12-30): a PM starts a worker session on another AI.** On the groundwork of issue
+2430 (§5.3, Codex). A PM itself still runs on Claude.
+
+- **Which AI** is decided in one place (`StartedSessions.start`): the one named in `start_session`'s `ai`; else, for a
+  new try or more work on an item, the one its last session was on; else the worker default of the job; else Claude.
+  Nothing falls back: an AI that cannot be used is a refusal that lists the ones that can. The PM is told, in
+  its brief and in the tool, to name one only when the user did.
+- **What can be used** is what Settings ▸ AIs lists (`sessions/worker-ais.ts`): set up here, and not known to be missing or
+  signed out. An answer older than a minute is asked again, for a start on that AI only. A start on Claude reads none
+  of it. An answer of "unknown" is no refusal, because an AI added by hand can never say more.
+- **Models and efforts** come from the AI (`ProviderCapabilities.startOffers`; Codex: `model/list` of its own app
+  server, no turn, kept for a minute; `spike/findings/2344-codex-models.md`), else from a running session of it.
+- **The choice in Settings** is `ModelChoice.ai`, absent for Claude, on `worker` and `light` and never on `pm`. Changing the
+  AI drops the model and effort of the old one. A project's rules name it in words (`- Worker AI: Codex`), because ids differ
+  between two people's Settings; a name nobody knows here is kept, and refused at the start.
+- **The modes** are the table of issue 2430. An AI without one is for a PM in full-auto only, and is greyed where
+  a default is chosen: a setting cannot know the mode of the PM that will use it.
+- **Commands that begin with a slash are Claude's.** The start is refused, and a finish command is not sent to an item
+  whose session is on another AI: the item waits for the user.
+- **`ItemSession.ai`** records the AI of each session of an item, and follows the card when the user moves it. The board
+  draws it (`PmBoard`), and `read_job` says it once a job has a session on another AI than Claude.
+- **The start names the AI.** When it is not Claude and comes from the worker default, the light option or the project's
+  rules, a start without `ai` is refused once with the words to pass it, so that the user reads it in the question about
+  the start. A retry, a wake and a restart stay on the AI the session has, and are not asked.
+- **A project's rule counts for the light option too**, and is copied into the job (`JobOverrides.workerAi`) whether or not it is
+  what Settings says at that moment: Settings can change under a running job, the rule may not.
+- **Held** (`sessions/held-workers.ts`): a session on an AI without a table, while its PM is not in full-auto. Nothing of the
+  PM's or the app's goes in (one door, `submitForApp`, asked again when a queued message's turn comes), and
+  `sessions:create` answers `pm-stricter`. The user may write to one that runs, and moving one there starts it that once.
+  Whether the PM is in full-auto is read from its live session, else from its card. The PM is told once, kept on the card
+  (`StartedBy.toldHeld`), after five seconds, so that stepping through the modes costs no turn. A started session whose AI is
+  gone from Settings answers `ai-missing`; the name comes from the card (`StartedBy.ai`), since nobody can be asked for it
+  any more. A user's own session still falls back to the default AI there (`start-plan.ts`).
+  A held one is not asked by Stop, and is named instead (`JobControlled.held`): `StartedSessions.tell` would queue the
+  words and answer true. With its PM's card gone (`pmGone`), the card offers another AI only.
+- **A worker session that is moved** keeps the words of its start command, with a part for the new AI; one without a
+  command gets the words of one that was started there (`movedWords`) as its standing instructions
+  at its first start on the new AI, and keeps them, so that a shortened conversation does not lose them. When the new AI
+  cannot be limited, or a mode is not taken, its card says so (`worker-notices.ts`).
 
 **As built (issue 2355, 2026-12-27; design in issue 2350 part 4, settles issue 2328):** a PM
 works on the branch it is on. It goes before step 9 and step 12 where they say that items

@@ -189,9 +189,10 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   work** is now only for work that is paused. (Issue 2380)
 - **The bottom bar shows the Codex your sessions run**, not the one you installed. Hover it to see
   the installed one too, when it is a different version. (Issue 2155)
-- **A worker session on Codex never has more permission than its PM.** In ask, plan and auto-edit it asks you
-  before it changes a file, commits, pushes or uses the internet, also if you moved it to Codex yourself. Your
-  own Codex sessions work as before. (Issue 2430)
+- **A worker session on Codex never has more permission than its PM.** In ask and plan it asks you before it
+  changes a file, commits, pushes or uses the internet, also if you moved it to Codex yourself. In auto-edit it
+  changes files and runs commands in its own folder by itself, and asks about the rest. Your own Codex sessions
+  work as before. (Issue 2430)
 - **Switchboard no longer keeps "WMI Provider Host" busy.** It listed every program on your computer once a
   minute, for its own log, and on Windows that made WMI Provider Host work for seconds each time. Now it does so
   only when switchboard itself was slow, ten minutes apart at least, or when you report a problem, and in a way that
@@ -203,6 +204,24 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
 
 ### Added
 
+- **A PM can start a worker session on another AI, such as Codex.** Ask for it: "do ticket 14 with Codex",
+  "let Codex review this one". It works for an item, for a review and for a whole job, with the models and
+  efforts of that AI. The PM never picks another AI by itself. If the one you asked for is not installed or not
+  signed in, nothing is started, and it tells you which ones you can use. (Issue 2344)
+- **Your worker default can be another AI too**, in **Settings ▸ PM sessions**, and for one project in its
+  **Project rules**. Until you change it, it is Claude, as before. The light option has a choice of its own. (Issue 2344)
+- **A worker session on Codex asks you before each commit, each push and anything on the internet**, unless its
+  PM is in full-auto. In ask and plan it also asks before it changes a file; in auto-edit it changes files and
+  runs commands in its own folder by itself. A question nobody answers for five minutes is a no. (Issue 2344)
+- **An AI you added by hand can only be started by a PM in full-auto**, because Switchboard cannot limit what it does
+  without asking. Take the PM out of full-auto, and its sessions there get no more messages from it and are not started
+  again. Each card says why, with a button to choose another AI. (Issue 2344)
+- **A worker session whose AI you removed from Settings no longer starts on another AI.** Its card says which AI it
+  was and lets you choose. (Issue 2344)
+- **The board shows which AI is at work on an item**, by its icon. (Issue 2344)
+- **A worker session you move to another AI is told how to work as one**, after a long conversation too. If you
+  move it to an AI that Switchboard cannot limit, or pick a mode that its PM does not have, its card says what that
+  means. (Issue 2344)
 - **Finished worker sessions go to sleep, so a long job no longer fills your computer's memory.** A worker
   session that has reported and has nothing to do for 15 minutes has its programs ended. Its row says
   **sleeping**, and its conversation stays. It wakes by itself when its PM sends it more work, or when you

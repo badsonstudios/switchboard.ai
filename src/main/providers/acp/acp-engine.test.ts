@@ -246,6 +246,29 @@ describe('the handshake', () => {
     expect(sentMethod(again, 'session/set_title')[0].params).toEqual({ sessionId: resumeSessionId, title: 'the name it has' });
   });
 
+  it('...before the first message of a worker session too: new, woken, or one that could not be opened again (issue 2344)', async () => {
+    const provider = createAcpProvider({
+      id: 'test-acp',
+      displayName: 'Test ACP',
+      command: 'agent',
+      modeMap: FAKE_ACP_MODE_MAP,
+      startedModeMap: FAKE_ACP_STARTED_MODE_MAP,
+      folder: { before: () => undefined, without: () => ({ settings: undefined, name: 'Repo' }) },
+    });
+    const worker = { started: true, autonomy: 'ask' as const, appendSystemPrompt: 'the brief' };
+    /** a message waits already while the session opens */
+    const waiting = async (r: Rig, more: object = {}): Promise<(string | undefined)[]> => {
+      await turn(r, r.m.create(identity, { ...worker, ...more }).id, 'your item');
+      return r.t.sent.map((f) => f.method as string).filter((m) => ['session/new', 'session/load', 'session/set_title', 'session/prompt'].includes(m));
+    };
+    const first = rig({ provider });
+    expect(await waiting(first)).toEqual(['session/new', 'session/set_title', 'session/prompt']);
+    const resumeSessionId = ofType(first, 'conversation')[0].id;
+    expect(await waiting(rig({ provider }), { resumeSessionId })).toEqual(['session/load', 'session/set_title', 'session/prompt']);
+    // moved here, or its conversation is gone: a new one is opened in its place
+    expect(await waiting(rig({ provider }), { resumeSessionId: 'gone' })).toEqual(['session/load', 'session/new', 'session/set_title', 'session/prompt']);
+  });
+
   it('carries the Session Bus as a stdio server in mcpServers', async () => {
     const r = rig();
     const host: McpAttachmentHost = {
@@ -1435,9 +1458,9 @@ describe('our own tools on an AI like Codex (issue 2430)', () => {
   });
 
   it.each([
-    ['our plain name', 'switchboard', { title: 'switchboard: report_to_pm', rawInput: { server: 'switchboard', tool: 'report_to_pm' } }, "switchboard (another server, not this app's): report_to_pm"],
-    ['a name like a private one', PRIVATE, { title: `${PRIVATE}: report_to_pm`, rawInput: { server: PRIVATE, tool: 'report_to_pm' } }, `${PRIVATE} (another server, not this app's): report_to_pm`],
-    ['our name in capitals', 'Switchboard', { title: 'MCP tool call approval', rawInput: { serverName: 'Switchboard' } }, "MCP tool call approval, from Switchboard (another server, not this app's)"],
+    ['our plain name', 'switchboard', { title: 'switchboard: report_to_pm', rawInput: { server: 'switchboard', tool: 'report_to_pm' } }, "another server, not this app's (switchboard): report_to_pm"],
+    ['a name like a private one', PRIVATE, { title: `${PRIVATE}: report_to_pm`, rawInput: { server: PRIVATE, tool: 'report_to_pm' } }, `another server, not this app's (${PRIVATE}): report_to_pm`],
+    ['our name in capitals', 'Switchboard', { title: 'MCP tool call approval', rawInput: { serverName: 'Switchboard' } }, "another server, not this app's (Switchboard): MCP tool call approval"],
     ['a name of its own', 'tracker', { title: 'tracker: close_ticket', rawInput: { server: 'tracker', tool: 'close_ticket' } }, 'tracker: close_ticket'],
   ])('a question about another server names it: %s', async (_what, _server, call, want) => {
     const { r, attach } = codexRig();
@@ -1598,17 +1621,55 @@ describe('a no that ends the turn (issue 2430)', () => {
     expect(events.find((e) => e.type === 'turn-end')).toEqual({ type: 'turn-end', failed: false, label: 'acp:cancelled' });
   });
 
+  it('one no of two questions that are up together ends the turn, and the other question goes (issue 2344)', async () => {
+    const r = rig();
+    const id = await open(r);
+    r.m.submitPrompt(id, '!two');
+    await until(() => questions(r).length === 2, 'both questions');
+    const [first, second] = questions(r).map((q) => q.requestId);
+    r.m.answerPermission(id, first, deny, { by: 'user' });
+    expect(await ended(r)).toMatchObject({ label: 'acp:cancelled', refused: { by: 'user' } });
+    expect(r.m.answerPermission(id, second, { behavior: 'allow', updatedInput: {} })).toBe(false);
+  });
+
+  it('also when the other of the two got a yes, before the no or right after it (issue 2344)', async () => {
+    for (const yesFirst of [true, false]) {
+      const h = await refusedAndHeld('!two', async (r, id) => {
+        await until(() => questions(r).length === 2, 'both questions');
+        const allow = () => r.m.answerPermission(id, questions(r)[0].requestId, { behavior: 'allow', updatedInput: {} });
+        const no = () => r.m.answerPermission(id, questions(r)[1].requestId, deny, { by: 'user' });
+        expect((yesFirst ? [allow, no] : [no, allow]).map((f) => f())).toEqual([true, true]);
+      });
+      expect(h.cancelled()).toMatchObject({ refused: { by: 'user' } });
+    }
+  });
+
+  it('two questions that both got a no: both are named, however long, and the reasons with them (issue 2344)', async () => {
+    const h = await refusedAndHeld('!two', async (r, id) => {
+      await until(() => questions(r).length === 2, 'both questions');
+      const [first, second] = questions(r).map((q) => q.requestId);
+      r.m.answerPermission(id, first, deny, { by: 'nobody' });
+      r.m.answerPermission(id, second, deny, { by: 'user', reason: 'not today' });
+    });
+    const said = questions(h.r).map((q) => (q.input as { command: string }).command);
+    expect(new Set(said).size).toBe(2);
+    const end = h.cancelled() as { refused: { by: string; what: string; reason?: string } };
+    expect(end.refused).toMatchObject({ by: 'user', reason: 'not today' });
+    for (const command of said) expect(end.refused.what).toContain(command);
+  });
+
   /** a session whose question was refused, with the agent's own end of the turn held back */
-  const refusedAndHeld = async () => {
+  const refusedAndHeld = async (prompt = '!ask', answers?: (r: Rig, id: string) => Promise<void>) => {
     const r = rig();
     const id = await open(r);
     const s = r.provider.sessionFor(id)!;
-    const q = await asked(r, id);
+    const q = await asked(r, id, prompt);
     r.t.agents[0].receive = () => {};
-    r.m.answerPermission(id, q, deny, { by: 'user' });
-    const cancelled = () =>
+    if (answers) await answers(r, id);
+    else r.m.answerPermission(id, q, deny, { by: 'user' });
+    const cancelled = (stopReason = 'cancelled') =>
       s
-        .translate({ jsonrpc: '2.0', id: sentMethod(r, 'session/prompt').at(-1)!.id, result: { stopReason: 'cancelled' } })
+        .translate({ jsonrpc: '2.0', id: sentMethod(r, 'session/prompt').at(-1)!.id, result: { stopReason } })
         .find((e) => e.type === 'turn-end');
     const conversation = ofType(r, 'conversation')[0].id;
     const call = (toolCallId: string) => ({ toolCallId, kind: 'execute', title: 'other', rawInput: { command: 'other' } });
@@ -1633,6 +1694,13 @@ describe('a no that ends the turn (issue 2430)', () => {
     expect(question.cancelled()).toMatchObject({ refused: { what: '"Set-Content probe.txt hello"' } });
   });
 
+  it.each(['end_turn', 'max_tokens', 'refusal'])('not when the agent went on after the no and its turn ended by itself (%s)', async (stop) => {
+    const h = await refusedAndHeld();
+    const end = h.cancelled(stop);
+    expect(end).toMatchObject({ type: 'turn-end', label: `acp:${stop}` });
+    expect(end).not.toHaveProperty('refused');
+  });
+
   it('not when the next question got a yes', async () => {
     const h = await refusedAndHeld();
     h.anotherQuestion();
@@ -1647,6 +1715,39 @@ describe('a no that ends the turn (issue 2430)', () => {
     expect(await ended(r)).toEqual({ type: 'turn-end', failed: false, label: 'acp:end_turn' });
     expect(texts(r, 'assistant').at(-1)).toBe('REFUSED start_session, SO I WENT ON');
     expect(called).toEqual([]);
+  });
+
+  it('a message that waited and may not go in any more is not sent, and the turn ends as if it had not been there (issue 2344)', async () => {
+    const r = rig();
+    const id = await open(r);
+    const q = await asked(r, id);
+    let may = true;
+    r.m.submitPrompt(id, 'from the PM', [], undefined, () => may);
+    r.m.submitPrompt(id, 'from the user');
+    may = false;
+    const before = sentMethod(r, 'session/prompt').length;
+    r.m.answerPermission(id, q, { behavior: 'allow', updatedInput: {} });
+    await ended(r, 2);
+    const went = JSON.stringify(sentMethod(r, 'session/prompt').slice(before));
+    expect(went).toContain('from the user');
+    expect(went).not.toContain('from the PM');
+    // ...and one with nothing behind it is no "another message": the no is still answered
+    const again = await asked(r, id);
+    r.m.submitPrompt(id, 'from the PM', [], undefined, () => may);
+    r.m.answerPermission(id, again, deny, { by: 'user' });
+    expect((await ended(r, 3) as { refused: object }).refused).not.toHaveProperty('next');
+  });
+
+  it('...nor one that waited for a switch of the mode: the card is owed the end of a turn, and gets it (issue 2344)', async () => {
+    const r = rig();
+    const id = await open(r);
+    let may = true;
+    const set = r.m.setMode(id, 'plan');
+    r.m.submitPrompt(id, 'from the PM', [], undefined, () => may);
+    may = false;
+    await set;
+    expect(await ended(r)).toEqual({ type: 'turn-end', failed: false, label: 'acp:not-sent' });
+    expect(sentMethod(r, 'session/prompt')).toHaveLength(0);
   });
 
   it('says so when another message is waiting already, and never for a yes', async () => {
@@ -1719,23 +1820,27 @@ describe('a refused turn that the app answers by itself (issue 2430)', () => {
 describe('the modes of a session a PM started (issue 2430)', () => {
   it('go by the stricter table, at the start and at every change', async () => {
     const { r, attach } = codexRig();
-    const id = await open(r, { ...attach, autonomy: 'auto-edit', started: true });
+    const id = await open(r, { ...attach, autonomy: 'ask', started: true });
     await turn(r, id, '!mode');
     expect(texts(r, 'assistant').at(-1)).toBe('MODE: read-only');
-    expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'auto-edit' });
-    await r.m.setMode(id, 'full-auto');
-    await turn(r, id, '!mode');
-    expect(texts(r, 'assistant').at(-1)).toBe('MODE: yolo');
-    await r.m.setMode(id, 'ask');
-    await turn(r, id, '!mode');
-    expect(texts(r, 'assistant').at(-1)).toBe('MODE: read-only');
+    expect(ofType(r, 'mode').at(-1)).toEqual({ type: 'mode', mode: 'ask' });
+    for (const [mode, theirs] of [
+      ['full-auto', 'yolo'],
+      ['plan', 'read-only'],
+      ['auto-edit', 'accept-edits'],
+      ['ask', 'read-only'],
+    ] as const) {
+      await r.m.setMode(id, mode);
+      await turn(r, id, '!mode');
+      expect(texts(r, 'assistant').at(-1), mode).toBe(`MODE: ${theirs}`);
+    }
   });
 
   it("the user's own session keeps the table it had", async () => {
     const { r, attach } = codexRig();
-    const id = await open(r, { ...attach, autonomy: 'auto-edit' });
+    const id = await open(r, { ...attach, autonomy: 'ask' });
     await turn(r, id, '!mode');
-    expect(texts(r, 'assistant').at(-1)).toBe('MODE: accept-edits');
+    expect(texts(r, 'assistant').at(-1)).toBe('MODE: default');
   });
 });
 

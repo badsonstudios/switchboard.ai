@@ -1654,6 +1654,8 @@ export function App(): React.JSX.Element {
             ...(c.unread ? { unread: c.unread } : {}),
             ...(c.owed ? { owed: c.owed } : {}),
             ...(c.scheduled ? { scheduled: true as const } : {}),
+            ...(c.heldOn ? { heldOn: c.heldOn } : {}),
+            ...(c.heldPmGone ? { heldPmGone: true as const } : {}),
             autoKey: c.autoKey,
             repoKey: c.repoKey,
             ...(c.workFolder ? { workFolder: c.workFolder } : {}),

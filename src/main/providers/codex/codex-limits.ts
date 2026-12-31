@@ -18,9 +18,8 @@
 // THE RULES: fail-open (any failure is `undefined`, never a throw, never a
 // made-up 0%), at most ONE read in flight (callers share it), and a short cache
 // so a burst of turn ends costs one child process, not one each.
-import { errorText } from '../../../shared/error-text';
 import type { PlanLimitWindow } from '../../../shared/usage-report';
-import type { AppServerAnswer } from './codex-app-server';
+import { cachedCodexRead, type CodexReadDeps } from './cached-read';
 import { askAppServer } from './codex-app-server';
 import { codexInstalled } from './codex-detect';
 
@@ -72,58 +71,26 @@ export function parseRateLimits(result: unknown): CodexLimitWindow[] | undefined
   return out.length ? out : undefined;
 }
 
-export interface LimitsReaderDeps {
-  /** the `codex` CLI, or null when it is not installed */
-  cliPath?: () => string | null;
-  ask?: (cliPath: string) => Promise<AppServerAnswer>;
-  now?: () => number;
-  ttlMs?: number;
-  log?: (msg: string) => void;
-}
+export type LimitsReaderDeps = CodexReadDeps;
 
 /**
  * A reader: call it as often as you like; it reads at most once per TTL and
  * never twice at once. Resolves `undefined` whenever there is nothing to show.
+ * A failure is kept as long as an answer: a logged-out or missing Codex is not
+ * asked again on every turn end.
  */
 export function createLimitsReader(deps: LimitsReaderDeps = {}): () => Promise<CodexLimitWindow[] | undefined> {
-  const cliPath = deps.cliPath ?? (() => codexInstalled());
-  const ask = deps.ask ?? ((cli: string) => askAppServer(cli, 'account/rateLimits/read', undefined));
-  const now = deps.now ?? Date.now;
-  const ttl = deps.ttlMs ?? LIMITS_TTL_MS;
-  let cached: { at: number; value: CodexLimitWindow[] | undefined } | undefined;
-  let inFlight: Promise<CodexLimitWindow[] | undefined> | undefined;
-
-  return () => {
-    if (cached && now() - cached.at < ttl) return Promise.resolve(cached.value);
-    if (inFlight) return inFlight;
-    const read = (async () => {
-      let value: CodexLimitWindow[] | undefined;
-      try {
-        const cli = cliPath();
-        if (cli) {
-          const answer = await ask(cli);
-          if (answer.ok) value = parseRateLimits(answer.result);
-          else deps.log?.(`codex limits not read: ${answer.reason}`);
-        }
-      } catch (err) {
-        deps.log?.(`codex limits not read: ${errorText(err)}`);
-        value = undefined;
-      }
-      // a failure is cached too: a logged-out or missing Codex is not asked
-      // again on every turn end
-      cached = { at: now(), value };
-      return value;
-    })();
-    // Cleared AFTER the read settles, and only if it is still this read. A
-    // read that never awaits (no CLI) runs to the end before `read` is even
-    // assigned, so clearing from inside would leave a settled promise in the
-    // slot for ever — and every later call, past the cache, would get it.
-    inFlight = read;
-    void read.finally(() => {
-      if (inFlight === read) inFlight = undefined;
-    });
-    return read;
-  };
+  const ttlMs = deps.ttlMs ?? LIMITS_TTL_MS;
+  return cachedCodexRead({
+    what: 'codex limits',
+    cliPath: deps.cliPath ?? (() => codexInstalled()),
+    ask: deps.ask ?? ((cli) => askAppServer(cli, 'account/rateLimits/read', undefined)),
+    parse: parseRateLimits,
+    now: deps.now ?? Date.now,
+    ttlMs,
+    emptyTtlMs: ttlMs,
+    ...(deps.log ? { log: deps.log } : {}),
+  });
 }
 
 function obj(v: unknown): Record<string, unknown> | undefined {

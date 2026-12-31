@@ -30,6 +30,8 @@ export const START_NAME_ARG = 'name';
 export const START_PROMPT_ARG = 'prompt';
 export const START_MODEL_ARG = 'model';
 export const START_EFFORT_ARG = 'effort';
+/** the AI a started session runs on, by its name (issue 2344) */
+export const START_AI_ARG = 'ai';
 /** the permission mode a started session begins in (issue 1824) */
 export const START_MODE_ARG = 'mode';
 /** A model or effort name, at most: longer is not a name. */
@@ -85,6 +87,16 @@ export interface StartedBy {
   yours?: true;
   /** its turn ended because something was refused (issue 2430). Gone once a turn of it ends by itself */
   refused?: WorkerRefused;
+  /** the AI it was last on, other than Claude: its name goes with it when it is taken out of the settings (issue 2344) */
+  ai?: { id: string; name: string };
+  /** its PM has been told that nothing but the user may set it going (`HeldWorkers`). Gone once that is over */
+  toldHeld?: true;
+}
+
+function aiOf(raw: unknown): StartedBy['ai'] {
+  const r = raw as Record<string, unknown> | null | undefined;
+  if (typeof r !== 'object' || r === null || typeof r.id !== 'string' || typeof r.name !== 'string') return undefined;
+  return r.id === '' || r.name === '' ? undefined : { id: r.id.slice(0, 200), name: r.name.slice(0, 200) };
 }
 
 /** What `WorkerRefused` keeps of a thing that was refused, at most. */
@@ -232,6 +244,7 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
   if (typeof r.cardId !== 'string' || r.cardId === '' || r.cardId.length > 200) return undefined;
   if (typeof r.name !== 'string' || typeof r.at !== 'string') return undefined;
   const refused = workerRefusedOf(r.refused);
+  const ai = aiOf(r.ai);
   return {
     cardId: r.cardId,
     name: r.name.slice(0, START_NAME_MAX * 2),
@@ -243,6 +256,8 @@ export function startedByOf(raw: unknown): StartedBy | undefined {
     ...(r.noTask === true ? { noTask: true as const } : {}),
     ...(r.yours === true ? { yours: true as const } : {}),
     ...(refused ? { refused } : {}),
+    ...(ai ? { ai } : {}),
+    ...(r.toldHeld === true ? { toldHeld: true as const } : {}),
   };
 }
 
@@ -261,6 +276,11 @@ export function workerPreamble(starterName: string, task = 'to do the task above
     'without it tells it nothing. Do not report progress, and do not report twice. If you need a ' +
     'decision or an approval, ask the user in the normal way; the user sees this session like any other.]'
   );
+}
+
+/** A command is Claude's, wherever it is written (issue 2344). */
+export function onlyOnClaude(command: string): string {
+  return `The command /${command} only works on Claude Code.`;
 }
 
 /**

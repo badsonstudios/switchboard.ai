@@ -5,6 +5,7 @@
 //
 // PURE. `activityOf` reads the newest blocks; `nowOf` decides which fact wins.
 import type { FeedBlockDto } from './feed';
+import type { ItemSession } from '../../../shared/pm';
 import type { BoardRow } from '../../../shared/pm-board';
 
 export type ActivityKind =
@@ -82,7 +83,7 @@ export interface NowLine {
 }
 
 /** The session the item is with now: the reviewer while one is on it, else the worker session. */
-export const sessionOnItem = (row: BoardRow): { cardId: string; name: string } | undefined => row.reviewer ?? row.worker;
+export const sessionOnItem = (row: BoardRow): Pick<ItemSession, 'cardId' | 'name' | 'ai'> | undefined => row.reviewer ?? row.worker;
 
 export function nowOf(row: BoardRow, w: WorkerNow | undefined): NowLine {
   const { ending, after } = row.item;

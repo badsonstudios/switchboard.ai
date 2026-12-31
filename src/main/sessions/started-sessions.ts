@@ -52,6 +52,7 @@ import {
   normalizeNewlines,
 } from '../../shared/sibling-message';
 import {
+  onlyOnClaude,
   CLOSE_REMOVE_ARG,
   MAX_KEPT_NEWS,
   REPORT_SUMMARY_CAP,
@@ -80,7 +81,9 @@ import type { ItemClose } from '../pm/item-close';
 import type { StartOffer } from '../../shared/models';
 import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import type { CardStart, PmGate, PmStart, WorkerWords } from '../pm/pm-sessions';
+import { commandName } from '../../shared/pm-rules';
 import type { WorkerAi } from '../pm/prompts';
+import { noLimitsWords, type WorkerAis } from './worker-ais';
 import { refOfBranch, remoteRefOf, spelledAs, type ItemFrom } from '../../shared/pm-branch';
 import { isRev } from '../git/git-log';
 import { prTarget } from '../workspace/worktree-finish';
@@ -203,6 +206,14 @@ export interface StartSettingsControls {
 export const SETTINGS_ROUND_TRIP_MS = 10_000;
 
 /**
+ * ...and how much longer they may wait on another AI than Claude (issue 2344): its
+ * session has to open before it takes a model, and each of the two sets waits up to
+ * a minute for that (`READY_WAIT_MS`). A task that went in before would be done on
+ * the wrong model.
+ */
+export const OTHER_AI_OPENS_MS = 120_000;
+
+/**
  * How long a session's prompts may wait for `applyStartSettings` before they
  * go in anyway (issue 1875): one round trip for a model (the CLI's own answer
  * is the evidence), two for an effort (the set, then the read-back), so a
@@ -314,6 +325,8 @@ export type StartReceipt =
       mode?: AutonomyMode;
       /** it has the starter's allow-all */
       allowAll?: boolean;
+      /** the AI it runs on (issue 2344); absent for a plain start on Claude */
+      ai?: string;
       /** the PM's own branch, which its work started from (issue 2355) */
       from?: StartFrom;
       /** sessions that were already running in that folder (issue 1821); absent when none were */
@@ -330,6 +343,7 @@ export type StartReceipt =
       settings?: StartSettings;
       mode?: AutonomyMode;
       allowAll?: boolean;
+      ai?: string;
       sharing?: string[];
       from?: StartFrom;
     }
@@ -343,6 +357,7 @@ export type StartReceipt =
       settings?: StartSettings;
       mode?: AutonomyMode;
       allowAll?: boolean;
+      ai?: string;
       from?: StartFrom;
     };
 
@@ -352,6 +367,10 @@ export interface PmReceipt {
   atOnce?: number;
   /** the item the session was started for */
   item?: string;
+  /** the project's finish command, which cannot run in a session on this AI (issue 2344) */
+  noFinish?: string;
+  /** it is on another AI than Claude and not in full-auto: it asks where Claude would not (`renderStart` says what) */
+  asksFirst?: true;
 }
 
 /** What became of a `close_session` (#1844). */
@@ -444,8 +463,8 @@ export interface StartedSessionsDeps {
    */
   heldFor?(liveId: string): { tool: string; question: boolean; id?: string } | null;
   heldNoticeMs?: number;
-  /** another AI than Claude, when it is set up (issue 2430). Absent: sessions start on Claude only */
-  otherAi?(ai: string): WorkerAi | undefined;
+  /** the other AIs a session can be started on (issue 2344). Absent: sessions start on Claude only */
+  ais?: Pick<WorkerAis, 'idOf' | 'nameOf' | 'words' | 'refusal' | 'unknown' | 'offers'>;
   /** is this mode known on that AI? (`StartedModes`) Absent: no */
   modeAllowed?(ai: string, mode: AutonomyMode): boolean;
   /** can a no end the turn of this session, instead of being told to its AI? (issue 2430) Absent: no, as on Claude */
@@ -557,6 +576,9 @@ export function nativeFolder(p: string, platform: NodeJS.Platform = process.plat
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);
   return m ? `${m[1].toUpperCase()}:${(m[2] ?? '/').replace(/\//g, '\\')}` : p;
 }
+
+/** A prompt that begins with a command: "/review 12", not "/src/app is where it is". */
+const SLASH_COMMAND = /^\s*\/([\p{L}\p{N}_][\p{L}\p{N}_:.-]*)(?=\s|$)/u;
 
 const named = (c: { title?: string }): string => (c.title ? `"${cleanSenderName(c.title)}"` : 'a session with no name');
 
@@ -717,17 +739,16 @@ export class StartedSessions {
 
   // ── start_session ─────────────────────────────────────────────────────────
 
-  /** `on.ai`: another AI than Claude (issue 2430). No tool has it yet: issue 2344 gives it to the PM. */
-  async start(callerId: string, args: Record<string, unknown>, on: { ai?: string } = {}): Promise<QueryResult<StartReceipt & PmReceipt>> {
+  async start(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
     try {
-      return await this.startInner(callerId, args, on.ai ?? CLAUDE_PROVIDER_ID);
+      return await this.startInner(callerId, args);
     } catch (err) {
       this.deps.log.error('start_session threw', { sessionId: callerId, error: errorText(err) });
       return { ok: false, reason: 'switchboard could not start the session' };
     }
   }
 
-  private async startInner(callerId: string, args: Record<string, unknown>, ai: string): Promise<QueryResult<StartReceipt & PmReceipt>> {
+  private async startInner(callerId: string, args: Record<string, unknown>): Promise<QueryResult<StartReceipt & PmReceipt>> {
     const me = this.deps.resolve(callerId);
     const byCard = this.deps.cardIdFor(callerId);
     if (!me.ok || me.value.id !== callerId || !byCard) {
@@ -767,7 +788,7 @@ export class StartedSessions {
         return { ok: false, reason: `the mode must be one of: ${AUTONOMY_MODES.join(', ')}` };
       }
     }
-    for (const arg of ['model', 'effort'] as const) {
+    for (const arg of ['model', 'effort', 'ai'] as const) {
       const v = args[arg];
       // `null` is how some callers spell an optional argument they left out
       if (v === undefined || v === null) continue;
@@ -776,13 +797,9 @@ export class StartedSessions {
       }
     }
 
-    const other = ai === CLAUDE_PROVIDER_ID ? undefined : this.otherAi(ai);
-    if (ai !== CLAUDE_PROVIDER_ID) {
-      if (!other) return { ok: false, reason: 'switchboard has no such AI set up to start a session on' };
-      if (args.model || args.effort) {
-        return { ok: false, reason: `the models and efforts you can name are Claude's. Leave "model" and "effort" out for a session on ${other.name}` };
-      }
-    }
+    const saidAi = typeof args.ai === 'string' ? args.ai.trim() : '';
+    const namedAi = saidAi ? this.aiNamed(saidAi) : undefined;
+    if (saidAi && !namedAi) return { ok: false, reason: await this.unknownAi(saidAi) };
 
     this.sweep();
     if (this.pending.size >= MAX_PENDING_STARTS) {
@@ -812,8 +829,41 @@ export class StartedSessions {
       };
     }
 
-    if (other && pm.command) {
-      return { ok: false, reason: `the start command of this job is a command of Claude's, so ${other.name} cannot do its items` };
+    // ── the AI (issue 2344): the one it named, else the one the item's last worker
+    // session was on, else the worker default. Never one that nobody asked for:
+    // a default this app does not know is refused like a name of the PM's. And a
+    // default that is another AI than Claude has to be named: what the PM asks for is
+    // what the user reads in the question about this start.
+    const byDefault = pm.worker.ai ? this.aiNamed(pm.worker.ai) : CLAUDE_PROVIDER_ID;
+    const ai = namedAi ?? pm.lastAi ?? byDefault;
+    if (!ai) return { ok: false, reason: `the worker default names an AI that is not here: ${await this.unknownAi(pm.worker.ai ?? '')}` };
+    const other = this.otherAi(ai);
+    if (other && !namedAi && !pm.lastAi) {
+      // the model it named may be the light option's, which can be on another AI than the default
+      const model = typeof args.model === 'string' ? args.model.trim().toLowerCase() : '';
+      const light = model !== '' && model === pm.light.model.toLowerCase() && model !== pm.worker.model.toLowerCase();
+      const want = light ? this.nameOfAi((pm.light.ai ? this.aiNamed(pm.light.ai) : undefined) ?? pm.light.ai ?? CLAUDE_PROVIDER_ID) : other.name;
+      return {
+        ok: false,
+        reason:
+          `nothing was started yet. The ${light ? 'light option' : 'worker default'} of this job is on ${want}, and with a worker default on ` +
+          `another AI than Claude Code each start has to say which AI it is for: call start_session again as you did, with "ai" set to "${want}"`,
+      };
+    }
+    if (ai !== CLAUDE_PROVIDER_ID) {
+      const slash = pm.command ? commandName(pm.command) : SLASH_COMMAND.exec(task)?.[1];
+      if (slash) {
+        return {
+          ok: false,
+          reason:
+            `nothing was started. ${onlyOnClaude(slash)} ` +
+            (pm.command
+              ? `It is the start command of this job, so its items cannot be done on ${this.nameOfAi(ai)}. Ask the user whether this item is for Claude Code after all`
+              : `Write the task out in plain words for a session on ${this.nameOfAi(ai)}`),
+        };
+      }
+      // it went away since the name was looked up, or since the item's last session was on it
+      if (!other) return { ok: false, reason: (await this.deps.ais?.refusal(ai)) ?? (await this.unknownAi(this.nameOfAi(ai))) };
     }
 
     const byName = cleanSenderName(caller.name);
@@ -855,7 +905,11 @@ export class StartedSessions {
       this.drop(held);
       return placed;
     }
-    return { ok: true, value: { ...placed.value, atOnce: pm.atOnce, ...(item ? { item: item.id } : {}) } };
+    // said whenever it is not what goes without saying
+    const onAi = ai !== CLAUDE_PROVIDER_ID || namedAi !== undefined || byDefault !== CLAUDE_PROVIDER_ID ? { ai: this.nameOfAi(ai) } : {};
+    const noFinish = other && pm.finish ? { noFinish: pm.finish } : {};
+    const asksFirst = other && held.mode !== 'full-auto' ? { asksFirst: true as const } : {};
+    return { ok: true, value: { ...placed.value, ...onAi, ...noFinish, ...asksFirst, atOnce: pm.atOnce, ...(item ? { item: item.id } : {}) } };
   }
 
   /** Why this session may not start one (issue 2258). Never throws: with less known, it says less. */
@@ -912,14 +966,29 @@ export class StartedSessions {
     return pm.command ? null : { prompt: startPrompt(byName, task) };
   }
 
-  /** What a session on this AI is told about it; undefined when it is not set up. Never throws. */
-  private otherAi(ai: string): WorkerAi | undefined {
+  /** What a session on another AI is told about it; undefined for Claude, and when it is not set up. Never throws. */
+  private otherAi(ai: string | undefined): WorkerAi | undefined {
+    if (ai === undefined || ai === CLAUDE_PROVIDER_ID) return undefined;
     try {
-      return this.deps.otherAi?.(ai);
+      return this.deps.ais?.words(ai);
     } catch (err) {
       this.deps.log.warn('started-sessions: reading an AI threw', { ai, error: errorText(err) });
       return undefined;
     }
+  }
+
+  /** The AI somebody means by this name; undefined = none that is set up here. */
+  private aiNamed(said: string): string | undefined {
+    if (said.toLowerCase() === CLAUDE_PROVIDER_ID) return CLAUDE_PROVIDER_ID;
+    return this.deps.ais?.idOf(said);
+  }
+
+  private nameOfAi(ai: string): string {
+    return this.deps.ais?.nameOf(ai) ?? ai;
+  }
+
+  private async unknownAi(said: string): Promise<string> {
+    return (await this.deps.ais?.unknown(said)) ?? 'nothing was started: sessions can be started on Claude Code only';
   }
 
   /** Everything `start` awaits. A refusal here gives the slot back (the caller does it). */
@@ -933,10 +1002,15 @@ export class StartedSessions {
     const { startId, byCard } = held;
     const callerId = caller.id;
 
+    // ── another AI: is it there, and signed in? (issue 2344) Claude is not asked: the PM runs on it ──
+    const ai = held.ai ?? CLAUDE_PROVIDER_ID;
+    if (ai !== CLAUDE_PROVIDER_ID) {
+      const no = await this.deps.ais?.refusal(ai);
+      if (no) return { ok: false, reason: no };
+    }
+
     // ── the model and effort, checked before anything is built (#1809) ──
-    // (the worker default in Settings is a model of Claude's: another AI starts on its own)
-    const wanted =
-      held.ai === CLAUDE_PROVIDER_ID ? await this.pmSettingsFor(callerId, args, held.pm, held) : { ok: true as const, value: undefined };
+    const wanted = await this.pmSettingsFor(callerId, args, held.pm, held);
     if (!wanted.ok) return wanted;
     const settings = wanted.value;
     if (settings) held.settings = settings;
@@ -946,7 +1020,7 @@ export class StartedSessions {
     if (!moded.ok) return moded;
     const mode = moded.value.mode;
     const refused = this.modeRefused(held.ai, mode);
-    if (refused) return { ok: false, reason: `${refused}. Do the item on Claude, or ask the user` };
+    if (refused) return { ok: false, reason: `nothing was started. ${refused}. Tell the user, and do not start it on another AI unless they say so` };
     if (mode) held.mode = mode;
     // The user's allow-all goes with the starter's own mode, never with a
     // stricter one the starter picked: that is asking for exactly that mode.
@@ -1205,7 +1279,7 @@ export class StartedSessions {
     if (remotes?.length === 0) pm.noRemote = true;
     if (Object.keys(from).length > 0 || began) {
       if (Object.keys(from).length > 0) pm.from = from;
-      const words = own || began ? this.workerWords(byCard, pm, held.byName, held.task) : undefined;
+      const words = own || began ? this.workerWords(byCard, pm, held.byName, held.task, this.otherAi(held.ai)) : undefined;
       if (words === null) return { ok: false, reason: 'switchboard could not put the start command of this job together' };
       Object.assign(held, words);
     }
@@ -1322,10 +1396,7 @@ export class StartedSessions {
   /** Why a session of a PM's cannot run on this AI in this mode (issue 2430); undefined = it can. */
   private modeRefused(ai: string | undefined, mode: AutonomyMode | undefined): string | undefined {
     if (ai === undefined || ai === CLAUDE_PROVIDER_ID || this.deps.modeAllowed?.(ai, mode ?? 'ask')) return undefined;
-    return (
-      `switchboard does not know what ${mode ?? 'ask'} mode is on ${this.otherAi(ai)?.name ?? 'that AI'}, so a session can be started ` +
-      'there in full-auto only, and only by a PM that is in full-auto itself'
-    );
+    return `${noLimitsWords(this.nameOfAi(ai))}, and in full-auto only. This session would be in ${mode ?? 'ask'} mode`;
   }
 
   /**
@@ -1385,14 +1456,17 @@ export class StartedSessions {
    */
   private async settingsFor(
     callerId: string,
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    ai: string = CLAUDE_PROVIDER_ID
   ): Promise<QueryResult<StartSettings | undefined>> {
     const askedModel = typeof args.model === 'string' ? args.model.trim() : '';
     const askedEffort = typeof args.effort === 'string' ? args.effort.trim() : '';
     if (!askedModel && !askedEffort) return { ok: true, value: undefined };
+    const onClaude = ai === CLAUDE_PROVIDER_ID;
+    const who = onClaude ? 'this install' : this.nameOfAi(ai);
     let offers: StartOffer[] | null = null;
     try {
-      offers = (await this.deps.offers?.(callerId)) ?? null;
+      offers = (await (onClaude ? this.deps.offers?.(callerId) : this.deps.ais?.offers(ai))) ?? null;
     } catch {
       offers = null;
     }
@@ -1400,7 +1474,7 @@ export class StartedSessions {
       return {
         ok: false,
         reason:
-          "switchboard could not read which models this session's AI offers, so it cannot check the model or " +
+          `switchboard could not read which models ${onClaude ? "this session's AI" : who} offers, so it cannot check the model or ` +
           'effort you asked for. Leave "model" and "effort" out to start the session on the defaults',
       };
     }
@@ -1412,7 +1486,7 @@ export class StartedSessions {
         return {
           ok: false,
           reason:
-            `"${cleanSenderName(askedModel)}" is not a model this install offers. The ones it offers: ` +
+            `"${cleanSenderName(askedModel)}" is not a model ${who} offers. The ones it offers: ` +
             `${offers.map((o) => cleanSenderName(o.value)).join(', ').slice(0, 600)}`,
         };
       }
@@ -1420,13 +1494,13 @@ export class StartedSessions {
     if (!askedEffort) return { ok: true, value: entry ? { model: entry.value } : undefined };
     // no model asked for: every level any offered model takes (issue 1860)
     const efforts = entry ? entry.efforts : [...new Set(offers.flatMap((o) => o.efforts))];
-    const onName = entry ? `the model ${entry.value}` : 'any model this install offers';
+    const onName = entry ? `the model ${entry.value}` : `any model ${who} offers`;
     if (efforts.length === 0) {
       return {
         ok: false,
         reason: entry
           ? `${onName} has no effort levels, so an effort cannot be chosen for it. Leave "effort" out`
-          : 'no model this install offers has effort levels, so an effort cannot be chosen. Leave "effort" out',
+          : `no model ${who} offers has effort levels, so an effort cannot be chosen. Leave "effort" out`,
       };
     }
     const level = efforts.find((l) => same(l, askedEffort));
@@ -1455,25 +1529,40 @@ export class StartedSessions {
   ): Promise<QueryResult<StartSettings | undefined>> {
     const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
     const asked = { model: text(args.model), effort: text(args.effort) };
-    const same = (c: ModelChoice): boolean => c.model !== '' && c.model.toLowerCase() === asked.model.toLowerCase();
+    const ai = held.ai ?? CLAUDE_PROVIDER_ID;
+    // a choice is of the AI it was made for, and says nothing of another one (issue 2344)
+    const aiOf = (c: ModelChoice): string | undefined => (c.ai ? this.aiNamed(c.ai) : CLAUDE_PROVIDER_ID);
+    const names = (c: ModelChoice): boolean => c.model !== '' && c.model.toLowerCase() === asked.model.toLowerCase();
+    const same = (c: ModelChoice): boolean => aiOf(c) === ai && names(c);
+    const worker = aiOf(pm.worker) === ai ? pm.worker : { model: '', effort: '' };
     // a model it picked brings the effort Settings has beside that model, if any
-    const from = !asked.model || same(pm.worker) ? pm.worker : same(pm.light) ? pm.light : undefined;
-    let model = asked.model || pm.worker.model;
+    const from = !asked.model || same(pm.worker) ? worker : same(pm.light) ? pm.light : undefined;
+    let model = asked.model || worker.model;
     const effort = asked.effort || from?.effort || '';
     const drop = (what: string, reason: string): void => {
       this.deps.log.warn('started-sessions: a worker default from Settings was not used', { what, reason });
       (held.notes ??= []).push(`the worker default ${what} in Settings could not be used (${reason}), so it runs without it`);
     };
     if (!asked.model && model) {
-      const alone = await this.settingsFor(callerId, { model });
+      const alone = await this.settingsFor(callerId, { model }, ai);
       if (!alone.ok) {
         drop(`model "${model}"`, alone.reason);
         model = '';
       }
     }
-    const both = await this.settingsFor(callerId, { model, effort });
+    const both = await this.settingsFor(callerId, { model, effort }, ai);
+    if (!both.ok && asked.model) {
+      // the light option of another AI, passed without that AI
+      const owner = [pm.light, pm.worker].filter(names).map(aiOf).find((a) => a !== undefined && a !== ai);
+      if (owner) {
+        return {
+          ok: false,
+          reason: `${both.reason}. The settings have "${cleanSenderName(asked.model)}" for ${this.nameOfAi(owner)}: pass "ai" as well to use it there`,
+        };
+      }
+    }
     if (both.ok || asked.effort || !effort) return both;
-    const bare = await this.settingsFor(callerId, { model });
+    const bare = await this.settingsFor(callerId, { model }, ai);
     // with the model refused as well, that is the refusal to give
     if (bare.ok) drop(`effort "${effort}"`, both.reason);
     return bare;
@@ -1527,14 +1616,18 @@ export class StartedSessions {
       return undefined;
     }
     const start = this.capped(p);
+    // The worktree may have taken half an hour to build. In that time the PM can have
+    // got stricter, and this AI has no such mode; or the user took the AI away, and
+    // the card would open on their usual one instead (issue 2344).
     const refused = this.modeRefused(start.ai, start.mode);
-    if (refused) {
-      // the PM got stricter while the worktree was built, and this AI has no such mode
+    const gone = start.ai !== undefined && start.ai !== CLAUDE_PROVIDER_ID && !this.otherAi(start.ai);
+    if (refused || gone) {
       this.drop(p);
+      const why = gone ? `${this.nameOfAi(start.ai ?? '')} is not set up here any more` : `your own mode is stricter now. ${refused}`;
       this.tell(
         p.byCard,
-        `[switchboard: the session "${p.title}" that you asked for was NOT given its task: your own mode is stricter now, and ${refused}. ` +
-          'No report is coming. Start the item again on Claude if it is still needed.]'
+        `[switchboard: the session "${p.title}" that you asked for was NOT given its task: ${why}. ` +
+          'No report is coming. Tell the user, and do not start the work on another AI unless they say so.]'
       );
       return undefined;
     }
@@ -2949,7 +3042,7 @@ export class StartedSessions {
   }
 
   /** The caller's message said that this worker session has ended, or sits idle, without a report. */
-  saidOf(workerCard: string, starterCard: string, what: 'ended' | 'idle'): void {
+  saidOf(workerCard: string, starterCard: string, what: 'ended' | 'idle' | 'held'): void {
     if (what === 'ended') {
       // one that was restarted comes back, and what becomes of it then is news
       if (!this.wasRestarted(workerCard)) this.given(workerCard, starterCard, 'ended');
@@ -2957,7 +3050,7 @@ export class StartedSessions {
     }
     this.idleOwed.delete(workerCard);
     this.toldIdle.add(workerCard);
-    this.relink(workerCard, (l) => ({ ...l, toldIdle: true }));
+    this.relink(workerCard, (l) => ({ ...l, toldIdle: true, ...(what === 'held' ? { toldHeld: true as const } : {}) }));
   }
 
   private clearResume(cardId: string): void {
@@ -3018,6 +3111,10 @@ export class StartedSessions {
    * `onLost` runs for a queued message that is dropped instead (the starter
    * ended, or the queue overflowed); not when this returns false. `wanted` is
    * asked when a queued message goes out: by then it may be wrong to say.
+   *
+   * TRUE IS NOT "it will hear it" for one that only the user may write to
+   * (`HeldWorkers`): it waits here for as long as that is so. Who counts on an answer
+   * asks that first.
    */
   tell(starterCard: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean {
     if (this.stopped) return false;

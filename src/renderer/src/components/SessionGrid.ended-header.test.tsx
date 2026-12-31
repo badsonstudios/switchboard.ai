@@ -407,6 +407,29 @@ describe('a dispatched card whose AI is gone (#1318)', () => {
     expect(endedCopy({ kind: 'never-started', pickRefused: true }).aiSettings).toBeUndefined();
   });
 
+  // Issue 2344: a session a PM started, which goes on another AI only when the user says so
+  it.each([
+    // the chip alone frees nobody: Claude takes the mode when it starts
+    ['pm-stricter', { reason: 'pm-stricter', aiName: 'My Own' }, 'set the PM to full-auto and start it again', false, true],
+    ['its PM gone', { reason: 'pm-stricter', aiName: 'My Own', pmGone: true }, 'that PM is gone', false, false],
+    ['ai-missing', { reason: 'ai-missing', aiName: 'My Own', started: true }, 'is no longer set up here', true, true],
+  ] as const)('a session a PM started, %s: the card says why and offers another AI', async (_why, notStarted, words, settings, again) => {
+    const bridge = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions;
+    bridge.create = () => {
+      created += 1;
+      return Promise.resolve({ notStarted });
+    };
+    sessionStore.setSessions([{ id: 'c1', title: 'acme', status: 'idle', providerId: 'custom:my-own' }]);
+    await mountCard();
+    const overlay = host.querySelector('[data-testid="card-overlay"]')!;
+    expect(overlay.textContent).toContain(`A PM started this session on My Own`);
+    expect(overlay.textContent).toContain(words);
+    expect(overlay.querySelector('[data-testid="card-other-ai"]')?.textContent).toBe(en.grid.otherAi);
+    expect(overlay.querySelector('[data-testid="card-open-ai-settings"]') !== null).toBe(settings);
+    expect([...overlay.querySelectorAll('button')].some((b) => b.textContent === en.grid.tryAgain)).toBe(again);
+    expect(created).toBe(1);
+  });
+
   it('the card says which AI is gone, not the folder-moved hint', async () => {
     answerAiMissing();
     await mountCard();

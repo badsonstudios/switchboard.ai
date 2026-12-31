@@ -55,6 +55,10 @@ export interface RailSession {
   owed?: number;
   /** a finished worker session that does not sleep because a timer or a schedule of its own is set (issue 2432) */
   scheduled?: true;
+  /** the AI of a session only the user may write to: its PM is not in full-auto, and nothing limits it (issue 2344) */
+  heldOn?: string;
+  /** ...and that PM is gone; also on one that sleeps */
+  heldPmGone?: true;
   /** the session group of 0.8.167 and before: nothing sends it any more, the upgrade took it off the record (issue 2260) */
   groupId?: string;
   /** the top of the checkout its folder is in, as git prints it, or the folder */

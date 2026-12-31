@@ -11,6 +11,7 @@ import { pmDefaults } from '../../../shared/pm';
 import { NO_RULES, readRules, writeRules, type PmRulesFile, type ProjectRules } from '../../../shared/pm-rules';
 import type { ProjectSettingProblem } from '../../../shared/projects';
 import type { RailProject } from '../model/types';
+import { resetAisStoreForTests } from '../lib/ais-store';
 import { ProjectSettingsDialog } from './ProjectSettingsDialog';
 import { resetRulesDraftsForTests } from './project-settings/RulesPart';
 import type { ProjectSettingsPatch } from './project-settings/WorktreesPart';
@@ -213,6 +214,35 @@ describe('the project’s own choices (issue 2248)', () => {
     await type('mergePolicy', '');
     await click(save());
     expect(readRules(text!).rules).toMatchObject({ template: 'General', mergePolicy: '', qaRounds: 2 });
+  });
+
+  // issue 2344
+  it('the AI of worker sessions, by name; one that is not here is kept, and said', async () => {
+    const ai = (id: string, name: string, more: object = {}): object => ({ kind: 'provider', entry: { id, name }, providerId: id, registered: true, ...more });
+    resetAisStoreForTests({ items: [ai('claude-code', 'Claude Code'), ai('codex', 'Codex', { pmLimits: true }), ai('own', 'My own')] as never, defaultId: null });
+    try {
+      await mount();
+      expect(words('workerAi')).toBe('Settings: Claude Code');
+      expect([...field<HTMLSelectElement>('workerAi').options].filter((o) => o.disabled).map((o) => o.value)).toEqual(['My own']);
+      const note = (): string => field('workerAi').parentElement!.textContent;
+      expect(note()).toContain('Codex asks you before each commit');
+      expect(note()).toContain('Switchboard cannot limit what My own does without asking, so only a PM in full-auto can start it.');
+      await type('workerAi', 'Codex');
+      await click(save());
+      expect(text).toContain('- Worker AI: Codex\n');
+      await close();
+      text = '- Worker AI: Gemini\n- Start command: /go {item}\n';
+      await mount();
+      expect(words('workerAi')).toBe('Gemini (not set up here)');
+      expect(note()).toContain('Gemini is not set up here, so the PM starts no worker session');
+      await close();
+      text = '- Worker AI: codex\n- Start command: /go {item}\n';
+      await mount();
+      expect(words('workerAi')).toBe('Codex');
+      expect(note()).toContain('The start command only works on Claude Code');
+    } finally {
+      resetAisStoreForTests();
+    }
   });
 
   it('a merge line nobody can read says that jobs wait until it is put right', async () => {

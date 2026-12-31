@@ -176,7 +176,7 @@ test.describe('PM sessions (issue 2143)', () => {
     // ── the board as a file, for reading outside the app ─────────────────────
     const jobs = path.join(pmDir, 'jobs');
     await expect
-      .poll(() => (fs.existsSync(jobs) ? fs.readdirSync(jobs).map((f) => fs.readFileSync(path.join(jobs, f), 'utf8')).join() : ''))
+      .poll(() => (fs.existsSync(jobs) ? fs.readdirSync(jobs).filter((f) => f.endsWith('.md')).map((f) => fs.readFileSync(path.join(jobs, f), 'utf8')).join() : ''))
       .toContain('| 12 | First | QA | T-12 |');
 
     await expectSaved(first.home, (ws) => JSON.stringify(ws).includes('"stage":"QA"'), 'the item at QA');

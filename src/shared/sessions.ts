@@ -420,6 +420,13 @@ export interface SessionCardWire {
   owed?: number;
   /** a finished worker session that does not sleep because a timer or a schedule of its own is set (issue 2432) */
   scheduled?: true;
+  /**
+   * The name of the AI, for a session a PM started on one that Switchboard cannot limit
+   * while that PM is not in full-auto (issue 2344): only the user writes to it, and it is not started again.
+   */
+  heldOn?: string;
+  /** ...and that PM is gone, also for one that sleeps: only another AI helps */
+  heldPmGone?: true;
   /** the live session under this card, if any */
   liveId?: string;
   groupId?: string;
@@ -524,7 +531,24 @@ export interface ConversationHandle {
  * log has why", and every other refusal keeps answering exactly that.
  */
 export interface SessionNotStarted {
-  notStarted: NotStartedAiMissing | NotStartedBriefingExpired | NotStartedFolderMissing | NotStartedPmIdle | NotStartedAsleep;
+  notStarted:
+    | NotStartedAiMissing
+    | NotStartedBriefingExpired
+    | NotStartedFolderMissing
+    | NotStartedPmIdle
+    | NotStartedAsleep
+    | NotStartedPmStricter;
+}
+
+/**
+ * A session a PM started, on an AI Switchboard cannot limit, while that PM is not in
+ * full-auto (issue 2344). The card offers another AI.
+ */
+export interface NotStartedPmStricter {
+  reason: 'pm-stricter';
+  aiName: string;
+  /** the PM is not in the list any more, so nobody can put it in full-auto */
+  pmGone?: true;
 }
 
 /** A finished worker session that sleeps (issue 2377): showing its card does not start it. */
@@ -543,6 +567,8 @@ export interface NotStartedPmIdle {
 export interface NotStartedAiMissing {
   reason: 'ai-missing';
   aiName: string;
+  /** a session a PM started (issue 2344), and no dispatch: nothing is kept for it but its card */
+  started?: true;
 }
 
 /**
@@ -621,7 +647,8 @@ export function isSessionNotStarted(v: unknown): v is SessionNotStarted {
   if (typeof n !== 'object' || n === null) return false;
   const r = n as Record<string, unknown>;
   if (r.reason === 'pm-idle' || r.reason === 'asleep') return true;
-  if (r.reason === 'ai-missing') return typeof r.aiName === 'string';
+  if (r.reason === 'ai-missing') return typeof r.aiName === 'string' && (r.started === undefined || r.started === true);
+  if (r.reason === 'pm-stricter') return typeof r.aiName === 'string' && (r.pmGone === undefined || r.pmGone === true);
   if (r.reason === 'folder-missing') {
     const flag = (v: unknown): boolean => v === undefined || v === true;
     return typeof r.folder === 'string' && flag(r.driveMissing) && flag(r.noAnswer);

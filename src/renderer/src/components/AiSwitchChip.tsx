@@ -45,6 +45,8 @@ export interface AiSwitchChipProps {
    * the card's start, which nothing in the composer can reach.
    */
   onSwitch: (providerId: string, stopFirst: boolean) => Promise<SwitchAiNext>;
+  /** a button with these words in place of the AI's name, for a card that cannot start on its AI (issue 2344) */
+  asButton?: { label: string; style: React.CSSProperties };
 }
 
 /**
@@ -75,7 +77,7 @@ function AiGlyph({
 
 export function AiSwitchChip(props: AiSwitchChipProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { providerId, aiName, onSwitch, unavailable = null } = props;
+  const { providerId, aiName, onSwitch, unavailable = null, asButton } = props;
   const chip = React.useRef<HTMLButtonElement | null>(null);
   const [anchor, setAnchor] = React.useState<DOMRect | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -99,7 +101,7 @@ export function AiSwitchChip(props: AiSwitchChipProps): React.JSX.Element {
         <button
           ref={chip}
           type="button"
-          data-testid="composer-ai"
+          data-testid={asButton ? 'card-other-ai' : 'composer-ai'}
           data-provider={providerId}
           aria-haspopup="menu"
           aria-expanded={anchor !== null}
@@ -110,10 +112,16 @@ export function AiSwitchChip(props: AiSwitchChipProps): React.JSX.Element {
             if (anchor) return close();
             setAnchor(e.currentTarget.getBoundingClientRect());
           }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minInlineSize: 0 }}
+          style={asButton?.style ?? { display: 'inline-flex', alignItems: 'center', gap: 4, minInlineSize: 0 }}
         >
-          <AiGlyph row={current} size={12} />
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+          {asButton ? (
+            asButton.label
+          ) : (
+            <>
+              <AiGlyph row={current} size={12} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+            </>
+          )}
         </button>
       </span>
       {anchor && (

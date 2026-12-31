@@ -12,6 +12,7 @@ import { withPmStarts } from '../pm/card-starts';
 import type { ResumeSessions } from '../pm/job-resume';
 import type { NamedProject } from '../pm/phone-name';
 import { PmSessions } from '../pm/pm-sessions';
+import { commandInstructions } from '../pm/prompts';
 import type { Logger } from '../log/logger';
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
@@ -31,6 +32,8 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     cards: new Map<string, string>([['s-pm', 'pm'], ['s-plain', 'plain']]),
     exited: new Set<string>(),
     links: new Map<string, StartedBy>(),
+    /** card id -> its AI, when that is not Claude */
+    on: new Map<string, string>(),
     roles: new Set<string>(['pm']),
     records: new Map<string, PmRecord>(),
     pushed: [] as StartCardRequest[],
@@ -46,7 +49,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     store: {
       card: (id) =>
         [...w.cards.values()].includes(id)
-          ? { providerId: 'claude-code', name: id, folder: '/repo', ...(w.links.get(id) ? { startedBy: w.links.get(id)! } : {}) }
+          ? { providerId: w.on.get(id) ?? 'claude-code', name: id, folder: '/repo', ...(w.links.get(id) ? { startedBy: w.links.get(id)! } : {}) }
           : undefined,
       pmCards: () => [...w.roles],
       record: (id) => structuredClone(w.records.get(id)),
@@ -56,6 +59,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     cardIdFor: (id) => w.cards.get(id) ?? null,
     runningFor: running,
     text: () => 'THE BRIEF',
+    aiName: (ai) => ({ codex: 'Codex', 'claude-code': 'Claude Code' })[ai] ?? ai,
     hasCi: () => Promise.resolve(true),
     projectOf: () => Promise.resolve({ id: 'p', name: 'Repo' }),
     projects: () => w.projects,
@@ -835,6 +839,128 @@ describe('a job that was told to follow the settings of now (issue 2254)', () =>
     expect((await follow(w)).ok).toBe(true);
     await start(w, { item: '1' });
     expect(held(w)?.settings).toMatchObject({ model: 'sonnet' });
+  });
+});
+
+describe('worker sessions on another AI (issue 2344)', () => {
+  const CODEX = { name: 'Codex', reads: ['AGENTS.md'] };
+  const ais: StartedSessionsDeps['ais'] = {
+    idOf: (said) => ({ codex: 'codex', claude: 'claude-code' })[said.toLowerCase()],
+    nameOf: (ai) => (ai === 'codex' ? 'Codex' : 'Claude Code'),
+    words: (ai) => (ai === 'codex' ? CODEX : undefined),
+    refusal: () => Promise.resolve(undefined),
+    unknown: () => Promise.resolve('unknown'),
+    offers: () => Promise.resolve([]),
+  };
+  const mixed = () => withJob({ ais, modeAllowed: () => true });
+  /** It opens on the AI it was started on, as `sessions:create` does. */
+  const openOn = (w: World, name: string): void => {
+    const ai = w.starts.peek(w.pushed.at(-1)!.startId, w.pushed.at(-1)!.folder, `c-${name}`)?.ai;
+    if (ai && ai !== 'claude-code') w.on.set(`c-${name}`, ai);
+    open(w, name);
+  };
+  const session = (w: World, id: string) => w.records.get('pm')?.job?.items.find((i) => i.id === id)?.sessions.at(-1);
+  const board = (w: World): string => {
+    const r = w.pm.readJob('s-pm', {});
+    return r.ok ? r.value.text : r.reason;
+  };
+
+  it('the item knows which AI each session is on, and read_job says it', async () => {
+    const w = await mixed();
+    await start(w, { item: '1' });
+    openOn(w, 'one');
+    expect(session(w, '1')).not.toHaveProperty('ai');
+    // with Claude alone nothing is said about an AI
+    expect(board(w)).not.toMatch(/Codex|Claude Code/);
+    await start(w, { item: '2', ai: 'Codex' });
+    openOn(w, 'two');
+    expect(session(w, '2')?.ai).toBe('codex');
+    expect(board(w)).toMatch(/\[1\] Item 1: .*worker session "[^"]*" \(working, on Claude Code\)/);
+    expect(board(w)).toMatch(/\[2\] Item 2: .*worker session "[^"]*" \(working, on Codex\)/);
+  });
+
+  it('a new try stays on the AI of the one that failed, also once that one’s card is closed', async () => {
+    for (const closed of [false, true]) {
+      const w = await mixed();
+      await start(w, { item: '1', ai: 'codex' });
+      openOn(w, 'one');
+      expect(w.starts.report('s-one', 'failed', 'no').ok).toBe(true);
+      w.exited.add('s-one');
+      if (closed) {
+        w.cards.delete('s-one');
+        w.on.delete('c-one');
+      }
+      expect(await start(w, { item: '1' })).toMatchObject({ ok: true, value: { ai: 'Codex' } });
+      expect(held(w)?.ai).toBe('codex');
+      // its reviewer is no new try: that one goes by the worker default
+      expect((await start(w, { item: '2', purpose: 'review' })).ok).toBe(true);
+      expect(held(w)?.ai).toBe('claude-code');
+    }
+  });
+
+  it('a card the user moves with the AI chip: the item follows, and so does the next try', async () => {
+    const w = await mixed();
+    await start(w, { item: '1' });
+    openOn(w, 'one');
+    w.on.set('c-one', 'codex');
+    w.pm.cardOpened('c-one', false);
+    expect(session(w, '1')?.ai).toBe('codex');
+    w.on.delete('c-one');
+    w.pm.cardOpened('c-one', true);
+    expect(session(w, '1')).not.toHaveProperty('ai');
+  });
+
+  it('...and it is told, word for word, what one started there is told', async () => {
+    const w = await mixed();
+    await start(w, { item: '1' });
+    openOn(w, 'one');
+    await start(w, { item: '2', ai: 'codex' });
+    const there = held(w)!.standing!.replace('Item: 2, "Item 2"', 'Item: 1, "Item 1"');
+    openOn(w, 'two');
+    const stage = (s: string): string => s.replace(/The item is at "[^"]*" now/, '');
+    const moved = w.pm.movedWords('c-one', CODEX)!;
+    expect(stage(moved)).toBe(stage(there));
+    expect(moved).toContain('Item: 1, "Item 1"');
+    expect(moved).toContain('report_to_pm');
+    // back on Claude, in a conversation that never had the first message
+    const back = w.pm.movedWords('c-one')!;
+    expect(back).toContain('Item: 1, "Item 1"');
+    expect(back).toContain('to do the task in its first message');
+    expect(back).not.toContain('While you run on');
+    // nobody else's words are touched
+    expect([w.pm.movedWords('plain', CODEX), w.pm.movedWords('pm', CODEX)]).toEqual([undefined, undefined]);
+  });
+
+  it("one that was started with a command keeps that command's words, there and back, and the PM's note", async () => {
+    const w = await mixed();
+    const had = commandInstructions({
+      pmName: 'PM',
+      brief: '# Brief',
+      settings: pmDefaults(),
+      purpose: 'work',
+      task: 'Mind the blue one.',
+      command: '/do-it 1',
+    });
+    expect(had).toContain('Mind the blue one.');
+    const there = w.pm.movedWords('c-one', CODEX, had)!;
+    expect(there.startsWith(had)).toBe(true);
+    expect(there).toContain('## The user moved this session to Codex');
+    expect(there).toContain('Codex may show them under a longer name');
+    expect(there).toContain('run no command');
+    // moved on to another one: only the last AI is spoken of
+    const on = w.pm.movedWords('c-one', { name: 'Other' }, there)!;
+    expect(on).toContain('## The user moved this session to Other');
+    expect(on).not.toContain('Codex');
+    // and back: word for word what it began with
+    expect(w.pm.movedWords('c-one', undefined, on)).toBe(had);
+  });
+
+  it('a session that sleeps, is closed or is started again by hand keeps its AI: nothing of a start is asked twice', async () => {
+    const w = await mixed();
+    await start(w, { item: '1', ai: 'codex' });
+    openOn(w, 'one');
+    w.pm.cardOpened('c-one', true);
+    expect(session(w, '1')?.ai).toBe('codex');
   });
 });
 
