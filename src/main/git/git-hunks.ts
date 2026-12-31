@@ -221,6 +221,8 @@ export function hunkDiffArgs(path: string): string[] | undefined {
     '--no-ext-diff',
     '--no-textconv',
     '--no-renames',
+    // ...and a submodule as its two commits, whatever `diff.submodule` says: that is what `apply` takes
+    '--submodule=short',
     '--',
     safe,
   ];

@@ -1791,7 +1791,7 @@ describe('a repo cannot make us RUN a command while we read it (#776)', () => {
           break;
         }
         if (sub === 'rev-parse') {
-          return process.stdout.write(args.includes('--is-inside-work-tree') ? 'true\\n' : 'deadbeef\\n');
+          return process.stdout.write(args.includes('--is-inside-work-tree') ? 'true\\n' + process.cwd() + '\\n' : 'deadbeef\\n');
         }
         const cwd = process.cwd().replace(/\\\\/g, '/');
         if (sub === 'ls-files') {

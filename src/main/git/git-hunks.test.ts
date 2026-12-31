@@ -259,6 +259,7 @@ describe('the diff a hunk list is read from', () => {
       '--no-ext-diff',
       '--no-textconv',
       '--no-renames',
+      '--submodule=short',
       '--',
       'src/a.ts',
     ]);

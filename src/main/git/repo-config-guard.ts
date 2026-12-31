@@ -188,6 +188,8 @@ export interface GuardOpts {
    * misread as "hooks: true means guarded".
    */
   hooks?: 'allow';
+  /** Paths may say more than a name. `WHOLE_INDEX` only, whose one path is ours. */
+  pathspecs?: 'magic';
 }
 
 export function guardArgs(opts: GuardOpts = {}): string[] {
@@ -195,9 +197,16 @@ export function guardArgs(opts: GuardOpts = {}): string[] {
     '-c',
     'core.fsmonitor=false',
     ...(opts.hooks === 'allow' ? [] : ['-c', `core.hooksPath=${emptyHooksDir()}`]),
-    '--literal-pathspecs',
+    // (said either way: the environment can hold the opposite)
+    opts.pathspecs === 'magic' ? '--no-literal-pathspecs' : '--literal-pathspecs',
   ];
 }
+
+/**
+ * The end of an `ls-files` that lists the whole index, wherever in the checkout git runs, with
+ * names that start at its top. Needs `pathspecs: 'magic'`.
+ */
+export const WHOLE_INDEX: readonly string[] = ['--full-name', '--', ':/'];
 
 /**
  * How to ask git for a config listing.
@@ -410,6 +419,8 @@ export function gitlinkAt(lsFilesZ: string, p: string): GitlinkEntry | null {
 
 function gitlinks(lsFilesZ: string): { path: string; sha: string; stage: string }[] {
   const found: { path: string; sha: string; stage: string }[] = [];
+  // most repositories have none, and a listing can be of half a million files
+  if (!lsFilesZ.includes('160000 ')) return found;
   for (const record of lsFilesZ.split('\0')) {
     if (!record.startsWith('160000 ')) continue;
     const tab = record.indexOf('\t');

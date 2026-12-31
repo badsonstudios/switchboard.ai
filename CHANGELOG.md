@@ -315,6 +315,7 @@ Why not just flip the beta's pre-release flag on GitHub? Its installer reports
   nothing is changed and a box lists the files. The same goes for a file you changed and told Git not to
   look at. An update that would stop on a conflict is also not started while giving up on it later would
   delete such a file. (Issue 2399)
+- **The app reads Git's settings the same way in a subfolder as in the top folder of a repository.**
 
 ### Internal
 
