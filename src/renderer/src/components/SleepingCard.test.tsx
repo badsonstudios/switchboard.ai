@@ -67,6 +67,14 @@ describe('a sleeping session', () => {
     await enter();
     expect(wake).not.toHaveBeenCalled();
     expect(box().value).toBe('go on');
+    // a PM in no project is removed when it is closed, so that is no way
+    await act(async () => {
+      sessionStore.setProjects([]);
+      sessionStore.setStarters(new Map([['w', 'pm']]));
+    });
+    expect(host.textContent).toContain('set the PM to full-auto, then quit Switchboard and open it again');
+    expect(host.textContent).not.toContain('close it for now');
+    await act(async () => sessionStore.setStarters(new Map()));
     // with the PM gone there is one way left
     await act(async () => sessionStore.setSessions([{ id: 'w', title: 'T-12', status: 'asleep', heldPmGone: true }]));
     expect(host.textContent).toContain('the PM that started it is gone. To go on, move it to another AI');

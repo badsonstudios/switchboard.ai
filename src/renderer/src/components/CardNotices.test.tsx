@@ -513,6 +513,13 @@ describe("a PM's session that its user moved, or picked a mode for", () => {
     expect(line?.textContent).toContain('set the PM to full-auto and start it again');
     expect(line?.querySelector('button')).toBeNull();
     expect(said()).toBeUndefined();
+    // a PM in no project is removed when it is closed, so that is no way
+    await say(() => {
+      sessionStore.setProjects([]);
+      sessionStore.setStarters(new Map([['card-a', 'pm']]));
+    });
+    expect(q('[data-card-notice="held"]')?.textContent).toContain('set the PM to full-auto, then quit Switchboard and open it again');
+    expect(q('[data-card-notice="held"]')?.textContent).not.toContain('close it for now');
     await held('My Own', true);
     expect(q('[data-card-notice="held"]')?.textContent).toContain('the PM that started it is gone');
     expect(q('[data-card-notice="held"]')?.textContent).not.toContain('set the PM to full-auto');

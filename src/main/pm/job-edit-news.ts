@@ -88,7 +88,7 @@ export function changedLines(settings: PmSettings, was: JobSettings, job: Job, a
  * What the PM is told, without the brackets around it; undefined when nothing it
  * goes by is different. `atOnce`: the PM's number of worker sessions.
  */
-export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce, ais?: AiWords): string | undefined {
+export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOnce = job.atOnce, ais?: AiWords, noRemote = false): string | undefined {
   const changed = changedLines(settings, was, job, atOnce, ais);
   if (changed.length === 0) return undefined;
   const again = job.start?.command === was.start?.command ? [] : job.items.filter((i) => !i.ending && saysNoCommand(i));
@@ -103,7 +103,7 @@ export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOn
       ? ''
       : `Nobody works on ${again.map((i) => `"${i.id}"`).join(', ')}, because Claude did not have the start command. That has ` +
         'changed now, so start a worker session for each again.\n\n') +
-    `All settings of the job as they are now:\n${settingsBlock(settings, job, atOnce, ais)}\n\n` +
+    `All settings of the job as they are now:\n${settingsBlock(settings, job, atOnce, ais, noRemote)}\n\n` +
     (held
       ? `Take this in, and start nothing yet: ${held}.`
       : job.items.length === 0
@@ -120,6 +120,8 @@ export interface JobEditNewsDeps {
   note(pmCard: string, jobId: string, f: (job: Job) => Job | undefined): void;
   settings(): PmSettings;
   ais?: AiWords;
+  /** the repository of this PM's project has no remote */
+  noRemote?(pmCard: string): boolean;
   tell(cardId: string, text: NoticeText, onSent?: () => void, onLost?: () => void, wanted?: () => boolean): boolean;
   /** a message of another kind is about to go in, and takes this with it (`owed`) */
   waits(pmCard: string): boolean;
@@ -201,7 +203,7 @@ export class JobEditNews {
 
   private wordsOf(r: PmRecord): string | undefined {
     const settings = this.deps.settings();
-    return r.job?.editedFrom && editWords(settings, r.job.editedFrom, r.job, projectAtOnce(r, settings), this.deps.ais);
+    return r.job?.editedFrom && editWords(settings, r.job.editedFrom, r.job, projectAtOnce(r, settings), this.deps.ais, this.deps.noRemote?.(r.cardId));
   }
 
   private news(pmCard: string, jobId: string): OwedEdit {

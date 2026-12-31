@@ -538,7 +538,7 @@ export type CardEnded =
       /** the same for a session a PM started, whose AI is not set up here any more (issue 2344): it goes on on another one */
       workerAiMissing?: string;
       /** a session a PM started on this AI, which nothing limits, and the PM is not in full-auto (issue 2344) */
-      pmStricter?: { ai: string; pmGone?: true };
+      pmStricter?: { ai: string; pmGone?: true; /** in no project, asked as it is shown */ pmLoose?: boolean };
       /**
        * The card's folder is not there (issue 2190): main's own answer, never
        * read out of words. Only then does the card offer to choose a new one.
@@ -664,10 +664,10 @@ export function endedCopy(ended: CardEnded): {
     }
     // a session a PM started stays on its AI until the user says otherwise (issue 2344)
     if (ended.pmStricter !== undefined) {
-      const { ai, pmGone } = ended.pmStricter;
+      const { ai, pmGone, pmLoose } = ended.pmStricter;
       return {
         heading: 'grid.sessionNotStarted',
-        detail: pmGone ? 'grid.notStartedPmGone' : 'grid.notStartedPmStricter',
+        detail: pmGone ? 'grid.notStartedPmGone' : pmLoose ? 'grid.notStartedPmLoose' : 'grid.notStartedPmStricter',
         detailVars: { ai },
         // with its PM gone it would only be refused again
         ...(pmGone ? {} : { action: 'grid.tryAgain' }),
@@ -3177,7 +3177,10 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // "start it again" for a session that died and "try that again" for one that
   // never got going. `maxInlineSize` matches the suspended overlay: the
   // never-started line is a sentence, not a code.
-  const overlayCopy = ended ? endedCopy(ended) : null;
+  const pmLoose = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isPmOfNoProject(cardId));
+  const endedNow: CardEnded | null =
+    ended?.kind === 'never-started' && ended.pmStricter ? { ...ended, pmStricter: { ...ended.pmStricter, pmLoose } } : ended;
+  const overlayCopy = endedNow ? endedCopy(endedNow) : null;
   /**
    * Where "Dispatch again" opens the dialog from (#1378): the session that sent
    * this card, if it is still running. Found by the card's own LINEAGE first —
@@ -3388,7 +3391,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // ...and what the card's live region says about whichever of them is up
   // (#358). Computed from the same three values the branch below switches on,
   // through the one function that knows their order.
-  const said = overlaySaid({ live: !!live, suspended, ended, pm: isPm });
+  const said = overlaySaid({ live: !!live, suspended, ended: endedNow, pm: isPm });
   /**
    * §5.8's maximize, verbatim: "double-click a session header (or one command)
    * toggles maximize and restores the prior layout on repeat". The command is

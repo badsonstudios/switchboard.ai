@@ -155,12 +155,12 @@ export class JobPauses {
     const one = held.length === 1;
     this.deps.tell(
       cardId,
-      `[switchboard: the user has stopped your work on this project, all of your open jobs. Nothing new is started. ${
+      `[switchboard: the user has stopped your work on this project, all of your open jobs. Nothing new is started.${
         asked > 0
-          ? `${asked} worker session${asked === 1 ? '' : 's'} still running ${asked === 1 ? 'was' : 'were'} asked to save ` +
+          ? ` ${asked} worker session${asked === 1 ? '' : 's'} still running ${asked === 1 ? 'was' : 'were'} asked to save ` +
             'the work, stop and report; wait for that, and send no more work.'
           : held.length === 0
-            ? 'No worker session is running.'
+            ? ' No worker session is running.'
             : ''
       }${
         held.length === 0

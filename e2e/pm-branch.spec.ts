@@ -7,7 +7,8 @@
 // + PM makes the worktree and puts a PM in it that has not started; that the
 // folders the worker sessions run in have the work of the right branch and not of
 // the other; that the item's details say so; and that a branch switched under a
-// PM is heard of before anything is started from it.
+// PM is heard of before anything is started from it. And that `merge_item` (issue
+// 2413) is the app's own merge, in the PM's folder.
 //
 // Throwaway repositories, a remote that is a folder, and the fake AI. It calls no
 // tools, so what a PM does with a message is played through the production
@@ -171,6 +172,7 @@ test.describe('a PM on a branch of its own (issue 2355)', () => {
       expect(r.ok, r.reason).toBe(true);
     };
     const pms: Record<string, Live> = {};
+    const folders: Record<string, string> = {};
     for (const [title, branch, mine, other, item] of [
       ['Docs', 'docs', 'docs.txt', 'release-2.txt', '#1'],
       ['Release', 'release/2', 'release-2.txt', 'docs.txt', '#2'],
@@ -183,7 +185,7 @@ test.describe('a PM on a branch of its own (issue 2355)', () => {
       expect(r.ok, r.reason).toBe(true);
       expect(r.value!.from).toMatchObject({ base: `origin/${branch}`, own: branch });
       await live(w, `W-${title}`);
-      const at = r.value!.folder!;
+      const at = (folders[title] = r.value!.folder!);
       expect(fs.existsSync(path.join(at, mine)), `${title}: has the work of its own branch`).toBe(true);
       expect(fs.existsSync(path.join(at, other)), `${title}: has nothing of the other’s`).toBe(false);
       expect(git(at, 'rev-parse', 'HEAD')).toBe(git(repo, 'rev-parse', `origin/${branch}`));
@@ -206,5 +208,33 @@ test.describe('a PM on a branch of its own (issue 2355)', () => {
     expect(refused.ok).toBe(false);
     expect(refused.reason).toContain('docs-next');
     expect((await cards(w)).some((c) => c.title === 'W-next')).toBe(false);
+
+    // ── a finished item is merged on this computer, with the app's look first ──
+    const merge = (): Promise<Answer> =>
+      app.app.evaluate(
+        (_e, from) =>
+          (globalThis as unknown as { __switchboardPm: { mergeItem: (c: string, i: unknown) => Promise<Answer> } }).__switchboardPm.mergeItem(from, { item: '#2' }),
+        pms.Release.liveId
+      );
+    fs.writeFileSync(path.join(folders.Release, 'local.cfg'), 'theirs\n');
+    git(folders.Release, 'add', 'local.cfg');
+    git(folders.Release, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'work');
+    git(repo, 'config', 'user.name', 't');
+    git(repo, 'config', 'user.email', 't@t');
+    const byPr = await merge();
+    expect(byPr.reason).toContain('the merge policy of this job is a pull request');
+    git(repo, 'remote', 'remove', 'origin');
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'local.cfg\n');
+    fs.writeFileSync(path.join(tree, 'local.cfg'), 'mine\n');
+    const inTheWay = await merge();
+    expect(inTheWay.ok).toBe(false);
+    expect(inTheWay.reason).toContain('\n- local.cfg\n');
+    expect(fs.readFileSync(path.join(tree, 'local.cfg'), 'utf8')).toBe('mine\n');
+    fs.rmSync(path.join(tree, 'local.cfg'));
+    const merged = await merge();
+    expect(merged.ok, merged.reason).toBe(true);
+    expect(merged.value!.text).toMatch(/"feat\/release" of item #2, at commit \w{12}, is merged into "release\/2"/);
+    expect(git(tree, 'log', '--format=%s', '-1')).toBe("Merge branch 'feat/release' into release/2");
+    expect(fs.readFileSync(path.join(tree, 'local.cfg'), 'utf8').trim()).toBe('theirs');
   });
 });

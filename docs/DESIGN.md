@@ -7134,7 +7134,7 @@ beside `stageTrail` in `src/shared/pm.ts`.
 `set_item_stage`, `add_items`, `update_item`, `read_job` and `command_result`. They
 keep the job record, and a question for every stage made Ask mode unusable
 for a job. `start_session`, `end_item`, `send_to_session` and `close_session` keep
-asking, as does every other tool.
+asking, as does every other tool; `merge_item` (issue 2413) too, for it stands in for a `git merge` that asked.
 
 - **Main is the only guard now**, so it goes by the caller's own token: a session
   that is not a PM session, or has no job, is refused; a PM session reaches its own
@@ -8319,6 +8319,11 @@ start from the project's base. What was left open was settled so:
   the incoming one, whoever aborts and whenever. So an update that would stop while there is such a file is refused
   beforehand (`here-same`), and nothing has to be remembered over a restart. Update keeps the user's
   `merge.directoryRenames`, unlike the local merge: the check asks `merge-tree` with the same setting.
+  Since issue 2413 (2026-12-30) a PM makes this merge with `merge_item`, which takes an item's id and goes through the
+  same code, only ever in the PM's own checkout; its settings and instructions name it in place of `git merge`. It
+  works while the PM is paused or stopped, for it starts no session, and refuses where there is a remote and the policy is a pull request,
+  and for a cancelled item, unless the PM passes `user_asked`, which the user sees in the question. A worktree that is on another
+  branch than the one it was made for is refused too, but for a branch renamed there (git's own log of it says so).
 - **A branch that moves under the PM** is told to it beside its next message (`PmRecord.branch` is what
   it was last told). Until then a new worktree is refused. A branch that is gone, and a folder on no
   branch, are refused too, never replaced by the project's base.

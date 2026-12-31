@@ -21,8 +21,8 @@ export function sleepFailureKey(failed: SleepFailure): string {
 }
 
 /** Who can wake it: not a PM that is gone, or whose item is over. */
-export function bodyKey(hold: SleepHold | undefined, pmGone = false): string {
-  if (hold === 'held') return pmGone ? 'asleep.bodyHeldPmGone' : 'asleep.bodyHeld';
+export function bodyKey(hold: SleepHold | undefined, pmGone = false, pmLoose = false): string {
+  if (hold === 'held') return pmGone ? 'asleep.bodyHeldPmGone' : pmLoose ? 'asleep.bodyHeldPmLoose' : 'asleep.bodyHeld';
   return hold === 'over' || hold === 'gone' ? 'asleep.bodyOnlyYou' : 'asleep.body';
 }
 
@@ -62,6 +62,7 @@ export function SleepingCard(props: {
   const failed = asleep?.failed;
   const held = asleep?.hold === 'held';
   const pmGone = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isCardHeldForGood(cardId));
+  const pmLoose = React.useSyncExternalStore((l) => sessionStore.subscribe(l), () => sessionStore.isPmOfNoProject(cardId));
   const [text, setText] = React.useState(() => loadDraft(cardId));
   const [busy, setBusy] = React.useState(false);
   const [notTaken, setNotTaken] = React.useState(false);
@@ -107,7 +108,7 @@ export function SleepingCard(props: {
         }}
       >
         <h2>{t('asleep.title')}</h2>
-        <p>{t(bodyKey(asleep?.hold, pmGone))}</p>
+        <p>{t(bodyKey(asleep?.hold, pmGone, pmLoose))}</p>
         {failed && (
           <p role="alert" data-sleep-failed={failed.why} style={{ color: 'var(--status-crashed-ink)', marginBlockStart: 8 }}>
             {t(sleepFailureKey(failed), { when: failed.until === undefined ? '' : resetWhen(failed.until, Date.now()) })}
