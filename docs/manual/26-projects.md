@@ -261,6 +261,16 @@ A PM in a **worktree** has a branch of its own, such as `release/2`. Then:
 - **Without a remote** there are no pull requests. **Merge into … locally** then merges in the folder
   that has the branch checked out, which is mostly the PM's. That folder has to be clean: while
   something in it is not committed, the menu item is dimmed and says so.
+- **The PM can make that merge too**, for a finished item, also when it works in the main folder. It is the
+  same merge, so [files that Git ignores are safe](35-worktrees.md#merge-into-main-locally): when one is in
+  the way, nothing is merged, and the PM is told which. The merge pushes nothing, keeps the item's branch and
+  does not end the item. In **ask** and **auto-edit** you are asked first, unless you chose to always allow it.
+  A project with a remote whose merge policy is a pull request gets its pull request as before. If you want an
+  item merged on your computer there all the same, say so to the PM. The question you then get shows
+  `user_asked: true`, and nothing is pushed. A cancelled item is also merged only when you ask for it.
+- **Git hooks do not run for a merge that Switchboard makes**, the PM's or the one in the menu. If your repository
+  has a `pre-merge-commit` or `commit-msg` hook, `git merge` in a terminal would run it. The PM's answer names
+  the ones that were left out, so that you can check by hand what they check.
 
 To make one, choose **+ PM** in the project's **⋯** menu. At **Works in**, pick a worktree, or
 **A new worktree for a branch…** and type the branch:
@@ -587,7 +597,8 @@ does without asking. If you take the PM out of full-auto later, its sessions on 
 - Once it has ended, for example because you closed Switchboard, it is not started again. Its card says why.
 - **To let it go on**, press **Choose another AI…** on its card. Or set the PM to full-auto and start the PM
   again: close it for now, then open it. It takes a new mode only when it starts, so the chip alone is not
-  enough. Then press **Try again** on the session's card.
+  enough. Then press **Try again** on the session's card. A PM that is in no project, because you took its project
+  out of the list, can't be closed for now: set it to full-auto, then quit Switchboard and open it again.
 - **If its PM is gone**, because you removed it, moving the session to another AI is the only way.
 - **Stop** can't ask it to save its work. The board names the ones that were not asked.
 - The PM is told once that they are held, and once when they can go on.

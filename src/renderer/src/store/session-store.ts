@@ -1373,6 +1373,12 @@ export class SessionStore {
     return cardId !== undefined && this.state.sessions.find((s) => s.id === cardId)?.heldPmGone === true;
   }
 
+  /** Its PM is in no project: closing that one ends it and removes it, so it cannot be closed for now and opened again. */
+  isPmOfNoProject(cardId: string | undefined): boolean {
+    const pm = cardId === undefined ? undefined : this.state.starters.get(cardId);
+    return pm !== undefined && this.state.projectsRead && !this.isProjectPm(pm);
+  }
+
   /** How much waits for one card: a PM the user closed (issue 2432). 0 for any other. */
   getCardOwed(cardId: string | undefined): number {
     return (cardId && this.state.sessions.find((s) => s.id === cardId)?.owed) || 0;

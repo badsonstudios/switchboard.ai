@@ -186,6 +186,10 @@ export function stubPm(): BusPm & { calls: { op: string; callerId: string; args:
       calls.push({ op: 'update_item', callerId, args });
       return { ok: true, value: item };
     },
+    mergeItem: (callerId, args) => {
+      calls.push({ op: 'merge_item', callerId, args });
+      return Promise.resolve({ ok: true, value: { text: 'The branch is merged' } });
+    },
     endItem: (callerId, args) => {
       calls.push({ op: 'end_item', callerId, args });
       return { ok: true, value: { item: { ...item, ending: { kind: 'done', at: '2026-01-01T00:00:00.000Z' } }, open: 0, finished: true } };

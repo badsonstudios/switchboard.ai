@@ -380,6 +380,17 @@ describe('Merge into main locally keeps the user’s own files (issue 2364)', { 
     expect(text('local.cfg')).toBe('mine\n');
   });
 
+  it('a merge that git cannot commit, with nothing in conflict, is not called one: git\u2019s reason, and all is as it was', async () => {
+    brings({ 'new.txt': 'x\n' });
+    git(repo, 'config', 'commit.gpgsign', 'true');
+    git(repo, 'config', 'gpg.program', 'no-such-gpg');
+    const before = everything();
+    const r = await merge();
+    expect(r).toMatchObject({ kind: 'refused', code: 'git-failed' });
+    expect((r as { detail?: string }).detail).toContain('gpg failed to sign');
+    expect(everything()).toEqual(before);
+  });
+
   describe('an ignored file with the same text as the one that comes', () => {
     beforeEach(() => {
       ignore('*.cfg');

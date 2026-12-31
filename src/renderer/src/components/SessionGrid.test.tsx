@@ -814,6 +814,7 @@ describe('endedCopy', () => {
       { kind: 'never-started', briefingExpired: {} },
       { kind: 'never-started', pmStricter: { ai: 'My Own' } },
       { kind: 'never-started', pmStricter: { ai: 'My Own', pmGone: true } },
+      { kind: 'never-started', pmStricter: { ai: 'My Own', pmLoose: true } },
       { kind: 'never-started', workerAiMissing: 'My Own' },
       { kind: 'exited', code: 0, crashed: false },
       { kind: 'exited', code: -1, crashed: true },

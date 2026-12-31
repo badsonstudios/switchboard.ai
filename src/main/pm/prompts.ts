@@ -41,6 +41,7 @@ import { OLD_REPORT_TOOL, REPORT_TOOL, commandPreamble, isWorkerOutcome, workerP
 import type { ItemFrom } from '../../shared/pm-branch';
 import { pausedWords, retryOf } from './job-record';
 import { itemBranchLine } from './pm-branch';
+import { byPullRequest } from './item-merge';
 
 /** The AIs of worker sessions, for the words a PM reads (issue 2344). Without one, by their ids and as the record has them. */
 export interface AiWords {
@@ -202,8 +203,8 @@ export const AFTER_WORDS: Record<AfterEnding, string> = {
   keep: 'its worker sessions and its worktree stay as they are',
 };
 
-/** The settings that apply to this job, one line each, as the PM session reads them. */
-export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnce, ais: AiWords = BY_ID): string {
+/** The settings that apply to this job, one line each, as the PM session reads them. `noRemote`: its repository has none, so items are merged on this computer. */
+export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnce, ais: AiWords = BY_ID, noRemote = false): string {
   const p = effectivePolicy(settings, job);
   return [
     `Stages (template "${job.template.name}"): ${job.template.stages.join(' > ')}`,
@@ -212,6 +213,13 @@ export function settingsBlock(settings: PmSettings, job: Job, atOnce = job.atOnc
     ...endLines(job),
     ...choiceLines(p, ais),
     mergeLine(p),
+    // said here and not only at a PM's first start: a conversation from before the tool reads this too (issue 2413)
+    ...(noRemote || !byPullRequest(p)
+      ? [
+          'Merging an item on this computer, as in a repository without a remote: only with merge_item, never with "git merge". Git writes over ' +
+            'files it ignores without a word; merge_item looks first.',
+        ]
+      : []),
     reviewLine(p, true),
     p.workerMode === 'same'
       ? 'Permission mode of worker sessions: the same as yours.'
@@ -388,7 +396,7 @@ const PM_ROLE =
   '- A message that only steers work that is on the board already, or asks something, starts no job.\n' +
   '- The board remembers for you. When this conversation does not show you what is on it, because it is new or was cleared, ' +
   'shortened or resumed, call read_job before you do or answer anything else, and carry on from there.\n' +
-  '- The switchboard tools for this are start_job, update_job, add_items, update_item, end_item, read_job and start_session. ' +
+  '- The switchboard tools for this are start_job, update_job, add_items, update_item, merge_item, end_item, read_job and start_session. ' +
   'Their full names begin with mcp__switchboard__.\n' +
   '- Worker sessions run on Claude Code, unless the user wants another AI for them. They do when they asked for it, for an item, a ' +
   'review or the whole job, and when the settings of the job name one as the worker default or the light option: that is their ' +
@@ -410,6 +418,7 @@ export interface BoardWords {
   atOnce: number;
   stateOf: (cardId: string) => string;
   ais?: AiWords;
+  noRemote?: boolean;
   playbook?: string;
 }
 
@@ -418,7 +427,7 @@ export function describeBoard(b: BoardWords): string {
   const open = b.jobs.filter((j) => j.state !== 'finished').length;
   const blocks = new Map<string, Job[]>();
   for (const j of b.jobs) {
-    const block = settingsBlock(b.settings, j, b.atOnce, b.ais);
+    const block = settingsBlock(b.settings, j, b.atOnce, b.ais, b.noRemote);
     blocks.set(block, [...(blocks.get(block) ?? []), j]);
   }
   const whose = (jobs: readonly Job[]): string =>
@@ -441,7 +450,7 @@ export function lastFinished(job: Job, stateOf: (cardId: string) => string, ais?
 }
 
 /** What `start_job` answers. `beside`: the jobs that were open already. */
-export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number, ais?: AiWords): string {
+export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSettings, atOnce: number, ais?: AiWords, noRemote = false): string {
   const held = pausedWords(job);
   return (
     `This is job ${job.no} on the board now.${job.instruction ? ` Its one-off instruction: ${job.instruction}` : ''}\n` +
@@ -450,7 +459,7 @@ export function jobOnBoard(job: Job, beside: readonly Job[], settings: PmSetting
       : '') +
     `Add its items now with add_items (job ${job.no}). ` +
     (held ? `Start none of them yet: ${held}.` : 'Then start on them.') +
-    `\n\nThe settings for this job:\n${settingsBlock(settings, job, atOnce, ais)}`
+    `\n\nThe settings for this job:\n${settingsBlock(settings, job, atOnce, ais, noRemote)}`
   );
 }
 

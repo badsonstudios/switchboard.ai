@@ -51,6 +51,10 @@ export const JOB_INSTRUCTION_MAX = 500;
  * not meant for: `PmSessions` and `ProjectCommands` go by the caller's own token.
  */
 export const NO_ASK_JOB_TOOLS = [SET_STAGE_TOOL, START_JOB_TOOL, UPDATE_JOB_TOOL, 'add_items', 'update_item', 'read_job', COMMAND_RESULT_TOOL] as const;
+/** A PM merges an item's branch into its own (issue 2413). It changes files, so it asks, as the `git merge` it replaces did. */
+export const MERGE_ITEM_TOOL = 'merge_item';
+/** ...where it would not by itself, because the user said so. They see it in the question. */
+export const USER_ASKED_ARG = 'user_asked';
 export const COMMAND_OUTCOME_ARG = 'outcome';
 export const COMMAND_REASON_ARG = 'reason';
 

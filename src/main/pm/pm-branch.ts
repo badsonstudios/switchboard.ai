@@ -129,7 +129,7 @@ function placeWords(place: PmPlace): string | undefined {
     `"${b}" as origin has it, or from your own copy when origin has none; commits you have not pushed are not in it. Pull ` +
     `requests of your items go against "${b}", also where your playbook says "main branch", and merging one lands it there. Origin ` +
     `needs "${b}" before a pull request can go against it, so push it once if it is not there. In a repository without a remote there ` +
-    `are no pull requests: an item is merged into "${b}" in your own worktree. The project's rules and what the user ` +
+    `are no pull requests: merge an item into "${b}" with merge_item, which does it in your own worktree. The project's rules and what the user ` +
     'says go first: when they name another branch, pass it as "base" and say in "prompt" where the pull request goes. Items that are ' +
     'under way keep the branch they began with.'
   );

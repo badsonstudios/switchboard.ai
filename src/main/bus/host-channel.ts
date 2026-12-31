@@ -1105,6 +1105,11 @@ export class BusHost {
           if (!result.ok) return { ok: false, reason: result.reason };
           return { ok: true, callerId: caller, item: result.value };
         }
+        case 'merge_item': {
+          const result = await this.opts.pm.mergeItem(caller, args);
+          if (!result.ok) return { ok: false, reason: result.reason };
+          return { ok: true, callerId: caller, told: result.value };
+        }
         case 'end_item': {
           const result = this.opts.pm.endItem(caller, args);
           if (!result.ok) return { ok: false, reason: result.reason };

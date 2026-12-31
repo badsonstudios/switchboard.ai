@@ -430,6 +430,23 @@ describe('a dispatched card whose AI is gone (#1318)', () => {
     expect(created).toBe(1);
   });
 
+  it('with a PM in no project it does not say to close that PM, which would remove it', async () => {
+    const bridge = (window as unknown as { switchboard: { sessions: Record<string, unknown> } }).switchboard.sessions;
+    bridge.create = () => Promise.resolve({ notStarted: { reason: 'pm-stricter', aiName: 'My Own' } });
+    sessionStore.setSessions([{ id: 'c1', title: 'acme', status: 'idle', providerId: 'custom:my-own' }]);
+    await mountCard();
+    const text = (): string => host.querySelector('[data-testid="card-overlay"]')!.textContent;
+    expect(text()).toContain('close it for now, then open it');
+    // known a moment later: the words follow
+    await act(async () => {
+      sessionStore.setProjects([]);
+      sessionStore.setStarters(new Map([['c1', 'pm']]));
+    });
+    expect(text()).toContain('then quit Switchboard and open it again');
+    expect(text()).not.toContain('close it for now');
+    await act(async () => sessionStore.setStarters(new Map()));
+  });
+
   it('the card says which AI is gone, not the folder-moved hint', async () => {
     answerAiMissing();
     await mountCard();
