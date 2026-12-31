@@ -31,6 +31,7 @@ const subscribe = (l: () => void): (() => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+export { subscribe as subscribeStarted };
 
 /** A card's link was made, changed or dropped. */
 export function setStartedBy(change: StartedByChange): void {

@@ -5,6 +5,7 @@
 import type { TearDownWhy } from '../../shared/started-sessions';
 import type { SleepHold } from '../../shared/worker-sleep';
 import type { AutonomyMode } from '../../shared/sessions';
+import type { PmAiNo } from '../../shared/pm-ai';
 import type { CardWaker } from '../sessions/card-waker';
 import type { Held, HeldWorkers } from '../sessions/held-workers';
 import type { StartedModes } from '../sessions/started-modes';
@@ -26,6 +27,12 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   startAnswered?(startId: string): void;
   /** a PM nobody has written to: only a message starts it (issue 2254) */
   isIdlePm?(cardId: string): boolean;
+  /** is this card a PM, whichever AI it is on (issue 2345)? */
+  isPmCard?(cardId: string): boolean;
+  /** what stands in the way of moving a PM to this AI; undefined = nothing */
+  noPmOn?(ai: string): Promise<PmAiNo | undefined>;
+  /** the user has moved this PM from that AI; `back`: to a conversation it had */
+  pmMoved?(cardId: string, from: string, back: boolean): void;
   /** how much waits for a PM the user closed, 0 for any other card (issue 2432) */
   waitsFor?(cardId: string): number;
   /** a finished worker session that sleeps, and that nobody is waking (issue 2377) */
@@ -38,14 +45,14 @@ export interface StartedCards extends Pick<StartedSessions, 'claim' | 'began' | 
   cardAnswered?(cardId: string): void;
   /** what is in the way of waking a sleeping one for a message, for its page */
   sleepHold?(cardId: string): SleepHold | undefined;
-  /** the mode a session on another AI than Claude gets, that this PM started, when `want` is asked for (issue 2430) */
+  /** the mode a session that this PM started gets, when `want` is asked for (issue 2430) */
   workerMode?(pmCard: string, want: AutonomyMode | undefined): AutonomyMode;
   /** can a session on this AI be held to its PM's mode (issue 2344)? */
   limited?(ai: string): boolean;
   /** why nothing but the user may set this one going, if that is so (issue 2344) */
   held?(cardId: string): Held | undefined;
-  /** the user picked a mode for a card, which may be a PM that is not running */
-  modePicked?(): void;
+  /** the user picked a mode for this card, which may be a PM that is not running */
+  modePicked?(cardId: string): void;
   /** what a PM is told in its system prompt, at every start of it */
   pmStanding?(cardId: string): string | undefined;
   /** what a worker session is told that the user has moved to this AI (issue 2344), by the words on its card; undefined for any other card */
@@ -56,14 +63,14 @@ type Started = StartedCards & Pick<StartedSessions, 'onBuildClaim'> & { cardClos
 
 export function withPmStarts(
   started: Omit<StartedCards, 'opened' | 'peek'> & Pick<StartedSessions, 'onBuildClaim' | 'cardClosing' | 'askedToClose' | 'opened' | 'peek'>,
-  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor' | 'movedWords' | 'holdOn' | 'waitsFor'>,
+  pm: Pick<PmSessions, 'peek' | 'claim' | 'startAnswered' | 'began' | 'cardClosing' | 'itemClosedWith' | 'itemMovedOn' | 'statusChanged' | 'ended' | 'cardOpened' | 'phoneNameOfStart' | 'isIdle' | 'standingFor' | 'movedWords' | 'holdOn' | 'waitsFor' | 'isPm' | 'noPmOn' | 'aiMoved'>,
   waker?: Pick<CardWaker, 'started'>,
   sleep?: Pick<WorkerSleep, 'opened' | 'ended' | 'mayStart' | 'allow' | 'startAnswered' | 'awakeForSchedule'>,
   schedules?: Pick<StreamSchedules, 'opened'>,
   /** what a no and a mode mean for a worker on another AI (issue 2430) */
   other?: {
     refusals: Pick<WorkerRefusals, 'opened'>;
-    modes: Pick<StartedModes, 'cap' | 'moved'>;
+    modes: Pick<StartedModes, 'cap' | 'moved' | 'picked'>;
     ais: Pick<WorkerAis, 'words' | 'limited'>;
     held: Pick<HeldWorkers, 'held' | 'look'>;
   }
@@ -74,7 +81,10 @@ export function withPmStarts(
           workerMode: (pmCard: string, want: AutonomyMode | undefined) => other.modes.cap(pmCard, want),
           limited: (ai: string) => other.ais.limited(ai),
           held: (cardId: string) => other.held.held(cardId),
-          modePicked: () => other.held.look(),
+          modePicked: (cardId: string) => {
+            other.modes.picked(cardId);
+            other.held.look();
+          },
         }
       : {}),
     opened: (cardId, liveId, resumed) => {
@@ -95,6 +105,9 @@ export function withPmStarts(
     sleepHold: (cardId) => (other?.held.held(cardId) ? 'held' : pm.holdOn(cardId)),
     startAnswered: (startId) => pm.startAnswered(startId),
     isIdlePm: (cardId) => pm.isIdle(cardId),
+    isPmCard: (cardId) => pm.isPm(cardId),
+    noPmOn: (ai) => pm.noPmOn(ai),
+    pmMoved: (cardId, from, back) => pm.aiMoved(cardId, from, back),
     waitsFor: (cardId) => pm.waitsFor(cardId),
     pmStanding: (cardId) => pm.standingFor(cardId),
     movedWords: (cardId, ai, had) => pm.movedWords(cardId, other?.ais.words(ai), had),

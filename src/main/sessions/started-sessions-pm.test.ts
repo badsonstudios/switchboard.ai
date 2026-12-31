@@ -13,6 +13,7 @@ import type { ResumeSessions } from '../pm/job-resume';
 import type { NamedProject } from '../pm/phone-name';
 import { PmSessions } from '../pm/pm-sessions';
 import { commandInstructions } from '../pm/prompts';
+import type { PlanLimitReport } from '../../shared/plan-limit';
 import type { Logger } from '../log/logger';
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
@@ -34,6 +35,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     links: new Map<string, StartedBy>(),
     /** card id -> its AI, when that is not Claude */
     on: new Map<string, string>(),
+    codexWeek: [] as PlanLimitReport[],
     roles: new Set<string>(['pm']),
     records: new Map<string, PmRecord>(),
     pushed: [] as StartCardRequest[],
@@ -73,6 +75,7 @@ function world(over: Partial<StartedSessionsDeps> = {}) {
     tell: () => true,
     closeWorker: (pmCard, cardId, remove) => w.starts.closeForItem(pmCard, cardId, remove),
     limits: () => [],
+    limitsOf: (ai) => (ai === 'codex' ? w.codexWeek : []),
     copy: () => {},
     push: () => {},
     log,
@@ -481,6 +484,7 @@ it('a PM feature that breaks leaves a start behind, once it is known that this i
       userIsIn: bad,
       isAsking: bad,
       onHold: bad,
+      moreOnHold: bad,
       startsFrom: bad,
       ownBranch: bad,
       finishing: bad,
@@ -896,6 +900,24 @@ describe('worker sessions on another AI (issue 2344)', () => {
       expect((await start(w, { item: '2', purpose: 'review' })).ok).toBe(true);
       expect(held(w)?.ai).toBe('claude-code');
     }
+  });
+
+  it('an AI whose week is nearly used up gets no new work, and that one start alone is refused (issue 2345)', async () => {
+    const w = await mixed();
+    await start(w, { item: '1', ai: 'codex' });
+    openOn(w, 'one');
+    w.starts.report('s-one', 'done', 'did it');
+    w.codexWeek = [{ state: 'allowed', window: 'seven_day', used: 0.95, resetsAt: Date.now() + 3_600_000 }];
+    w.pm.weekChanged();
+    const cards = w.pushed.length;
+    const no = "no new work goes to Codex now: 95% of the user's weekly usage limit with Codex is used";
+    expect(reason(await start(w, { item: '2', ai: 'codex' }))).toContain(no);
+    expect(reason(await start(w, { item: '2', ai: 'codex', folder: undefined, branch: 'feat/x' }))).toContain(no);
+    // nor does more work for one that has reported there
+    expect(w.starts.moreWork('s-pm', 'c-one')).toMatchObject({ refused: expect.stringContaining(no) as string });
+    expect(w.pushed).toHaveLength(cards);
+    // the rest goes on, and the place of the refused ones is free
+    expect((await start(w, { item: '2' })).ok).toBe(true);
   });
 
   it('a card the user moves with the AI chip: the item follows, and so does the next try', async () => {

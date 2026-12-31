@@ -9,15 +9,17 @@
 //    user picked for the PM. When the PM gets stricter, its running workers do too;
 //    when it gets looser, they stay as they are.
 //
-// Claude's are not here: its modes are its own, and nothing about them changed.
+// Claude's are not here: its modes are its own, and nothing about them changed. But
+// for a worker on Claude whose PM runs on another AI (issue 2345): that one is held to
+// its PM too, at its next start, for Claude takes a mode only then.
 import { errorText } from '../../shared/error-text';
 import type { AutonomyMode } from '../../shared/sessions';
 import type { Logger } from '../log/logger';
 import { modeRank } from './started-sessions';
 
 export interface StartedModesDeps {
-  /** started cards on another AI than Claude */
-  cards(): readonly { cardId: string; pmCard: string }[];
+  /** started cards on another AI than Claude, or whose PM is. `atStart`: it takes a mode only when it starts */
+  cards(): readonly { cardId: string; pmCard: string; atStart?: boolean }[];
   liveIdFor(cardId: string): string | null;
   /** the mode a running session is in now */
   modeOf(liveId: string): AutonomyMode | null;
@@ -25,6 +27,8 @@ export interface StartedModesDeps {
   storedMode(cardId: string): AutonomyMode | undefined;
   /** switch a card's running session, and keep the mode on the card */
   set(cardId: string, mode: AutonomyMode): void;
+  /** a session that takes a mode only when it starts goes on in this one until then */
+  stays?(liveId: string, mode: AutonomyMode): void;
   /** the AI's table; undefined = it has none */
   table(ai: string): Partial<Record<AutonomyMode, string>> | undefined;
   log: Logger;
@@ -65,12 +69,26 @@ export class StartedModes {
         const now = live ? this.deps.modeOf(live) : null;
         if (now === null) continue;
         const mode = this.cap(pmCard, now);
-        if (mode === now) continue;
+        if (mode === now || (c.atStart && this.deps.storedMode(c.cardId) === mode)) continue;
         this.deps.log.info('a started session follows its PM to a stricter mode', { cardId: c.cardId, was: now, mode });
+        if (live && c.atStart) this.deps.stays?.(live, now);
         this.deps.set(c.cardId, mode);
       }
     } catch (err) {
       this.deps.log.warn("started-modes: a PM's change of mode threw", { cardId: pmCard, error: errorText(err) });
+    }
+  }
+
+  /**
+   * The user picked a mode for this card. An AI without modes says nothing of it, so
+   * nothing else would make its workers follow. One that is not running has nobody to
+   * hold to it yet: `moved` comes when it starts.
+   */
+  picked(cardId: string): void {
+    try {
+      if (this.deps.liveIdFor(cardId) !== null) this.moved(cardId);
+    } catch (err) {
+      this.deps.log.warn('started-modes: a mode that was picked threw', { cardId, error: errorText(err) });
     }
   }
 }

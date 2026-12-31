@@ -1,6 +1,6 @@
 // + PM… on a project (issue 2352): what the new PM is called, and where it works:
 // the main folder, a worktree that is there, or a new one for a branch (issue 2355).
-// Which AI it runs on is issue 2345; its field goes below these.
+// Which AI it runs on is chosen on its card, before its first message (`PmAiPick`).
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NewWorktreeRequest, ProjectBranches } from '../../../shared/projects';

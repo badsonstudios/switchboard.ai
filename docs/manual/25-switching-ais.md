@@ -76,6 +76,10 @@ window says **The briefing text is no longer available.**
 **If a PM started the session**, the new AI is also told how to work as a worker session: how to report, and
 the project's rules. See [Worker sessions on another AI](26-projects.md#worker-sessions-on-another-ai).
 
+**If you switch a PM**, it stays the PM, with its board, its jobs and its worker sessions. With a job open, the new AI is
+also told where everything stands. An AI that can't be a PM is dimmed in the menu, with the reason. See
+[Which AI a PM runs on](26-projects.md#which-ai-a-pm-runs-on).
+
 ## The switch line
 
 The line across the conversation says what happened when the card arrived:

@@ -1,9 +1,9 @@
 // The AIs a PM may start a worker session on (issue 2344): what one is called,
 // whether it can be used now, and which models it offers.
 //
-// ONLY EVER FOR ANOTHER AI THAN CLAUDE. The PM asking runs on Claude itself, so
-// Claude is there, and a start on it reads nothing here: not one start of a
-// Claude worker waits for an answer about another AI.
+// A PM ON CLAUDE asks nothing here about a worker on Claude: Claude is there, and
+// not one such start waits for an answer about another AI. A PM on another AI
+// (issue 2345) does ask about Claude, as about any other.
 //
 // NO TURN IS SPENT. "Installed and signed in" is what Settings > AIs shows, asked
 // again when that answer is old; the models come from the AI's own list
@@ -69,7 +69,7 @@ export class WorkerAis {
     const adapter = ai === CLAUDE_AI_ID ? undefined : this.deps.adapter(ai);
     if (!adapter) return undefined;
     const reads = adapter.capabilities?.instructionFiles;
-    return { name: this.nameOf(ai), ...(reads ? { reads } : {}) };
+    return { name: this.nameOf(ai), ...(reads ? { reads } : {}), ...(this.limited(ai) ? {} : { mayAsk: true as const }) };
   }
 
   /** Does the app know what our modes are on it? (issue 2430) */
@@ -79,7 +79,6 @@ export class WorkerAis {
 
   /** Why no session can be started on it now, as a refusal a PM can read; undefined = it can. */
   async refusal(ai: string): Promise<string | undefined> {
-    if (ai === CLAUDE_AI_ID) return undefined;
     if (this.isFree(ai) && !this.stale(ai)) return undefined;
     await this.look(ai);
     const item = this.itemOf(ai);
@@ -121,8 +120,10 @@ export class WorkerAis {
     const names = this.registered()
       .filter((i) => i.id !== CLAUDE_AI_ID && this.isFree(i.id))
       .map((i) => (this.limited(i.id) ? this.nameOf(i.id) : `${this.nameOf(i.id)} (only while you are in full-auto)`));
+    // nothing here knows of Claude in a build that does not list it: it is not said to be missing
+    const claude = !this.itemOf(CLAUDE_AI_ID) || this.isFree(CLAUDE_AI_ID) ? [CLAUDE_NAME] : [];
     return (
-      `The AIs that can be used now: ${[CLAUDE_NAME, ...names].join(', ')}. Tell the user, who sets up an AI and signs in under ` +
+      `The AIs that can be used now: ${[...claude, ...names].join(', ') || 'none'}. Tell the user, who sets up an AI and signs in under ` +
       'Settings > AIs. Do not start the work on another AI than the one that was asked for unless the user says so'
     );
   }

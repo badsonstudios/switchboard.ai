@@ -29,7 +29,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
 | **Worker session model and effort** | What a worker session runs on. With a second AI set up, also [which AI](#which-ai-worker-sessions-run-on) | Opus, high, on Claude Code |
 | **Light option for easy items** | A cheaper choice, which the PM may use for a routine item | Sonnet, medium |
 | **Worker session permission mode** | How much a worker session asks you before it acts | Same as the PM |
-| **Slow down near the weekly limit** | Pauses every job once this much of your plan's weekly limit is used, 50 to 99% | On, from 90% |
+| **Slow down near the weekly limit** | Pauses the work once this much of the weekly limit of an AI it uses is used, 50 to 99% | On, from 90% |
 | **Let finished worker sessions sleep** | Ends the programs of a worker session that has reported and has had nothing to do for 15 minutes, to free memory. It [wakes by itself](26-projects.md#finished-ones-go-to-sleep) when it gets a message | On |
 
 - **Most changes on this page reach a running job too.** These don't: its stages, what the
@@ -41,7 +41,7 @@ Open **File ▸ Settings…** and pick the **PM sessions** tab. Or press
   page says so: start one, then press **Look again**.
 - **The permission mode** never gets looser than the PM's own, whatever you
   pick here. With **Same as the PM** the two are alike.
-- **Slowing down** is the same as pressing **Pause**. The work goes on when the limit
+- **Slowing down** is the same as pressing **Pause**. It goes PM by PM: only the limits of the AIs a PM's board uses count. The work goes on when the limit
   resets, when you press **Resume** on the board or **Resume the work** in the PM's menu, when you raise the
   number here above what is used, or when you turn this off. See
   [Near your weekly limit](26-projects.md#near-your-weekly-limit).
@@ -66,7 +66,8 @@ items** each have an **AI** menu. It says **Claude Code** until you change it.
   whatever you pick here.
 - **When a PM asks you before it starts a session**, the question names the AI if it is not Claude Code.
 
-The PM itself always runs on Claude. For one project only, see
+Which AI the PM itself runs on is chosen on its card: see [Which AI a PM runs on](26-projects.md#which-ai-a-pm-runs-on).
+The PM's model and effort on this page are for a PM on Claude. For one project only, see
 [What this project does differently](33-project-rules.md#what-this-project-does-differently). For one item or
 one job, say it to the PM: see [Worker sessions on another AI](26-projects.md#worker-sessions-on-another-ai).
 

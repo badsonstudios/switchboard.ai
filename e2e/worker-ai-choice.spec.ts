@@ -316,7 +316,7 @@ test.describe('worker sessions on an AI that was chosen (issue 2344)', () => {
     await w3.locator('[data-testid="composer-ai"]:visible').click();
     await w3.locator('[data-ai-row="custom:my-own"]:visible').click();
     const line = w3.locator('[data-card-notice="held"]:visible');
-    await expect(line).toContainText('set the PM to full-auto, then quit Switchboard and open it again', { timeout: 30_000 });
+    await expect(line).toContainText('A PM on Claude takes a new mode only when it starts, so quit Switchboard and open it again after that', { timeout: 30_000 });
     for (const id of ['1', '2']) await must('endItem', pm3.liveId, { item: id, ending: 'cancelled', reason: 'not wanted' });
     await writeReport(a!, pm3);
     // (this one is no project's PM: closing it is the plain question, and it is gone)

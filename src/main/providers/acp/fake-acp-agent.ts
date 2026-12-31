@@ -40,6 +40,10 @@
 //   !report       calls `report_to_pm` on our own tool server, really
 //   !start        calls `start_session` there, which is a question; a no to it
 //                 does not end the turn, as on Codex
+//   !use <tool> <arguments as JSON>
+//                 calls that tool of our server with them, as a PM on another AI does
+//                 (issue 2345). Only as the last line of a message: what an AI is told
+//                 on a switch quotes earlier ones
 //   the app's word that a no ended the turn ("Go on without it, or report"):
 //                 reports `blocked`, or asks again when the conversation began
 //                 with `!stubborn`
@@ -603,6 +607,8 @@ export class FakeAcpAgent {
     const say = (words: string): void => this.say(c, words);
     const finish = (stopReason = 'end_turn'): void => this.finish(a, stopReason);
 
+    const use = /(?:^|\n)!use (\w+) (\{.*\})\s*$/.exec(text);
+    if (use) return this.useTool(a, use[1], JSON.parse(use[2]) as Obj);
     if (text.includes('Go on without it, or report')) {
       if (c.history[0].text.includes('!stubborn')) return this.ask(a);
       return this.useTool(a, 'report_to_pm', { outcome: 'blocked', summary: 'FAKE REPORT: the user refused, so I stopped' });

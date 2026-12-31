@@ -238,10 +238,10 @@ describe('Pause all, Stop all and Resume all', () => {
     expect((await all(w, 'resume')).done).toEqual(['a']);
   });
 
-  it('one on another AI is no PM while it is there; a project that is gone and a word nobody knows are refused', async () => {
+  it('one on another AI is a PM like any other (issue 2345); a project that is gone and a word nobody knows are refused', async () => {
     const { w } = await world();
     w.otherAi.add('a');
-    expect((await all(w, 'pause')).done).toEqual(['b']);
+    expect((await all(w, 'pause')).done).toEqual(['a', 'b']);
     expect(await w.pm.controlProject('nope', 'pause')).toMatchObject({ ok: false, reason: 'no-project' });
     expect(await w.pm.controlProject('p', 'explode')).toMatchObject({ ok: false, reason: 'bad-request' });
     expect(await w.pm.controlProject(undefined, 'pause')).toMatchObject({ ok: false, reason: 'bad-request' });

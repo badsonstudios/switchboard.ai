@@ -12,7 +12,6 @@
 import i18next from 'i18next';
 import { allJobs, commandsRun, openJobs, type JobControl, type PmAnswer, type ProjectControlled } from '../../../shared/pm';
 import { jobControls } from '../../../shared/pm-board';
-import { CLAUDE_PROVIDER_ID } from '../../../shared/claude-extra-args';
 import { answered } from '../../../shared/ipc/refusal';
 import type { RailGroupMenuItem } from '../components/RailGroupMenu';
 import { removePm } from './close-pm';
@@ -127,9 +126,8 @@ export function showBoard(cardId: string): void {
   openSessionLink(cardId, 'pm-board');
 }
 
-/** For the one menu builder. Nothing for a session that is not a PM, and nothing on another AI, where main could only refuse. */
-export function pmMenuItems(s: { id: string; providerId?: string }, t: Translate, view?: Window): RailGroupMenuItem[] {
-  if (s.providerId !== CLAUDE_PROVIDER_ID) return [];
+/** For the one menu builder. Nothing for a session that is not a PM. */
+export function pmMenuItems(s: { id: string }, t: Translate, view?: Window): RailGroupMenuItem[] {
   const record = pmRecordFor(s.id);
   if (!record) return [];
   const name = oneOfSeveral(s.id);
@@ -162,9 +160,9 @@ async function askRole(what: RoleAsk, cardId: string, view?: Window): Promise<vo
   else nativeAlert(a ? pmRefusalWords(t, a) : t('pm.role.noAnswer'), view);
 }
 
-/** Could this session be made a PM: the user's own, on Claude, and in a project? */
-function canBePm(s: { id: string; providerId?: string; status?: string }): boolean {
-  if (s.providerId !== CLAUDE_PROVIDER_ID || s.status === 'not-started' || isPmCard(s.id)) return false;
+/** Could this session be made a PM: the user's own, and in a project? Whether its AI can, main says when asked. */
+function canBePm(s: { id: string; status?: string }): boolean {
+  if (s.status === 'not-started' || isPmCard(s.id)) return false;
   // what those two did goes back to the session that asked for it
   if (startedByFor(s.id) || sessionStore.getLineage().has(s.id)) return false;
   const project = sessionStore.workspaceOf(s.id);
@@ -172,7 +170,7 @@ function canBePm(s: { id: string; providerId?: string; status?: string }): boole
 }
 
 /** For the one menu builder: what the user can make of this session, and of this PM. */
-export function pmRoleMenuItems(s: { id: string; providerId?: string; status?: string }, t: Translate, view?: Window): RailGroupMenuItem[] {
+export function pmRoleMenuItems(s: { id: string; status?: string }, t: Translate, view?: Window): RailGroupMenuItem[] {
   const item = (what: RoleAsk, can = true, hint = `pm.menu.${what}Hint`): RailGroupMenuItem[] => [
     { id: `pm-${what}`, label: t(`pm.menu.${what}`), can, title: t(hint), run: () => void askRole(what, s.id, view) },
   ];

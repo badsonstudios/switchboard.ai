@@ -232,6 +232,16 @@ export class JobResume {
     if (this.asleep.has(pmCard) && !this.closedByUser.has(pmCard)) this.soon(() => this.asleep.has(pmCard) && this.take(pmCard));
   }
 
+  /**
+   * The user moved this PM session to another AI (issue 2345), and nothing of it runs yet. The turn
+   * that was cut off with it is not coming back, so with work open it is told where everything
+   * stands once it is there: `cardOpened` takes that from here. Paused work waits for its Resume.
+   */
+  aiMoved(pmCard: string, head: string): void {
+    if (!this.board(pmCard)) return;
+    this.asleep.set(pmCard, this.toRestore.has(pmCard) ? `${head} The app was closed since you last worked on it.` : head);
+  }
+
   /** Its job was left alone when the app opened, so going on with it takes more than a message. */
   isAsleep(pmCard: string): boolean {
     return this.asleep.has(pmCard);

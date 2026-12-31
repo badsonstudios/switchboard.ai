@@ -162,10 +162,20 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // session's can.
   // Settings > PM sessions (issue 2143): a PM session and its worker sessions
   // run on Claude Code whatever the default AI is, so the models are Claude's.
-  'pmRules.problem.settings-command': "PM sessions only ever run on Claude, and it is Claude's command",
-  'pm.refused.otherAi': 'a PM only ever runs on Claude, until issue 2345',
-  'pmSettings.modelDefault': 'PM sessions and their worker sessions only ever run on Claude',
-  'pmSettings.unlisted': 'PM sessions and their worker sessions only ever run on Claude',
+  'pmRules.problem.settings-command': "it is Claude's own command",
+  // A PM on another AI (issue 2345): what is Claude's own, said where that is not Claude
+  'pmAi.lack.no-remote-control': 'Remote Control is opened in the Claude app, and the sentence says that this AI has none',
+  'pmAi.model': "the PM's model in Settings is one of Claude's, and the sentence is only shown for another AI",
+  'pmSettings.models.pmBlurb': "the model in Settings is one of Claude's, and it says what holds for the other AIs",
+  // The way out by the PM's mode: only Claude takes a mode at the start alone
+  'asleep.bodyHeld': 'when a mode is taken is a fact about Claude, beside an {ai} that is another one',
+  'asleep.bodyHeldPmLoose': 'when a mode is taken is a fact about Claude, beside an {ai} that is another one',
+  'grid.notStartedPmStricter': 'when a mode is taken is a fact about Claude, beside an {ai} that is another one',
+  'grid.notStartedPmLoose': 'when a mode is taken is a fact about Claude, beside an {ai} that is another one',
+  'workerNotice.held': 'when a mode is taken is a fact about Claude, beside an {ai} that is another one',
+  'workerNotice.heldPmLoose': 'when a mode is taken is a fact about Claude, beside an {ai} that is another one',
+  'pmSettings.modelDefault': 'the model lists on that page are Claude’s; another AI has a line of its own (workerAi.modelDefault)',
+  'pmSettings.unlisted': 'the model lists on that page are Claude’s; another AI has a line of its own (workerAi.unlisted)',
   'pmSettings.models.asking': 'only a running Claude session is asked for the list',
   'pmSettings.models.none': 'only a running Claude session is asked for the list',
   'claudeExtraArgs.title': "the setting is Claude Code's command line only",

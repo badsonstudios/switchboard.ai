@@ -224,7 +224,7 @@ import {
 } from '../lib/session-controls';
 import { controlUnavailable, useAiControls } from '../lib/ai-controls';
 import { afterSwitchAiAnswer, MANAGE_AIS_TAB, type SwitchAiNext } from '../lib/ai-switch-view';
-import { sayOfWorker, sayOfWorkerMode } from '../lib/worker-notices';
+import { sayOfWorker, sayOfWorkerMode, workerModeNow } from '../lib/worker-notices';
 import { openSettingsFrom } from '../lib/settings-port';
 import { isSessionNotStarted, type SessionNotStarted } from '../../../shared/sessions';
 import { parentOf } from '../lib/dispatch-lineage';
@@ -537,6 +537,8 @@ export type CardEnded =
       aiMissing?: string;
       /** the same for a session a PM started, whose AI is not set up here any more (issue 2344): it goes on on another one */
       workerAiMissing?: string;
+      /** the same for a PM (issue 2345) */
+      pmAiMissing?: string;
       /** a session a PM started on this AI, which nothing limits, and the PM is not in full-auto (issue 2344) */
       pmStricter?: { ai: string; pmGone?: true; /** in no project, asked as it is shown */ pmLoose?: boolean };
       /**
@@ -679,6 +681,17 @@ export function endedCopy(ended: CardEnded): {
         heading: 'grid.sessionNotStarted',
         detail: 'grid.notStartedWorkerAiMissing',
         detailVars: { ai: ended.workerAiMissing },
+        action: 'grid.tryAgain',
+        otherAi: 'grid.otherAi',
+        aiSettings: 'grid.openAiSettings',
+      };
+    }
+    // a PM too: it is started on no other AI by itself (issue 2345)
+    if (ended.pmAiMissing !== undefined) {
+      return {
+        heading: 'grid.sessionNotStarted',
+        detail: 'grid.notStartedPmAiMissing',
+        detailVars: { ai: ended.pmAiMissing },
         action: 'grid.tryAgain',
         otherAi: 'grid.otherAi',
         aiSettings: 'grid.openAiSettings',
@@ -1852,18 +1865,39 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   // per-card autonomy for the composer options row (E10-05): persists to the
   // record and applies on the NEXT spawn/resume (the CLI can't switch live)
   const [cardAutonomy, setCardAutonomy] = React.useState<string | undefined>(undefined);
+  // Main says each mode it stores on this card, in order (issue 2345): `told` is the last
+  // since a pick or a start began. While a pick is on its way (`picks`) the screen keeps
+  // what was picked, so one that main stored just before it does not come back over it.
+  const cardMode = React.useRef<{ picks: number; told?: AutonomyMode }>({ picks: 0 });
+  React.useEffect(() => {
+    if (!cardId) return;
+    return window.switchboard.sessions.onCardMode?.((e) => {
+      if (e.cardId !== cardId || !isAutonomy(e.mode)) return;
+      cardMode.current.told = e.mode;
+      if (cardMode.current.picks > 0) return;
+      setCardAutonomy(e.mode);
+      workerModeNow(cardId, e.mode);
+    });
+  }, [cardId]);
   // ...set from the mode chip's menu (#1462); a click cycled it until then
   const setCardAutonomyTo = (next: Autonomy): void => {
     if (!cardId) return;
     setCardAutonomy(next);
+    cardMode.current.picks += 1;
+    cardMode.current.told = undefined;
     // a session that a PM started on another AI gets no more than its PM has
     // (issue 2430), and its card says that this is why the chip went back (issue 2344)
-    void Promise.resolve(window.switchboard.sessions.setAutonomy(cardId, next)).then((raw) => {
-      const kept = answered(raw);
-      const back = isAutonomy(kept) && kept !== next;
-      if (back) setCardAutonomy(kept);
-      sayOfWorkerMode(cardId, back ? kept : null);
-    });
+    void Promise.resolve(window.switchboard.sessions.setAutonomy(cardId, next))
+      .catch(() => undefined)
+      .then((raw) => {
+        const kept = answered(raw);
+        const back = isAutonomy(kept) && kept !== next;
+        cardMode.current.picks -= 1;
+        // of two picks right after each other the second one's answer counts
+        const now = cardMode.current.told ?? kept;
+        if (cardMode.current.picks === 0 && isAutonomy(now)) setCardAutonomy(now);
+        sayOfWorkerMode(cardId, back ? kept : null);
+      });
   };
   // The per-card transport state (P2-E18-08b) lived here: the current mode, the
   // pending-restart flag, and the toggle that drove `sessions:setTransport`.
@@ -2359,6 +2393,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       if (named?.reason === 'asleep') return setEnded({ kind: 'never-started', asleep: true });
       if (named?.reason === 'pm-stricter') return markNeverStarted(why, { pmStricter: { ai: named.aiName, ...(named.pmGone ? { pmGone: true } : {}) } });
       if (named?.reason === 'ai-missing' && named.started) return markNeverStarted(why, { workerAiMissing: named.aiName });
+      if (named?.reason === 'ai-missing' && named.pm) return markNeverStarted(why, { pmAiMissing: named.aiName });
       const aiMissing = named?.reason === 'ai-missing' ? named.aiName : undefined;
       // #1378: the briefing expired — remembered in the card's own params so a
       // relaunch shows this again instead of falling through to main's fail-open
@@ -2482,7 +2517,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
           cliCost: record.priorCliCost,
         });
         if (record.taskLabel) setTaskLabel(record.taskLabel);
-        setCardAutonomy(record.autonomy ?? 'ask');
+        // unless main has said a newer one since, or the user is picking one
+        if (cardMode.current.picks === 0) setCardAutonomy(cardMode.current.told ?? record.autonomy ?? 'ask');
         // The card's stored transport was seeded into component state here, so
         // the ⋯ menu could label which mode the next spawn would use. Both the
         // menu and that state are gone (#873). `record.transport` itself is
@@ -2510,6 +2546,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
       cardId,
       () => {
         begun = true;
+        cardMode.current.told = undefined;
         return begin();
       },
       { now: !!props.params?.startId || props.api.isActive }
@@ -3207,6 +3244,7 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
   const otherAi =
     cardId && cardProvider ? (
       <AiSwitchChip
+        cardId={cardId}
         providerId={cardProvider}
         aiName={overlayCopy?.detailVars?.ai as string | undefined}
         onSwitch={switchAiHere}
@@ -3264,7 +3302,8 @@ function SessionCardPanel(props: IDockviewPanelProps<CardParams>): React.JSX.Ele
             {t(overlayCopy.chooseFolder)}
           </button>
         )}
-        {overlayCopy.otherAi && otherAi}
+        {/* ...and for a PM whose AI did not start, or stopped: it is a PM on any of them (issue 2345) */}
+        {(overlayCopy.otherAi || (isPm && ended)) && otherAi}
         {/* the briefing expired (#1378): the same dialog, from the same session,
             on the same role — a NEW card; this one is then only for closing */}
         {overlayCopy.redispatch && redispatchFrom && (

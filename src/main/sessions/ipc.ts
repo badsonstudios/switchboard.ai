@@ -570,6 +570,8 @@ export interface SessionIpcHandle {
   closeForGood: (cardId: string) => void;
   /** end a finished worker session's process, to be opened again later (issue 2377) */
   putToSleep: (cardId: string) => void;
+  /** end the card's process so that it can be started again, as Restart does (issue 2345) */
+  endForRestart: (cardId: string) => void;
   /** switch a card's mode, now where its AI can, and keep it (issue 2430) */
   setCardMode: (cardId: string, mode: AutonomyMode) => void;
   /** would a start of this card go on in the conversation it had? */
@@ -894,6 +896,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
    */
   const publishLabel = (cardId: string, label: string | undefined): void =>
     send('sessions:taskLabel', { cardId, label });
+
+  /**
+   * The mode a card has now (issue 2345), after every change of a card's stored mode,
+   * the user's own pick among them: so the last one sent is the one that is stored, and a
+   * card that is open can tell an older one from the one just picked on it.
+   */
+  const publishCardMode = (cardId: string, mode: AutonomyMode): void => send('sessions:cardMode', { cardId, mode });
 
   /**
    * The task label to SHOW for a live session, or undefined when it has none
@@ -3089,7 +3098,9 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // conversation over the one parked for it. So it does not start, the card
       // says so, and its overlay offers "Switch back to …" — every parked
       // conversation exactly where it was.
-      if (prior?.aiSwitches?.length) {
+      // (A PM is asked about further down: one nobody has written to shows its own page.)
+      const isPmCard = deps.startedSessions?.isPmCard?.(opts.cardId) === true;
+      if (prior?.aiSwitches?.length && !isPmCard) {
         let here = false;
         try {
           here = deps.isRegisteredProvider(prior.identity.providerId);
@@ -3188,6 +3199,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // A PM nobody has written to stays as it is: showing its card costs the user
       // nothing (issue 2254). `PmSessions.isIdle` never throws.
       if (!started && deps.startedSessions?.isIdlePm?.(opts.cardId)) return { notStarted: { reason: 'pm-idle' as const } };
+      // ...and a PM is never started on another AI than its own because that one is
+      // gone from Settings (issue 2345): the user picks what it goes on with.
+      if (isPmCard && prior && !registeredHere(prior.identity.providerId)) {
+        refuse('sessions:create', 'the AI of a PM is not available in this run', { cardId: opts.cardId, provider: prior.identity.providerId });
+        return { notStarted: { reason: 'ai-missing' as const, aiName: aiNameOf(prior.identity.providerId, prior), pm: true as const } };
+      }
       const startedOn = started?.ai;
       // ASK the provider what this session start involves; do not assume Claude
       // (P2-E15-01, §5.3). Everything Claude-shaped that used to be inline —
@@ -3425,10 +3442,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       // Nor is one the user has just moved to Claude, at the start that takes it there:
       // its mode may be from an AI only a PM in full-auto can use. After that Claude's own
       // modes are left alone.
+      // Nor is a worker on Claude whose PM runs on another AI (issue 2345).
       const other = plan.providerId !== CLAUDE_PROVIDER_ID;
-      const pmCard = other || arrived ? prior?.startedBy?.cardId : undefined;
+      const pmCard = other || arrived || pmOnOther(prior) ? prior?.startedBy?.cardId : undefined;
       if (pmCard !== undefined && deps.startedSessions?.workerMode) autonomy = deps.startedSessions.workerMode(pmCard, autonomy);
-      const startedOnOther = other && (pmCard !== undefined || started?.worker === true);
+      // a PM on another AI is held to the mode on its card as its worker sessions are
+      const startedOnOther = other && (pmCard !== undefined || started?.worker === true || isPmCard);
 
       // ── THE PERSON'S OWN CLAUDE OPTIONS (issue 1651) ─────────────────────
       //
@@ -3960,6 +3979,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
             }
           : {}),
       }));
+      // a start can hold it to less than was stored (issue 2345)
+      if (prior && prior.autonomy !== autonomy && isAutonomyMode(autonomy)) publishCardMode(opts.cardId, autonomy);
       deps.noteRepo?.(opts.cardId, opts.folder);
       // THE CARD HAD A CONVERSATION AND THIS START IS NOT IN IT (#886).
       //
@@ -5086,6 +5107,32 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     for (const [liveId, cid] of cardOfLive) if (cid === cardId) tearDownLive(liveId, why);
   };
 
+  /** Can this AI be started in this run? Unreadable is no. */
+  const registeredHere = (providerId: string): boolean => {
+    try {
+      return deps.isRegisteredProvider(providerId);
+    } catch {
+      return false;
+    }
+  };
+
+  /** What an AI is called that may be gone: by the registry, else by the card's own switches. */
+  const aiNameOf = (providerId: string, card: PersistedSession): string => {
+    let name: string | undefined;
+    try {
+      name = deps.providerName?.(providerId);
+    } catch {
+      name = undefined;
+    }
+    return name || card.aiSwitches?.findLast((m) => m.to.providerId === providerId)?.to.name || providerId;
+  };
+
+  /** Was this session started by a PM that runs on another AI than Claude (issue 2345)? */
+  const pmOnOther = (card: PersistedSession | undefined): boolean => {
+    const pm = card?.startedBy && deps.persist.list().find((s) => s.id === card.startedBy?.cardId);
+    return pm?.pm === true && pm.identity.providerId !== CLAUDE_PROVIDER_ID;
+  };
+
   /** The way back the card's overlay offers (#1294), off its latest switch. */
   const switchBackOf = (card: PersistedSession): SessionCardWire['switchBack'] => {
     const last = card.aiSwitches?.[card.aiSwitches.length - 1];
@@ -5333,7 +5380,24 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
   // ASKING FIRST is #1127's offer, unchanged: a busy card is refused with what it
   // is busy with, the composer's menu asks, and only a request carrying the
   // user's yes (`stopFirst === true`, never truthiness) stops the turn.
-  broker.handle('sessions:switchAi', (_e, req: unknown): SwitchAiResult => {
+  broker.handle('sessions:switchAi', (_e, req: unknown): SwitchAiResult | Promise<SwitchAiResult> => {
+    const { cardId, providerId } = (req ?? {}) as { cardId?: unknown; providerId?: unknown };
+    // A PM goes only to an AI that can be one (issue 2345). Whether it is signed in may
+    // have to be looked at again, so this one waits; every other card is answered at once.
+    if (typeof cardId === 'string' && isProviderIdShape(providerId) && deps.startedSessions?.noPmOn && deps.startedSessions.isPmCard?.(cardId)) {
+      const on = deps.persist.list().find((s) => s.id === cardId)?.identity.providerId;
+      if (on !== providerId && registeredHere(providerId)) {
+        return deps.startedSessions.noPmOn(providerId).then((why): SwitchAiResult => {
+          if (!why) return switchAi(req);
+          log.warn('sessions:switchAi refused: not-for-pm', { cardId: cardId.slice(0, 80), providerId, why });
+          return { ok: false, reason: 'not-for-pm', no: why };
+        });
+      }
+    }
+    return switchAi(req);
+  });
+
+  const switchAi = (req: unknown): SwitchAiResult => {
     const { cardId, providerId, stopFirst } = (req ?? {}) as {
       cardId?: unknown;
       providerId?: unknown;
@@ -5363,6 +5427,21 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
       log.warn('sessions:switchAi could not ask the registry', { error: errorText(err) });
     }
     if (!registered) return no('unavailable');
+
+    // A PM nobody has written to has nothing to hand over and nothing to go back to: it
+    // is on another AI, and that is all (issue 2345).
+    if (deps.startedSessions?.isIdlePm?.(cardId)) {
+      deps.persist.upsert({
+        ...card,
+        identity: { ...card.identity, providerId },
+        model: undefined,
+        conversationSettings: undefined,
+        aiSwitches: undefined,
+      });
+      cardsChanged();
+      log.info('sessions:switchAi: a PM that has not started is on another AI', { cardId, to: providerId });
+      return { ok: true, changed: true };
+    }
 
     if (stopFirst !== true) {
       for (const [liveId, cid] of cardOfLive) {
@@ -5416,6 +5495,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
           markId
         )
       );
+      // before anything can start it: what it is told then is decided here
+      deps.startedSessions?.pmMoved?.(cardId, fresh.identity.providerId, !!fresh.conversations?.[providerId]);
       cardsChanged();
       log.info('sessions:switchAi moved a card', {
         cardId,
@@ -5436,7 +5517,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     }
     const limitGone = !!card.startedBy?.cardId && deps.startedSessions?.limited?.(providerId) === false;
     return { ok: true, changed: true, ...(limitGone ? { limitGone } : {}) };
-  });
+  };
 
   // ── `sessions:setTransport` IS GONE (#952) ─────────────────────────────────
   //
@@ -5487,10 +5568,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
 
   const setCardMode = (cardId: string, wanted: AutonomyMode): AutonomyMode => {
     const prior = deps.persist.list().find((s) => s.id === cardId);
-    const pmCard = prior && prior.identity.providerId !== CLAUDE_PROVIDER_ID ? prior.startedBy?.cardId : undefined;
+    const pmCard = prior && (prior.identity.providerId !== CLAUDE_PROVIDER_ID || pmOnOther(prior)) ? prior.startedBy?.cardId : undefined;
     const autonomy = (pmCard !== undefined && deps.startedSessions?.workerMode?.(pmCard, wanted)) || wanted;
-    if (prior) deps.persist.upsert({ ...prior, autonomy });
-    deps.startedSessions?.modePicked?.();
+    if (prior) {
+      deps.persist.upsert({ ...prior, autonomy });
+      publishCardMode(cardId, autonomy);
+    }
+    deps.startedSessions?.modePicked?.(cardId);
     // …and NOW, on the live session, when its AI has a live switch (E40 item
     // 06, #1289: ACP's `session/set_mode`). Claude's has none, so for Claude
     // this is a no-op and the stored choice still applies at the next start.
@@ -5662,6 +5746,10 @@ export function registerSessionIpc(deps: SessionIpcDeps): SessionIpcHandle {
     },
     closeForGood,
     putToSleep: (cardId: string): void => dropLiveForCard(cardId, 'asleep'),
+    endForRestart: (cardId: string): void => {
+      dropLiveForCard(cardId, 'restarted');
+      deps.startedSessions?.letStart?.(cardId);
+    },
     setCardMode: (cardId: string, mode: AutonomyMode): void => void setCardMode(cardId, mode),
     canResume: (cardId: string): boolean => {
       const card = deps.persist.list().find((s) => s.id === cardId);

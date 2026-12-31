@@ -64,16 +64,18 @@ export interface WorkerRefusalsDeps {
 
 const READY: ReadonlySet<SessionStatus> = new Set(['done', 'idle']);
 
-/** What the session itself is told. */
-export function refusedWords(r: Pick<WorkerRefused, 'what' | 'by' | 'reason'>): string {
+/** What happened, for the session it happened to. */
+export function refusedNo(r: Pick<WorkerRefused, 'what' | 'by' | 'reason'>): string {
   const no =
     r.by === 'user'
       ? `the user said no to ${quoted(r.what)}, and that ended your turn.`
       : `nobody answered your question about ${quoted(r.what)} in time, so it was declined, and that ended your turn.`;
-  return (
-    `[switchboard: ${no}${r.reason ? ` The user's reason, in their own words: "${r.reason}".` : ''} ` +
-    'Go on without it, or report. Do not try to get the same thing done another way.]'
-  );
+  return `${no}${r.reason ? ` The user's reason, in their own words: "${r.reason}".` : ''}`;
+}
+
+/** What the session itself is told. */
+export function refusedWords(r: Pick<WorkerRefused, 'what' | 'by' | 'reason'>): string {
+  return `[switchboard: ${refusedNo(r)} Go on without it, or report. Do not try to get the same thing done another way.]`;
 }
 
 /** The AI wrote it, and it goes into another session's prompt: it must not read as ours. */

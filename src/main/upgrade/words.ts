@@ -135,7 +135,7 @@ export interface HandedOver {
   to: readonly { name: string; jobs: readonly Job[]; past: number }[];
   /** jobs of sessions that are closed: they stay with it */
   stays: readonly Job[];
-  /** ...and of PMs on another AI, which cannot go on with them */
+  /** ...and of PMs on another AI */
   otherAi: readonly Job[];
   /** 0.9.0's own text about all this is still in the box as it was, so nothing of it was ever said */
   unsaid: boolean;
@@ -165,7 +165,7 @@ export function handedOverWords(h: HandedOver): string | undefined {
     );
   };
   staying(h.stays, 'a session that was a PM here and is closed now');
-  staying(h.otherAi, 'a PM on another AI, which cannot go on with it yet');
+  staying(h.otherAi, 'a PM that runs on another AI');
   if (lines.length === 0) return undefined;
   return [`${NOT_SENT} ${lines[0]}`, ...lines.slice(1), '', 'Read the board with read_job before you go on.'].join('\n');
 }

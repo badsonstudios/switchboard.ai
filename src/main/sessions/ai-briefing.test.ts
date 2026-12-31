@@ -182,6 +182,13 @@ describe('the briefing is deterministic', () => {
   });
 });
 
+it('a PM is told that its board is what counts, and to start nothing from the summary (issue 2345)', () => {
+  const said = buildBriefing(source({ isPm: true }))!.text;
+  expect(said).toContain('You are the PM of this project now, and your board is what counts');
+  expect(said).toContain('Start, answer and change nothing from this summary alone');
+  expect(said).not.toContain('Do not start work from this summary alone');
+});
+
 describe('the honesty rule and the impedance rule, in the document', () => {
   it('calls itself a briefed continuation and never claims to be a resume of THIS AI’s', () => {
     const text = buildBriefing(source())!.text;

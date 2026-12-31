@@ -43,7 +43,7 @@ import type { PromptAttachment } from '../../../shared/prompt-attachments';
 import type { ControlSession, PermissionDecision, SessionControls } from '../../sessions/engine-controls';
 import type { EngineEvent, Refusal, TranslatorHooks } from '../../sessions/engine-events';
 import { shownText, shownValue } from '../../bus/private-server-name';
-import { briefBlock, briefDigest } from './acp-brief';
+import { besideBlock, briefBlock, briefDigest } from './acp-brief';
 import { AcpContent } from './acp-events';
 import {
   AUTH_REQUIRED,
@@ -397,8 +397,10 @@ export class AcpSession {
       // map onto its agent's: guessing that "plan" means some agent's
       // "read-only" is exactly the kind of guess the standing rule forbids.
       modes: this.modeMap ? { set: (mode) => this.setMode(mode) } : {},
+      ...(this.modeMap ? {} : { noModes: true as const }),
       slashCommands: {},
       prompt: (text, attachments, _promptId, goes) => this.prompt(text, attachments, goes),
+      queuesPrompts: true,
       receive: (frame) => this.receive(frame),
       forget: (exited) => this.forget(exited),
     };
@@ -413,7 +415,8 @@ export class AcpSession {
       this.note('acp prompt refused: an attachment this agent cannot take', {});
       return false;
     }
-    if (this.phase !== 'ready' || this.turn !== undefined || this.modeSets > 0) {
+    // (one that waits already goes first: a turn has just ended, and `drain` comes next)
+    if (this.phase !== 'ready' || this.turn !== undefined || this.modeSets > 0 || this.queue.length > 0) {
       this.queue.push({ text, attachments, ...(goes ? { goes } : {}) });
       return true;
     }
@@ -441,7 +444,11 @@ export class AcpSession {
     this.loopback(events);
     if (text) blocks.push({ type: 'text', text });
     // an agent's own `/command` is one only at the very beginning: it waits for the next message
-    const brief = text.trimStart().startsWith('/') ? undefined : this.owedBrief;
+    const command = text.trimStart().startsWith('/');
+    const brief = command ? undefined : this.owedBrief;
+    // what the host has to say comes after the instructions it is about
+    const beside = command ? undefined : this.control?.beside?.();
+    if (beside) blocks.unshift({ type: 'text', text: besideBlock(beside) });
     if (brief) blocks.unshift({ type: 'text', text: briefBlock(brief.text) });
     this.refused = undefined;
     this.turn = this.ask('prompt', 'session/prompt', {
@@ -844,7 +851,7 @@ export class AcpSession {
             version: String(this.agent.protocolVersion),
           });
         }
-        return this.open();
+        return [{ type: 'engine-info', reopens: this.agent.loadSession }, ...this.open()];
       }
       case 'auth':
         this.ask('new', 'session/new', this.openParams());

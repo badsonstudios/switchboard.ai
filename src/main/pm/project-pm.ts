@@ -9,8 +9,8 @@
 //    conversation and none of the user's plan, until somebody writes to it
 //    (`PmSessions.isIdle`).
 //  * A PROJECT FROM BEFORE has no list yet. It gets one here, at launch: every
-//    session in it that has the role, the one version 0.9.0 named first. When none
-//    of those runs on Claude, a new one is made as above.
+//    session in it that has the role, whichever AI it is on (issue 2345), the one
+//    version 0.9.0 named first. When there is none, a new one is made as above.
 //  * FROM THEN ON the list is the user's. One that is empty stays empty: they
 //    closed or changed them all, and nothing makes a PM behind their back.
 //  * `add` (+ PM), `make` (Make this a PM), `unmake` (Make this a plain session)
@@ -29,6 +29,7 @@ import { cleanSenderName } from '../../shared/sibling-message';
 import type { Logger } from '../log/logger';
 import type { PersistedSession } from '../workspace/store';
 import { projectFor } from './phone-name';
+import type { PmAis } from './pm-ais';
 
 export interface ProjectPmsDeps {
   store: {
@@ -41,6 +42,8 @@ export interface ProjectPmsDeps {
     /** a file from a newer version: nothing is made in it */
     isReadOnly(): boolean;
   };
+  /** which AI a new PM is made on, and whether a session's AI can be a PM (issue 2345); absent = Claude, and every one */
+  ais?: Pick<PmAis, 'forNew' | 'refusal'>;
   /** the repository a folder belongs to; null = none, or git could not say */
   commonDir(folder: string): Promise<string | null>;
   /** the folders of a project's worktrees, its main one included; null = git could not say */
@@ -55,6 +58,13 @@ export interface ProjectPmsDeps {
   changed(): void;
   /** a session became a PM, or is none any more; its record and the project say so already */
   role(cardId: string, on: boolean): void;
+  /** its session is in a turn, or waits for an answer (issue 2345) */
+  atWork?(cardId: string): boolean;
+  /**
+   * End its session and start it again in the same conversation (issue 2345): what a mode
+   * lets through, and a PM's instructions, are given to another AI than Claude at the start.
+   */
+  restart?(cardId: string): void;
   /** write the readable copies of these jobs again: they outlive the PM and its board */
   copyJobs(jobs: readonly Job[], pmName: string): void;
   /** end the session if it runs, and forget the card with all that is kept for it. In one go: nothing in it waits */
@@ -66,11 +76,11 @@ export interface ProjectPmsDeps {
 export function pmCardFor(
   project: Pick<ProjectRecord, 'name' | 'primaryPath'>,
   id: string,
-  as: { title?: string; folder?: string } = {}
+  as: { title?: string; folder?: string; ai?: string } = {}
 ): PersistedSession {
   return {
     id,
-    identity: { title: as.title ?? pmTitle(project.name), folder: as.folder ?? project.primaryPath, providerId: CLAUDE_PROVIDER_ID },
+    identity: { title: as.title ?? pmTitle(project.name), folder: as.folder ?? project.primaryPath, providerId: as.ai ?? CLAUDE_PROVIDER_ID },
     layoutSlot: 0,
     suspendedAt: '',
     pm: true,
@@ -163,8 +173,7 @@ export class ProjectPms {
     if (now.pms !== undefined) return now.pms[0];
     const here = new Map(store.listSessions().map((s) => [s.id, s]));
     const pms = mine.map((c) => here.get(c.id)).filter((c): c is PersistedSession => c?.pm === true);
-    const onClaude = pms.filter((c) => c.identity.providerId === CLAUDE_PROVIDER_ID);
-    const first = onClaude.find((c) => c.id === now.pm)?.id ?? this.choose(onClaude)?.id;
+    const first = pms.find((c) => c.id === now.pm)?.id ?? this.choose(pms)?.id;
     const made = first === undefined ? this.create(now) : undefined;
     const list = [first ?? made!, ...pms.map((c) => c.id).filter((id) => id !== first)];
     store.upsertProject({ ...now, pms: list });
@@ -204,7 +213,7 @@ export class ProjectPms {
 
   private create(project: ProjectRecord, as?: { title: string; folder: string }): string {
     const id = crypto.randomUUID();
-    this.deps.store.upsertSession(pmCardFor(project, id, as));
+    this.deps.store.upsertSession(pmCardFor(project, id, { ...as, ai: this.deps.ais?.forNew() ?? CLAUDE_PROVIDER_ID }));
     return id;
   }
 
@@ -260,12 +269,16 @@ export class ProjectPms {
     // read again: git took a moment, and the session can be closed or on another AI by now
     const project = store.listProjects().find((p) => p.id === projectId);
     if (!project) return no('no-project', 'That session is in no project, so there is nothing it could be the PM of. Open its repository as a project first.');
+    const cannot = await this.deps.ais?.refusal(asked.card.identity.providerId);
     const still = this.makeable(cardId);
     if (!still.ok) return still;
+    // moved to another AI while this one was looked at: that one was not asked about
+    if (cannot && still.card.identity.providerId === asked.card.identity.providerId) return cannot;
     store.upsertSession({ ...still.card, pm: true });
     this.list(project, [...pmsOf(project), cardId]);
     log.info('pm: the user made a session a PM', { projectId, cardId, jobs: allJobs(this.recordOf(cardId)).length });
     this.deps.role(cardId, true);
+    if (still.card.identity.providerId !== CLAUDE_PROVIDER_ID) this.deps.restart?.(cardId);
     this.deps.changed();
     return { ok: true };
   }
@@ -275,9 +288,11 @@ export class ProjectPms {
     const card = this.deps.store.listSessions().find((s) => s.id === cardId);
     if (!card) return GONE;
     if (card.pm === true) return no('already-a-pm', 'That session is a PM already.');
-    if (card.identity.providerId !== CLAUDE_PROVIDER_ID) return no('other-ai', 'Only a session that runs on Claude can be a PM.');
     if (card.startedBy || this.deps.dispatched(cardId)) {
       return no('not-yours', 'That session was started by another one, which waits for what it finds, so it cannot be a PM.');
+    }
+    if (card.identity.providerId !== CLAUDE_PROVIDER_ID && this.deps.atWork?.(cardId)) {
+      return no('at-work', 'That session is in the middle of something. It has to be started again to become a PM, so wait until it is done.');
     }
     return { ok: true, card };
   }

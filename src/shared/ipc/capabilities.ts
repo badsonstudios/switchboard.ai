@@ -999,6 +999,8 @@ export const CHANNEL_CAPABILITIES = {
   'sessions:effortSet': 'sessions.read',
   // which MODE a session says it is in, the moment the CLI changes it (#1072)
   'sessions:mode': 'sessions.read',
+  // the mode STORED on a card, after each change of it (issue 2345)
+  'sessions:cardMode': 'sessions.read',
   // which credential a session says it bills, the moment it changes (issue 1920)
   'sessions:apiKeySource': 'sessions.read',
   // whether fast mode serves a session, the moment that changes (issue 1793)

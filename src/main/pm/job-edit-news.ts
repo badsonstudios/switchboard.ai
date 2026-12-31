@@ -92,7 +92,7 @@ export function editWords(settings: PmSettings, was: JobSettings, job: Job, atOn
   const changed = changedLines(settings, was, job, atOnce, ais);
   if (changed.length === 0) return undefined;
   const again = job.start?.command === was.start?.command ? [] : job.items.filter((i) => !i.ending && saysNoCommand(i));
-  const held = pausedWords(job);
+  const held = pausedWords(job, ais?.name);
   return (
     `the user has changed the settings of this job. What changed:\n${changed.map((l) => `- ${l}`).join('\n')}\n\n` +
     'What you were told about these before no longer counts. A worker session that is running, or that was being started when this ' +

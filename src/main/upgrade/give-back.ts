@@ -121,13 +121,17 @@ interface Back {
   /** ...in the middle of a turn on a job of it */
   cutOff: Set<string>;
   reports: number;
-  /** its jobs that are not finished and stay where they are: it runs on another AI, which cannot go on with them yet */
+  /** its jobs that are not finished and stay where they are: it runs on another AI */
   left: Job[];
   /** ...and the PMs that have them */
   leftWith: Set<string>;
 }
 
-/** Only a PM on Claude can work on a job yet (`PmSessions.isPm`). */
+/**
+ * A job goes back to a PM on Claude alone. When 0.9.1 wrote this no other could work on
+ * one; since issue 2345 any can, and the job is still better left with the PM that has
+ * been working on it since 0.9.0.
+ */
 const canWork = (card: PersistedSession): boolean => card.identity.providerId === CLAUDE_PROVIDER_ID;
 
 export interface GiveBackWith {

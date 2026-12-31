@@ -65,6 +65,8 @@ export interface BriefingSource {
   cut: boolean;
   /** the AI being left could not reopen what was said before its last start (issue 2347) */
   sinceStart?: boolean;
+  /** the card is a PM (issue 2345): its board says what there is to do, not this summary */
+  isPm?: boolean;
 }
 
 export interface Briefing {
@@ -244,8 +246,12 @@ export function renderBriefing(src: BriefingSource, pkg: ContextPackage, turns: 
     `- MCP servers, permissions and hooks set up for ${fromName} do not transfer to you.`,
     `- Neither does ${fromName}'s own memory of this conversation: this summary is all you have of it.`,
     '',
-    'Do not start work from this summary alone. Reply in a sentence or two with where things ' +
-      'stand, then wait for the user\'s next message.',
+    src.isPm
+      ? 'You are the PM of this project now, and your board is what counts: where it and this summary differ, the board is ' +
+        'right. When work is open, switchboard sends you where everything stands right after this, and you carry on from that. ' +
+        'Start, answer and change nothing from this summary alone. Reply in a sentence or two with where things stand, then wait.'
+      : 'Do not start work from this summary alone. Reply in a sentence or two with where things ' +
+        'stand, then wait for the user\'s next message.',
   ];
   // Each part ends in a blank line's worth of newline once joined: the head and
   // the body each end on an empty line, so `head + NL + body + NL + tail`

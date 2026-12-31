@@ -19,6 +19,7 @@ import {
   type ItemStart,
   type Job,
   type JobItem,
+  pausedWeeks,
   type JobPause,
   type PmRecord,
 } from '../../shared/pm';
@@ -38,6 +39,7 @@ import {
 } from '../../shared/pm-tools';
 
 import type { ItemFrom } from '../../shared/pm-branch';
+import { CLAUDE_AI_ID } from '../../shared/ais';
 import { ITEM_SLOT, itemIdFits } from '../../shared/pm-rules';
 
 export type Changed = { ok: true; job: Job; item: JobItem } | { ok: false; reason: string };
@@ -64,12 +66,18 @@ export function boardJob(r: Pick<PmRecord, 'job' | 'also'> | undefined): Job | u
   delete next.paused;
   delete next.turn;
   delete next.weekOk;
+  delete next.weekOks;
   const weekOk = jobs.flatMap((j) => j.weekOk ?? []).sort().at(-1);
+  const weekOks: Record<string, string> = {};
+  for (const [ai, until] of jobs.flatMap((j) => Object.entries(j.weekOks ?? {}))) {
+    if (weekOks[ai] === undefined || weekOks[ai] < until) weekOks[ai] = until;
+  }
   return {
     ...next,
     ...(held?.paused ? { paused: held.paused } : {}),
     ...(jobs.some((j) => j.turn) ? { turn: true as const } : {}),
     ...(weekOk ? { weekOk } : {}),
+    ...(Object.keys(weekOks).length > 0 ? { weekOks } : {}),
   };
 }
 
@@ -139,9 +147,11 @@ export function pauseJob(job: Job, pause: JobPause): Job {
   return { ...copy(job), state: 'paused', paused: pause };
 }
 
-/** `weekOk`: the user goes on past the weekly threshold, until that reset. */
-export function resumeJob(job: Job, weekOk?: string): Job {
+/** `ok`: the user goes on past the weekly threshold of these AIs, by id, until that reset. What they said of others stands. */
+export function resumeJob(job: Job, ok: Readonly<Record<string, string>> = {}): Job {
+  const { [CLAUDE_AI_ID]: weekOk, ...others } = ok;
   const next: Job = { ...copy(job), state: 'running', ...(weekOk ? { weekOk } : {}) };
+  if (Object.keys(others).length > 0) next.weekOks = { ...next.weekOks, ...others };
   delete next.paused;
   return next;
 }
@@ -153,8 +163,25 @@ export function endEmptyJob(job: Job, now: string): Job {
   return next;
 }
 
-/** Why nothing new may be started, for the PM; undefined when it may. The pause is the PM's, so it counts for every open job of it. */
-export function pausedWords(job: Pick<Job, 'state' | 'paused'>): string | undefined {
+/**
+ * Until when the user goes on past this AI's week, as an ISO time; undefined = they have
+ * not said so.
+ */
+export const weekOkOf = (job: Pick<Job, 'weekOk' | 'weekOks'>, ai: string): string | undefined =>
+  ai === CLAUDE_AI_ID ? job.weekOk : job.weekOks?.[ai];
+
+const andList = (words: readonly string[]): string =>
+  words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+
+/** Whose weekly limits these are: "with Claude Code". */
+export const weeksWith = (weeks: readonly { ai: string }[], nameOf: (ai: string) => string): string =>
+  `with ${andList(weeks.map((w) => nameOf(w.ai)))}`;
+
+/**
+ * Why nothing new may be started, for the PM; undefined when it may. The pause is the PM's,
+ * so it counts for every open job of it. `nameOf`: what an AI is called.
+ */
+export function pausedWords(job: Pick<Job, 'state' | 'paused'>, nameOf: (ai: string) => string = (ai) => ai): string | undefined {
   if (job.state !== 'paused') return undefined;
   const p = job.paused;
   const wait =
@@ -164,10 +191,16 @@ export function pausedWords(job: Pick<Job, 'state' | 'paused'>): string | undefi
     return `the user has STOPPED your work on this project, so nothing new is started, for any job. ${wait}`;
   }
   if (p?.why === 'week') {
-    const used = p.percent !== undefined ? ` (${p.percent}% is used)` : '';
+    const weeks = pausedWeeks(p);
+    const each = weeks.map(
+      (w) =>
+        `the user's weekly usage limit with ${nameOf(w.ai)} is nearly used up${w.percent !== undefined ? ` (${w.percent}% is used)` : ''}`
+    );
+    const resets = weeks.flatMap((w) => w.resetsAt ?? []).sort();
     return (
-      `your work on this project is PAUSED because the user's weekly usage limit is nearly used up${used}, so nothing new is started. It goes ` +
-      `on when the limit resets${p.resetsAt ? ` (${p.resetsAt})` : ''}, or when the user presses Resume. ${wait}`
+      `your work on this project is PAUSED because ${andList(each)}, so nothing new is started. It goes ` +
+      `on when ${weeks.length > 1 ? 'each of these limits has reset' : 'the limit resets'}${resets.length > 0 ? ` (${resets.at(-1)})` : ''}, ` +
+      `or when the user presses Resume. ${wait}`
     );
   }
   return `the user has PAUSED your work on this project, so nothing new is started, for any job, until they press Resume. ${wait}`;

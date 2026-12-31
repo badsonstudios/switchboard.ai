@@ -217,6 +217,12 @@ export interface ProviderCapabilities {
    * the PM itself runs on it, and its own list is the one that is read.
    */
   startOffers?: () => Promise<StartOffer[] | undefined>;
+  /**
+   * It reports how much of its plan's limits is used, its week included, in the
+   * `usage` events of its sessions (issue 2345). Absent: the work of a PM on it does
+   * not pause by itself before that AI's week is used up, and the app says so.
+   */
+  readsLimits?: true;
   // ── Per-AI surfaces (E40 item 05, #1288) ─────────────────────────────────
   //
   // The app's chrome around a session (what it cost, whether the AI's service

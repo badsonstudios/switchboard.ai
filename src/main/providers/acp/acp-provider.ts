@@ -249,6 +249,7 @@ export function createAcpProvider(opts: AcpProviderOptions): ProviderAdapter & {
       ...(opts.instructionFiles ? { instructionFiles: opts.instructionFiles } : {}),
       ...(opts.startedModeMap ? { startedModes: opts.startedModeMap } : {}),
       ...(opts.startOffers ? { startOffers: opts.startOffers } : {}),
+      ...(opts.limits ? { readsLimits: true as const } : {}),
       events: {
         createTranslator(hooks: TranslatorHooks, session?: { id: string }): EngineTranslator {
           if (!session) return () => [];

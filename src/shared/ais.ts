@@ -136,6 +136,12 @@ export type AiListItem = (
 ) & {
   /** a session that a PM starts on it can be held to the PM's mode (issue 2344); absent = only a PM in full-auto may start one */
   pmLimits?: true;
+  /** it has said that it cannot open a conversation again (issue 2345); absent = it can, or it has never run here */
+  noReopen?: true;
+  /** its sessions can be opened on the phone (Remote Control) */
+  remoteControl?: true;
+  /** how much of its week is used can be read */
+  weekLimit?: true;
 };
 
 /** Which AI new sessions start on, and why. */

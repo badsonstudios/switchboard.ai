@@ -13,6 +13,7 @@
 //
 // Shared because both sides read it: main writes the marks and the refusal, the
 // renderer draws the divider and asks the question.
+import type { PmAiNo } from './pm-ai';
 
 /** One AI, as a mark names it: the id the card ran on and what it was called. */
 export interface AiSwitchParty {
@@ -104,6 +105,8 @@ export type SwitchAiRefusal =
   | 'no-card'
   /** that AI is not registered (not installed, or removed) */
   | 'unavailable'
+  /** the card is a PM, and that AI cannot be one, or not now (issue 2345): `no` says why */
+  | 'not-for-pm'
   /** the card's session is working, or waiting on the user — ask first */
   | 'busy';
 
@@ -123,6 +126,8 @@ export type SwitchAiResult =
       readonly reason: SwitchAiRefusal;
       /** present on `busy` only: what the session would be stopped in the middle of */
       readonly busy?: 'working' | 'waiting';
+      /** present on `not-for-pm` only */
+      readonly no?: PmAiNo;
     };
 
 /** Is this a provider id we would accept from the renderer? Shape only. */

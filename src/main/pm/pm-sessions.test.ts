@@ -2,7 +2,7 @@
 // session manager, git and the window as plain objects.
 import { describe, expect, it, vi } from 'vitest';
 import { FIRST_MESSAGE_TTL_MS, OPEN_JOBS_MAX, PmSessions, type PmSessionsDeps } from './pm-sessions';
-import { effectivePolicy, openJobs, pmDefaults, projectAtOnce, type Job, type PmChange, type PmRecord } from '../../shared/pm';
+import { effectivePolicy, openJobs, pmDefaults, pmRecordsOf, projectAtOnce, type Job, type PmChange, type PmRecord } from '../../shared/pm';
 import { NO_RULES, UNREAD_RULES, type ProjectRules, type RulesLock } from '../../shared/pm-rules';
 import type { Logger } from '../log/logger';
 import type { NamedProject } from './phone-name';
@@ -15,6 +15,7 @@ interface Card {
   folder: string;
   startedBy?: { cardId: string };
   begun?: boolean;
+  others?: boolean;
 }
 
 function world(over: Partial<PmSessionsDeps> = {}) {
@@ -109,12 +110,110 @@ const read = (w: World, args: Record<string, unknown> = {}): string => {
   return r.ok ? r.value.text : `REFUSED: ${r.reason}`;
 };
 
+describe('a PM on another AI (issue 2345)', () => {
+  const on = (over: Partial<PmSessionsDeps> = {}): World => {
+    const w = world({ aiName: (ai) => ({ codex: 'Codex', 'claude-code': 'Claude Code' })[ai] ?? ai, ...over });
+    w.cards.get('pm')!.providerId = 'codex';
+    return w;
+  };
+
+  it('starts on that AI with the first message, and not with Claude’s model and effort', () => {
+    const w = on();
+    w.cards.get('pm')!.begun = false;
+    w.live.clear();
+    const r = w.pm.firstMessage('pm', 'Do it');
+    if (!r.ok) throw new Error(r.message);
+    const held = w.pm.peek(r.startId, '/repo', 'pm');
+    expect(held).toMatchObject({ ai: 'codex', prompt: 'Do it' });
+    expect(held).not.toHaveProperty('settings');
+  });
+
+  it('is not started while its AI cannot be a PM, and the refusal says which and why', async () => {
+    const refusal = { ok: false as const, reason: 'other-ai' as const, message: 'Sign in to Codex first.', ai: { no: 'signed-out' as const, name: 'Codex' } };
+    const w = on({ pmAis: { why: () => 'signed-out', answer: () => refusal, refusal: () => Promise.resolve(refusal) } });
+    w.cards.get('pm')!.begun = false;
+    w.live.clear();
+    expect(w.pm.firstMessage('pm', 'Do it')).toEqual(refusal);
+    expect(await w.pm.aiRefusal('pm')).toEqual(refusal);
+    expect(await w.pm.noPmOn('codex')).toBe('signed-out');
+    // of a card that is no PM nothing is asked
+    expect(await w.pm.aiRefusal('gone')).toBeUndefined();
+  });
+
+  it('is told at its start what holds there, by the short names of the tools', () => {
+    const said = on().pm.standingFor('pm')!;
+    expect(said).toContain('## While you run on Codex');
+    expect(said).toContain('The others are a question to the user, start_session, merge_item, end_item');
+    expect(said).not.toContain('mcp__switchboard__');
+    expect(world().pm.standingFor('pm')).not.toContain('While you run on');
+  });
+
+  it('a conversation it has there gets its words from its engine, so the catch-up is Claude’s alone', () => {
+    expect(world().pm.context('pm')).toContain('read_job');
+    const w = on();
+    expect(w.pm.context('pm')).toBeUndefined();
+    // and a start there says nothing about the conversation it has with Claude
+    w.pm.cardOpened('pm', false);
+    expect(w.records.get('pm')?.standing).toBeUndefined();
+  });
+
+  it('one made a plain session, and a PM again, is told so there too: its engine gives the same words no second time', () => {
+    const w = on();
+    w.roles.delete('pm');
+    w.pm.roleMoved('pm', false);
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    w.roles.add('pm');
+    w.pm.roleMoved('pm', true);
+    expect(w.pm.context('pm')).toContain('now it is a PM once more');
+    expect(w.pm.context('pm')).toContain('read_job');
+    // kept over a restart
+    expect(pmRecordsOf([w.records.get('pm')!], () => true)).toEqual([w.records.get('pm')]);
+    read(w, { playbook: true });
+    expect(w.pm.context('pm')).toBeUndefined();
+    expect(w.records.get('pm')).toEqual({ cardId: 'pm', past: [] });
+  });
+
+  it('one made a plain session hears that in each conversation it has, also one it is moved back to', () => {
+    const w = on();
+    w.cards.get('pm')!.others = true;
+    w.roles.delete('pm');
+    w.pm.roleMoved('pm', false);
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    expect(w.pm.context('pm')).toBeUndefined();
+    // back to the conversation with Claude, which believes it is one
+    w.cards.get('pm')!.providerId = 'claude-code';
+    w.pm.aiMoved('pm', 'codex', true);
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+    // a new conversation there was never told; the one with the other AI still has to be
+    w.pm.cardOpened('pm', false);
+    expect(w.pm.context('pm')).toBeUndefined();
+    w.cards.get('pm')!.providerId = 'codex';
+    w.pm.aiMoved('pm', 'claude-code', true);
+    expect(w.pm.context('pm')).toContain('It is not a PM any more');
+  });
+
+  it('is told that any tool may be asked about where the app cannot limit the AI', () => {
+    expect(on().pm.standingFor('pm')).toContain('keep the board need no approval');
+    const w = on({ aiWords: (ai) => ({ name: ai, mayAsk: true as const }) });
+    expect(w.pm.standingFor('pm')).toContain('Any switchboard tool can be a question, also one that only keeps the board');
+    expect(w.pm.standingFor('pm')).not.toContain('no approval');
+  });
+
+  it('works on its board as any other', async () => {
+    const w = on();
+    expect((await begin(w)).ok).toBe(true);
+    expect(w.pm.addItems('s-pm', { items: [{ id: '12', title: 'First' }] }).ok).toBe(true);
+    expect(w.pm.control('pm', 'pause')).toMatchObject({ ok: true });
+    expect(await w.pm.control('pm', 'resume')).toMatchObject({ ok: true });
+  });
+});
+
 describe('the role', () => {
-  it('is not one while the card runs on another AI, and is again when it comes back', () => {
+  it('is one by its mark, whichever AI the card runs on (issue 2345)', () => {
     const w = world();
     expect(w.pm.isPm('pm')).toBe(true);
     w.cards.get('pm')!.providerId = 'ollama';
-    expect(w.pm.isPm('pm')).toBe(false);
+    expect(w.pm.isPm('pm')).toBe(true);
     w.cards.get('pm')!.providerId = 'claude-code';
     expect(w.pm.isPm('pm')).toBe(true);
     expect(w.pm.isPm('gone')).toBe(false);
@@ -404,7 +503,6 @@ describe('a job is a message (issue 2254)', () => {
       [() => {}, { ...JOB, instruction: 7 }, 'one line'],
       [(w) => w.live.clear(), JOB, 'this session is not a PM'],
       [(w) => w.roles.clear(), JOB, 'this session is not a PM'],
-      [(w) => (w.cards.get('pm')!.providerId = 'x'), JOB, 'this session is not a PM'],
     ];
     for (const [arrange, args, want] of cases) {
       const w = world();

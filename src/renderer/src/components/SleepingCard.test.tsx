@@ -59,7 +59,7 @@ describe('a sleeping session', () => {
     expect(host.querySelector('[data-other-ai]')).toBeNull();
     await type('go on');
     await show({ waiting: 1, hold: 'held' });
-    expect(host.textContent).toContain('Or set the PM to full-auto and start it again');
+    expect(host.textContent).toContain('Or set the PM to full-auto. A PM on Claude takes a new mode only when it starts');
     expect(host.textContent).toContain('goes in when it can go on');
     expect(host.querySelector('[data-other-ai]')).not.toBeNull();
     await press('wake');
@@ -72,7 +72,7 @@ describe('a sleeping session', () => {
       sessionStore.setProjects([]);
       sessionStore.setStarters(new Map([['w', 'pm']]));
     });
-    expect(host.textContent).toContain('set the PM to full-auto, then quit Switchboard and open it again');
+    expect(host.textContent).toContain('so quit Switchboard and open it again after that');
     expect(host.textContent).not.toContain('close it for now');
     await act(async () => sessionStore.setStarters(new Map()));
     // with the PM gone there is one way left

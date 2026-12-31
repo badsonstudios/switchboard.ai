@@ -66,7 +66,10 @@ export function registerPmIpc(deps: PmIpcDeps): void {
   const { broker, pm, texts, rules, store, log } = deps;
 
   broker.handle('pm:all', (): PmRecord[] => pm.all());
-  broker.handle('pm:firstMessage', (_e, cardId: unknown, text: unknown): PmAnswer<FirstMessage> => pm.firstMessage(cardId, text));
+  broker.handle('pm:firstMessage', async (_e, cardId: unknown, text: unknown): Promise<PmAnswer<FirstMessage>> =>
+    // whether its AI is signed in may have to be looked at again (issue 2345)
+    (await pm.aiRefusal(cardId)) ?? pm.firstMessage(cardId, text)
+  );
   broker.handle('pm:handOver', (_e, asked: unknown): HandOver => {
     const sessionId = typeof asked === 'string' ? asked : '';
     try {

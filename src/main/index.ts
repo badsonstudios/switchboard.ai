@@ -68,6 +68,7 @@ import { StreamPermissions } from './sessions/stream-permissions';
 import type { PermissionRequest } from '../shared/ipc/permissions';
 import { StreamCommands } from './sessions/stream-commands';
 import { StreamModel } from './sessions/stream-model';
+import { modeNow } from './sessions/mode-now';
 import { StreamMode } from './sessions/stream-mode';
 import { StreamApiKey } from './sessions/stream-api-key';
 import { StreamFastMode } from './sessions/stream-fast-mode';
@@ -103,6 +104,9 @@ import { WorkerAis } from './sessions/worker-ais';
 import { WorkerRefusals } from './sessions/worker-refusals';
 import { closeCardResultOf, startedStateOf, type StartedByChange } from '../shared/started-sessions';
 import { pmInTurn } from './pm/job-ends';
+import { AiWeeks } from './pm/ai-weeks';
+import { PmAis } from './pm/pm-ais';
+import { PmRefused } from './pm/pm-refused';
 import { PmSessions } from './pm/pm-sessions';
 import { checkoutAt, hasRemoteAt } from './pm/checkout';
 import { ProjectPms } from './pm/project-pm';
@@ -1955,6 +1959,9 @@ app
           displayName: p.manifest.displayName,
           ...(p.capabilities?.detect ? { detect: p.capabilities.detect } : {}),
           ...(p.manifest.id === CLAUDE_PROVIDER_ID || p.capabilities?.startedModes ? { pmLimits: true as const } : {}),
+          // Claude's alone: the Claude app on the phone (issue 2345)
+          ...(p.manifest.id === CLAUDE_PROVIDER_ID ? { remoteControl: true as const } : {}),
+          ...(p.manifest.id === CLAUDE_PROVIDER_ID || p.capabilities?.readsLimits ? { weekLimit: true as const } : {}),
         })),
       registerCustom: (ai) => registerCustomAi(ai, app.getVersion()),
       unregisterCustom: (id) => unregisterCustomAi(id),
@@ -1979,6 +1986,18 @@ app
     // rule. Existing cards keep the provider they were created with (see
     // planSessionStart).
     const defaultProviderId = (): string => aiCatalog.defaultProviderId();
+    // the AIs a PM can run on (issue 2345); `workerAis` is made below
+    const pmAis = new PmAis({
+      items: () => aiCatalog.list(),
+      check: (ai) => aiCatalog.check(ai),
+      nameOf: (ai) => workerAis.nameOf(ai),
+      defaultAi: defaultProviderId,
+      log: log.app,
+    });
+    const onOtherAi = (cardId: string): boolean => {
+      const on = workspace.listSessions().find((s) => s.id === cardId)?.identity.providerId;
+      return on !== undefined && on !== CLAUDE_PROVIDER_ID;
+    };
 
     // session core (E2) bootstrap
     const stateDir = path.join(app.getPath('userData'), 'sessions');
@@ -3658,6 +3677,7 @@ app
     // here asks for it before then
     const projectPms = new ProjectPms({
       store: workspace,
+      ais: pmAis,
       commonDir: (folder) => gitService.commonDir(folder, 5_000),
       worktrees: async (p) => {
         const list = await gitService.worktreeList(p.primaryPath, 5_000);
@@ -3668,6 +3688,12 @@ app
       dispatched: (cardId) => dispatchedIn(workspace.getUi(), cardId),
       changed: () => broker.send(currentWindow, 'sessions:cardsChanged', undefined),
       role: (cardId, on) => pmSessions.roleMoved(cardId, on),
+      atWork: (cardId) => ['working', 'needs-input', 'needs-permission'].includes(liveNow(cardId)?.status ?? ''),
+      restart: (cardId) => {
+        if (liveNow(cardId) === null) return;
+        sessionIpc.endForRestart(cardId);
+        void cardWaker.wake(cardId, false);
+      },
       // both made below, and nothing here asks for them before then
       copyJobs: (jobs, pmName) => jobs.forEach((job) => jobCopies.write(job, pmName)),
       closeForGood: (cardId) => sessionIpc.closeForGood(cardId),
@@ -4030,10 +4056,7 @@ app
       unsentIn: (cardId) => startedSessions.unsentIn(cardId),
       isHeld: (liveId) => streamPermissions.pendingRequests().some((r) => r.sessionId === liveId),
       gotNoTask: (cardId) => workspace.cardStartedBy(cardId)?.noTask === true,
-      otherAi: (cardId) => {
-        const on = workspace.listSessions().find((s) => s.id === cardId)?.identity.providerId;
-        return on !== undefined && on !== CLAUDE_PROVIDER_ID;
-      },
+      otherAi: onOtherAi,
       hasCommand: async (liveId, name) => {
         const said = streamCommands.commandsFor(liveId);
         return said && said.length > 0 ? said.some((c) => c.name === name) : hasCommand(manager, liveId, name);
@@ -4042,6 +4065,18 @@ app
       log: pmLog,
     });
     manager.onEngineEvent((sessionId, ev) => projectCommands.ingest(sessionId, ev));
+    // the weekly limits of the other AIs, for a PM that runs on one (issue 2345)
+    const aiWeeks = new AiWeeks();
+    // An agent says when it opens whether it can go on with a conversation later: whether it can be a PM's.
+    manager.onEngineEvent((liveId, ev) => {
+      const ai = ev.type === 'engine-info' ? manager.get(liveId)?.identity.providerId : undefined;
+      if (ai !== undefined && ev.type === 'engine-info') aiCatalog.learned(ai, { reopens: ev.reopens });
+    });
+    // Claude hears it from its hook (`promptContext`); another AI, in front of the message
+    manager.setBeside((liveId) => {
+      const cardId = cardIdForLive(liveId);
+      return cardId ? pmContext(cardId) : undefined;
+    });
     const pmSessions: PmSessions = new PmSessions({
       hooks: projectCommands,
       store: {
@@ -4053,7 +4088,12 @@ app
                 name: s.identity.title,
                 folder: s.identity.folder,
                 ...(s.startedBy ? { startedBy: s.startedBy } : {}),
-                begun: s.nativeSessionId !== undefined || (s.nativeSessionLineage?.length ?? 0) > 0,
+                // ...with whichever AI (issue 2345)
+                begun:
+                  s.nativeSessionId !== undefined ||
+                  (s.nativeSessionLineage?.length ?? 0) > 0 ||
+                  Object.keys(s.conversations ?? {}).length > 0,
+                ...(Object.keys(s.conversations ?? {}).some((ai) => ai !== s.identity.providerId) ? { others: true as const } : {}),
               }
             : undefined;
         },
@@ -4075,6 +4115,8 @@ app
       },
       runningFor: (cardId) => liveNow(cardId)?.liveId ?? null,
       text: (key) => pmTexts.read(key).text,
+      pmAis,
+      aiWords: (ai) => workerAis.words(ai),
       aiName: (ai) => workerAis.nameOf(ai),
       aiId: (name) => workerAis.idOf(name),
       hasCi: async (folder) => hasCiConfig((await gitService.root(folder, 5_000)) ?? folder),
@@ -4112,6 +4154,7 @@ app
       tell: (cardId, text, onSent, onLost, wanted) => startedSessions.tell(cardId, text, onSent, onLost, wanted),
       closeWorker: (pmCard, workerCard, remove) => startedSessions.closeForItem(pmCard, workerCard, remove),
       limits: () => streamPlanLimit.all(),
+      limitsOf: (ai) => aiWeeks.of(ai),
       // picking a job up after a relaunch (issue 2148)
       resume: {
         wake: (cardId, onlyResume) => cardWaker.wake(cardId, onlyResume),
@@ -4226,23 +4269,29 @@ app
     // after this stretch, so writing them cannot hold the window up
     if (!workspace.isReadOnly()) setImmediate(() => pmTexts.ensure());
     const modeNowOf = (liveId: string): AutonomyMode | null => {
-      const said = streamMode.modeFor(liveId);
-      if (said) return said;
       const live = manager.get(liveId);
-      return live ? (live.autonomy ?? 'ask') : null;
+      const cardId = cardIdForLive(liveId);
+      return modeNow({
+        said: streamMode.modeFor(liveId),
+        startedAt: live ? (live.autonomy ?? 'ask') : null,
+        noModes: manager.hasNoModes(liveId),
+        onCard: cardId === null ? undefined : workspace.listSessions().find((s) => s.id === cardId)?.autonomy,
+      });
     };
     // the modes of a PM's sessions on other AIs than Claude (issue 2430)
     const startedModes = new StartedModes({
       cards: () =>
         workspace
           .listSessions()
-          .flatMap((s) =>
-            s.startedBy && s.identity.providerId !== CLAUDE_PROVIDER_ID ? [{ cardId: s.id, pmCard: s.startedBy.cardId }] : []
-          ),
+          .flatMap((s) => {
+            const atStart = s.identity.providerId === CLAUDE_PROVIDER_ID;
+            return s.startedBy && (!atStart || onOtherAi(s.startedBy.cardId)) ? [{ cardId: s.id, pmCard: s.startedBy.cardId, atStart }] : [];
+          }),
       liveIdFor: (cardId) => liveIdForCard(cardId),
       modeOf: modeNowOf,
       storedMode: (cardId) => workspace.listSessions().find((s) => s.id === cardId)?.autonomy,
       set: (cardId, mode) => sessionIpcRef?.setCardMode(cardId, mode),
+      stays: (liveId, mode) => streamMode.stays(liveId, mode),
       table: (ai) => registry.resolve('provider-adapter', ai)?.capabilities?.startedModes,
       log: busLog,
     });
@@ -4290,6 +4339,7 @@ app
       nameOf: (ai) => workerAis.nameOf(ai),
       inFullAuto: (pmCard) => startedModes.cap(pmCard, 'full-auto') === 'full-auto',
       pmThere: (pmCard) => workspace.listSessions().some((s) => s.id === pmCard),
+      takesModes: (pmCard) => onOtherAi(pmCard),
       waits: (pmCard) => pmSessions.isPickingUp(pmCard) || pmSessions.onHold(pmCard) !== undefined,
       itemOver: (cardId) => pmSessions.holdOn(cardId) === 'over',
       tell: (pmCard, text, onSent, onLost, wanted) => startedSessions.tell(pmCard, text, onSent, onLost, wanted),
@@ -4326,7 +4376,6 @@ app
         return list ? list.filter((w) => !w.bare && !w.prunable) : null;
       },
       projectFor: projectOfFolder,
-      hasPmMark: (cardId) => workspace.pmCards().includes(cardId),
       dispatched: (cardId) => dispatchedIn(workspace.getUi(), cardId),
       projectPms: async (folder) => {
         // git may be too slow to answer, or the folder gone: then by the folders the app knows
@@ -4349,7 +4398,8 @@ app
         broker.send(win, 'sessions:startCard', req);
         return true;
       },
-      submit: (liveId, text) => submitForApp(liveId, text),
+      submit: (liveId, text, promptId) => submitForApp(liveId, text, promptId),
+      queuesPrompts: (liveId) => manager.queuesPrompts(liveId),
       // Issue 1824: the mode a starter is in NOW (`modeNowOf`). What it last said (the CLI
       // leaves plan mode by itself), else what this run of it was started at;
       // one started with no mode runs at the default, which is ask. NOT the
@@ -4413,14 +4463,39 @@ app
       tell: (pmCard, text, onSent, onLost, wanted) => startedSessions.tell(pmCard, text, onSent, onLost, wanted),
       log: busLog,
     });
-    manager.setRefusalAnswer(workerRefusals);
+    // ...and a PM's own (issue 2345), when it runs on an AI that ends its turn there
+    const pmRefused = new PmRefused({
+      isPm: (liveId) => {
+        const cardId = cardIdForLive(liveId);
+        return cardId !== null && pmSessions.isPm(cardId);
+      },
+      hasComing: (liveId) => {
+        const cardId = cardIdForLive(liveId);
+        return cardId !== null && startedSessions.hasComing(cardId);
+      },
+      wasStopped: (liveId) => manager.get(liveId)?.stoppedBy !== undefined,
+      onHold: (liveId) => {
+        const cardId = cardIdForLive(liveId);
+        return cardId !== null && pmSessions.onHold(cardId) !== undefined;
+      },
+      submit: (liveId, text) => submitForApp(liveId, text),
+      log: busLog,
+    });
+    manager.setRefusalAnswer({
+      takes: (liveId, refused) => workerRefusals.takes(liveId, refused) || pmRefused.takes(liveId, refused),
+      send: (liveId) => workerRefusals.send(liveId) || pmRefused.send(liveId),
+    });
     manager.onEngineEvent((liveId, ev) => {
       if (ev.type !== 'turn-end') return;
       lastTurnFailed.turnEnded(liveId, ev, manager.get(liveId)?.stoppedBy !== undefined);
       workerRefusals.turnEnded(liveId, ev);
+      pmRefused.turnEnded(liveId, ev);
     });
     manager.onPromptSent((liveId) => workerRefusals.promptSent(liveId));
-    manager.onSessionExit((e) => lastTurnFailed.ended(e.sessionId));
+    manager.onSessionExit((e) => {
+      lastTurnFailed.ended(e.sessionId);
+      pmRefused.ended(e.sessionId);
+    });
     // ── A FINISHED WORKER SESSION SLEEPS (issue 2377) ────────────────────
     // made below, with the reviews one session asks another for
     let owedReview: (liveId: string) => boolean = () => false;
@@ -4476,8 +4551,10 @@ app
     });
     // the session says which prompts it has taken: only then is a message off the card
     manager.onEngineEvent((liveId, ev) => {
-      if (ev.type === 'prompt-over') for (const id of ev.ids) workerSleep.taken(liveId, id);
-      else if ('echoId' in ev && ev.echoId !== undefined) workerSleep.taken(liveId, ev.echoId);
+      if (ev.type === 'prompt-over') {
+        startedSessions.promptsOver(liveId, ev.ids);
+        for (const id of ev.ids) workerSleep.taken(liveId, id);
+      } else if ('echoId' in ev && ev.echoId !== undefined) workerSleep.taken(liveId, ev.echoId);
     });
     manager.onPromptSent((liveId) => workerSleep.promptSent(liveId));
     manager.onPromptsDropped((liveId, ids, stopped) => workerSleep.dropped(liveId, ids, stopped));
@@ -4503,6 +4580,10 @@ app
     // a job pauses itself by the week, and an ended item's sessions are closed
     // when what kept them is over (issue 2147)
     streamPlanLimit.onChange(() => pmSessions.weekChanged());
+    manager.onEngineEvent((liveId, ev) => {
+      const ai = manager.get(liveId)?.identity.providerId;
+      if (ai !== undefined && aiWeeks.ingest(ai, ev)) pmSessions.weekChanged();
+    });
     // Typed on the phone, over Remote Control: it reaches the CLI past this app,
     // and only its echo says that the user is in that session (issue 2147). The
     // turn it began, and one that was running before it, look the same by then:
@@ -5344,6 +5425,7 @@ app
           root: path.join(app.getPath('userData'), 'briefings'),
           capabilitiesOf: (providerId) => registry.resolve('provider-adapter', providerId)?.capabilities,
           cardTitle: (cardId) => workspace.listSessions().find((s) => s.id === cardId)?.identity.title,
+          isPm: (cardId) => pmSessions.isPm(cardId),
           log: createLogger(sink, 'briefing'),
         });
         return {

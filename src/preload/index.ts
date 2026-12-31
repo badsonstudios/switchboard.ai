@@ -834,6 +834,16 @@ const api = {
       return () => ipcRenderer.removeListener('sessions:mode', h);
     },
     /**
+     * The mode stored on a card changed (issue 2345): picked on it, or put there by the
+     * app, as when a PM gets a stricter mode. In the order they were stored: the last
+     * one is what the card has.
+     */
+    onCardMode: (cb: (e: { cardId: string; mode: AutonomyMode }) => void): (() => void) => {
+      const h = (_e: unknown, m: { cardId: string; mode: AutonomyMode }) => cb(m);
+      ipcRenderer.on('sessions:cardMode', h);
+      return () => ipcRenderer.removeListener('sessions:cardMode', h);
+    },
+    /**
      * Where a session's billing credential came from changed (issue 1920):
      * `none` is the subscription, anything else an API key's source, in the
      * CLI's own word. Complements `currentApiKeySource`.

@@ -71,6 +71,7 @@ export function streamStatusEvent(e: EngineEvent): SessionEvent | null {
     case 'fast-mode': // issue 1793: whether fast mode serves it, never the lifecycle
     case 'plan-limit': // issue 1607: the plan's limit; a turn it stopped ends on its own result
     case 'mode':
+    case 'engine-info': // issue 2345: kept with the AI, not with the session
     case 'settings':
     case 'conversation':
     case 'conversation-reset':

@@ -85,7 +85,8 @@ See [Switching a session to another AI](25-switching-ais.md).
   messages. They can read its work too.
 - **Handing it over.** Everything that hands a session's work to another one works
   from a Codex session as well: **Hand to the PM…**, **Dispatch…**, the **context**
-  chip, naming the session with `@`, and moving the card to another AI. A PM can
+  chip, naming the session with `@`, and moving the card to another AI. A [PM](#a-pm-on-codex) can run on
+  Codex itself, and can
   look at what its worker did when that worker runs on Codex.
 - **Notes and reports need no approval**, as on Claude: writing the note on its own
   card, setting the stage of its item, and reporting to a PM. Codex used to ask first.
@@ -164,6 +165,23 @@ are different from a Codex session of your own:
 Switchboard writes nothing after you press **Stop**, in a session you wrote to yourself,
 in your own sessions, or while the PM's work is paused. In that last case it writes, to
 the session or to the PM, when the work goes on.
+
+### A PM on Codex
+
+A [PM](26-projects.md#the-projects-pm) can run on Codex. Choose it before the PM's first message, or later with the AI
+chip: see [Which AI a PM runs on](26-projects.md#which-ai-a-pm-runs-on). It does everything a PM on Claude does.
+
+- **Its modes are those of a worker session**, in the [table above](#a-worker-session-on-codex). In
+  **plan** and **ask** it reads and plans without asking. It asks before it changes a file, before each commit and push, and
+  before it uses the internet, which is also where the tickets of most projects are.
+- **It keeps its board, and reads what its worker sessions report, without asking.** Starting or closing a worker
+  session, ending an item and merging one are questions for you, unless it is in **full-auto**.
+- **If you deny a command**, Codex ends its turn. Switchboard then tells the PM what you said no to, and that it
+  should go on with the rest of its work. After a second no in a row it is told nothing: write to it yourself.
+- **If the project has Codex settings of its own**, its card asks you about them, as
+  [below](#a-folder-with-codex-settings-of-its-own). The PM works without them until you have answered.
+- **What only Claude has**, such as Remote Control, is in
+  [the list there](26-projects.md#which-ai-a-pm-runs-on).
 
 ## A folder with Codex settings of its own
 

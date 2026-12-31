@@ -13,11 +13,16 @@
 //    ends one: a session that is cut off half way loses what it was doing.
 //  * THE WEEK is read from what the sessions already report. Not knowing never
 //    pauses a job, and never resumes one either: only the reset passing, the
-//    setting changing, or the user does.
+//    setting changing, the AI not being in use any more, or the user does.
+//  * WHOSE WEEK (issue 2345): each AI has its own. Those in use on a PM's board
+//    pause it: the AI it runs on, and those its open worker sessions run on.
+//    Work for any other AI whose week is nearly used up is refused by itself
+//    (`weekOf`), and Resume goes past the week it was pressed for, no other.
 import { type PlanLimitReport, weekOver } from '../../shared/plan-limit';
-import { currentJobs, openJobs, pausedAlone, type ItemSession, type Job, type JobControl, type JobControlled, type JobPause, type PmAnswer, type PmRefusal, type SlowDown } from '../../shared/pm';
+import { CLAUDE_AI_ID } from '../../shared/ais';
+import { currentJobs, openJobs, pausedAlone, pausedWeeks, type ItemSession, type Job, type JobControl, type JobControlled, type JobPause, type PmAnswer, type PmRefusal, type SlowDown, type WeekHeld } from '../../shared/pm';
 import type { Logger } from '../log/logger';
-import { boardJob, endEmptyJob, pauseJob, resumeJob, setFlag } from './job-record';
+import { boardJob, endEmptyJob, pauseJob, resumeJob, setFlag, weekOkOf, weeksWith } from './job-record';
 import type { JobBook } from './job-ends';
 
 export type PmOpened = 'open' | 'no-folder' | 'failed';
@@ -25,7 +30,12 @@ export type PmOpened = 'open' | 'no-folder' | 'failed';
 export interface JobPausesDeps {
   book: JobBook;
   slowDown(): SlowDown;
-  limits(): Iterable<PlanLimitReport>;
+  /** what the plan with this AI says, by its id; nothing when it cannot be read */
+  limits(ai: string): Iterable<PlanLimitReport>;
+  /** the AIs in use on this PM's board (`aisInUse`): their weeks pause its work, and no others (issue 2345) */
+  uses(cardId: string): readonly string[];
+  /** what an AI is called */
+  nameOf: (ai: string) => string;
   isRunning(cardId: string): boolean;
   /** what a worker session is doing, in a word (`startedStateOf`) */
   stateOf(cardId: string): string;
@@ -53,6 +63,12 @@ export interface JobPausesDeps {
   isPickingUp?(cardId: string): boolean;
   now(): number;
   log: Logger;
+}
+
+interface WeekOver {
+  ai: string;
+  percent: number;
+  resetsAt: number;
 }
 
 /** Two sessions may name the same reset some minutes apart. */
@@ -275,20 +291,29 @@ export class JobPauses {
   /** Pause and resume by the week, for every job or for one PM session's. */
   week(only?: string): void {
     if (this.stopped) return;
-    const over = this.over();
     for (const cardId of only === undefined ? this.deps.book.cards() : [only]) {
       const job = this.board(cardId);
       if (!job) continue;
-      if (job.state === 'paused' && (job.paused?.why !== 'week' || !this.weekGone(job.paused))) continue;
-      if (over && !(job.weekOk && over.resetsAt <= Date.parse(job.weekOk) + SAME_RESET_MS)) {
-        this.pause(cardId, job, { why: 'week', at: this.stamp(), percent: over.percent, resetsAt: iso(over.resetsAt) });
+      if (job.state === 'paused' && job.paused?.why !== 'week') continue;
+      const uses = this.deps.uses(cardId);
+      const named = pausedWeeks(job.paused);
+      const still = named.filter((w) => !this.weekGone(uses, w));
+      const more = this.over(uses).filter((o) => !resumedPast(job, o) && !still.some((w) => w.ai === o.ai));
+      if (job.state === 'paused' && still.length === named.length && more.length === 0) continue;
+      const weeks = [...still, ...more.map((o) => ({ ai: o.ai, percent: o.percent, resetsAt: iso(o.resetsAt) }))]
+        .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))
+        .map(({ ai, ...w }) => (ai === CLAUDE_AI_ID ? w : { ...w, ai }));
+      const gone = weeksWith(named, this.deps.nameOf);
+      if (weeks.length > 0) {
+        const at = still.length > 0 && job.paused ? job.paused.at : this.stamp();
+        this.pause(cardId, job, { why: 'week', at, ...weeks[0], ...(weeks.length > 1 ? { also: weeks.slice(1) } : {}) });
       } else if (job.state === 'paused' && this.deps.isAsleep?.(cardId) && !this.deps.isShut?.(cardId)) {
         this.set(cardId, job);
-        this.deps.pickUp?.(cardId, 'the weekly usage limit no longer holds the work up, so it goes on.');
+        this.deps.pickUp?.(cardId, `the weekly usage limit ${gone} no longer holds the work up, so it goes on.`);
       } else if (job.state === 'paused' && this.deps.isRunning(cardId)) {
         // one that is not running goes on when it is: a job without its PM session is not running
         this.set(cardId, job);
-        this.deps.tell(cardId, `[switchboard: the weekly usage limit no longer holds the work up, so it goes on. ${GO_ON}`);
+        this.deps.tell(cardId, `[switchboard: the weekly usage limit ${gone} no longer holds the work up, so it goes on. ${GO_ON}`);
       } else if (job.state === 'paused' && this.deps.isShut?.(cardId)) this.deps.weekOverWhileShut?.(cardId);
     }
     this.arm();
@@ -296,23 +321,48 @@ export class JobPauses {
 
   /** It paused for the week, and goes on as soon as its PM session is open. */
   goesOnWhenOpen(cardId: string): boolean {
-    const p = this.board(cardId)?.paused;
-    return p?.why === 'week' && this.weekGone(p);
+    const weeks = pausedWeeks(this.board(cardId)?.paused);
+    if (weeks.length === 0) return false;
+    const uses = this.deps.uses(cardId);
+    return weeks.every((w) => this.weekGone(uses, w));
   }
 
-  /** Nothing holds a job that paused for the week any more. A limit nobody has reported since says nothing. */
-  private weekGone(p: JobPause): boolean {
-    const slow = this.deps.slowDown();
+  /**
+   * Why no new work goes to this AI, for the PM: its week is nearly used up. The work as a
+   * whole is not paused for it, as nothing on the board runs on it (issue 2345).
+   */
+  weekOf(cardId: string, ai: string): string | undefined {
+    const over = this.over([ai])[0];
+    const job = this.board(cardId);
+    if (!over || !job || resumedPast(job, over)) return undefined;
+    const name = this.deps.nameOf(ai);
     return (
-      !slow.on ||
-      (p.percent !== undefined && p.percent < slow.percent) ||
-      (p.resetsAt !== undefined && Date.parse(p.resetsAt) <= this.deps.now())
+      `no new work goes to ${name} now: ${over.percent}% of the user's weekly usage limit with ${name} is used, and it resets ` +
+      `${iso(over.resetsAt)}. Only work on ${name} is held up. Go on with the rest, leave this item open, and tell the user which AI it ` +
+      'waits for. They can say that it is to be done on another AI, or change the weekly limit in the settings of switchboard'
     );
   }
 
-  private over(): { percent: number; resetsAt: number } | null {
+  /** This week holds the work up no more. A limit nobody has reported since says nothing. */
+  private weekGone(uses: readonly string[], w: WeekHeld & { ai: string }): boolean {
     const slow = this.deps.slowDown();
-    return slow.on ? weekOver(this.deps.limits(), slow.percent, this.deps.now()) : null;
+    return (
+      !slow.on ||
+      // nothing on the board runs on that AI any more
+      !uses.includes(w.ai) ||
+      (w.percent !== undefined && w.percent < slow.percent) ||
+      (w.resetsAt !== undefined && Date.parse(w.resetsAt) <= this.deps.now())
+    );
+  }
+
+  /** The weeks of these AIs that are nearly used up. */
+  private over(ais: readonly string[]): WeekOver[] {
+    const slow = this.deps.slowDown();
+    if (!slow.on) return [];
+    return ais.flatMap((ai) => {
+      const over = weekOver(this.deps.limits(ai), slow.percent, this.deps.now());
+      return over ? [{ ai, ...over }] : [];
+    });
   }
 
   private arm(): void {
@@ -320,10 +370,10 @@ export class JobPauses {
     this.timer = undefined;
     const now = this.deps.now();
     const waits = this.deps.book.cards().flatMap((c) => {
-      const p = this.board(c)?.paused;
-      if (p?.why !== 'week') return [];
-      const ahead = aheadOf(p.resetsAt, now);
-      return [ahead === undefined ? WEEK_CHECK_MS : Math.min(ahead - now + 1_000, WEEK_CHECK_MS)];
+      return pausedWeeks(this.board(c)?.paused).map((w) => {
+        const ahead = aheadOf(w.resetsAt, now);
+        return ahead === undefined ? WEEK_CHECK_MS : Math.min(ahead - now + 1_000, WEEK_CHECK_MS);
+      });
     });
     if (waits.length === 0 || this.stopped) return;
     this.timer = setTimeout(() => this.week(), Math.min(...waits));
@@ -349,16 +399,28 @@ export class JobPauses {
 
   private pause(cardId: string, job: Job, pause: JobPause): void {
     this.each(cardId, (j) => pauseJob(j, pause));
-    this.deps.log.info('pm: a job was paused', { cardId, jobId: job.id, why: pause.why, percent: pause.percent });
+    this.deps.log.info('pm: a job was paused', { cardId, jobId: job.id, why: pause.why, percent: pause.percent, ...(pause.why === 'week' ? { ais: pausedWeeks(pause).map((w) => w.ai) } : {}) });
   }
 
-  /** The user says so: a week that is nearly used up does not pause it again before its reset. */
+  /**
+   * The user says so: a week that is nearly used up does not pause it again before its reset.
+   * That goes for the weeks the pause names, which is what they saw. A pause of their own
+   * names none: then for those of the AIs in use. Never for another's (issue 2345).
+   */
   private go(cardId: string, job: Job): void {
-    this.set(cardId, job, this.over()?.resetsAt ?? aheadOf(job.paused?.resetsAt, this.deps.now()));
+    const named = pausedWeeks(job.paused);
+    const over = this.over(named.length > 0 ? named.map((w) => w.ai) : this.deps.uses(cardId));
+    const ok: Record<string, string> = {};
+    for (const w of named) {
+      const ahead = aheadOf(w.resetsAt, this.deps.now());
+      if (ahead !== undefined) ok[w.ai] = iso(ahead);
+    }
+    for (const o of over) ok[o.ai] = iso(o.resetsAt);
+    this.set(cardId, job, ok);
   }
 
-  private set(cardId: string, job: Job, weekOk?: number): void {
-    this.each(cardId, (j) => (j.state === 'paused' ? resumeJob(j, weekOk === undefined ? undefined : iso(weekOk)) : undefined));
+  private set(cardId: string, job: Job, ok?: Record<string, string>): void {
+    this.each(cardId, (j) => (j.state === 'paused' ? resumeJob(j, ok) : undefined));
     this.deps.log.info('pm: a job goes on', { cardId, jobId: job.id, was: job.paused?.why });
   }
 
@@ -372,6 +434,12 @@ export class JobPauses {
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** The user went on past this week. */
+function resumedPast(job: Job, o: WeekOver): boolean {
+  const until = weekOkOf(job, o.ai);
+  return until !== undefined && o.resetsAt <= Date.parse(until) + SAME_RESET_MS;
+}
 
 function aheadOf(resetsAt: string | undefined, now: number): number | undefined {
   const at = resetsAt === undefined ? NaN : Date.parse(resetsAt);

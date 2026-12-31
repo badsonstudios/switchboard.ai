@@ -67,10 +67,15 @@ describe('the AI somebody means', () => {
 });
 
 describe('can it be used now?', () => {
-  it('Claude is never asked about: no look, no answer to wait for', async () => {
-    const { w, ais } = world({}, [item('claude-code', 'Claude Code', fresh({ login: 'logged-out' }))]);
-    expect(await ais.refusal('claude-code')).toBeUndefined();
-    expect(w.checked).toEqual([]);
+  it('Claude is asked about like any other: a PM can be on another AI (issue 2345)', async () => {
+    const signedOut = item('claude-code', 'Claude Code', fresh({ login: 'logged-out' }));
+    const { w, ais } = world({}, [signedOut, item('codex', 'Codex', fresh(), true, 'codex-acp')]);
+    const no = await ais.refusal('claude-code');
+    expect(no).toContain('Claude Code is not signed in');
+    // it is not offered in the same breath
+    expect(no).toContain('The AIs that can be used now: Codex.');
+    expect(w.checked[0]).toBe('claude-code');
+    expect(await world().ais.refusal('claude-code')).toBeUndefined();
   });
 
   it('a new answer is taken as it is, an old one is asked again', async () => {
@@ -136,7 +141,7 @@ describe('what it offers', () => {
   it('what its worker sessions are told of it', () => {
     const { ais } = world();
     expect(ais.words('codex')).toEqual({ name: 'Codex', reads: ['AGENTS.md'] });
-    expect(ais.words('custom:mine')).toEqual({ name: 'My AI' });
+    expect(ais.words('custom:mine')).toEqual({ name: 'My AI', mayAsk: true });
     expect([ais.words('claude-code'), ais.words('gone')]).toEqual([undefined, undefined]);
     expect(['claude-code', 'codex', 'custom:mine'].map((a) => ais.limited(a))).toEqual([true, true, false]);
   });

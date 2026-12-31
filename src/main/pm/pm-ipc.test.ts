@@ -26,6 +26,7 @@ function harness(dir = tempDir('sb-pm-')) {
   const pm = {
     all: vi.fn(() => []),
     firstMessage: vi.fn(() => ({ ok: true, startId: 's' })),
+    aiRefusal: vi.fn((): Promise<unknown> => Promise.resolve(undefined)),
     setAtOnce: vi.fn(() => ({ ok: true })),
     control: vi.fn(() => ({ ok: true })),
     controlProject: vi.fn(() => Promise.resolve({ ok: true, done: [], left: [], refused: [], asked: 0 })),
@@ -158,8 +159,12 @@ it('a text is opened outside the app by its key, never by a path', () => {
 
 it('the asks go to the PM module as they came, and every channel has a capability', async () => {
   const h = harness();
-  expect(h.call('pm:firstMessage', 'c', 'Do it')).toEqual({ ok: true, startId: 's' });
+  expect(await h.call('pm:firstMessage', 'c', 'Do it')).toEqual({ ok: true, startId: 's' });
   expect(h.pm.firstMessage).toHaveBeenCalledWith('c', 'Do it');
+  // its AI is looked at first (issue 2345)
+  h.pm.aiRefusal.mockResolvedValueOnce({ ok: false, reason: 'other-ai' });
+  expect(await h.call('pm:firstMessage', 'c', 'Again')).toEqual({ ok: false, reason: 'other-ai' });
+  expect(h.pm.firstMessage).toHaveBeenCalledTimes(1);
   h.call('pm:setAtOnce', 'c', 3);
   h.call('pm:control', 'c', 'pause');
   expect(h.pm.setAtOnce).toHaveBeenCalledWith('c', 3);
@@ -198,12 +203,15 @@ describe('two kinds of held start, asked as one', () => {
       waitsFor: (id: string) => (id === 'shut' ? 2 : 0),
       holdOn: (id: string) => (id === 'held' ? ('paused' as const) : undefined),
       standingFor: (id: string) => (id === 'c' ? 'You are the PM' : undefined),
+      isPm: (id: string) => id === 'c',
+      aiMoved: say('pm.aiMoved'),
+      noPmOn: () => Promise.resolve('signed-out' as const),
       movedWords: (id: string, ai?: { name: string }, had = '') => `${id} on ${ai?.name ?? 'Claude'}${had}`,
       phoneNameOfStart: (held: { startId: string }) => (held.startId === 'mine' ? 'PM: Repo' : undefined),
     };
     return { calls, both: withPmStarts(started as never, pm, { started: say('waker.started') }, sleep as never, schedules as never, {
         refusals: { opened: () => undefined },
-        modes: { cap: (_pm, want) => want ?? 'ask', moved: () => undefined },
+        modes: { cap: (_pm, want) => want ?? 'ask', moved: () => undefined, picked: () => undefined },
         ais: { limited: () => true, words: (ai) => (ai === 'codex' ? { name: 'Codex' } : undefined) },
         held: { held: (id) => (id === 'no-ai' ? { why: 'missing', ai: 'X' } : undefined), look: say('held.look') },
       }) };
@@ -213,6 +221,14 @@ describe('two kinds of held start, asked as one', () => {
     const { calls, both } = pair();
     both.opened?.('c', 's', true);
     expect(calls).toEqual(['waker.started c s true', 'started.opened c s', 'pm.opened c true', 'held.look ']);
+  });
+
+  it('whether a card is a PM, what its AI could be, and that it moved, are the PM side alone (issue 2345)', async () => {
+    const { calls, both } = pair();
+    expect([both.isPmCard?.('c'), both.isPmCard?.('w')]).toEqual([true, false]);
+    expect(await both.noPmOn?.('codex')).toBe('signed-out');
+    both.pmMoved?.('c', 'claude-code', true);
+    expect(calls).toEqual(['pm.aiMoved c claude-code true']);
   });
 
   it('one whose AI cannot be used now is held, whatever else holds it (issue 2344)', () => {

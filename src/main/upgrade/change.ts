@@ -7,7 +7,6 @@
 // NOTHING IS LET GO HERE. A session keeps its card, its conversation, its name
 // and its place; a PM keeps its role and its board; words nobody was given go into
 // a message box, unsent. What cannot be read is carried along as it was found.
-import { CLAUDE_PROVIDER_ID } from '../../shared/claude-extra-args';
 import { MAX_DRAFT_CHARS, draftKeyOf } from '../../shared/composer-draft-keys';
 import { GROUP_PALETTE } from '../../shared/group-palette';
 import { allJobs, defaultTemplateOf, openJobs, type Job, type PmRecord } from '../../shared/pm';
@@ -140,13 +139,12 @@ export function upgradeState(from: WorkspaceState, repos: Repos, how: UpgradeWit
     project.pms = onClaudeFirst(mine);
     delete project.pm;
     add('pms', mine.length);
-    // one on another AI cannot start work yet, so there is one on Claude beside it (`ProjectPms.ensure`)
-    if (!mine.some((c) => c.identity.providerId === CLAUDE_PROVIDER_ID)) {
+    if (mine.length === 0) {
       const made = pmCardFor(project, how.newId());
       state.sessions.push(made);
       byId.set(made.id, made);
       project.pms.unshift(made.id);
-      add(mine.length > 0 ? 'pmsOtherAi' : 'pmsNew');
+      add('pmsNew');
     }
 
     // the stages of its last job, when Settings would give the next one others

@@ -6,9 +6,15 @@ import type { FeedBlock } from '../feed/blocks';
 
 const LINE_MAX = 200;
 
-/** The first line with words in it of the last thing the session wrote, without its Markdown; undefined for none. */
-export function reportLine(blocks: readonly Pick<FeedBlock, 'kind' | 'text'>[]): string | undefined {
-  const last = blocks.findLast((b) => b.kind === 'assistant' && !!b.text?.trim());
+/**
+ * The first line with words in it of the last thing the session wrote, without its
+ * Markdown; undefined for none. An error stands where a reply would, written by the app
+ * (`fromApp`) or by the AI's program (`cliNotice`): it is nobody's report, and what
+ * was written before it is not the report either (issue 2345).
+ */
+export function reportLine(blocks: readonly Pick<FeedBlock, 'kind' | 'text' | 'fromApp' | 'cliNotice'>[]): string | undefined {
+  const last = blocks.findLast((b) => b.kind === 'assistant' && b.fromApp !== 'note' && !!b.text?.trim());
+  if (last?.fromApp !== undefined || last?.cliNotice !== undefined) return undefined;
   for (const raw of last?.text?.split('\n') ?? []) {
     const line = raw
       .replace(/^[\s#>*+-]+/, '')

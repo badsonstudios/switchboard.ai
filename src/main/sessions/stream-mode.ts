@@ -58,11 +58,23 @@ export class StreamMode {
    */
   ingest(sessionId: string, ev: EngineEvent): void {
     if (ev.type !== 'mode') return;
-    const mode = ev.mode;
     // only when it actually moved: one IPC message per real change, not per status
-    if (this.bySession.get(sessionId) === mode) return;
+    if (this.bySession.get(sessionId) === ev.mode) return;
+    this.log?.info('session mode announced by the CLI', { sessionId, mode: ev.mode });
+    this.set(sessionId, ev.mode);
+  }
+
+  /**
+   * The app has put another mode on this session's card, which counts from its next
+   * start (issue 2345). One that has not said which mode it is in stays in the one it
+   * was started at, so its chip can say both. What the CLI says goes before it.
+   */
+  stays(sessionId: string, mode: AutonomyMode): void {
+    if (!this.bySession.has(sessionId)) this.set(sessionId, mode);
+  }
+
+  private set(sessionId: string, mode: AutonomyMode): void {
     this.bySession.set(sessionId, mode);
-    this.log?.info('session mode announced by the CLI', { sessionId, mode });
     for (const fn of this.listeners) {
       try {
         fn(sessionId, mode);

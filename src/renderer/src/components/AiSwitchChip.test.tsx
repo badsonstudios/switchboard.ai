@@ -9,6 +9,7 @@ import { act } from 'react';
 import { AiSwitchChip } from './AiSwitchChip';
 import { initI18nForTests } from '../i18n/test-i18n';
 import { registerSettingsOpener } from '../lib/settings-port';
+import { sessionStore } from '../store/session-store';
 import { STOP_ARM_MS } from './SessionHistoryDialog';
 import type { SwitchAiNext } from '../lib/ai-switch-view';
 
@@ -79,10 +80,11 @@ async function settle(): Promise<void> {
   });
 }
 
-async function mount(): Promise<void> {
+async function mount(cardId?: string): Promise<void> {
   act(() =>
     root.render(
       <AiSwitchChip
+        cardId={cardId}
         providerId="claude-code"
         aiName="Claude Code"
         onSwitch={(id, stopFirst) => {
@@ -191,6 +193,54 @@ describe('AiSwitchChip (#1294)', () => {
     expect(document.querySelector('[data-ai-switch-notice]')?.textContent).toBe(
       'Fake ACP is not available in this run, so the card stays where it is.'
     );
+  });
+
+  describe('on a PM’s card (issue 2345)', () => {
+    const more = [
+      { kind: 'provider', entry: { id: 'codex', name: 'Codex' }, providerId: 'codex', registered: true, detection: { installed: true, login: 'logged-out', probedAt: 0 } },
+      { kind: 'provider', entry: { id: 'old', name: 'Old AI' }, providerId: 'old', registered: true, noReopen: true },
+    ];
+    beforeEach(() => {
+      const ais = { list: () => Promise.resolve([...ITEMS, ...more]), onChanged: () => () => {} };
+      Object.assign((window as unknown as { switchboard: object }).switchboard, { ais });
+      sessionStore.setProjects([{ id: 'p', name: 'shop', color: 'red', commonDir: '/r/.git', primaryPath: '/r', hiddenWorktrees: [], pms: ['pm'], worktrees: null }] as never);
+    });
+    afterEach(() => sessionStore.setProjects([]));
+
+    it('the ones that cannot be a PM are greyed with the whole reason, and are not switched to', async () => {
+      await mount('pm');
+      await open();
+      expect(row('codex').textContent).toContain('Sign in to Codex first.');
+      expect(row('old').textContent).toContain('Old AI cannot pick up a conversation after a restart, so it cannot be a PM.');
+      act(() => row('old').click());
+      expect(menu()).not.toBeNull();
+      // signing in is done in Settings
+      act(() => row('codex').click());
+      await settle();
+      expect(openedSettings).toHaveLength(1);
+      expect(switched).toEqual([]);
+    });
+
+    it('says what a switch keeps, and what a PM does without on the ones that can be picked', async () => {
+      await mount('pm');
+      await open();
+      const text = menu()!.textContent;
+      expect(text).toContain('It stays the PM, with its board, its jobs and its worker sessions');
+      expect(text).toContain('Switchboard cannot limit what Fake ACP does without asking, in any mode.');
+      expect(text).toContain('A PM on Fake ACP cannot be opened in the Claude app on your phone');
+      expect(text).toContain('Fake ACP does not say how much of its week is used');
+      expect(text).not.toContain('Switchboard cannot limit what Codex does');
+      act(() => row('fake-acp').click());
+      await settle();
+      expect(switched).toEqual([['fake-acp', false]]);
+    });
+
+    it('no other card is held to that', async () => {
+      await mount('w');
+      await open();
+      expect(row('codex').dataset.noPm).toBeUndefined();
+      expect(menu()!.querySelector('[data-pm-ai-note]')).toBeNull();
+    });
   });
 
   it('a missing AI, and Manage AIs…, open Settings instead of switching', async () => {

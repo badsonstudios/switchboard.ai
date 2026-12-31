@@ -24,7 +24,7 @@ import { createAcpProvider } from './acp-provider';
 import { FakeAcpAgent, FAKE_ACP_MODE_MAP, FAKE_ACP_STARTED_MODE_MAP, type FakeAcpOptions } from './fake-acp-agent';
 import { codexConfig } from '../codex/codex-provider';
 import { NO_ASK_TOOLS } from '../../bus/no-ask-tools';
-import { briefBlock, briefDigest } from './acp-brief';
+import { besideBlock, briefBlock, briefDigest, withoutBrief } from './acp-brief';
 import { classify } from './acp-protocol';
 import { EventUsageLedger } from '../../usage/event-usage';
 
@@ -878,6 +878,19 @@ describe('models, effort, mode, context', () => {
     expect(turnEnds(r)).toEqual([{ type: 'turn-end', failed: true, label: 'acp:session-failed' }]);
   });
 
+  it('one sent as a turn ends goes behind one that waits already (issue 2345)', async () => {
+    const r = rig();
+    const id = await open(r);
+    expect(r.m.queuesPrompts(id)).toBe(true);
+    r.m.onEngineEvent((_s, ev) => {
+      if (ev.type === 'turn-end' && turnEnds(r).length === 1) r.m.submitPrompt(id, 'the third');
+    });
+    r.m.submitPrompt(id, 'the first');
+    r.m.submitPrompt(id, 'the second');
+    await until(() => turnEnds(r).length === 3, 'all three');
+    expect(texts(r, 'user')).toEqual(['the first', 'the second', 'the third']);
+  });
+
   it('a mode changed between two queued prompts is in force for the second', async () => {
     const r = rig();
     const id = await open(r, { autonomy: 'full-auto' });
@@ -1361,6 +1374,16 @@ describe('our own tools on an AI like Codex (issue 2430)', () => {
     expect(heard(r)).not.toMatch(PRIVATE_SHAPE);
   });
 
+  it('calls the tool it is told to, with what it is told, only when that ends the message (issue 2345)', async () => {
+    const { r, called, attach } = codexRig();
+    const id = await open(r, attach);
+    await turn(r, id, 'as you were told: !use end_item {"item":"#1"}');
+    await turn(r, id, '!use read_job {}\nand so on');
+    expect(called).toEqual([]);
+    await turn(r, id, 'next\n!use read_job {"job":1}');
+    expect(called).toEqual([{ server: attached(r), tool: 'read_job' }]);
+  });
+
   it('start_session stays a question, and it names "switchboard"', async () => {
     const { r, called, attach } = codexRig();
     const id = await open(r, attach);
@@ -1530,6 +1553,37 @@ describe('the standing instructions (issue 2430)', () => {
     await open(c, { appendSystemPrompt: 'NEW WORDS', resumeSessionId: kept.conversation, resumeSettings: { brief: briefDigest('NEW WORDS') } });
     await until(() => texts(c, 'user').length === 4, 'the conversation to be read back');
     expect(texts(c, 'user').map((t) => t.trim())).toEqual(['one', '/status', 'two', 'three']);
+  });
+
+  it('what the host says beside a message goes after them, is asked for each message, and is not drawn (issue 2345)', async () => {
+    const a = rig();
+    const id = await open(a, { appendSystemPrompt: 'OLD WORDS' });
+    await turn(a, id, 'one');
+    const kept = ofType(a, 'settings').at(-1)!;
+    const b = rig();
+    let says: string | undefined = 'READ THE BOARD';
+    b.m.setBeside((live) => (live === again ? says : undefined));
+    const again: string = await open(b, { appendSystemPrompt: 'NEW WORDS', resumeSessionId: kept.conversation, resumeSettings: { brief: kept.brief } });
+    await turn(b, again, '/status');
+    await turn(b, again, 'two');
+    await turn(b, again, 'three');
+    says = undefined;
+    await turn(b, again, 'four');
+    b.m.setBeside(() => {
+      throw new Error('x');
+    });
+    await turn(b, again, 'five');
+    const note = besideBlock('READ THE BOARD');
+    expect(promptTexts(b)).toEqual([['/status'], [briefBlock('NEW WORDS'), note, 'two'], [note, 'three'], ['four'], ['five']]);
+    expect(texts(b, 'user')).toEqual(['one', '/status', 'two', 'three', 'four', 'five']);
+    expect(withoutBrief(`${briefBlock('X')}${note}hello`)).toBe('hello');
+    expect(withoutBrief(`${note}hello`)).toBe('hello');
+  });
+
+  it.each([true, false])('says as it starts whether it can go on with a conversation later: %s (issue 2345)', async (reopens) => {
+    const r = rig(reopens ? {} : { agent: { cannotReopen: true } });
+    await open(r);
+    expect(ofType(r, 'engine-info')).toEqual([{ type: 'engine-info', reopens }]);
   });
 
   it('a kept setting that is put back, and changed later, does not lose which ones it was given', async () => {
